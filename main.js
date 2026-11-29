@@ -1160,10 +1160,11 @@ function tprUpdatesSupported() {
   return app.isPackaged && process.platform === 'win32' && app.getName() === tprProduct;
 }
 
-async function availableTprUpdate(server) {
+async function availableTprUpdate(server,signal) {
   if (!trustedUpdateTransport(server)) throw new Error('Use HTTPS in Community Server settings to check for remote updates.');
+  const timeout = AbortSignal.timeout(20_000);
   const response = await fetch(server.origin + updateEndpoint,{
-    headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:AbortSignal.timeout(20_000)
+    headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:signal ? AbortSignal.any([signal,timeout]) : timeout
   });
   if (!response.ok) {
     await response.body?.cancel();
@@ -1181,12 +1182,23 @@ async function availableTprUpdate(server) {
   return meetsMinimumGameVersion(app.getVersion(),update.version) ? null : update;
 }
 
-async function installTprUpdate(server,update,progress) {
+async function installTprUpdate(server,update,progress,signal) {
   const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(),'tt-tpr-update-'));
   const installer = path.join(directory,update.filename);
+  const inactivity = new AbortController();
+  const timeout = AbortSignal.timeout(20 * 60_000);
+  const downloadSignal = AbortSignal.any([inactivity.signal,timeout,...(signal ? [signal] : [])]);
+  const resetInactivityTimer = () => {
+    clearTimeout(inactivityTimer);
+    inactivityTimer = setTimeout(() => {
+      inactivity.abort(new Error('The download stalled. No installer data arrived for 60 seconds.'));
+    },60_000);
+  };
+  let inactivityTimer;
   try {
+    resetInactivityTimer();
     const response = await fetch(server.origin + updateEndpoint + '/' + update.filename,{
-      headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:AbortSignal.timeout(20 * 60_000)
+      headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:downloadSignal
     });
     if (!response.ok || !response.body || Number(response.headers.get('content-length')) !== update.size) {
       await response.body?.cancel();
@@ -1197,6 +1209,8 @@ async function installTprUpdate(server,update,progress) {
     let downloaded = 0, lastPercent = -1;
     try {
       for await (const chunk of response.body) {
+        if (!chunk.byteLength) continue;
+        resetInactivityTimer();
         downloaded += chunk.byteLength;
         if (downloaded > update.size) throw new Error('The download exceeded the expected installer size.');
         hash.update(chunk);
@@ -1205,8 +1219,10 @@ async function installTprUpdate(server,update,progress) {
         if (percent !== lastPercent) progress(lastPercent = percent);
       }
     } finally {
+      clearTimeout(inactivityTimer);
       await file.close();
     }
+    downloadSignal.throwIfAborted();
     if (downloaded !== update.size || hash.digest('hex') !== update.sha256) {
       throw new Error('The installer failed verification. Check for updates and try again.');
     }
@@ -1214,6 +1230,8 @@ async function installTprUpdate(server,update,progress) {
     const log = path.join(app.getPath('userData'),'last-update.log');
     const ready = path.join(directory,'ready');
     await fs.promises.writeFile(log,new Date().toISOString() + ' Starting Windows update to ' + update.version + '\n');
+    signal?.throwIfAborted();
+    progress(100,'installing');
     const child = spawn(installer,['/S'],{
       detached:true,windowsHide:true,stdio:'ignore',env:{...process.env,
         TT_UPDATE_PID:String(process.pid),TT_UPDATE_READY:ready,TT_UPDATE_LOG:log,
@@ -1239,8 +1257,10 @@ async function installTprUpdate(server,update,progress) {
     }
     child.unref();
   } catch (error) {
+    clearTimeout(inactivityTimer);
     await fs.promises.rm(directory,{recursive:true,force:true}).catch(() => {});
-    throw error;
+    if (timeout.aborted && error === timeout.reason) throw new Error('The download exceeded the 20-minute time limit.');
+    throw inactivity.signal.reason ?? error;
   }
 }
 
@@ -1548,23 +1568,34 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (child && !child.isDestroyed()) child.close();
   });
   ipcMain.handle('settings', () => ({...publicSettings(), appVersion: app.getVersion()}));
-  let installingUpdate = false;
+  let activeUpdate;
+  win.once('closed',() => activeUpdate?.controller?.abort());
   ipcMain.handle('tpr-update',async ({sender,senderFrame}, action, expectedVersion) => {
     if (sender !== win.webContents || senderFrame !== sender.mainFrame || !tprUpdatesSupported()) return null;
+    if (action === 'cancel') {
+      if (!activeUpdate?.controller) return false;
+      activeUpdate.controller.abort();
+      return true;
+    }
     if (!publicSettings().communityConfigured) return null;
     if (action === 'check') return availableTprUpdate(configuredCommunity());
-    if (action !== 'install' || installingUpdate) throw new Error('An update is already in progress or unavailable.');
-    installingUpdate = true;
+    if (action !== 'install' || activeUpdate) throw new Error('An update is already in progress or unavailable.');
+    const controller = new AbortController();
+    activeUpdate = {controller};
     try {
       const server = configuredCommunity();
-      const update = await availableTprUpdate(server);
+      const update = await availableTprUpdate(server,controller.signal);
       if (!update || update.version !== expectedVersion) throw new Error('The available update changed. Check for updates again.');
-      await installTprUpdate(server,update,percent => {
-        if (!sender.isDestroyed()) sender.send('tpr-update-progress',percent);
-      });
+      await installTprUpdate(server,update,(percent,stage) => {
+        if (stage === 'installing') activeUpdate.controller = undefined;
+        if (!sender.isDestroyed()) sender.send('tpr-update-progress',percent,stage);
+      },controller.signal);
       app.quit();
+    } catch (error) {
+      if (controller.signal.aborted) return {cancelled:true};
+      throw error;
     } finally {
-      installingUpdate = false;
+      activeUpdate = undefined;
     }
   });
   const trainerCachePath = path.join(app.getPath('userData'), 'driver-trainer-v1.json');

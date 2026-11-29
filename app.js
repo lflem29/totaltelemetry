@@ -553,6 +553,16 @@ for (const [name, setting] of Object.entries(visualizerSettings)) {
   };
   $(name + '-tab').onclick = () => openVisualiser(name);
 }
+const navigationViews = {
+  'library-tab':'library',
+  'results-tab':'event-results',
+  'viewer-tab':'viewer',
+  'trainer-tab':'trainer',
+  'records-tab':'records',
+  'open-trophy-standings':'trophies',
+  'schedule-tab':'schedule',
+  'setups-tab':'setups'
+};
 function setView(name, recordScope) {
   const changingView = name !== view;
   if (changingView) {
@@ -567,16 +577,16 @@ function setView(name, recordScope) {
     }
   }
   view = name;
+  for (const [id, target] of Object.entries(navigationViews)) {
+    const active = name === target;
+    $(id).classList.toggle('active',active);
+    $(id).setAttribute('aria-pressed',String(active));
+  }
   renderHeaderLoading();
   $('schedule').hidden = name !== 'schedule';
-  $('schedule-tab').classList.toggle('active', name === 'schedule');
-  $('schedule-tab').setAttribute('aria-pressed', String(name === 'schedule'));
   syncScheduleView();
   $('trainer').hidden = name !== 'trainer';
-  $('trainer-tab').classList.toggle('active', name === 'trainer');
   $('setups').hidden = name !== 'setups';
-  $('setups-tab').classList.toggle('active',name === 'setups');
-  $('setups-tab').setAttribute('aria-pressed',String(name === 'setups'));
   if (name === 'setups' && changingView) void setupFileAction('library');
   $('library').hidden = name !== 'library';
   $('event-results').hidden = name !== 'event-results' || !eventRace.event;
@@ -588,8 +598,6 @@ function setView(name, recordScope) {
     $('event-results-empty-description').textContent = linked ? 'Results will open after the session telemetry loads.' :
       selected ? 'This session has no linked XML results.' : 'Open a session from My Sessions to view its results.';
   }
-  $('results-tab').classList.toggle('active', name === 'event-results');
-  $('results-tab').setAttribute('aria-pressed', String(name === 'event-results'));
   const showTelemetry = name === 'viewer' && Boolean(lap);
   if (changingView || (name === 'viewer' && !showTelemetry)) hideScrollThumbs(document.body);
   $('viewer').hidden = !showTelemetry;
@@ -601,13 +609,8 @@ function setView(name, recordScope) {
   }
   $('records').hidden = name !== 'records';
   trophySection.hidden = name !== 'trophies';
-  trophyButton.classList.toggle('active', name === 'trophies');
-  trophyButton.setAttribute('aria-pressed', String(name === 'trophies'));
   $('export-best-lap').hidden = !showTelemetry;
   updateViewerResultsShortcut();
-  $('library-tab').classList.toggle('active', name === 'library');
-  $('viewer-tab').classList.toggle('active', name === 'viewer');
-  $('records-tab').classList.toggle('active', name === 'records');
   if (!showTelemetry) stop();
   if (name === 'library') { renderLibrary(); renderLoadedSessions(); }
   if (name === 'records') {
@@ -1310,6 +1313,22 @@ function matchesReferenceSession(session) {
   return compatibleReferenceSessions(selected,session);
 }
 
+function restoreTableFocusAfterUpdate(body, fallback) {
+  const active = document.activeElement;
+  const row = active?.closest('tr[data-focus-key]');
+  if (row?.parentElement !== body) return () => {};
+  const key = row.dataset.focusKey;
+  const column = active.closest('td')?.cellIndex;
+  const action = active.dataset.focusAction ?? active.className;
+  return () => {
+    const replacement = [...body.rows].find(item => item.dataset.focusKey === key);
+    const cell = replacement?.cells[column];
+    const control = cell && [...cell.querySelectorAll('button:not([hidden]):not(:disabled)')]
+      .find(button => (button.dataset.focusAction ?? button.className) === action);
+    (control ?? (replacement?.hasAttribute('tabindex') ? replacement : fallback)).focus({preventScroll:true});
+  };
+}
+
 function bindOpenableRow(row, open, title = 'Open in Telemetry Viewer') {
   row.classList.add('session-row');
   row.tabIndex = 0;
@@ -1389,8 +1408,9 @@ const communityStatus = $('community-laps-status');
 const communityProgressBar = $('community-laps-progress');
 const closeCommunityLaps = $('close-community-laps');
 let communityOperation;
+let communityListRequest;
 communityDialog.oncancel = event => {
-  if (communityOperation) event.preventDefault();
+  if (communityOperation && communityOperation !== 'list') event.preventDefault();
 };
 lmu.onCommunityProgress?.(({operation, stage, received, total}) => {
   if (operation.startsWith('requested-lap:')) {
@@ -1421,9 +1441,9 @@ let communityPageCount = 1;
 function beginCommunityOperation(operation) {
   communityOperation = operation;
   for (const control of communityFilters.elements) control.disabled = true;
-  closeCommunityLaps.disabled = true;
+  closeCommunityLaps.disabled = operation !== 'list';
   for (const button of communityList.querySelectorAll('button')) button.disabled = true;
-  if (operation === 'list') communityStatus.textContent = '';
+  if (operation === 'list') communityStatus.textContent = 'Loading Community Laps…';
   else showLapTransfer(communityProgressBar, communityStatus, 'Connecting to the community server…');
 }
 function endCommunityOperation() {
@@ -1523,14 +1543,18 @@ async function loadCommunityPage(page, message = '', append = false) {
     communityPager.textContent = '';
   }
   beginCommunityOperation('list');
-  const finishLoading = beginHeaderLoad('community-laps','Loading Community Laps');
+  const request = {finishLoading:beginHeaderLoad('community-laps','Loading Community Laps')};
+  communityListRequest = request;
+  const isCurrent = () => communityListRequest === request && communityDialog.open;
   let reset = false;
   try {
     const target = communityTarget;
     let result = await lmu.listCommunityLaps({...communityQuery, page});
+    if (!isCurrent()) return;
     if (target) {
       while (!result.laps.some(lap => lap.id === target) && result.page < result.pageCount) {
         const next = await lmu.listCommunityLaps({...communityQuery,page:result.page + 1});
+        if (!isCurrent()) return;
         if (next.page <= result.page) break;
         result = next;
       }
@@ -1550,17 +1574,27 @@ async function loadCommunityPage(page, message = '', append = false) {
     }
     if (current < pageCount && laps.length) communityScroll.observe(communityList.lastElementChild);
   } catch (error) {
+    if (!isCurrent()) return;
     communityStatus.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
     retry.onclick = () => void loadCommunityPage(page, message, append);
     retry.hidden = false;
   } finally {
-    endCommunityOperation();
-    finishLoading();
-    if (reset) void loadCommunityPage(1, message);
+    if (isCurrent()) {
+      finishCommunityList();
+      if (reset) void loadCommunityPage(1, message);
+    }
   }
 }
+function finishCommunityList() {
+  if (!communityListRequest) return;
+  communityListRequest.finishLoading();
+  communityListRequest = undefined;
+  endCommunityOperation();
+}
 function browseCommunityLaps(target) {
-  if (communityDialog.open || communityOperation) return;
+  if (communityDialog.open) return;
+  finishCommunityList();
+  if (communityOperation) return;
   if (target) {
     communityQuery = Object.fromEntries(['track','layout','driver'].filter(key => target[key]).map(key => [key,target[key]]));
   } else if (communityTarget) {
@@ -1586,7 +1620,11 @@ $('clear-community-filters').onclick = () => {
   communityQuery = {};
   void loadCommunityPage(1);
 };
-communityDialog.addEventListener('close', () => communityScroll.disconnect());
+communityDialog.addEventListener('close', () => {
+  if (communityDialog.open) return;
+  communityScroll.disconnect();
+  finishCommunityList();
+});
 
 $('community-server-form').onsubmit = async event => {
   event.preventDefault();
@@ -2674,7 +2712,7 @@ async function refreshTrophyStandings() {
     const {activityContests,...standings} = calculateTrophyStandings(records,ownKey);
     trophySnapshot = {generation,ownKey,...standings,activityContests,activity:updateTrophyActivity(activityContests)};
     renderRecordMedals();
-    refreshRecordsFromScan();
+    for (const cell of $('record-rows').querySelectorAll('[data-trophy-contest]')) updateRecordTrophy(cell,activityContests);
     if (view === 'trophies') showTrophyStandings(trophySnapshot);
   });
   trophyRequest = {generation,promise};
@@ -2710,6 +2748,26 @@ async function loadTrophyStandings() {
   } finally {
     finishLoading?.();
   }
+}
+
+function updateRecordTrophy(cell, contests) {
+  const {trophyContest, trophyDriver} = cell.dataset;
+  const award = contests?.get(trophyContest)?.medals[trophyDriver];
+  const badge = cell.querySelector('.record-driver-trophy');
+  if (!award) {
+    badge?.remove();
+    return;
+  }
+  const name = trophyMedals[award.medal].name;
+  const label = name + ' Trophy';
+  if (badge?.title === label) return;
+  badge?.remove();
+  const updated = node('span',undefined,'record-driver-trophy record-' + name.toLowerCase());
+  updated.title = label;
+  updated.setAttribute('role','img');
+  updated.setAttribute('aria-label',label);
+  updated.append(trophyIcon());
+  cell.prepend(updated);
 }
 
 function renderRecordMedals() {
@@ -2968,7 +3026,7 @@ function renderRecords(lastSession) {
     const hasTelemetry = row.session.path || row.friend?.requestable;
     if (!previous || row.bestLap.time < previous.bestLap.time ||
         (row.bestLap.time === previous.bestLap.time && hasTelemetry && !previous.session.path && !previous.friend?.requestable)) {
-      fastest.set(key, {...row, version:recordedGameVersion(row.session.gameVersion)});
+      fastest.set(key, {...row, focusKey:key, version:recordedGameVersion(row.session.gameVersion)});
     }
   }
 
@@ -3014,6 +3072,7 @@ function renderRecords(lastSession) {
     }
 
     const row = node('tr', undefined, 'record-result');
+    row.dataset.focusKey = record.focusKey;
     const [time,...sectors] = times.map((value,index) =>
       recordTimingCell(value,benchmarks[index],highlights[index] === record,index));
     const referenceCell = node('td', undefined, 'session-comparison');
@@ -3093,6 +3152,7 @@ function renderRecords(lastSession) {
       if (canCompare) {
         const compare = node('button','Compare Best Laps','reference-add');
         compare.type = 'button';
+        compare.dataset.focusAction = 'compare';
         addButtonIcon(compare,'wave');
         compare.title = 'Compare your best lap with ' + friend.driver + ' at ' + track;
         compare.onclick = event => {
@@ -3169,23 +3229,19 @@ function renderRecords(lastSession) {
     }
     if (bestLap.validity === 'unconfirmed') time.append(node('small', 'Validity Unconfirmed'));
     const driverCell = node('td',session.driver || 'Unknown Driver');
-    const award = trophyContests?.get(recordContestKey(dimensions))?.medals[normaliseDriverName(session.driver)];
-    if (award) {
-      const name = trophyMedals[award.medal].name;
-      const badge = node('span',undefined,'record-driver-trophy record-' + name.toLowerCase());
-      badge.title = name + ' Trophy';
-      badge.setAttribute('role','img');
-      badge.setAttribute('aria-label',badge.title);
-      badge.append(trophyIcon());
-      driverCell.prepend(badge);
-    }
+    driverCell.dataset.trophyContest = recordContestKey(dimensions);
+    driverCell.dataset.trophyDriver = normaliseDriverName(session.driver);
+    updateRecordTrophy(driverCell,trophyContests);
     row.append(recordClassCell(session), carLabel('td',car,session.car), driverCell, time,...sectors,
       node('td', dateLabel(session.recorded, australianDate), 'record-date'),
       node('td', version || 'Unknown'), telemetryCell, referenceCell);
     rows.push(row);
   }
-  $('record-rows').replaceChildren(...rows);
+  const recordRows = $('record-rows');
+  const restoreFocus = restoreTableFocusAfterUpdate(recordRows,$('records-tab'));
+  recordRows.replaceChildren(...rows);
   $('records-table').hidden = !rows.length;
+  restoreFocus();
   if (notifiedRow) {
     if (!notifiedRow.hasAttribute('tabindex')) notifiedRow.tabIndex = -1;
     if (notifiedRecord.scrollPending || restoreNotifiedFocus) notifiedRow.focus({preventScroll:true});
@@ -3294,9 +3350,11 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   $('empty-title').textContent = telemetryPaths.length ? 'Waiting for telemetry recordings' : 'Choose your telemetry folder';
   $('empty-text').textContent = telemetryPaths.length ? telemetryPaths.join(' · ')
     : 'Choose the LMU installation or set the telemetry and results folders separately.';
+  const restoreFocus = restoreTableFocusAfterUpdate(recentSessionRows,$('library-tab'));
   recentSessionRows.replaceChildren();
   appendRecentSessionRows(rowCount);
   recentSessionTable.scrollTop = previousScroll;
+  restoreFocus();
 }
 function resultForSession(session,events = resultEvents) {
   if (session.resultsOnly) return session;
@@ -3310,6 +3368,7 @@ function updateViewerResultsShortcut() {
 }
 function recentSessionRow(session) {
   const row = node('tr');
+  row.dataset.focusKey = JSON.stringify([session.path,session.resultsOnly ? session.session : null]);
   const timestamp = node('td', undefined, 'session-date');
   const date = recordingDate(session.recorded);
   if (Number.isNaN(+date)) {
@@ -3340,10 +3399,10 @@ function recentSessionRow(session) {
   const event = resultForSession(session);
   const openResults = () => openRecentSession(session,'event-results');
   const openTelemetry = () => openRecentSession(session,'viewer');
-  if (event && (session.resultsOnly || settings.sessionRowAction === 'results')) {
+  const hasTelemetry = !session.resultsOnly && session.laps.length > 0;
+  if (event && (!hasTelemetry || settings.sessionRowAction === 'results')) {
     bindOpenableRow(row,openResults,'Show Detailed Results');
-  }
-  else bindOpenableRow(row,openTelemetry);
+  } else if (hasTelemetry) bindOpenableRow(row,openTelemetry);
   const details = node('small');
   const parts = [recordClassBadge(session) ?? recordClassLabel(session),
     session.car && carLabel('span',session.car,session.model),session.driver].filter(Boolean);
@@ -3370,7 +3429,8 @@ function recentSessionRow(session) {
     const telemetry = node('button',undefined,'button-secondary session-open-telemetry');
     addButtonIcon(telemetry,'wave');
     telemetry.type = 'button';
-    telemetry.title = 'Open Telemetry';
+    telemetry.disabled = !hasTelemetry;
+    telemetry.title = hasTelemetry ? 'Open Telemetry' : 'No Telemetry Laps Available';
     telemetry.setAttribute('aria-label',telemetry.title);
     telemetry.onclick = openTelemetry;
     actions.append(telemetry);
@@ -3459,7 +3519,14 @@ function telemetryFolderKey() {
   return folders.length ? JSON.stringify(folders) : '';
 }
 const seenTelemetry = new Set();
-const pendingTelemetry = new Set();
+const pendingTelemetry = new Map();
+const telemetryAutoLoadRetryDelay = 30_000;
+
+function cancelPendingTelemetryRetries() {
+  for (const [path,attempt] of pendingTelemetry) {
+    if (attempt) pendingTelemetry.delete(path);
+  }
+}
 
 $('auto-load-telemetry').onchange = event => {
   save({autoLoadTelemetry:event.target.checked});
@@ -3475,7 +3542,7 @@ async function autoLoadNewTelemetry(recordings, folder) {
   }
   for (const recording of recordings) {
     if (folder && !baseline && settings.autoLoadTelemetry !== false && !seenTelemetry.has(recording.path)) {
-      pendingTelemetry.add(recording.path);
+      pendingTelemetry.set(recording.path,null);
     }
     seenTelemetry.add(recording.path);
   }
@@ -3486,9 +3553,20 @@ async function autoLoadNewTelemetry(recordings, folder) {
   const [latest,...older] = available;
   if (!latest) return false;
   for (const recording of older) pendingTelemetry.delete(recording.path);
+  const revision = latest.recordingRevision ?? latest.recordingStamp;
+  const previous = pendingTelemetry.get(latest.path);
+  if (previous && previous.revision === revision && Date.now() < previous.retryAfter) return false;
+  const attempt = {revision,retryAfter:Infinity};
+  pendingTelemetry.set(latest.path,attempt);
   selectSummaryCategory('vehicle');
-  await openSession(latest);
-  if (ready || selected?.path !== latest.path) pendingTelemetry.delete(latest.path);
+  try {
+    await openSession(latest,undefined,undefined,undefined,{initialView:view,automatic:true});
+  } finally {
+    if (pendingTelemetry.get(latest.path) === attempt) {
+      if (ready || selected?.path !== latest.path) pendingTelemetry.delete(latest.path);
+      else attempt.retryAfter = Date.now() + telemetryAutoLoadRetryDelay;
+    }
+  }
   return true;
 }
 
@@ -3569,7 +3647,7 @@ async function scan() {
     if (!selected && eventRace.event?.telemetryPath) {
       const recording = sessions.find(item => item.path === eventRace.event.telemetryPath);
       if (recording?.laps.length) {
-        void openSession(recording,undefined,undefined,undefined,{initialView:view});
+        void openSession(recording,undefined,undefined,undefined,{initialView:view,automatic:true});
         return;
       }
     }
@@ -3808,21 +3886,26 @@ function openImportedLap(entry) {
 }
 let pendingSessionResults = false;
 function openRecentSession(session, initialView) {
-  if (session.resultsOnly) {
+  if (session.resultsOnly || !session.laps.length) {
+    const event = resultForSession(session);
+    if (!event) return;
+    cancelPendingTelemetryRetries();
     resetLoadedTelemetry();
-    if (!sameEventRevision(eventRace.event,session) || eventRace.failed) void loadEventResults(session);
+    if (!sameEventRevision(eventRace.event,event) || eventRace.failed) void loadEventResults(event);
     $('event-open-telemetry').hidden = true;
   } else if (selected?.path !== session.path || (!ready && !headerLoads.has('primary-lap'))) {
     return openSession(session,undefined,undefined,undefined,{initialView});
-  } else if (initialView === 'event-results') {
-    loadResultsForOpenedSession();
+  } else {
+    cancelPendingTelemetryRetries();
+    if (initialView === 'event-results') loadResultsForOpenedSession();
   }
   setView(initialView);
   if (initialView === 'event-results' && eventRace.event) $('event-results-title').focus();
 }
 
-async function openSession(value, initialLap, comparison, bookmarkReference, {initialView = 'viewer'} = {}) {
+async function openSession(value, initialLap, comparison, bookmarkReference, {initialView = 'viewer', automatic = false} = {}) {
   if (!value.laps.length) return;
+  if (!automatic) cancelPendingTelemetryRetries();
   selected = value;
   if (eventRace.event && !sameEventResult(eventRace.event,resultForSession(value))) clearEventResults();
   pendingSessionResults = !eventRace.event || eventRace.failed;
@@ -3851,8 +3934,8 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
   $('track').textContent = value.track;
   if (initialView === 'event-results') loadResultsForOpenedSession();
   $('event-open-telemetry').hidden = !eventRace.event;
-  setView(initialView);
-  if (initialView === 'event-results' && eventRace.event) $('event-results-title').focus();
+  if (!automatic || ['viewer','event-results','trainer'].includes(initialView)) setView(initialView);
+  if (!automatic && initialView === 'event-results' && eventRace.event) $('event-results-title').focus();
   return readPrimary();
 }
 function resetLoadedTelemetry() {
@@ -3877,7 +3960,10 @@ function clearLoadedSession() {
   if (view === 'viewer') $('viewer-open-recent').focus();
   if (view === 'event-results') $('results-open-recent').focus();
 }
-$('clear-loaded-session').onclick = $('clear-viewer-session').onclick = $('clear-results-session').onclick = clearLoadedSession;
+$('clear-loaded-session').onclick = $('clear-viewer-session').onclick = $('clear-results-session').onclick = () => {
+  cancelPendingTelemetryRetries();
+  clearLoadedSession();
+};
 
 function clearMissingTelemetry(paths) {
   if (paths.has(selected?.path)) {
@@ -7458,6 +7544,100 @@ function updateActiveLapComparison() {
 
 const suspensionCorners = ['Front Left', 'Front Right', 'Rear Left', 'Rear Right'];
 const suspensionColours = ['var(--accent)', '#75dfc2', '#7baeff', '#eaa8ed'];
+
+// Atlas order follows the 2026, 2023 and 2024 Le Mans and 2025 Road to Le Mans profiles in style.css.
+const suspensionProfileModels = [
+  /^(astonmartin)?valkyrie/, /^(toyota)?tr010/, /^(cadillac)?vseriesr/,
+  /^(bmw)?mhybridv8/, /^(genesis)?gmr001/, /^(alpine)?a424/, /^(ferrari)?499p/,
+  /^(peugeot)?9x8.*(evo|202[4-9])/, /^(porsche)?963/, /^(toyota)?gr010/,
+  /^(vanwall(vandervell)?|vandervell)680/, /^(glickenhaus(scg)?|scg)007/,
+  /^(peugeot)?9x8/, /^(isotta(fraschini)?|fraschini)?tipo6/, /^(lamborghini)?sc63/,
+  /^(oreca)?07(gibson|lmp2|elms|wec|$)/, /^(adess|ad25)/,
+  /^(duqueine)?d09/, /^(ginetta)?g61/, /^(ligier)?jsp325/,
+  /^(chevrolet)?(corvette)?z06/, /^(mclaren)?720s/, /^(ferrari)?296/,
+  /^(astonmartin)?vantage.*gt3/, /^(bmw)?m4/, /^(mercedes(benz)?)?amg.*gt3/,
+  /^(ford)?mustang/, /^(lexus)?rcf/, /^(porsche)?911.*gt3/,
+  /^(lamborghini)?hurac[a]?n/, /^(astonmartin)?(v8)?vantage.*gte/,
+  /^(chevrolet)?(corvette)?c8r/, /^(ferrari)?488/, /^(porsche)?911.*rsr/
+];
+function suspensionProfileRow(session) {
+  const names = [session?.model,session?.car].map(carNameKey);
+  const category = carNameKey(session?.carClass);
+  if ((category === 'gte' || category === 'lmgte') && names.some(name => /^(astonmartin)?(v8)?vantage/.test(name)))
+    return 30;
+  for (const name of names) {
+    const index = suspensionProfileModels.findIndex(pattern => pattern.test(name));
+    if (index !== -1) return index;
+  }
+  if (names.some(name => /^(astonmartin)?(v8)?vantage/.test(name))) return 23;
+  if (category.startsWith('lmp2')) return 15;
+  return suspensionProfileModels.length + (/^(hypercar|lmh|lmdh|lmp)/.test(category) ? 1 : 0);
+}
+
+const suspensionProfileCards = ['Loaded','Reference'].map((label,index) => {
+  const card = node('div',undefined,'suspension-profile-card');
+  card.classList.add(index ? 'reference-color' : 'selected-color');
+  card.hidden = true;
+  const profile = node('div',undefined,'suspension-car-profile');
+  profile.setAttribute('role','img');
+  const caption = node('span',label,'suspension-profile-label');
+  const readings = [];
+  const axle = start => {
+    const side = node('dl',undefined,'suspension-profile-axle');
+    for (let i = start; i < start+2; i++) {
+      const name = node('dt',wheels[i]);
+      name.title = suspensionCorners[i];
+      name.setAttribute('aria-label',suspensionCorners[i]);
+      name.style.color = suspensionColours[i];
+      const value = node('dd','—');
+      readings[i] = value;
+      side.append(name,value);
+    }
+    return side;
+  };
+  const front = axle(0);
+  const rear = axle(2);
+  const art = node('div',undefined,'suspension-profile-art');
+  art.append(profile,caption);
+  card.append(rear,art,front);
+  $('suspension-profiles').append(card);
+  return {card,profile,readings,session:undefined};
+});
+
+function updateSuspensionProfiles(comparison) {
+  $('suspension-profiles').hidden = !primary;
+  if (!primary) return;
+  for (const [index,data] of [primary,comparison].entries()) {
+    const profileCard = suspensionProfileCards[index];
+    const {card,profile,readings} = profileCard;
+    card.hidden = !data;
+    if (!data) continue;
+    const session = index ? reference?.session : selected;
+    if (session !== profileCard.session || !profile.hasAttribute('aria-label')) {
+      profileCard.session = session;
+      const row = suspensionProfileRow(session);
+      const label = session?.model || session?.car || 'Unknown car';
+      profile.setAttribute('aria-label',row >= suspensionProfileModels.length
+        ? label + ' · generic car silhouette' : label + ' · pixel-art profile');
+      profile.style.backgroundPositionY = (row / (suspensionProfileModels.length + 1)) * 100 + '%';
+    }
+    const channel = data.channels['Susp Pos'];
+    const scale = suspensionUnitScale(channel);
+    const time = inGraphExtent(data,cursor) ? graphTime(data,cursor) : NaN;
+    const values = scale && time >= channel.times[0] && time <= channel.times.at(-1)
+      ? sample(channel,time) : null;
+    for (const [corner,reading] of readings.entries()) {
+      const value = values?.[corner];
+      const text = Number.isFinite(value) ? (value*scale).toFixed(1) : '—';
+      if (reading.textContent !== text) reading.textContent = text;
+    }
+  }
+}
+
+function suspensionUnitScale(channel) {
+  return {m:1000,cm:10,mm:1}[channel?.unit?.trim().toLowerCase()];
+}
+
 const suspensionLimits = [
   ...suspensionCorners.map(name => name + ' compression limit'),
   'Front floor clearance', 'Rear floor clearance'
@@ -7468,7 +7648,7 @@ let suspensionCar;
 
 function suspensionSamples(data, name, component = 0) {
   const channel = data.channels[name];
-  const scale = {m:1000, cm:10, mm:1}[channel?.unit?.trim().toLowerCase()];
+  const scale = suspensionUnitScale(channel);
   if (!scale) return [];
   return channel.rows.flatMap((row, index) => {
     const time = channel.times[index];
@@ -7624,7 +7804,7 @@ let aeroRenderKey = [];
 function aeroRideHeight(data,name,time) {
   const channel = data.channels[name];
   const value = channel && sample(channel,time)?.[0];
-  const scale = {m:1000,cm:10,mm:1}[channel?.unit?.trim().toLowerCase()];
+  const scale = suspensionUnitScale(channel);
   return Number.isFinite(value) && scale ? value*scale : NaN;
 }
 function aeroPhaseMatches(data,time,phase) {
@@ -7775,6 +7955,7 @@ function renderVisualiserLaps() {
     $('suspension-limits').querySelectorAll('input').forEach((input,index) => { input.value = carLimits?.[index] ?? ''; });
   }
   const useReference = checkbox.checked ? visibleReferenceLap() : null;
+  updateSuspensionProfiles(useReference);
   const distanceAxis = usesDistanceAxis();
   const referenceCar = reference?.session.model || reference?.session.car;
   const referenceLimits = Object.hasOwn(limits,referenceCar) ? limits[referenceCar] : undefined;
@@ -10372,9 +10553,10 @@ let updateInProgress = false;
 const updateStatus = $('tpr-update-status');
 const updateDialog = $('tpr-update-dialog');
 const installUpdateButton = $('install-tpr-update');
+const cancelUpdateButton = $('cancel-tpr-update');
 
 async function checkTprUpdate(interactive = false) {
-  if (!settings.tprUpdatesSupported || updateInProgress || (!interactive && !automaticBackgroundWorkAllowed())) return;
+  if (!settings.tprUpdatesSupported || updateInProgress || (!interactive && (updateDialog.open || !automaticBackgroundWorkAllowed()))) return;
   updateInProgress = true;
   installUpdateButton.hidden = true;
   const finishLoading = interactive ? beginHeaderLoad('check-update','Checking for updates') : undefined;
@@ -10390,6 +10572,7 @@ async function checkTprUpdate(interactive = false) {
     }
     $('tpr-update-available').hidden = !availableUpdate;
     installUpdateButton.hidden = !availableUpdate;
+    installUpdateButton.textContent = 'Install and Restart';
     updateStatus.textContent = availableUpdate ? 'TPR Edition ' + availableUpdate.version + ' is ready to download.' :
       'No newer TPR installer is available from the Community Server.';
   } catch (error) {
@@ -10407,18 +10590,45 @@ installUpdateButton.onclick = async () => {
   if (!availableUpdate || updateInProgress) return;
   updateInProgress = true;
   installUpdateButton.disabled = true;
+  cancelUpdateButton.hidden = false;
+  cancelUpdateButton.disabled = false;
   updateStatus.textContent = 'Downloading update…';
   try {
-    await lmu.installTprUpdate(availableUpdate.version);
+    const result = await lmu.installTprUpdate(availableUpdate.version);
+    if (result?.cancelled) {
+      updateStatus.textContent = 'Download cancelled.';
+      installUpdateButton.textContent = 'Retry Download';
+    }
   } catch (error) {
-    updateStatus.textContent = error.message;
+    updateStatus.textContent = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
+    installUpdateButton.textContent = 'Retry Download';
   } finally {
     updateInProgress = false;
     installUpdateButton.disabled = false;
+    cancelUpdateButton.hidden = true;
   }
 };
-lmu.onTprUpdateProgress?.(percent => {
-  updateStatus.textContent = percent === 100 ? 'Verifying the installer…' : 'Downloading update… ' + percent + '%';
+cancelUpdateButton.onclick = async () => {
+  cancelUpdateButton.disabled = true;
+  updateStatus.textContent = 'Cancelling download…';
+  try {
+    if (!await lmu.cancelTprUpdate() && !cancelUpdateButton.hidden) {
+      updateStatus.textContent = 'Starting the installer…';
+      cancelUpdateButton.hidden = true;
+    }
+  } catch (error) {
+    if (cancelUpdateButton.hidden) return;
+    updateStatus.textContent = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
+    cancelUpdateButton.disabled = false;
+  }
+};
+lmu.onTprUpdateProgress?.((percent,stage) => {
+  if (stage === 'installing') {
+    cancelUpdateButton.hidden = true;
+    updateStatus.textContent = 'Starting the installer…';
+  } else if (!cancelUpdateButton.disabled) {
+    updateStatus.textContent = percent === 100 ? 'Verifying the installer…' : 'Downloading update… ' + percent + '%';
+  }
 });
 
 let movingTelemetry = false;

@@ -19,11 +19,11 @@
   </div>
   <div class="masthead-actions">
     <nav aria-label="Views">
-      <button id="library-tab" data-ui-icon="folder" class="active">Sessions</button>
+      <button id="library-tab" aria-pressed="true" data-ui-icon="folder" class="active">Sessions</button>
       <button id="results-tab" data-ui-icon="summary" type="button" aria-controls="event-results" aria-pressed="false">Results</button>
-      <button id="viewer-tab" data-ui-icon="wave">Telemetry</button>
-      <button id="trainer-tab" data-ui-icon="wheel" type="button">Training</button>
-      <button id="records-tab" data-ui-icon="watch" type="button">Records</button>
+      <button id="viewer-tab" aria-pressed="false" data-ui-icon="wave">Telemetry</button>
+      <button id="trainer-tab" aria-pressed="false" data-ui-icon="wheel" type="button">Training</button>
+      <button id="records-tab" aria-pressed="false" data-ui-icon="watch" type="button">Records</button>
       <button id="open-trophy-standings" class="icon-button" type="button" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
       <button id="schedule-tab" data-ui-icon="calendar" type="button" aria-controls="schedule" aria-pressed="false">Schedule</button>
       <button id="setups-tab" data-ui-icon="sliders" type="button" aria-controls="setups" aria-pressed="false" hidden>Setups</button>
@@ -214,6 +214,9 @@
       <p>Enter known compression and floor clearance limits for this car. Blank compression limits use repeated clipping as a possible bottoming indicator. Floor contact markers require a clearance limit.</p>
       <div id="suspension-limits"></div>
     </details>
+    <section id="suspension-profiles" aria-labelledby="suspension-profile-title" hidden>
+      <h3 id="suspension-profile-title">Suspension Travel at Cursor (mm)</h3>
+    </section>
     <div id="suspension-plots"></div>
   </section>
   <section id="trainer" hidden aria-labelledby="trainer-heading">
@@ -808,6 +811,7 @@
   <p id="tpr-update-status" role="status"></p>
   <div class="actions">
     <button id="install-tpr-update" type="button" hidden>Install and Restart</button>
+    <button id="cancel-tpr-update" class="button-secondary" type="button" hidden>Cancel Download</button>
     <form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form>
   </div>
 </dialog>
@@ -934,8 +938,8 @@
         <div class="actions"><button type="button" data-folder="secondaryTelemetry" aria-label="Choose Secondary Telemetry Folder">Choose Folder</button>
           <button type="button" id="remove-secondary-telemetry" class="button-secondary" data-folder="remove-secondary-telemetry" hidden>Remove</button></div>
       </div>
-      <label class="telemetry-auto-load"><input id="auto-load-telemetry" type="checkbox" aria-describedby="auto-load-telemetry-description" checked> Open New Telemetry Files in the Telemetry Viewer</label>
-      <p id="auto-load-telemetry-description">When a new file is ready, the app switches to the Telemetry Viewer and opens Vehicle Performance in Session Summary.</p>
+      <label class="telemetry-auto-load"><input id="auto-load-telemetry" type="checkbox" aria-describedby="auto-load-telemetry-description" checked> Automatically Load New Telemetry</label>
+      <p id="auto-load-telemetry-description">Checks for new recordings while the app is in use and when you return to it. Loads the newest recording with available laps and keeps your current tab open.</p>
       <div class="folder-item"><div><strong>Session Results</strong><p id="results-path"></p></div><button type="button" data-folder="results">Choose Folder</button></div>
       <p id="folder-selection-status" role="status"></p>
       <section class="settings-section" aria-labelledby="telemetry-maintenance-title">

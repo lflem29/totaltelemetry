@@ -1,5 +1,11 @@
+- The Suspension Visualiser shows 34 pixel-art car profiles, including all four GTE models, with live suspension travel readings for the loaded and reference laps.
+- Auto Load checks for new recordings on refocus with background activity off. Manual selection and clearing cancel retries for previously attempted recordings.
+- Sessions and Records preserve keyboard focus through refreshes. Zero-lap recordings offer Results when available. Community Laps can be dismissed while browsing, and trophy badges update in place.
+- TPR updates show stalled downloads, with cancellation and retry.
+
 ## What to Test
 
-- Compare Records and Trophies. Each driver’s trophy beside their name should match the award for the same track, layout, and class in Trophies.
-- With the server minimum set to 1.4, check that eligible 1.4.1.3 and 1.4.2 laps get lap and sector deltas against each other. Best Lap and S1–S3 should align with the times.
-- Open a hybrid Hypercar lap and try Hypercar Hybrid in the graph and channel presets. Check state of charge, regen rate, virtual energy, brake, and throttle where recorded.
+- Enable the Suspension Visualiser in Settings → Beta. Compare two different models, move the cursor, and toggle the reference. Check that each car matches its lap and each corner reading follows the cursor.
+- With background activity off, record in LMU and return to the app. The newest readable recording should load while the current tab stays open.
+- Turn off Ignore Sessions with 0 Laps. A recording with no laps should offer Results if linked and clearly indicate that telemetry is unavailable.
+- On Windows TPR Edition, check for an update, cancel during the download, retry, and verify that the installer restarts the app with settings intact.
