@@ -1,4 +1,4 @@
-- Session scans recover from damaged index caches and pick up DuckDB changes recorded in the journal.
-- When session files are unchanged, the app reuses the current index and skips running the Python scanner again.
-- Open Results refresh when the XML changes, keeping the selected class and driver where available. Keyboard focus stays visible on driver rows.
-- Aero and Suspension have labelled toolbar buttons beside Open Results. The visualisers expand to fit the window and scroll when needed to keep charts visible at larger text sizes.
+- Adds the optional Setups tab. Browse your LMU setup library by class, car and track, open saved setups directly, and save edits to a new copy.
+- The setup library follows the LMU installation's UserData/player/Settings folder automatically. The editor shows car-specific locked settings and offers adjustment values found in compatible local files.
+- Reduces lap-sharing notifications. Transfers show progress in context and the bell highlights incoming requests, ready laps and failures that need action.
+- Optional Community sharing can be retried without resending the private lap.

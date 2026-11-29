@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('lmu', {
   onWindowFocus: callback => { ipcRenderer.on('window-focus', (_, focus) => callback(focus)); },
   settings: () => ipcRenderer.invoke('settings'),
   save: changes => ipcRenderer.invoke('save-settings', changes),
+  setupFile: (action, value) => ipcRenderer.invoke('setup-file',action,value),
   transferSettingsFile: (action, category) => ipcRenderer.invoke('transfer-settings-file', action, category),
   confirmPrimaryDriver: name => ipcRenderer.invoke('confirm-primary-driver',name),
   checkTprUpdate: () => ipcRenderer.invoke('tpr-update','check'),

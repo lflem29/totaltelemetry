@@ -1340,7 +1340,10 @@ def export_lap(payload):
                                              *(csv_cell(payload.get(key) or '') for key in ('trackName', 'trackLayout', 'gameVersion', 'lmp2Variant'))])
             sectors = comparison_sectors(payload.get('sectors'), payload['time'])
             if any(value is not None for value in sectors):
-                archive.writestr('lap-metadata.json', json.dumps({'sectors': sectors}))
+                metadata_name = 'lap-metadata.json'
+                # Community Laps uses the ZIP hash so retrying the same request must reuse the same entry timestamp.
+                metadata_entry = zipfile.ZipInfo(metadata_name) if payload.get('stableArchive') else metadata_name
+                archive.writestr(metadata_entry, json.dumps({'sectors': sectors}), compress_type=zipfile.ZIP_DEFLATED)
         os.replace(temporary, destination)
     finally:
         if temporary is not None:

@@ -26,6 +26,7 @@
       <button id="records-tab" data-ui-icon="watch" type="button">Records</button>
       <button id="open-trophy-standings" class="icon-button" type="button" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
       <button id="schedule-tab" data-ui-icon="calendar" type="button" aria-controls="schedule" aria-pressed="false">Schedule</button>
+      <button id="setups-tab" data-ui-icon="sliders" type="button" aria-controls="setups" aria-pressed="false" hidden>Setups</button>
     </nav>
   </div>
   <div class="head-right"><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span id="server-connection-label">Disconnected</span><svg class="server-lock" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path class="server-lock-closed" d="M7 9V6a3 3 0 0 1 6 0v3"/><path class="server-lock-open" d="M7 9V6a3 3 0 0 1 6 0"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="tpr-update-available" data-ui-icon="update" type="button" hidden>Update Available</button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
@@ -354,6 +355,51 @@
           <ol id="favourite-track-list"></ol>
         </section>
       </section>
+    </div>
+  </section>
+  <section id="setups" aria-labelledby="setup-title" hidden>
+    <header class="setup-heading">
+      <div>
+        <h1 id="setup-title">Setups</h1>
+        <div id="setup-identity" hidden></div>
+      </div>
+      <div class="actions">
+        <button id="setup-open" data-ui-icon="folder" class="button-secondary" type="button">Open Setup File</button>
+        <button id="setup-save" data-ui-icon="save" type="button" disabled>Save Setup As</button>
+      </div>
+    </header>
+    <div id="setup-browser" role="group" aria-label="Local Setups Library">
+      <div class="setup-browser-filters">
+        <label>Class <select id="setup-class-filter" disabled><option value="">All Classes</option></select></label>
+        <label>Car <select id="setup-car-filter" disabled><option value="">All Cars</option></select></label>
+        <label>Track <select id="setup-track-filter" disabled><option value="">All Tracks</option></select></label>
+        <label>Setup <select id="setup-file-picker" disabled><option value="">Choose a Setup</option></select></label>
+      </div>
+      <button id="setup-refresh" data-ui-icon="update" class="button-secondary" type="button">Refresh</button>
+      <p id="setup-folder-path" hidden></p>
+    </div>
+    <p id="setup-status" role="status"></p>
+    <div id="setup-empty" class="viewer-empty">
+      <div class="viewer-empty-panel">
+        <h2>No Setup Loaded</h2>
+        <p id="setup-empty-description">Choose a setup from the list or open a local .svm file.</p>
+      </div>
+    </div>
+    <div id="setup-workspace" hidden>
+      <div id="setup-tabs" class="view-tabs" role="tablist" aria-label="Setup Sections">
+        <button id="setup-tab-basic" type="button" role="tab" aria-controls="setup-basic" aria-selected="true">Basic</button>
+        <button id="setup-tab-powertrain" type="button" role="tab" aria-controls="setup-powertrain" aria-selected="false" tabindex="-1">Powertrain</button>
+        <button id="setup-tab-wheels" type="button" role="tab" aria-controls="setup-wheels" aria-selected="false" tabindex="-1">Wheels &amp; Brakes</button>
+        <button id="setup-tab-suspension" type="button" role="tab" aria-controls="setup-suspension" aria-selected="false" tabindex="-1">Suspension</button>
+        <button id="setup-tab-dampers" type="button" role="tab" aria-controls="setup-dampers" aria-selected="false" tabindex="-1">Dampers</button>
+        <button id="setup-tab-chassis" type="button" role="tab" aria-controls="setup-chassis" aria-selected="false" tabindex="-1">Chassis &amp; Aero</button>
+      </div>
+      <div id="setup-basic" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-basic" tabindex="0"></div>
+      <div id="setup-powertrain" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-powertrain" tabindex="0" hidden></div>
+      <div id="setup-wheels" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-wheels" tabindex="0" hidden></div>
+      <div id="setup-suspension" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-suspension" tabindex="0" hidden></div>
+      <div id="setup-dampers" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-dampers" tabindex="0" hidden></div>
+      <div id="setup-chassis" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-chassis" tabindex="0" hidden></div>
     </div>
   </section>
   <section id="event-results-empty" class="viewer-empty" aria-labelledby="event-results-empty-title" hidden>
@@ -934,6 +980,7 @@
       </section>
   </div>
   <div id="settings-panel-beta" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-beta" tabindex="0" hidden>
+    <label class="trainer-setting"><input id="enable-setups" type="checkbox"><span>Enable Setups (Beta)</span></label>
     <label class="trainer-setting"><input id="enable-aero" type="checkbox"><span>Enable Aero Visualiser (beta)</span></label>
     <label class="trainer-setting"><input id="enable-suspension" type="checkbox"><span>Enable Suspension Visualiser (beta)</span></label>
     <label class="trainer-setting"><input id="lock-window-1080p" type="checkbox" aria-describedby="lock-window-1080p-help"><span>Lock Main Window to 1920 × 1080 Layout</span></label>
@@ -961,8 +1008,8 @@
     <p id="background-activity-help">Allow automatic Community Server sync and update checks while the app is unfocused. Turn this off to resume those checks when you return. Manual actions still work.</p>
     <label class="check"><input id="analyse-training-in-background" type="checkbox" aria-describedby="background-training-help" checked> Analyse Training in Background</label>
     <p id="background-training-help">Analyse sessions and save Training data while you use other tabs. Training waits for Telemetry and Results to load and pauses when the app loses focus. Turn this off to limit analysis and cache writes to the Training tab.</p>
-    <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help"> Play a Chime for All Notifications</label>
-    <p id="notification-sound-help">Play a sound when Total Telemetry shows a new notification.</p>
+    <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help"> Play a Notification Chime</label>
+    <p id="notification-sound-help">Play a sound for new lap requests, record alerts, and system notices.</p>
   </div>
   </div>
   <div class="settings-footer">

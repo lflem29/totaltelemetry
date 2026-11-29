@@ -228,6 +228,8 @@ const uiIconPaths = {
   wave: 'M2 12h4l3-8 5 16 3-8h5',
   chevronUp: 'm6 15 6-6 6 6',
   chevronDown: 'm6 9 6 6 6-6',
+  chevronLeft: 'm15 6-6 6 6 6',
+  chevronRight: 'm9 6 6 6-6 6',
   wheel: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-2.5 1L4 8m10.5 3L20 8m-8 6v7',
   watch: 'M10 2h4m-2 7v4m6-8 2-2M20 13a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
   checkeredFlag: 'M4 22V3m0 1h16v12H4m5-12v12m6-12v12M4 10h16',
@@ -505,6 +507,17 @@ function syncVisualizerSettings() {
     if (!enabled && popoutWindows.has(name)) closePanelPopout(name);
   }
 }
+function syncSetupsSetting() {
+  const enabled = settings.setupsEnabled === true;
+  $('enable-setups').checked = enabled;
+  $('setups-tab').hidden = !enabled;
+  if (!enabled && view === 'setups') setView('library');
+}
+$('enable-setups').onchange = ({target}) => {
+  save({setupsEnabled:target.checked});
+  syncSetupsSetting();
+};
+$('setups-tab').onclick = () => setView('setups');
 let finishScheduleLoading;
 function syncScheduleView() {
   if (!lmu.showSchedule) return;
@@ -557,6 +570,10 @@ function setView(name, recordScope) {
   syncScheduleView();
   $('trainer').hidden = name !== 'trainer';
   $('trainer-tab').classList.toggle('active', name === 'trainer');
+  $('setups').hidden = name !== 'setups';
+  $('setups-tab').classList.toggle('active',name === 'setups');
+  $('setups-tab').setAttribute('aria-pressed',String(name === 'setups'));
+  if (name === 'setups' && changingView) void setupFileAction('library');
   $('library').hidden = name !== 'library';
   $('event-results').hidden = name !== 'event-results' || !eventRace.event;
   $('event-results-empty').hidden = name !== 'event-results' || Boolean(eventRace.event);
@@ -750,6 +767,7 @@ function applyAppearance() {
   scheduleRender();
 }
 function settingsFields() {
+  syncSetupsSetting();
   $('check-tpr-update').hidden = !settings.tprUpdatesSupported;
   $('settings-primary-driver').textContent = settings.primaryDriver || 'Awaiting Confirmation';
   $('settings-confirm-driver').hidden = !lmu.confirmPrimaryDriver || (!settings.primaryDriver && !primaryDriverChoices.length);
@@ -952,6 +970,8 @@ $('primary-driver-confirm').onclick = async () => {
     Object.assign(settings,await lmu.confirmPrimaryDriver($('primary-driver-choice').value));
     friendConnectionGeneration++;
     recordRequests = [];
+    recordRequestErrors.clear();
+    requestedLapFailures.clear();
     $('confirm-primary-driver').close();
     loadRecordNotifications();
     settingsFields();
@@ -992,6 +1012,316 @@ function bindTabs(listId, onChange) {
 }
 bindTabs('library-tabs', () => { $('library').scrollTop = 0; });
 bindTabs('settings-tabs');
+bindTabs('setup-tabs');
+
+const setupEnergy = [
+  ['Virtual Energy','GENERAL.VirtualEnergySetting'],
+  ['Fuel Ratio','GENERAL.FuelSetting'],
+  ['Fuel Carried','GENERAL.FuelCapacitySetting']
+];
+const setupElectronics = [
+  ['Onboard TC','CONTROLS.TractionControlMapSetting'],
+  ['TC Power Cut','CONTROLS.TCPowerCutMapSetting'],
+  ['TC Slip Angle','CONTROLS.TCSlipAngleMapSetting']
+];
+const setupBrakeBias = ['Brake Bias','CONTROLS.RearBrakeSetting'];
+const setupAbs = ['ABS','CONTROLS.AntilockBrakeSystemMapSetting'];
+const setupRearWing = ['Rear Wing','REARWING.RWSetting'];
+const setupWheels = [
+  ['Compound','Compound'],['Tyre Pressure','Pressure'],['Camber','Camber'],['Brake Disc','BrakeDisc']
+];
+const setupSuspension = [
+  ['Spring Rate','Spring','Spring'],['Tender Spring Rate','TenderSpring','TenderSpring'],
+  ['Packers','Packer','Packer'],['Ride Height','RideHeight'],['Spring Rubber','SpringRubber']
+];
+const setupDampers = [
+  ['Slow Bump','SlowBump','SlowBump'],['Slow Rebound','SlowRebound','SlowRebound'],
+  ['Fast Bump','FastBump','FastBump'],['Fast Rebound','FastRebound','FastRebound']
+];
+let loadedSetup, setupBusy = false;
+let setupChanges = {}, setupLibrary;
+const setupFilters = [
+  [$('setup-class-filter'),'All Classes',entry => recordClassLabel(setupVehicle(entry)) || 'Unknown Class'],
+  [$('setup-car-filter'),'All Cars',entry => setupVehicle(entry).model],
+  [$('setup-track-filter'),'All Tracks',entry => entry.track ?? 'Unspecified Track']
+];
+
+function setupVehicle(entry) {
+  const classes = entry.vehicleClass.toLowerCase().split(/\s+/);
+  const carClass = carClasses.find(value => classes.includes(value.toLowerCase())) ??
+    (classes.includes('lmgt3') ? 'GT3' : classes.some(value => value === 'lmh' || value === 'lmdh') ? 'Hypercar' : undefined);
+  return {model:entry.model.replaceAll('_',' '),carClass,lmp2Variant:classes.some(value => value.startsWith('elms')) ? 'ELMS' : 'WEC'};
+}
+
+function renderSetupLibrary() {
+  let entries = setupLibrary?.entries ?? [];
+  for (const [select,placeholder,fact] of setupFilters) {
+    const previous = select.value;
+    const choices = [...new Set(entries.map(fact))].sort((a,b) => a.localeCompare(b,undefined,{numeric:true}));
+    select.replaceChildren();
+    option(select,placeholder,'');
+    for (const choice of choices) option(select,choice,choice);
+    if (choices.includes(previous)) {
+      select.value = previous;
+      entries = entries.filter(entry => fact(entry) === previous);
+    }
+    select.disabled = setupBusy || !choices.length;
+  }
+  const picker = $('setup-file-picker');
+  const filenames = new Map();
+  for (const entry of entries) {
+    const name = entry.filename.toLowerCase();
+    filenames.set(name,(filenames.get(name) ?? 0) + 1);
+  }
+  picker.replaceChildren();
+  option(picker,entries.length ? 'Choose a Setup' : 'No Setups Found','');
+  for (const entry of entries.slice().sort((a,b) => a.filename.localeCompare(b.filename,undefined,{numeric:true}) || a.folder.localeCompare(b.folder))) {
+    const name = entry.filename.replace(/\.svm$/i,'');
+    const duplicate = filenames.get(entry.filename.toLowerCase()) > 1;
+    option(picker,duplicate ? `${name} · ${entry.folder || 'Setups Folder'}` : name,entry.id);
+  }
+  if (entries.some(entry => entry.id === loadedSetup?.id)) picker.value = loadedSetup.id;
+  picker.disabled = setupBusy || !entries.length;
+  const folder = $('setup-folder-path');
+  folder.textContent = folder.title = setupLibrary?.folder ?? '';
+  folder.hidden = !folder.textContent;
+  $('setup-empty-description').textContent = setupLibrary?.unavailable
+    ? 'Check the Le Mans Ultimate installation location in Settings.'
+    : setupLibrary && !setupLibrary.entries.length ? 'Save a setup in LMU or open a local .svm file.'
+    : 'Choose a setup from the list or open a local .svm file.';
+}
+
+for (const [select] of setupFilters) select.onchange = renderSetupLibrary;
+$('setup-file-picker').onchange = ({target}) => {
+  if (target.value && target.value !== loadedSetup?.id) void setupFileAction('load',target.value);
+  else renderSetupLibrary();
+};
+
+function setupValue(id, accessibleName, {dropdown = false, readOnly = false} = {}) {
+  const field = loadedSetup.fields[id];
+  if (!field) return node('span','—','muted');
+  const refresh = setupAdjusters.get(id) ?? [];
+  setupAdjusters.set(id,refresh);
+  const values = field.options.length ? field.options : [field];
+  const current = () => setupChanges[id] ?? field.index;
+  const offset = () => values.findIndex(value => value.index === current());
+  const change = index => {
+    if (index === field.index) delete setupChanges[id];
+    else setupChanges[id] = index;
+    for (const update of refresh) update();
+    setStatus($('setup-status'),'');
+  };
+  if (dropdown && !readOnly && !field.locked) {
+    const select = node('select');
+    select.dataset.setupField = id;
+    select.setAttribute('aria-label',accessibleName);
+    select.disabled = values.length < 2;
+    for (const {label,index} of values) option(select,label,index);
+    const update = () => {
+      select.value = current();
+      select.classList.toggle('setup-changed',current() !== field.index);
+    };
+    select.onchange = () => change(select.value);
+    refresh.push(update);
+    update();
+    return select;
+  }
+  const value = node('output',undefined,'setup-value');
+  if (field.locked) value.classList.add('muted');
+  const updateValue = () => {
+    value.textContent = values[offset()]?.label ?? field.label;
+    value.classList.toggle('setup-changed',current() !== field.index);
+  };
+  refresh.push(updateValue);
+  updateValue();
+  if (readOnly || field.locked) return value;
+  const controls = node('div',undefined,'setup-adjuster');
+  controls.dataset.setupField = id;
+  controls.setAttribute('role','group');
+  controls.setAttribute('aria-label',accessibleName);
+  const buttons = [-1,1].map(direction => {
+    const button = node('button',undefined,'button-secondary');
+    button.type = 'button';
+    button.setAttribute('aria-label',(direction < 0 ? 'Previous ' : 'Next ') + accessibleName);
+    button.append(uiIcon(direction < 0 ? 'chevronLeft' : 'chevronRight'));
+    button.onclick = () => {
+      const choice = values[offset() + direction];
+      if (choice) change(choice.index);
+    };
+    const update = () => { button.disabled = !values[offset() + direction]; };
+    refresh.push(update);
+    update();
+    return button;
+  });
+  controls.append(value,...buttons);
+  return controls;
+}
+const setupAdjusters = new Map();
+
+function setupCard(title, rows, headings) {
+  const card = node('section',undefined,'setup-card');
+  card.append(node('h2',title));
+  const table = node('table');
+  table.setAttribute('aria-label',title);
+  if (headings) {
+    const header = table.createTHead().insertRow();
+    for (const label of ['Setting',...headings]) {
+      const cell = node('th',label);
+      cell.scope = 'col';
+      header.append(cell);
+    }
+  }
+  const body = table.createTBody();
+  for (const [label,...fields] of rows) {
+    if (!fields.some(id => loadedSetup.fields[id])) continue;
+    const row = body.insertRow();
+    const name = node('th',label);
+    name.scope = 'row';
+    row.append(name);
+    fields.forEach((id,index) => row.insertCell().append(setupValue(id,
+      [title,headings?.[index],label].filter(Boolean).join(' · '),
+      {dropdown:label === 'Compound',readOnly:label === 'Fuel Carried' && id === 'GENERAL.FuelCapacitySetting'})));
+  }
+  if (!body.rows.length) return;
+  card.append(table);
+  return card;
+}
+
+function setupColumn(...cards) {
+  const column = node('div',undefined,'setup-column');
+  column.append(...cards.filter(Boolean));
+  return column;
+}
+
+function setupAxle(axle, title, rows, thirdSpring = false) {
+  const prefix = axle.toUpperCase();
+  const fields = rows.map(([label,key,centre]) => [label,`${prefix}LEFT.${key}Setting`,
+    ...(thirdSpring ? [centre && `SUSPENSION.${axle}3rd${centre}Setting`] : []),`${prefix}RIGHT.${key}Setting`]);
+  const card = setupCard(`${axle} ${title}`,fields,thirdSpring ? ['Left','Third Spring','Right'] : ['Left','Right']);
+  card?.classList.add('setup-wide');
+  return card;
+}
+
+function renderSetups() {
+  $('setup-empty').hidden = Boolean(loadedSetup);
+  $('setup-workspace').hidden = !loadedSetup;
+  $('setup-identity').hidden = !loadedSetup;
+  $('setup-title').textContent = loadedSetup?.filename.replace(/\.svm$/i,'') ?? 'Setups';
+  if (!loadedSetup) return;
+  setupAdjusters.clear();
+  const vehicle = setupVehicle(loadedSetup);
+  $('setup-identity').replaceChildren(...[loadedSetup.track && trackLabel('span',loadedSetup.track),
+    carLabel('span',vehicle.model),recordClassBadge(vehicle)].filter(Boolean));
+  const tyres = node('section',undefined,'setup-card');
+  const corners = node('div',undefined,'setup-tyres');
+  const carPlan = node('div',undefined,'setup-car-plan');
+  carPlan.setAttribute('aria-hidden','true');
+  corners.append(carPlan);
+  for (const name of ['Front Left','Front Right','Rear Left','Rear Right']) {
+    const tile = node('div',undefined,'setup-tyre');
+    tile.append(node('strong',name),setupValue(`${name.replace(' ','').toUpperCase()}.CompoundSetting`,name + ' Compound',{dropdown:true}));
+    corners.append(tile);
+  }
+  tyres.append(node('h2','Tyre Management'),corners);
+  const energy = setupEnergy.filter(([label,id]) => loadedSetup.fields[id] && loadedSetup.fields[id].label !== 'N/A');
+  if (!loadedSetup.fields['GENERAL.VirtualEnergySetting']) energy[0] = ['Fuel Carried','GENERAL.FuelSetting'];
+  const energyTitle = loadedSetup.fields['GENERAL.VirtualEnergySetting'] ? 'Virtual Energy' : 'Fuel';
+  const render = (section,...cards) => $('setup-' + section).replaceChildren(...cards.filter(Boolean));
+  render('basic',tyres,setupColumn(setupCard(energyTitle,energy.filter(([label]) => label !== 'Fuel Ratio')),
+    setupCard('Electronics',[setupBrakeBias,setupAbs,...setupElectronics]),setupCard('Aero',[setupRearWing])));
+  render('powertrain',setupColumn(setupCard('Engine',[...energy,
+    ['Rev Limiter','ENGINE.RevLimitSetting'],['Engine Mixture','ENGINE.EngineMixtureSetting'],
+    ['Water Radiator Cover','BODYAERO.WaterRadiatorSetting'],['Oil Radiator Cover','BODYAERO.OilRadiatorSetting']]),
+  setupCard('Electronics',[...setupElectronics,['Regen Level','ENGINE.RegenerationMapSetting'],['Electric Motor Map','ENGINE.ElectricMotorMapSetting']])),
+  setupColumn(setupCard('Differential',[
+    ['Power','DRIVELINE.DiffPowerSetting'],['Coast','DRIVELINE.DiffCoastSetting'],['Preload','DRIVELINE.DiffPreloadSetting'],
+    ['Front Power','DRIVELINE.FrontDiffPowerSetting'],['Front Coast','DRIVELINE.FrontDiffCoastSetting'],
+    ['Front Preload','DRIVELINE.FrontDiffPreloadSetting']]),setupCard('Gearing',[['Ratio Set','DRIVELINE.RatioSetSetting']])));
+  render('wheels',setupAxle('Front','Wheels',setupWheels),setupAxle('Rear','Wheels',setupWheels),
+    setupCard('Brakes',[setupBrakeBias,['Brake Migration','CONTROLS.BrakeMigrationSetting'],['Max Pedal Force','CONTROLS.BrakePressureSetting']]),
+    setupCard('Brake Cooling and ABS',[
+      ['Front Brake Duct Blanking','BODYAERO.BrakeDuctSetting'],['Rear Brake Duct Blanking','BODYAERO.BrakeDuctRearSetting'],setupAbs
+    ]));
+  for (const [section,rows] of [['suspension',setupSuspension],['dampers',setupDampers]]) {
+    render(section,setupAxle('Front','Suspension',rows,true),setupAxle('Rear','Suspension',rows,true));
+  }
+  const caster = setupCard('Front Caster',[['Caster','SUSPENSION.LeftCasterSetting','SUSPENSION.RightCasterSetting']],['Left','Right']);
+  caster?.classList.add('setup-wide');
+  render('chassis',caster,setupColumn(setupCard('Front Chassis',[
+    ['Toe-in','SUSPENSION.FrontToeInSetting'],['Anti-roll Bar','SUSPENSION.FrontAntiSwaySetting'],
+    ['Front Wheel Track','SUSPENSION.FrontWheelTrackSetting'],['Wheel Range (Lock)','CONTROLS.SteerLockSetting'],
+    ['Front Diffuser','FRONTWING.FWSetting']]),setupCard('Rear Chassis',[
+    ['Toe-in','SUSPENSION.RearToeInSetting'],['Anti-roll Bar','SUSPENSION.RearAntiSwaySetting'],
+    ['Rear Wheel Track','SUSPENSION.RearWheelTrackSetting'],setupRearWing])),
+  setupColumn(setupCard('Weight',[
+    ['Vertical','GENERAL.CGHeightSetting'],['Lateral','GENERAL.CGRightSetting'],['Weight Distribution','GENERAL.CGRearSetting']]),
+  setupCard('Advanced Chassis',Array.from({length:4},(_,index) => [`Chassis Adjustment ${index}`,`SUSPENSION.ChassisAdj0${index}Setting`]))));
+}
+
+async function setupFileAction(action,id) {
+  if (setupBusy) return;
+  const opening = action === 'open' || action === 'load';
+  const editing = opening || action === 'save';
+  const reload = action === 'refresh' && loadedSetup?.id && !Object.keys(setupChanges).length;
+  if (opening && Object.keys(setupChanges).length && !window.confirm('Open another setup and discard unsaved changes?')) {
+    renderSetupLibrary();
+    return;
+  }
+  const focused = document.activeElement;
+  setupBusy = true;
+  const buttons = ['setup-open','setup-save','setup-refresh'].map($);
+  buttons.forEach(button => { button.disabled = true; });
+  for (const [select] of setupFilters) select.disabled = true;
+  $('setup-file-picker').disabled = true;
+  $('setup-browser').setAttribute('aria-busy','true');
+  $('setup-workspace').inert = Boolean(editing || reload);
+  const status = $('setup-status');
+  setStatus(status,editing ? '' : 'Reading Setups…',{temporary:false});
+  try {
+    const result = await lmu.setupFile(action === 'refresh' ? 'library' : action,
+      action === 'save' ? setupChanges : action === 'load' ? id : undefined);
+    if (!result) return;
+    if (editing) {
+      loadedSetup = result.setup;
+      setupChanges = {};
+      if (result.entry && setupLibrary) {
+        const {entry} = result;
+        setupLibrary.entries = [...setupLibrary.entries.filter(item => item.id !== entry.id),entry];
+        for (const [select,,fact] of setupFilters) {
+          if (select.value && select.value !== fact(entry)) select.value = '';
+        }
+      }
+      renderSetups();
+      if (opening) $('setup-tab-basic').click();
+      else setStatus(status,'Saved ' + loadedSetup.filename,{temporary:false});
+    } else {
+      setupLibrary = result;
+      if (reload && result.entries.some(entry => entry.id === loadedSetup.id)) {
+        const current = await lmu.setupFile('load',loadedSetup.id);
+        if (current?.setup) {
+          loadedSetup = current.setup;
+          renderSetups();
+        }
+      }
+      setStatus(status,result.unavailable ? 'The LMU Setups folder is unavailable.' :
+        result.skipped ? `${result.skipped} ${result.skipped === 1 ? 'setup or folder could' : 'setups or folders could'} not be read.` : '',{temporary:false});
+    }
+  } catch (error) {
+    setStatus(status,error.message.replace(/^Error invoking remote method 'setup-file': (Error: )?/,''),{error:true,temporary:false});
+  } finally {
+    setupBusy = false;
+    buttons.forEach(button => { button.disabled = false; });
+    $('setup-save').disabled = !loadedSetup;
+    $('setup-workspace').inert = false;
+    $('setup-browser').removeAttribute('aria-busy');
+    if (status.textContent === 'Reading Setups…') setStatus(status,'');
+    renderSetupLibrary();
+    if (view === 'setups' && focused?.closest('#setups') && !focused.disabled && document.activeElement === document.body) focused.focus();
+  }
+}
+$('setup-open').onclick = () => void setupFileAction('open');
+$('setup-save').onclick = () => void setupFileAction('save');
+$('setup-refresh').onclick = () => void setupFileAction('refresh');
 
 function filterLibraryEntries(id, entries) {
   const controls = $(id);
@@ -1199,8 +1529,7 @@ function communityLapRow(lap, ownerActions) {
         settings.comparisonLaps = await lmu.importCommunityLap(lap.id);
         renderLibrary();
         add.replaceWith(node('span', 'Imported', 'telemetry-status'));
-        communityStatus.textContent = '';
-        notifySystem('Lap saved to Imported Laps.');
+        communityStatus.textContent = 'Lap saved to Imported Laps.';
       } catch (error) {
         communityStatus.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
       } finally {
@@ -1350,6 +1679,8 @@ $('community-server-form').onsubmit = async event => {
     if (view === 'records') void refreshSharedRecordLaps();
     communityMinimumGameVersion = updated.communityMinimumGameVersion ?? null;
     recordRequests = [];
+    recordRequestErrors.clear();
+    requestedLapFailures.clear();
     renderRecordNotifications();
     serverConnectionState = 'disconnected';
     serverSyncUntil = 0;
@@ -1495,7 +1826,8 @@ let communityServerVersion = '';
 const importantServerActions = new Map([
   ['Sending Request','Telemetry Request Sent'],['Sending Response','Request Response Sent'],
   ['Uploading Lap','Lap Uploaded'],['Downloading Lap','Lap Downloaded'],
-  ['Uploading Requested Lap','Requested Lap Uploaded'],['Downloading Requested Lap','Requested Lap Downloaded']
+  ['Uploading Requested Lap','Requested Lap Uploaded'],['Downloading Requested Lap','Requested Lap Downloaded'],
+  ['Sharing Requested Lap','Requested Lap Shared in Community Laps']
 ]);
 const backgroundSyncActions = new Set(['Syncing Track Records','Checking Requests']);
 function renderServerStatus() {
@@ -1602,6 +1934,9 @@ async function renderOwnerRecords(action,id) {
 let recordRequests = [];
 const pendingRecordTransfers = new Set();
 const requestedLapProgress = new Map();
+const requestedLapFailures = new Map();
+const recordRequestErrors = new Map();
+const maxRequestedLapAttempts = 3;
 
 function updateRequestedLapProgress(row, progress) {
   row.hidden = !progress;
@@ -1629,9 +1964,27 @@ function recordNotificationStorageKey() {
 function loadRecordNotifications() {
   recordNotifications = {};
   try {
-    recordNotifications = JSON.parse(localStorage.getItem(recordNotificationStorageKey()) || '{}') || {};
+    const saved = JSON.parse(localStorage.getItem(recordNotificationStorageKey()) || '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      recordNotifications = Object.fromEntries(Object.entries(saved).filter(([,entry]) => typeof entry?.text === 'string'));
+    }
   } catch { /* Notifications remain available for the current run. */ }
-  renderRecordNotifications();
+  for (const [key,entry] of Object.entries(recordNotifications)) {
+    const request = /^request-([a-f0-9-]{36})-(.+)$/.exec(key);
+    const publicShare = /^community-share-error-([a-f0-9-]{36})$/.exec(key);
+    if (publicShare) entry.publicShareRequestId = publicShare[1];
+    if (request?.[2] === 'downloaded') entry.readyRequestId = request[1];
+    if (['denied','revoked','expired'].includes(request?.[2])) {
+      recordNotifications['request-' + request[1] + '-outcome'] = entry;
+      delete recordNotifications[key];
+    }
+    if (['accepted','sent','uploaded','downloading','retry','download-error'].includes(request?.[2]) ||
+        /^community-shared-|^request-error-[a-f0-9-]{36}-(?:accept|deny)$/.test(key) ||
+        (key.startsWith('system:') && /^(Sent to Discord · |Uploaded to Community Server · |Lap saved to Imported Laps\.$)/.test(entry.text))) {
+      delete recordNotifications[key];
+    }
+  }
+  writeRecordNotifications();
 }
 
 function writeRecordNotifications() {
@@ -1678,6 +2031,7 @@ function addRecordNotification(key,text,options = {}) {
     if (dismissed) delete recordNotifications[dismissed];
   }
   writeRecordNotifications();
+  if (options.quiet) return;
   if (windowFocus === 'main' && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
     notificationArrival?.cancel();
     const bell = $('notifications-button').querySelector('svg');
@@ -1700,6 +2054,7 @@ function setTrackRecordSyncNotice(text) {
   else if (current) writeRecordNotifications();
 }
 function resolveRecordNotification(key) {
+  if (!recordNotifications[key] || recordNotifications[key].dismissed) return;
   recordNotifications[key].dismissed = true;
   writeRecordNotifications();
 }
@@ -1709,7 +2064,8 @@ function isOpenIncomingRequest(request) {
 function renderRecordNotifications() {
   const incoming = new Map(recordRequests.filter(isOpenIncomingRequest).map(request => [request.id,request]));
   const pending = Object.entries(recordNotifications).filter(([,entry]) =>
-    !entry.dismissed && (!entry.requestId || incoming.has(entry.requestId))).reverse();
+    !entry.dismissed && (!entry.requestId || incoming.has(entry.requestId)) &&
+    (!entry.readyRequestId || importedRequestedLap({id:entry.readyRequestId}))).reverse();
   const count = pending.length;
   $('notification-count').textContent = count === 0 ? 'No Notifications' :
     count.toLocaleString() + (count === 1 ? ' Notification' : ' Notifications');
@@ -1729,6 +2085,9 @@ function renderRecordNotifications() {
       row.append(node('span'),bar);
       item.insertBefore(row,actions);
       updateRequestedLapProgress(row,requestedLapProgress.get(entry.requestId));
+      if (entry.transferError && !pendingRecordTransfers.has(entry.requestId)) {
+        item.insertBefore(node('p',entry.transferError,'system-warning'),actions);
+      }
       const share = node('input');
       share.type = 'checkbox';
       share.checked = entry.shareDraft ?? entry.shareWithCommunity ?? true;
@@ -1745,6 +2104,33 @@ function renderRecordNotifications() {
         actions.append(button);
       }
     } else {
+      const readyLap = entry.readyRequestId && importedRequestedLap({id:entry.readyRequestId});
+      if (readyLap) {
+        const canReference = selected?.path !== readyLap.path && (!selected || (lap?.kind === 'complete' && matchesReferenceSession(readyLap)));
+        const useLap = node('button',canReference ? 'Use as Reference' : 'Open Lap');
+        useLap.onclick = () => {
+          resolveRecordNotification(key);
+          $('notifications-dialog').close();
+          if (canReference) selectReferenceSession(readyLap.path,readyLap.lap.id);
+          else void openImportedLap(readyLap);
+        };
+        actions.append(useLap);
+      }
+      const download = entry.failedDownloadId && recordRequests.find(request =>
+        request.id === entry.failedDownloadId && !request.incoming && request.status === 'uploaded');
+      if (download) {
+        const retry = node('button','Retry Download');
+        retry.disabled = pendingRecordTransfers.has(download.id);
+        retry.onclick = () => void downloadRequestedLap(download,true);
+        actions.append(retry);
+      }
+      if (entry.publicShareRequestId && recordRequests.some(request =>
+          request.id === entry.publicShareRequestId && request.incoming && request.status === 'uploaded')) {
+        const retry = node('button','Retry Community Share');
+        retry.disabled = pendingRecordTransfers.has(entry.publicShareRequestId);
+        retry.onclick = () => void retryRequestedLapCommunityShare(entry.publicShareRequestId);
+        actions.append(retry);
+      }
       if (entry.record) {
         const viewRecord = node('button','View Track Record');
         viewRecord.onclick = () => {
@@ -1786,15 +2172,40 @@ function importedRequestedLap(request) {
   return settings.comparisonLaps?.find(lap => lap.path?.endsWith(suffix));
 }
 
+function requestErrorText(error) {
+  return error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');
+}
+
+function requestedLapDescription(record) {
+  return [record.driver,record.track,record.layout !== record.track ? record.layout : '',
+    record.carClass,record.car,lapTime(record.time),dateLabel(record.recorded,australianDate)].filter(Boolean).join(' · ');
+}
+
+function setRequestTransferError(key,error) {
+  if (!recordNotifications[key]) return;
+  if (error) recordNotifications[key].transferError = requestErrorText(error);
+  else delete recordNotifications[key].transferError;
+  writeRecordNotifications();
+}
+
+function setPublicShareError(id,error) {
+  const key = 'community-share-error-' + id;
+  const message = 'Requested lap sent to your friend. Community sharing failed · ' + error;
+  if (recordNotifications[key]) {
+    Object.assign(recordNotifications[key],{text:message,publicShareRequestId:id,dismissed:false});
+    writeRecordNotifications();
+  } else addRecordNotification(key,message,{quiet:true,systemWarning:true,publicShareRequestId:id});
+}
+
 async function applyTelemetryRequestResponse(result, id, connection) {
   if (connection !== friendConnectionGeneration) return;
+  if (result?.communityShared || result?.communityShareError) resolveRecordNotification('request-' + id);
   if (result?.communityShared) {
     if (result.communityLap) rememberSharedRecordLap(result.communityLap,result.communityLap);
     else if (view === 'records') void refreshSharedRecordLaps(true);
-    addRecordNotification('community-shared-' + id,'Requested lap also shared in Community Laps.');
+    resolveRecordNotification('community-share-error-' + id);
   } else if (result?.communityShareError) {
-    addRecordNotification('community-share-error-' + id,
-      'Requested lap sent to your friend. Community sharing failed · ' + result.communityShareError);
+    setPublicShareError(id,result.communityShareError);
   }
   let requests = result?.requests ?? result;
   if (result?.requests === null) {
@@ -1804,6 +2215,23 @@ async function applyTelemetryRequestResponse(result, id, connection) {
   }
   await updateRecordRequests(requests);
 }
+
+async function retryRequestedLapCommunityShare(id) {
+  if (pendingRecordTransfers.has(id)) return;
+  const connection = friendConnectionGeneration;
+  pendingRecordTransfers.add(id);
+  renderRecordNotifications();
+  try {
+    const result = await lmu.trackRecordRequest('retry-community',id);
+    await applyTelemetryRequestResponse(result,id,connection);
+  } catch (error) {
+    if (connection === friendConnectionGeneration) setPublicShareError(id,requestErrorText(error));
+  } finally {
+    pendingRecordTransfers.delete(id);
+    renderRecordNotifications();
+  }
+}
+
 async function respondToRecordRequest(action,id,key,shareWithCommunity) {
   if (pendingRecordTransfers.has(id)) return;
   const connection = friendConnectionGeneration;
@@ -1811,8 +2239,8 @@ async function respondToRecordRequest(action,id,key,shareWithCommunity) {
   if (action === 'accept') {
     recordNotifications[key].shareWithCommunity = shareWithCommunity === true;
     delete recordNotifications[key].shareDraft;
-    writeRecordNotifications();
-  } else renderRecordNotifications();
+  }
+  setRequestTransferError(key);
   try {
     const result = await lmu.trackRecordRequest(action,id,undefined,action === 'accept' && shareWithCommunity === true);
     await applyTelemetryRequestResponse(result,id,connection);
@@ -1821,12 +2249,50 @@ async function respondToRecordRequest(action,id,key,shareWithCommunity) {
     }
   } catch (error) {
     if (connection === friendConnectionGeneration) {
-      addRecordNotification('request-error-' + id + '-' + action,error.message);
-      void refreshFriendRecords(true);
+      setRequestTransferError(key,error);
     }
   } finally {
     pendingRecordTransfers.delete(id);
     renderRecordNotifications();
+  }
+}
+
+async function downloadRequestedLap(request,manual = false) {
+  const {id} = request;
+  const key = 'request-' + id;
+  const failedKey = key + '-download-failed';
+  if (pendingRecordTransfers.has(id) || importedRequestedLap(request) ||
+      (!manual && (recordNotifications[failedKey] || recordNotifications[key + '-downloaded']))) return;
+  const connection = friendConnectionGeneration;
+  pendingRecordTransfers.add(id);
+  renderRecordNotifications();
+  refreshRecordsFromScan();
+  try {
+    const laps = await lmu.trackRecordRequest('download',id);
+    if (connection !== friendConnectionGeneration) return;
+    if (!Array.isArray(laps)) throw new Error('The Community Server did not return a downloaded lap.');
+    settings.comparisonLaps = laps;
+    if (!importedRequestedLap(request)) throw new Error('The downloaded lap could not be found in Imported Laps.');
+    requestedLapFailures.delete(id);
+    resolveRecordNotification(failedKey);
+    addRecordNotification(key + '-downloaded','Requested lap ready in Imported Laps · ' + requestedLapDescription(request.record),
+      {quiet:true,readyRequestId:id});
+    renderLibrary();
+  } catch (error) {
+    if (connection !== friendConnectionGeneration) return;
+    const attempts = (requestedLapFailures.get(id) ?? 0) + 1;
+    requestedLapFailures.set(id,attempts);
+    if (attempts >= maxRequestedLapAttempts || recordNotifications[failedKey]) {
+      const text = 'Requested lap could not download · ' + requestedLapDescription(request.record) + ' · ' + requestErrorText(error);
+      if (recordNotifications[failedKey]) {
+        Object.assign(recordNotifications[failedKey],{text,dismissed:false});
+        writeRecordNotifications();
+      } else addRecordNotification(failedKey,text,{quiet:true,systemWarning:true,failedDownloadId:id});
+    }
+  } finally {
+    pendingRecordTransfers.delete(id);
+    renderRecordNotifications();
+    refreshRecordsFromScan();
   }
 }
 
@@ -1836,60 +2302,30 @@ async function updateRecordRequests(requests) {
   recordRequests = requests;
   for (const request of requests) {
     if (connection !== friendConnectionGeneration) break;
-    const record = request.record;
-    const description = [record.driver,record.track,record.layout !== record.track ? record.layout : '',
-      record.carClass,record.car,lapTime(record.time),dateLabel(record.recorded,australianDate)].filter(Boolean).join(' · ');
     const key = 'request-' + request.id;
     if (request.incoming) {
-      if (request.status === 'accepted' && !pendingRecordTransfers.has(request.id)) {
-        pendingRecordTransfers.add(request.id);
-        void lmu.trackRecordRequest('accept',request.id,undefined,recordNotifications[key]?.shareWithCommunity === true)
-          .then(result => applyTelemetryRequestResponse(result,request.id,connection))
-          .catch(error => {
-            if (connection === friendConnectionGeneration) {
-              addRecordNotification(key + '-retry','Could not finish uploading the approved lap · ' + error.message);
-            }
-          }).finally(() => {
-            pendingRecordTransfers.delete(request.id);
-            renderRecordNotifications();
-          });
-      }
       if (isOpenIncomingRequest(request)) {
         // Restore requests dismissed by older versions when the server still lists them as open.
         if (recordNotifications[key]?.dismissed) {
           delete recordNotifications[key].dismissed;
           writeRecordNotifications();
         }
-        addRecordNotification(key,(request.requesterName || 'A friend') + ' requested one lap of your telemetry · ' + description,{requestId:request.id});
-      } else if (recordNotifications[key] && !recordNotifications[key].dismissed) {
+        addRecordNotification(key,(request.requesterName || 'A friend') + ' requested one lap of your telemetry · ' +
+          requestedLapDescription(request.record),{requestId:request.id});
+        if (request.status === 'accepted' && !recordNotifications[key].transferError) {
+          void respondToRecordRequest('accept',request.id,key,recordNotifications[key].shareWithCommunity === true);
+        }
+      } else {
         resolveRecordNotification(key);
-        if (request.status === 'uploaded') addRecordNotification(key + '-sent','Requested lap uploaded · ' + description);
       }
       continue;
     }
-    if (request.status === 'accepted' || request.status === 'uploaded')
-      addRecordNotification(key + '-accepted','Telemetry request accepted · ' + description);
-    if (request.status === 'denied') addRecordNotification(key + '-denied',
-      (request.reason === 'telemetry-unavailable' ? 'Requested telemetry is no longer available' : 'Telemetry request denied') + ' · ' + description);
-    if (['expired','revoked'].includes(request.status)) {
-      if (!importedRequestedLap(request)) addRecordNotification(key + '-' + request.status,'Requested telemetry is ' + request.status + ' · ' + description);
-    }
-    if (request.status !== 'uploaded') continue;
-    addRecordNotification(key + '-uploaded','Requested lap uploaded · ' + description);
-    if (importedRequestedLap(request) || pendingRecordTransfers.has(request.id)) continue;
-    pendingRecordTransfers.add(request.id);
-    try {
-      addRecordNotification(key + '-downloading','Downloading Requested Lap · ' + description);
-      settings.comparisonLaps = await lmu.trackRecordRequest('download',request.id);
-      for (const suffix of ['-downloading','-download-error']) {
-        if (recordNotifications[key + suffix] && !recordNotifications[key + suffix].dismissed) resolveRecordNotification(key + suffix);
-      }
-      addRecordNotification(key + '-downloaded','Requested lap downloaded and ready to use as a reference · ' + description);
-      renderLibrary();
-    } catch (error) {
-      addRecordNotification(key + '-download-error','Requested lap could not download. Retrying automatically. · ' + description);
-    } finally {
-      pendingRecordTransfers.delete(request.id);
+    if (request.status === 'uploaded') await downloadRequestedLap(request);
+    if (['denied','expired','revoked'].includes(request.status) && !importedRequestedLap(request)) {
+      resolveRecordNotification(key + '-download-failed');
+      const outcome = request.status === 'denied' ? (request.reason === 'telemetry-unavailable'
+        ? 'Requested telemetry is no longer available' : 'Telemetry request denied') : 'Requested telemetry is ' + request.status;
+      addRecordNotification(key + '-outcome',outcome + ' · ' + requestedLapDescription(request.record),{quiet:true});
     }
   }
   renderRecordNotifications();
@@ -2619,14 +3055,23 @@ function renderRecords(lastSession) {
       const canDownload = request?.status === 'uploaded';
       missingTelemetry = !imported && !friend.requestable && !canDownload;
       const transferring = pendingRecordRequests.has(friend.id) || pendingRecordTransfers.has(request?.id);
+      const downloadFailed = canDownload && Object.hasOwn(recordNotifications,'request-' + request.id + '-download-failed');
+      const requestError = recordRequestErrors.get(friend.id);
       const requestStatus = request?.status === 'denied' && request.reason === 'telemetry-unavailable'
         ? (friend.requestable ? undefined : 'Telemetry Unavailable')
-        : {pending:'Request Sent',accepted:'Request Accepted',denied:'Request Denied',revoked:'Access Revoked'}[request?.status];
+        : {pending:'Request Sent',accepted:'Request Accepted',denied:'Request Denied',revoked:'Access Revoked',expired:'Request Expired'}[request?.status];
+      const downloadStatus = downloadFailed ? 'Download Failed' : requestedLapFailures.has(request?.id) ?
+        'Download Failed · Retrying Automatically' : 'Ready to Download';
       const status = imported ? 'Ready to Open' : transferring ? (canDownload ? 'Downloading Lap…' : 'Sending Request…') :
-        requestStatus ?? (canDownload ? 'Ready to Download' : friend.requestable ? 'Request Required' :
+        requestStatus ?? (canDownload ? downloadStatus : friend.requestable ? 'Request Required' :
           friend.resultOnly ? 'No Telemetry' : 'Unavailable');
       time.textContent = lapTime(bestLap.time);
       telemetryCell.append(node('span',status,'telemetry-status'));
+      if (requestError) {
+        const problem = node('p',requestError,'system-warning');
+        problem.setAttribute('role','status');
+        telemetryCell.append(problem);
+      }
       if (imported) {
         bindOpenableRow(row,() => openImportedLap(imported));
         addLoadedLapLabel(time,imported.path,imported.lap.id);
@@ -2641,26 +3086,23 @@ function renderRecords(lastSession) {
         };
         referenceCell.append(action);
         addLoadedReferenceLabel(referenceCell,imported.path);
-      } else if ((canDownload || canRequest) && !requestStatus && !transferring) {
-        const action = node('button',canDownload ? 'Download Lap' : 'Request Telemetry','record-request');
+      } else if ((canDownload || (canRequest && (!requestStatus || request.status === 'expired'))) && !transferring) {
+        const action = node('button',canDownload ? (downloadFailed ? 'Retry Download' : 'Download Lap') : 'Request Telemetry','record-request');
         action.type = 'button';
         addButtonIcon(action,canDownload ? 'download' : 'request');
         action.setAttribute('aria-label',action.textContent + ' · ' + friend.driver);
         action.onclick = async () => {
           if (pendingRecordRequests.has(friend.id) || pendingRecordTransfers.has(request?.id)) return;
+          if (canDownload) return downloadRequestedLap(request,true);
           const connection = friendConnectionGeneration;
+          recordRequestErrors.delete(friend.id);
           pendingRecordRequests.add(friend.id);
-          action.disabled = true;
+          refreshRecordsFromScan();
           try {
-            if (canDownload) {
-              settings.comparisonLaps = await lmu.trackRecordRequest('download',request.id);
-              renderLibrary();
-            } else {
-              const requests = await lmu.trackRecordRequest('request',friend.id,friend.lapKey);
-              if (connection === friendConnectionGeneration) await updateRecordRequests(requests);
-            }
+            const requests = await lmu.trackRecordRequest('request',friend.id,friend.lapKey);
+            if (connection === friendConnectionGeneration) await updateRecordRequests(requests);
           } catch (error) {
-            if (connection === friendConnectionGeneration) notifySystem(error.message,{error:true});
+            if (connection === friendConnectionGeneration) recordRequestErrors.set(friend.id,requestErrorText(error));
           } finally {
             pendingRecordRequests.delete(friend.id);
             refreshRecordsFromScan();
@@ -3516,6 +3958,7 @@ function openBestLapExport(session, recordLap) {
   if (exportingBestLap) return;
   exportSessionPath = session.path;
   exportRecordLapId = recordLap?.id;
+  bestLapExportCancel.textContent = 'Cancel';
   bestLapExportLocal.hidden = bestLapExportDiscord.hidden = Boolean(recordLap);
   $('best-lap-export-lap').textContent = [session.driver, session.track, lapTime(recordLap?.time ?? session.best)].filter(Boolean).join(' · ');
   const canShare = updateBestLapShareActions(session);
@@ -3538,6 +3981,7 @@ async function exportBestLap(target) {
   exportingBestLap = true;
   updateBestLapExport();
   bestLapExportLocal.disabled = bestLapExportDiscord.disabled = bestLapExportCommunity.disabled = bestLapExportCancel.disabled = true;
+  bestLapExportCancel.textContent = 'Cancel';
   setStatus(bestLapExportStatus, '', {temporary:false});
   if (target !== 'local') showLapTransfer(bestLapExportProgress, bestLapExportStatus,
     target === 'community' ? 'Preparing best lap…' : 'Uploading best lap…');
@@ -3551,8 +3995,9 @@ async function exportBestLap(target) {
     if (target === 'community' && connection === friendConnectionGeneration && session && exportedLap) {
       rememberSharedRecordLap(session,exportedLap);
     }
-    bestLapExportDialog.close();
-    notifySystem((target === 'discord' ? 'Sent to Discord · ' : target === 'community' ? 'Uploaded to Community Server · ' : 'Exported ') + filename);
+    setStatus(bestLapExportStatus,(target === 'discord' ? 'Sent to Discord · ' : target === 'community' ?
+      'Uploaded to Community Server · ' : 'Exported ') + filename,{temporary:false});
+    bestLapExportCancel.textContent = 'Close';
   } catch (error) {
     setStatus(bestLapExportStatus, error.message, {error:true});
   } finally {
@@ -3561,6 +4006,7 @@ async function exportBestLap(target) {
     updateBestLapExport();
     bestLapExportLocal.disabled = bestLapExportCancel.disabled = false;
     updateBestLapShareActions(session);
+    if (bestLapExportCancel.textContent === 'Close') bestLapExportCancel.focus();
   }
 }
 bestLapExportLocal.onclick = () => exportBestLap('local');
@@ -9580,7 +10026,8 @@ function initHeaderCarAnimation() {
   const randomBetween = (min,max) => min + Math.floor(Math.random() * (max - min + 1));
 
   function positionLane() {
-    const navEnd = $('schedule-tab').getBoundingClientRect();
+    const navEnd = nav.querySelector('button:not([hidden]):last-child')?.getBoundingClientRect() ??
+      $('schedule-tab').getBoundingClientRect();
     const connectionBounds = connection.getBoundingClientRect();
     const headerBounds = header.getBoundingClientRect();
     const middle = (connectionBounds.top + connectionBounds.bottom) / 2;
@@ -10640,6 +11087,7 @@ lmu.onWindowFocus?.(updateWindowFocus);
   loadRecordNotifications();
   communityMinimumGameVersion = settings.communityMinimumGameVersion ?? null;
   syncVisualizerSettings();
+  syncSetupsSetting();
   if (settings.appVersion) {
     $('app-version').textContent = 'v' + settings.appVersion;
     $('app-version').hidden = false;
