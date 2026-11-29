@@ -1,5 +1,7 @@
-- Adds lap and sector deltas to Records.
-- Keeps Community Laps at five visible rows and fixes the fade beneath sticky headers.
-- Tidies up Setup cards and shows tyre compounds without wear percentages.
-- Moves Clear Loaded Session beside the Results class badge and removes Back to Sessions.
-- Adds automatic recovery after a renderer crash and local diagnostics for renderer and GPU failures.
+## What to Test
+
+- My Sessions should hide entries with zero timed laps by default. Uncheck the filter to show them, restart to check your choice was saved, and use Reset Filters to turn it back on.
+- In Records, check that one fastest time per displayed timing column is purple. The other times should align vertically with their deltas on the right.
+- At 1920×1080, open Community Laps and check that all columns and Import Lap are visible. The list should still scroll after five rows.
+- Open a saved setup and check that its values display without chevrons or compound dropdowns.
+- Load a session and check that LOADING fits in the logo space and the heading and buttons stay in place.

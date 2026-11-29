@@ -1103,38 +1103,17 @@ $('setup-file-picker').onchange = ({target}) => {
   else renderSetupLibrary();
 };
 
-function setupValue(id, accessibleName, {compound = false, readOnly = false} = {}) {
+function setupValue(id, compound) {
   const field = loadedSetup.fields[id];
   if (!field) return node('span','—','muted');
   if (compound) {
     if (setupVehicle(loadedSetup).carClass === 'GT3') return node('output','Medium','setup-value');
     const label = field.label.replace(/^\d+(?:[.,]\d+)?\s*%\s*/,'');
-    if (field.locked) return node('output',label,'setup-value muted');
-    const select = node('select');
-    select.dataset.setupField = id;
-    select.setAttribute('aria-label',accessibleName);
-    select.disabled = true;
-    option(select,label,field.index);
-    return select;
+    return node('output',label,field.locked ? 'setup-value muted' : 'setup-value');
   }
   const fuelNeedsCalculation = id === 'GENERAL.FuelCapacitySetting' && field.label.startsWith('Index ');
-  const value = node('output',fuelNeedsCalculation ? 'Calculated by LMU' : field.label,'setup-value');
-  if (field.locked) value.classList.add('muted');
-  if (readOnly || field.locked) return value;
-  const controls = node('div',undefined,'setup-adjuster');
-  controls.dataset.setupField = id;
-  controls.setAttribute('role','group');
-  controls.setAttribute('aria-label',accessibleName);
-  const buttons = [-1,1].map(direction => {
-    const button = node('button',undefined,'button-secondary');
-    button.type = 'button';
-    button.disabled = true;
-    button.setAttribute('aria-label',(direction < 0 ? 'Previous ' : 'Next ') + accessibleName);
-    button.append(uiIcon(direction < 0 ? 'chevronLeft' : 'chevronRight'));
-    return button;
-  });
-  controls.append(value,...buttons);
-  return controls;
+  return node('output',fuelNeedsCalculation ? 'Calculated by LMU' : field.label,
+    field.locked ? 'setup-value muted' : 'setup-value');
 }
 
 function setupCard(title, rows, headings) {
@@ -1157,9 +1136,7 @@ function setupCard(title, rows, headings) {
     const name = node('th',label);
     name.scope = 'row';
     row.append(name);
-    fields.forEach((id,index) => row.insertCell().append(setupValue(id,
-      [title,headings?.[index],label].filter(Boolean).join(' · '),
-      {compound:label === 'Compound',readOnly:label === 'Fuel Carried' && id === 'GENERAL.FuelCapacitySetting'})));
+    for (const id of fields) row.insertCell().append(setupValue(id,label === 'Compound'));
   }
   if (!body.rows.length) return;
   card.append(table);
@@ -1509,7 +1486,9 @@ function communityLapRow(lap, ownerActions) {
     action.append(remove);
   }
   addLoadedReferenceLabel(action, source);
-  row.append(...referenceLapCells(lap.driver, lap.track, lap.layout, lap.car, lap.time, lap.gameVersion), action);
+  const cells = referenceLapCells(lap.driver, lap.track, lap.layout, lap.car, lap.time, lap.gameVersion);
+  for (const cell of cells.slice(0,4)) cell.title = cell.textContent;
+  row.append(...cells, action);
   return row;
 }
 
@@ -2862,25 +2841,27 @@ function recordTelemetryAlternative(row, standings, localTelemetry, minimum) {
 
 const recordTimingLabels = ['Lap','Sector 1','Sector 2','Sector 3'];
 
-function recordTimingCell(milliseconds, fastest, index) {
+function recordTimingCell(milliseconds, benchmark, highlighted, index) {
   const cell = node('td',undefined,'numeric-cell record-timing');
-  if (index === 0) cell.classList.add('session-best');
+  const reading = node('span',undefined,'record-reading');
+  cell.append(reading);
   if (milliseconds === undefined) {
-    cell.textContent = '—';
+    reading.append(node('span','—','record-time'));
     return cell;
   }
   const seconds = milliseconds / 1000;
   const time = node('span',index === 0 ? lapTime(seconds) : number(seconds,3) + ' s','record-time');
-  cell.append(time);
+  reading.append(time);
   const label = recordTimingLabels[index];
-  if (milliseconds === fastest) {
+  if (highlighted) {
     time.classList.add('record-fastest');
     time.title = 'Fastest ' + label;
     if (index === 0) time.prepend(uiIcon('watch'));
-  } else {
-    const delta = node('span',timeGapLabel((milliseconds - fastest) / 1000),'record-time-gap corner-loss');
+  }
+  if (milliseconds > benchmark) {
+    const delta = node('span',timeGapLabel((milliseconds - benchmark) / 1000),'record-time-gap corner-loss');
     delta.title = 'Gap to Fastest ' + label;
-    cell.append(' ',delta);
+    reading.append(delta);
   }
   return cell;
 }
@@ -2997,6 +2978,7 @@ function renderRecords(lastSession) {
     return a.bestLap.time - b.bestLap.time || a.session.driver.localeCompare(b.session.driver);
   });
   const fastestTimes = new Map();
+  const highlights = Array(recordTimingLabels.length);
   for (const record of records) {
     const {version,dimensions,bestLap} = record;
     const key = JSON.stringify([recordContestKey(dimensions),version]);
@@ -3004,7 +2986,9 @@ function renderRecords(lastSession) {
       .map(value => Number.isFinite(value) && value > 0 ? Math.round(value * 1000) : undefined);
     const benchmarks = fastestTimes.get(key) ?? Array(recordTimingLabels.length).fill(Infinity);
     times.forEach((value,index) => {
-      if (value !== undefined) benchmarks[index] = Math.min(benchmarks[index],value);
+      if (value === undefined) return;
+      benchmarks[index] = Math.min(benchmarks[index],value);
+      if (!highlights[index] || value < highlights[index].times[index]) highlights[index] = record;
     });
     fastestTimes.set(key,benchmarks);
     record.times = times;
@@ -3027,7 +3011,8 @@ function renderRecords(lastSession) {
     }
 
     const row = node('tr', undefined, 'record-result');
-    const [time,...sectors] = times.map((value,index) => recordTimingCell(value,benchmarks[index],index));
+    const [time,...sectors] = times.map((value,index) =>
+      recordTimingCell(value,benchmarks[index],highlights[index] === record,index));
     const referenceCell = node('td', undefined, 'session-comparison');
     const telemetryCell = node('td', undefined, 'record-telemetry');
     let missingTelemetry = !friend && !session.path;
@@ -3266,8 +3251,11 @@ function renderLibrary({resetRecentSessions = false} = {}) {
     recentEntries.sort((a,b) => (recordingDate(b.recorded) - recordingDate(a.recorded)) || 0);
   }
   const sessionType = $('recent-session-type').value;
+  const ignoreZeroLapSessions = settings.ignoreZeroLapSessions !== false;
+  $('ignore-zero-lap-sessions').checked = ignoreZeroLapSessions;
   const favouriteKeys = showFavouriteSessions() ? new Set(settings.favouriteSessions ?? []) : null;
   const matches = filterLibraryEntries('recent-session-filters', recentEntries).filter(session =>
+    (!ignoreZeroLapSessions || session.timed !== 0) &&
     (!favouriteKeys || favouriteKeys.has(favouriteSessionKey(session))) &&
     (!sessionType || session.session?.trim().toLowerCase().startsWith(sessionType)) &&
     (!compatibleReferencesOnly || session.path === selected.path || matchesReferenceSession(session)));
@@ -10190,6 +10178,10 @@ favouriteSessionsFilter.onclick = () => {
 $('recent-session-filters').addEventListener('change', event => {
   if (event.target instanceof HTMLSelectElement) renderLibrary({resetRecentSessions:true});
 });
+$('ignore-zero-lap-sessions').onchange = ({target}) => {
+  save({ignoreZeroLapSessions:target.checked});
+  renderLibrary({resetRecentSessions:true});
+};
 $('imported-lap-filters').addEventListener('change', renderComparisonLaps);
 $('reset-imported-lap-filters').onclick = () => {
   setCompatibleReferencesOnly(false);
@@ -10199,6 +10191,7 @@ $('reset-imported-lap-filters').onclick = () => {
 $('reset-library-filters').onclick = () => {
   favouriteSessionsFilter.setAttribute('aria-pressed','false');
   setCompatibleReferencesOnly(false);
+  if (settings.ignoreZeroLapSessions === false) save({ignoreZeroLapSessions:true});
   for (const select of $('recent-session-filters').querySelectorAll('select')) select.value = '';
   renderLibrary({resetRecentSessions:true});
 };

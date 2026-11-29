@@ -1593,6 +1593,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
     }
     if (['telemetry', 'results'].includes(changes.sessionRowAction)) config.sessionRowAction = changes.sessionRowAction;
+    if (typeof changes.ignoreZeroLapSessions === 'boolean') config.ignoreZeroLapSessions = changes.ignoreZeroLapSessions;
     if (Array.isArray(changes.favouriteSessions)) {
       config.favouriteSessions = [...new Set(changes.favouriteSessions.filter(key => typeof key === 'string' && key))];
     }

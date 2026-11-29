@@ -13,7 +13,7 @@
   <div class="brand">
     <img class="brand-icon" src="total-telemetry-icon.png" alt="" width="44" height="44">
     <span id="header-loading-lights" class="loading-lights" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i></span>
-    <span class="header-loading-caption" aria-hidden="true">LOAD</span>
+    <span class="header-loading-caption" aria-hidden="true">LOADING</span>
     <div>Total Telemetry <span id="app-version" hidden></span><small><span class="brand-subtitle">LE MANS ULTIMATE<span id="header-sync" hidden><span class="sync-word" aria-hidden="true"></span><span class="loading-lights" data-sweep aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="header-activity-status">Syncing Community Server</span></span></span></small></div>
     <span id="header-loading-status" class="header-activity-status" role="status"></span>
   </div>
@@ -289,6 +289,7 @@
             </select></label>
             <div id="recent-list-toolbar" class="filter-actions">
               <p id="recent-load-guide" class="table-load-guide" hidden><span id="recent-row-action-guide"></span> <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
+              <label class="ignore-empty-sessions"><input id="ignore-zero-lap-sessions" type="checkbox" checked> Ignore Sessions with 0 Laps</label>
               <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="recent-list-actions" class="list-result-actions"><span id="recent-list-count" class="list-count" role="status" hidden></span><button id="reset-library-filters" class="button-secondary" type="button">Reset Filters</button></div>
             </div>
           </div>
