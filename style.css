@@ -679,7 +679,10 @@ button{text-transform:capitalize}
 .lap-list-table .records-track-group th{padding-block:5px;font-size:.96em;font-weight:600;color:var(--muted);background:var(--panel)}
 .records-track-group:not(:first-child) th{border-top:4px solid var(--bg)}
 .numeric-cell{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-#records-table .record-reading{display:grid;grid-template-columns:minmax(max-content,1fr) 11ch;align-items:baseline;gap:.5ch;color:var(--fg)}
+#records-table .record-reading{display:grid;grid-template-columns:minmax(max-content,1fr) calc(104px * var(--text-scale));align-items:baseline;gap:calc(5px * var(--text-scale))}
+#records-table th .record-reading{font:inherit}
+#records-table th .record-reading strong{font:inherit}
+#records-table td .record-reading{color:var(--fg)}
 .record-time,.record-time-gap{white-space:nowrap}
 .record-time-gap{text-align:left}
 .record-fastest svg{width:1em;height:1em;vertical-align:-.15em;margin-inline-end:4px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
@@ -1040,6 +1043,8 @@ button{text-transform:capitalize}
 #record-medals span{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border:1px solid currentColor;border-radius:5px;background:var(--panel)}
 #record-medals svg{width:1em;height:1em;fill:currentColor;flex:none}
 .record-platinum{color:#d9beff}.record-gold{color:#f5cf68}.record-silver{color:#d1deea}.record-bronze{color:#db9d6e}
+.record-driver-trophy{display:inline-block;margin-inline-end:.4em;vertical-align:-.15em}
+.record-driver-trophy svg{display:block;width:1em;height:1em;fill:currentColor}
 button.record-request{color:var(--reference);border-color:var(--reference);background:var(--panel)}
 
 #owner-records-dialog{width:min(850px,90vw)}

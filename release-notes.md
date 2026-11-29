@@ -1,7 +1,5 @@
 ## What to Test
 
-- My Sessions should hide entries with zero timed laps by default. Uncheck the filter to show them, restart to check your choice was saved, and use Reset Filters to turn it back on.
-- In Records, check that one fastest time per displayed timing column is purple. The other times should align vertically with their deltas on the right.
-- At 1920×1080, open Community Laps and check that all columns and Import Lap are visible. The list should still scroll after five rows.
-- Open a saved setup and check that its values display without chevrons or compound dropdowns.
-- Load a session and check that LOADING fits in the logo space and the heading and buttons stay in place.
+- Compare Records and Trophies. Each driver’s trophy beside their name should match the award for the same track, layout, and class in Trophies.
+- With the server minimum set to 1.4, check that eligible 1.4.1.3 and 1.4.2 laps get lap and sector deltas against each other. Best Lap and S1–S3 should align with the times.
+- Open a hybrid Hypercar lap and try Hypercar Hybrid in the graph and channel presets. Check state of charge, regen rate, virtual energy, brake, and throttle where recorded.

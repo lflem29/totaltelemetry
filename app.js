@@ -34,6 +34,7 @@ const builtIn = {
   'Ride Height': ['FrontRideHeight','RideHeights','RearRideHeight'],
   'G Forces': ['G Force Lat','G Force Long','G Force Vert'],
   'Fuel & Energy': ['Fuel Level','Virtual Energy','SoC','Regen Rate'],
+  'Hypercar Hybrid': ['SoC','Regen Rate','Virtual Energy','Brake Pos','Throttle Pos'],
   'Wheel Slip': ['Ground Speed','Wheel Speed','ABS','TC'],
   Suspension: ['Susp Pos','Front3rdDeflection','Rear3rdDeflection']
 };
@@ -2671,8 +2672,9 @@ async function refreshTrophyStandings() {
     if (generation !== friendConnectionGeneration) return;
     const ownKey = normaliseDriverName(settings.primaryDriver);
     const {activityContests,...standings} = calculateTrophyStandings(records,ownKey);
-    trophySnapshot = {generation,ownKey,...standings,activity:updateTrophyActivity(activityContests)};
+    trophySnapshot = {generation,ownKey,...standings,activityContests,activity:updateTrophyActivity(activityContests)};
     renderRecordMedals();
+    refreshRecordsFromScan();
     if (view === 'trophies') showTrophyStandings(trophySnapshot);
   });
   trophyRequest = {generation,promise};
@@ -2980,8 +2982,8 @@ function renderRecords(lastSession) {
   const fastestTimes = new Map();
   const highlights = Array(recordTimingLabels.length);
   for (const record of records) {
-    const {version,dimensions,bestLap} = record;
-    const key = JSON.stringify([recordContestKey(dimensions),version]);
+    const {dimensions,bestLap} = record;
+    const key = recordContestKey(dimensions);
     const times = [bestLap.time,bestLap.sectors?.[0],bestLap.sectors?.[1],bestLap.sectors?.[2]]
       .map(value => Number.isFinite(value) && value > 0 ? Math.round(value * 1000) : undefined);
     const benchmarks = fastestTimes.get(key) ?? Array(recordTimingLabels.length).fill(Infinity);
@@ -2997,6 +2999,7 @@ function renderRecords(lastSession) {
   const rows = [];
   let notifiedRow;
   let previousTrack;
+  const trophyContests = trophySnapshot?.generation === friendConnectionGeneration ? trophySnapshot.activityContests : undefined;
   for (const record of records) {
     const {session,bestLap,dimensions,version,friend,times,benchmarks} = record;
     const [track, layout, , car] = dimensions;
@@ -3165,7 +3168,18 @@ function renderRecords(lastSession) {
       }
     }
     if (bestLap.validity === 'unconfirmed') time.append(node('small', 'Validity Unconfirmed'));
-    row.append(recordClassCell(session), carLabel('td',car,session.car), node('td', session.driver || 'Unknown Driver'), time,...sectors,
+    const driverCell = node('td',session.driver || 'Unknown Driver');
+    const award = trophyContests?.get(recordContestKey(dimensions))?.medals[normaliseDriverName(session.driver)];
+    if (award) {
+      const name = trophyMedals[award.medal].name;
+      const badge = node('span',undefined,'record-driver-trophy record-' + name.toLowerCase());
+      badge.title = name + ' Trophy';
+      badge.setAttribute('role','img');
+      badge.setAttribute('aria-label',badge.title);
+      badge.append(trophyIcon());
+      driverCell.prepend(badge);
+    }
+    row.append(recordClassCell(session), carLabel('td',car,session.car), driverCell, time,...sectors,
       node('td', dateLabel(session.recorded, australianDate), 'record-date'),
       node('td', version || 'Unknown'), telemetryCell, referenceCell);
     rows.push(row);
@@ -9659,6 +9673,10 @@ const builtInGraphPresets = {
   },
   'Fuel & Energy': {
     graphOrder:builtIn['Fuel & Energy'],
+    heights:{}
+  },
+  'Hypercar Hybrid': {
+    graphOrder:builtIn['Hypercar Hybrid'],
     heights:{}
   },
   'Wheel Slip': {
