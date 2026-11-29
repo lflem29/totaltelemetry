@@ -592,6 +592,48 @@ def directory(folder, suffix):
     return sorted(p for p in Path(folder).glob('*') if p.is_file() and p.suffix.lower() == suffix) if folder else []
 
 
+def index_file_stamp(stats):
+    return [stats.st_mtime_ns, stats.st_size, stats.st_ctime_ns, stats.st_dev, stats.st_ino]
+
+
+def cached_index_data(data, parser, filename):
+    if not isinstance(data, dict) or data.get('path') != filename:
+        return False
+    if parser is inspect:
+        summary = data.get('sessionSummary')
+        return (
+            {'summaryChannels', 'carClass', 'durationSeconds', 'trackName', 'trackLayout', 'trackLayoutVersion',
+             'gameVersion', 'filename', 'distanceKm'} <= data.keys()
+            and all(isinstance(data.get(key), str) for key in ('driver', 'car', 'track', 'recorded', 'session', 'carClass'))
+            and isinstance(summary, dict)
+            and {'peakTemperaturesByLap', 'chartEndpoints', 'energyUsedByLap', 'temperatureEndpoints',
+                 'weatherEndpoints', 'conditionEndpoints', 'hypercarSetup'} <= summary.keys()
+            and isinstance(summary['chartEndpoints'], dict)
+            and {'frontBrakes', 'rearBrakes'} <= summary['chartEndpoints'].keys()
+            and isinstance(data.get('laps'), list)
+            and all(isinstance(lap, dict) and {'sectors', 'topSpeed', 'pitLaneAtBoundary', 'kind', 'time', 'id', 'start', 'end'}
+                    <= lap.keys() for lap in data['laps'])
+        )
+    return (
+        all(isinstance(data.get(key), str) for key in ('venue', 'track', 'recorded', 'gameVersion'))
+        and isinstance(data.get('event'), list) and len(data['event']) == 3
+        and all(isinstance(value, str) for value in data['event'])
+        and all(isinstance(data.get(key), dict) and all(isinstance(value, (int, float)) for value in data[key].values())
+                for key in ('stageStarts', 'stageEnds'))
+        and isinstance(data.get('drivers'), list)
+        and all(isinstance(driver, dict)
+                and {'raceResult', 'human', 'swaps', 'qualifyingPosition'} <= driver.keys()
+                and all(isinstance(driver.get(key), str) for key in ('driver', 'car', 'model', 'stage', 'carClass'))
+                and (driver['raceResult'] is None or isinstance(driver['raceResult'], dict))
+                and isinstance(driver['swaps'], list)
+                and all(isinstance(swap, list) and len(swap) == 3 and isinstance(swap[0], str)
+                        and isinstance(swap[1], int) and isinstance(swap[2], int) for swap in driver['swaps'])
+                and isinstance(driver.get('laps'), list)
+                and all(isinstance(lap, dict) and {'sectors', 'position', 'number', 'time', 'et', 'pit'} <= lap.keys()
+                        for lap in driver['laps']) for driver in data['drivers'])
+    )
+
+
 def event_history(results, recordings, matches, primary_driver, previous_driver):
     linked = {}
     for recording in sorted(recordings, key=lambda item: item['timed']):
@@ -632,7 +674,8 @@ def event_history(results, recordings, matches, primary_driver, previous_driver)
                 completedLaps=race.get('laps') if race.get('laps') is not None else len({lap['number'] for lap in driver['laps'] if lap['number'] > 0}),
                 qualifyingPosition=driver['qualifyingPosition'],
                 race=bool(race), classFinish=race.get('classPosition'),
-                telemetryPath=recording['path'] if recording else None, resultsOnly=not recording)
+                telemetryPath=recording['path'] if recording else None, resultsOnly=not recording,
+                resultsRevision=result.get('resultsRevision'))
             if event['best'] is not None and event['best'] <= 0:
                 event['best'] = min(times, default=None)
             key = (tuple(result['event']), result['recorded'], result['track'], stage, driver['driver'], driver['car'])
@@ -737,6 +780,8 @@ def index(payload):
         previous = json.loads(cache_path.read_text(encoding='utf8'))
     except (OSError, ValueError):
         previous = {}
+    if not isinstance(previous, dict):
+        previous = {}
     cached = {}
     errors = []
     failed_imports = []
@@ -746,30 +791,23 @@ def index(payload):
         stats = None
         try:
             stats = path.stat()
-            stamp = [stats.st_mtime_ns, stats.st_size]
+            stamp = index_file_stamp(stats)
+            if parser is inspect:
+                try:
+                    journal = Path(key + '.wal').stat()
+                except FileNotFoundError:
+                    journal = None
+                stamp.append(index_file_stamp(journal) if journal is not None else None)
             entry = previous.get(key)
-            needs_update = False
-            if entry:
-                data = entry['data']
-                if parser is inspect:
-                    session_summary = data.get('sessionSummary', {})
-                    needs_update = (
-                        not {'summaryChannels', 'carClass', 'durationSeconds', 'trackName', 'trackLayout', 'trackLayoutVersion', 'gameVersion'} <= data.keys()
-                        or not {'peakTemperaturesByLap', 'chartEndpoints', 'energyUsedByLap', 'temperatureEndpoints',
-                                'weatherEndpoints', 'conditionEndpoints', 'hypercarSetup'} <= session_summary.keys()
-                        or not {'frontBrakes', 'rearBrakes'} <= session_summary.get('chartEndpoints', {}).keys()
-                        or any(not {'sectors', 'topSpeed', 'pitLaneAtBoundary'} <= lap.keys() for lap in data['laps'])
-                    )
-                else:
-                    needs_update = not {'event', 'venue', 'recorded', 'gameVersion', 'stageStarts', 'stageEnds'} <= data.keys() or any(not {'carClass', 'raceResult', 'human', 'swaps'} <= driver.keys() or any(not {'sectors', 'position'} <= lap.keys() for lap in driver['laps'])
-                                       for driver in data['drivers'])
-            if not entry or entry['stamp'] != stamp or needs_update:
+            if (not isinstance(entry, dict) or entry.get('stamp') != stamp or
+                    not cached_index_data(entry.get('data'), parser, key)):
                 entry = dict(stamp=stamp, data=parser(path))
             cached[key] = entry
             # Correlation augments a copy, leaving the cached telemetry as read.
             if parser is inspect:
-                return {**json.loads(json.dumps(entry['data'])), 'recordingStamp': f'{stamp[0]}:{stamp[1]}'}
-            return entry['data']
+                return {**json.loads(json.dumps(entry['data'])), 'recordingStamp': f'{stamp[0]}:{stamp[1]}',
+                        'recordingRevision': json.dumps(stamp, separators=(',', ':'))}
+            return {**entry['data'], 'resultsRevision': ':'.join(map(str, stamp))}
         except (OSError, ValueError, duckdb.Error, ET.ParseError) as exc:
             errors.append(f'{path.name}: {exc}')
             if stats is not None and not isinstance(exc, OSError):
@@ -797,7 +835,7 @@ def index(payload):
             if data := load(path, inspect):
                 name_key = (path.name.casefold(), cached[str(path)]['stamp'][1])
                 previous_path = recordings_by_name.get(name_key)
-                if previous_path is not None:
+                if previous_path is not None and cached[str(path)]['stamp'][-1] is None and cached[str(previous_path)]['stamp'][-1] is None:
                     try:
                         if digest(previous_path) == digest(path):
                             continue

@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld('lmu', {
   trashTelemetryRecording: (path, stamp) => ipcRenderer.invoke('trash-telemetry-recording', path, stamp),
   moveTelemetry: () => ipcRenderer.invoke('move-telemetry'),
   onTelemetryMoveProgress: callback => ipcRenderer.on('telemetry-move-progress',(_,progress) => callback(progress)),
-  scan: () => ipcRenderer.invoke('scan'),
+  scan: revision => ipcRenderer.invoke('scan',revision),
   resultsDistance: () => ipcRenderer.invoke('results-distance'),
   eventResultsDetails: (path, stage, detail) => ipcRenderer.invoke('event-results-details',path,stage,detail),
   onFolderChange: callback => { ipcRenderer.on('folder-change', () => callback()); },

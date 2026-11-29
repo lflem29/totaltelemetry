@@ -40,7 +40,7 @@ const builtIn = {
 const defaultTelemetryGraphScrollPercent = 30;
 let settings = {};
 let sessions = [], resultEvents = [], resultGameVersions = [], resultRecords = [];
-let scanBusy = false, runningScanAgain = false, scanKey;
+let scanBusy = false, runningScanAgain = false, scanKey, scanRevision;
 let scanFailed = false;
 let selected, lap, reference, primary, secondary;
 const loadedTraceLabel = 'Loaded Lap';
@@ -875,8 +875,8 @@ function refreshResultsDistance() {
   const folder = settings.results;
   const key = resultsDistanceKey();
   if (distanceReport?.folder !== folder) distanceReport = undefined;
-  if (!folder || distanceRequest?.key === key) return;
-  const request = {key};
+  if (!folder || (distanceRequest?.key === key && distanceRequest.revision === scanRevision)) return;
+  const request = {key,revision:scanRevision};
   distanceRequest = request;
   const finishLoading = distanceReport?.key !== key
     ? beginHeaderLoad('distance','Calculating distance from results','library') : undefined;
@@ -3064,7 +3064,6 @@ async function autoLoadNewTelemetry(recordings, folder) {
 async function scan() {
   if (movingTelemetry) return;
   if (windowFocus === 'background') return;
-  refreshResultsDistance();
   if (scanBusy) { runningScanAgain = true; return; }
   if (!telemetryFolderKey() && !settings.results && scanKey === undefined) { renderLibrary(); return; }
   scanBusy = true;
@@ -3075,17 +3074,26 @@ async function scan() {
   updateRecordsLoading();
   const finishLoading = initialScan ? beginHeaderLoad('session-index','Loading session recordings','library','records') : undefined;
   try {
-    const response = await lmu.scan();
+    const response = await lmu.scan(scanFailed ? undefined : scanRevision);
     if (windowFocus === 'background') return;
     if (response.moving || movingTelemetry) return;
     if (response.stale || telemetryFolder !== telemetryFolderKey() || resultsFolder !== settings.results) {
       runningScanAgain = true;
       return;
     }
+    if (response.unchanged) {
+      if (!distanceReport?.data) refreshResultsDistance();
+      void refreshFriendRecords();
+      await autoLoadNewTelemetry(sessions,telemetryFolder);
+      return;
+    }
     const recovered = scanFailed;
     scanFailed = false;
     if (initialScan) showLibraryLoading(false);
-    const nextKey = JSON.stringify(response);
+    const {indexRevision,...snapshot} = response;
+    scanRevision = indexRevision;
+    refreshResultsDistance();
+    const nextKey = JSON.stringify(snapshot);
     if (!recovered && scanKey === nextKey) {
       void refreshFriendRecords();
       await autoLoadNewTelemetry(response.sessions,telemetryFolder);
@@ -3108,7 +3116,8 @@ async function scan() {
     if (eventRace.event) {
       const current = resultEvents.find(event => event.path === eventRace.event.path && event.session === eventRace.event.session);
       if (current) {
-        eventRace.event = current;
+        if (sameEventRevision(eventRace.event,current)) eventRace.event = current;
+        else void loadEventResults(current,{refresh:true});
       } else {
         clearEventResults();
         if (view === 'event-results') setView('event-results');
@@ -3370,7 +3379,7 @@ let pendingSessionResults = false;
 function openRecentSession(session, initialView) {
   if (session.resultsOnly) {
     resetLoadedTelemetry();
-    if (!sameEventResult(eventRace.event,session) || eventRace.failed) void loadEventResults(session);
+    if (!sameEventRevision(eventRace.event,session) || eventRace.failed) void loadEventResults(session);
     $('event-open-telemetry').hidden = true;
   } else if (selected?.path !== session.path || (!ready && !headerLoads.has('primary-lap'))) {
     return openSession(session,undefined,undefined,undefined,{initialView});
@@ -4662,7 +4671,7 @@ $('close-driver-lap-times').onclick = () => {
   lapTimesTrigger?.focus();
 };
 
-function showDriverLapTimes(entry, trigger) {
+function showDriverLapTimes(entry, trigger, driverChoice) {
   lapTimesTrigger = trigger;
   $('driver-lap-times-title').textContent = entry.fields?.TeamName?.trim() || 'Lap Times';
   const changed = eventRace.selectedDriver !== entry;
@@ -4679,6 +4688,7 @@ function showDriverLapTimes(entry, trigger) {
   for (const [driver] of entry.swaps ?? []) drivers.set(raceIdentity(driver),driver);
   picker.replaceChildren();
   for (const [key,label] of drivers) option(picker,label,key);
+  if (drivers.has(driverChoice)) picker.value = driverChoice;
   $('driver-lap-picker-label').hidden = false;
   picker.disabled = drivers.size < 2;
   const table = $('driver-lap-times-table');
@@ -4700,7 +4710,7 @@ function showDriverLapTimes(entry, trigger) {
   presentDriverLapTimes();
 }
 
-function renderEventClassification(entries, event, raceGaps = []) {
+function renderEventClassification(entries, event, raceGaps = [], selectedClass) {
   const place = value => Number(value) > 0 ? Number(value) : Infinity;
   const bestLap = entry => {
     const official = Number(entry.fields.BestLapTime);
@@ -4834,12 +4844,14 @@ function renderEventClassification(entries, event, raceGaps = []) {
     $('event-classification').scrollTop = 0;
     eventRace.render?.();
   };
-  filter.value = event.race && !filter.hidden && classes.has(eventRace.playerClass) ? eventRace.playerClass : '';
+  if (selectedClass === '' || (!filter.hidden && classes.has(selectedClass))) filter.value = selectedClass;
+  else filter.value = event.race && !filter.hidden && classes.has(eventRace.playerClass) ? eventRace.playerClass : '';
   filter.onchange();
   $('event-classification').hidden = !rows.length;
   const status = $('event-classification-status');
   status.hidden = Boolean(rows.length);
   status.textContent = rows.length ? '' : 'No classification was recorded for this session.';
+  return rows;
 }
 
 function renderRaceLength(entries, raceGaps) {
@@ -4896,40 +4908,63 @@ function sameEventResult(a,b) {
   return a?.path === b?.path && a?.session === b?.session;
 }
 
+function sameEventRevision(a,b) {
+  return sameEventResult(a,b) && a?.resultsRevision === b?.resultsRevision;
+}
+
 function loadResultsForOpenedSession() {
   pendingSessionResults = false;
   const event = selected && resultForSession(selected);
-  if (event && (!sameEventResult(eventRace.event,event) || eventRace.failed)) void loadEventResults(event);
+  if (event && (!sameEventRevision(eventRace.event,event) || eventRace.failed)) void loadEventResults(event);
 }
 
-async function loadEventResults(event) {
-  clearEventResults();
+async function loadEventResults(event,{refresh = false} = {}) {
+  if (!refresh) clearEventResults();
   eventRace.event = event;
-  if (view === 'event-results') setView(view);
-  $('event-results').scrollTop = 0;
+  eventRace.failed = false;
+  if (!refresh && view === 'event-results') setView(view);
   renderResultsHeading(event);
   $('event-open-telemetry').hidden = !selected;
-  $('event-race-summary').hidden = !event.race;
-  $('event-race-summary').scrollTop = 0;
+  if (!refresh) {
+    $('event-results').scrollTop = 0;
+    $('event-race-summary').hidden = !event.race;
+    $('event-race-summary').scrollTop = 0;
+  }
   const request = {};
   eventRace.request = request;
   const finishLoading = beginHeaderLoad('event-results','Loading session results','event-results');
   try {
     const {entries,raceGaps} = await lmu.eventResultsDetails(event.path,event.session);
     if (eventRace.request !== request) return;
-    renderEventClassification(entries,event,raceGaps);
-    if (!event.race) return;
-    renderRaceLength(entries,raceGaps);
-    const stints = $('event-race-stints');
-    renderRaceStints(stints,raceGaps.find(entry => isRaceDriver(entry,event)));
-    $('event-show-race-stints').hidden = !stints.childElementCount;
-    const render = eventRace.render = () => renderRaceGaps({...event,raceGaps});
-    $('event-race-gaps-title').hidden = false;
-    $('event-race-chart-mode').onchange = ({target}) => {
-      eventRace.chartMode = target.value;
+    const table = $('event-classification');
+    const selectedClass = refresh ? $('event-class-filter').value : undefined;
+    const scrollTop = table.scrollTop;
+    const selectedDriver = eventRace.selectedDriver;
+    const driverPanelOpen = $('driver-lap-times').open || !$('driver-lap-times-sidebar').hidden;
+    eventRace.render = undefined;
+    const rows = renderEventClassification(entries,event,raceGaps,selectedClass);
+    const driver = selectedDriver && rows.find(({entry,row}) => !row.hidden && isRaceDriver(entry,selectedDriver));
+    eventRace.selectedDriver = driver?.entry;
+    $('event-race-summary').hidden = !event.race;
+    if (event.race) {
+      renderRaceLength(entries,raceGaps);
+      const stints = $('event-race-stints');
+      stints.replaceChildren();
+      renderRaceStints(stints,raceGaps.find(entry => isRaceDriver(entry,event)));
+      $('event-show-race-stints').hidden = !stints.childElementCount;
+      const render = eventRace.render = () => renderRaceGaps({...eventRace.event,raceGaps});
+      $('event-race-gaps-title').hidden = false;
+      $('event-race-chart-mode').onchange = ({target}) => {
+        eventRace.chartMode = target.value;
+        render();
+      };
       render();
-    };
-    render();
+    }
+    if (driverPanelOpen) {
+      if (driver) showDriverLapTimes(driver.entry,driver.row,$('driver-lap-picker').value);
+      else closeDriverLapTimes();
+    }
+    if (refresh) table.scrollTop = scrollTop;
   } catch {
     if (eventRace.request === request) {
       eventRace.failed = true;
@@ -7086,7 +7121,7 @@ function suspensionAlignedPlot(parent, title, sources, events, domain) {
   const pad = Math.max(1,(bounds[1]-bounds[0])*.08);
   const distanceAxis = usesDistanceAxis();
   const formatTick = distanceAxis ? Math.round : value => lapTime(Math.max(0,value),domain[1]-domain[0] < 4 ? 2 : 1);
-  const plot = suspensionPlot(parent,title,840,155,distanceAxis ? 'Distance (m)' : 'Elapsed Time',
+  const plot = suspensionPlot(parent,title,560,155,distanceAxis ? 'Distance (m)' : 'Elapsed Time',
     domain,[bounds[0]-pad,bounds[1]+pad],formatTick);
   const {svg,x,y,left,right,top,bottom,width} = plot;
   for (const event of events) {
@@ -7232,7 +7267,7 @@ function renderAeroVisualiser() {
       if (points.length) {
         const [minSpeed,maxSpeed,minHeight,maxHeight] = points.reduce(([lo,hi,low,high],[speed,height]) =>
           [Math.min(lo,speed),Math.max(hi,speed),Math.min(low,height),Math.max(high,height)], [Infinity,-Infinity,Infinity,-Infinity]);
-        const {svg,x,y} = suspensionPlot(charts,'Ride Height (mm) vs Ground Speed',840,185,'Ground speed ('+speedUnit+')',
+        const {svg,x,y} = suspensionPlot(charts,'Ride Height (mm) vs Ground Speed',480,185,'Ground speed ('+speedUnit+')',
           [Math.floor(minSpeed),Math.max(Math.floor(minSpeed)+1,Math.ceil(maxSpeed))],[minHeight-1,maxHeight+1]);
         for (const {points,colour,reference} of scatter) {
           const stride = Math.max(1,Math.ceil(points.length/650));
@@ -10842,7 +10877,7 @@ function evaluateTrainerTrophies() {
 }
 
 function trainerRecordingKey(session, laps = trainerTimedLaps(session)) {
-  return JSON.stringify([session.recordingStamp, session.recorded, session.laps.map(lap => [lap.id,lap.kind]),
+  return JSON.stringify([session.recordingRevision ?? session.recordingStamp, session.recorded, session.laps.map(lap => [lap.id,lap.kind]),
     laps.map(lap => [lap.id,lap.start,lap.end,lap.time,lap.number,lap.validity])]);
 }
 
@@ -11105,7 +11140,7 @@ function renderTrainerCornerTrace(stint, corner, cornerOffset, comparison, compa
     .sort((a,b) => a.cornerTimes[cornerOffset] - b.cornerTimes[cornerOffset]);
   const fastestCorner = byTime[0];
   const laps = [...new Set([fastestLap,fastestCorner,...stint.laps].filter(Boolean))];
-  const key = JSON.stringify([stint.id,stint.session.recordingStamp,focus,corner.from,corner.to,
+  const key = JSON.stringify([stint.id,stint.session.recordingRevision ?? stint.session.recordingStamp,focus,corner.from,corner.to,
     laps.map(lap => [lap.id,lap.start,lap.end])]);
   if (trainerTrace?.key !== key) {
     const request = {key};
@@ -11132,7 +11167,7 @@ function renderTrainerCornerTrace(stint, corner, cornerOffset, comparison, compa
   const showComparison = $('trainer-show-comparison').checked;
   // Use the same bounds for both stints, even when the comparison is hidden.
   if (comparison) {
-    const comparisonKey = JSON.stringify([comparison.id,comparison.session.recordingStamp,
+    const comparisonKey = JSON.stringify([comparison.id,comparison.session.recordingRevision ?? comparison.session.recordingStamp,
       comparison.laps.map(lap => [lap.id,lap.start,lap.end])]);
     if (trainerComparisonTrace?.key !== comparisonKey) {
       const request = {key:comparisonKey};

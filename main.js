@@ -564,10 +564,38 @@ async function telemetryDigest(filename) {
   return hash.digest('hex');
 }
 
+function fileSignature(stat) {
+  return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
+}
+
+async function indexSourcesKey({telemetry,secondaryTelemetry,results}) {
+  const folders = [[telemetry,'.duckdb'],[secondaryTelemetry,'.duckdb'],[results,'.xml']];
+  try {
+    const sources = await Promise.all(folders.filter(([folder]) => folder).map(async ([folder,extension]) => {
+      const directory = await fs.promises.stat(folder,{bigint:true});
+      const names = (await fs.promises.readdir(folder)).sort();
+      const normalize = process.platform === 'win32' ? name => name.toLowerCase() : name => name;
+      const entries = new Set(names.map(normalize));
+      const files = await Promise.all(names.filter(name => name.toLowerCase().endsWith(extension)).map(async name => {
+        const filename = path.join(folder,name);
+        const stat = await fs.promises.stat(filename,{bigint:true});
+        const journal = extension === '.duckdb' && entries.has(normalize(name + '.wal'))
+          ? await fs.promises.stat(filename + '.wal',{bigint:true}) : undefined;
+        return [name,fileSignature(stat),journal && fileSignature(journal)];
+      }));
+      return [folder,directory.dev.toString(),directory.ino.toString(),files];
+    }));
+    return JSON.stringify(sources);
+  } catch {
+    // A file changing during enumeration or an unavailable folder needs a normal scan.
+    return undefined;
+  }
+}
+
 async function telemetryStamp(filename) {
   const stat = await fs.promises.lstat(filename,{bigint:true});
   if (!stat.isFile()) throw new Error('Not a regular telemetry file.');
-  return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
+  return fileSignature(stat);
 }
 
 async function telemetryJournal(filename) {
@@ -785,8 +813,7 @@ async function lapCacheKey(command, payload) {
       }) : undefined
     ]);
     if (journal || !stats.isFile()) return undefined;
-    const version = [stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(':');
-    return JSON.stringify([command, payload, version]);
+    return JSON.stringify([command,payload,fileSignature(stats)]);
   } catch {
     return undefined;
   }
@@ -1456,8 +1483,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     try {
       const names = await fs.promises.readdir(folder);
       files = await Promise.all(names.filter(name => name.toLowerCase().endsWith('.xml')).sort().map(async name => {
-        const stats = await fs.promises.stat(path.join(folder, name)).catch(() => null);
-        return [name, stats?.size, stats?.mtimeMs];
+        const stats = await fs.promises.stat(path.join(folder,name),{bigint:true}).catch(() => null);
+        return [name,stats && fileSignature(stats)];
       }));
     } catch (error) {
       if (error.code === 'ENOENT') return {drivers:[], errors:0};
@@ -1618,33 +1645,51 @@ if (primaryInstance) app.whenReady().then(async () => {
       movingTelemetry = false;
     }
   });
-  function indexTelemetry() {
-    return backend('index', {telemetry: config.telemetry, secondaryTelemetry: config.secondaryTelemetry,
+  function indexOptions() {
+    return {telemetry:config.telemetry, secondaryTelemetry:config.secondaryTelemetry,
       results: config.results, primaryDriver: config.primaryDriver, previousStatsDriver: config.previousStatsDriver,
-      cache: path.join(app.getPath('userData'), 'lap-index-v1.json')});
+      cache:path.join(app.getPath('userData'),'lap-index-v1.json')};
   }
-  ipcMain.handle('scan', async () => {
-    if (movingTelemetry) return {moving:true};
-    if (activeScan) return activeScan;
+  function indexTelemetry(options = indexOptions()) {
+    return backend('index',options);
+  }
+  let indexSnapshot, indexRevision = 0;
+  async function scanSessionIndex() {
     const token = generation;
-    const folders = [config.telemetry,config.secondaryTelemetry];
+    const options = indexOptions();
+    const optionsKey = JSON.stringify(options);
+    const stale = () => token !== generation || movingTelemetry || optionsKey !== JSON.stringify(indexOptions());
+    const sources = await indexSourcesKey(options);
+    if (stale()) return {stale:true};
+    if (sources !== undefined && !recordingInventoryDirty &&
+        indexSnapshot?.generation === token && indexSnapshot.options === optionsKey && indexSnapshot.sources === sources) {
+      return indexSnapshot.response;
+    }
+    const result = await indexTelemetry(options);
+    if (stale()) return {stale:true};
+    const folders = [options.telemetry,options.secondaryTelemetry];
     const inventoryPath = path.join(app.getPath('userData'),'telemetry-inventory-v1.json');
-    activeScan = indexTelemetry().then(async result => {
-      if (token !== generation || movingTelemetry) return {stale:true};
-      const files = await reconcileTelemetryFiles(result.sessions,folders,inventoryPath,token);
-      if (!files || token !== generation || movingTelemetry) return {stale:true};
-      sessionIndex = result.sessions;
-      if (files.missingKeys.size !== missingTelemetryKeys.size ||
-          [...files.missingKeys].some(key => !missingTelemetryKeys.has(key))) generation++;
-      indexedTelemetryGeneration = generation;
-      indexedTelemetryKeys = files.liveKeys;
-      missingTelemetryKeys = files.missingKeys;
-      failedImports = result.failedImports ?? [];
-      resultRecordIndex = result.resultRecords ?? [];
-      resultEventIndex = result.resultEvents ?? [];
-      return {...result,missingTelemetryPaths:files.missing,recordedDrivers:recordedDriverChoices()};
-    }).finally(() => { activeScan = null; });
-    return activeScan;
+    const files = await reconcileTelemetryFiles(result.sessions,folders,inventoryPath,token);
+    if (!files || stale()) return {stale:true};
+    sessionIndex = result.sessions;
+    if (files.missingKeys.size !== missingTelemetryKeys.size ||
+        [...files.missingKeys].some(key => !missingTelemetryKeys.has(key))) generation++;
+    indexedTelemetryGeneration = generation;
+    indexedTelemetryKeys = files.liveKeys;
+    missingTelemetryKeys = files.missingKeys;
+    failedImports = result.failedImports ?? [];
+    resultRecordIndex = result.resultRecords ?? [];
+    resultEventIndex = result.resultEvents ?? [];
+    const response = {...result,indexRevision:++indexRevision,missingTelemetryPaths:files.missing,recordedDrivers:recordedDriverChoices()};
+    // Failed imports may recover without a file change, for example when LMU closes a recording.
+    indexSnapshot = result.errors.length ? undefined : {generation,options:optionsKey,sources,response};
+    return response;
+  }
+  ipcMain.handle('scan', async (_, knownRevision) => {
+    if (movingTelemetry) return {moving:true};
+    activeScan ??= scanSessionIndex().finally(() => { activeScan = null; });
+    const response = await activeScan;
+    return response.indexRevision !== undefined && response.indexRevision === knownRevision ? {unchanged:true} : response;
   });
   ipcMain.handle('event-results-details', ({sender}, filename, stage, detail) => {
     if (sender !== win.webContents || !resultEventIndex.some(event =>

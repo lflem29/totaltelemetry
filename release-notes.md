@@ -1,5 +1,4 @@
-- Open driver lap times by clicking anywhere on a Results row or pressing Enter or Space on the focused row.
-- Show a purple stopwatch and time for the fastest lap. The other timed laps show their gap to the best time in the selected class or overall view.
-- Show a chevron and an unsigned number for places gained or lost, and an equals sign when the place is unchanged.
-- Give the Results class dropdown room for its full focus outline.
-- Add space between settings in the System tab.
+- Session scans recover from damaged index caches and pick up DuckDB changes recorded in the journal.
+- When session files are unchanged, the app reuses the current index and skips running the Python scanner again.
+- Open Results refresh when the XML changes, keeping the selected class and driver where available. Keyboard focus stays visible on driver rows.
+- Aero and Suspension have labelled toolbar buttons beside Open Results. The visualisers expand to fit the window and scroll when needed to keep charts visible at larger text sizes.
