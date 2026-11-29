@@ -109,7 +109,8 @@ function communityOrigin({host, port, https}) {
   return new URL((https ? 'https://' : 'http://') + address + ':' + port).origin;
 }
 const {key:bundledCommunityKey, ...originalCommunityServer} = communityDefaults;
-const bundledCommunityServer = originalCommunityServer;
+const bundledCommunityServer = app.getName() === 'Total Telemetry TPR Edition'
+  ? {host:'127.0.0.1',port:443,https:true} : originalCommunityServer;
 
 function usesBundledCommunityKey(server) {
   return [bundledCommunityServer,originalCommunityServer].some(endpoint =>
@@ -253,11 +254,17 @@ function trackRecordIdentity() {
     secret:safeStorage.decryptString(Buffer.from(config.trackRecordSecretEncrypted,'base64'))};
 }
 
-function recordLapKey(session,lap) {
-  return createHash('sha256').update(JSON.stringify([
+function recordingKeyFields(session) {
+  return [
     session.filename, session.recorded, session.driver, session.trackName || session.track,
     session.trackLayout || session.track, session.trackLayoutVersion, session.carClass,
-    session.model || session.car, session.gameVersion, lap.id, lap.start, lap.end, lap.time
+    session.model || session.car, session.gameVersion
+  ];
+}
+
+function recordLapKey(session,lap) {
+  return createHash('sha256').update(JSON.stringify([
+    ...recordingKeyFields(session),lap.id,lap.start,lap.end,lap.time
   ])).digest('hex');
 }
 
@@ -326,6 +333,18 @@ function syncTrackRecords() {
   return trackRecordSyncRequest;
 }
 
+async function withdrawnTelemetryKeys() {
+  const deleted = config.deletedTelemetryRecordings ?? [];
+  if (movingTelemetry || indexedTelemetryGeneration !== generation) return [];
+  const missing = new Set(missingTelemetryKeys);
+  for (const entry of deleted) {
+    const removed = entry.removed || await fs.promises.lstat(entry.path).then(() => false,async error =>
+      error.code === 'ENOENT' && await fs.promises.stat(path.dirname(entry.path)).then(info => info.isDirectory(),() => false));
+    if (removed) for (const key of entry.keys) if (!indexedTelemetryKeys.has(key)) missing.add(key);
+  }
+  return !movingTelemetry && indexedTelemetryGeneration === generation ? [...missing] : [];
+}
+
 async function refreshTrackRecords() {
   if (!publicSettings().communityConfigured) {
     trackRecordSyncState = undefined;
@@ -333,7 +352,7 @@ async function refreshTrackRecords() {
   }
   const server = configuredCommunity();
   if (trackRecordSyncState?.origin !== server.origin || trackRecordSyncState.token !== server.token) {
-    trackRecordSyncState = {...server, sent:new Map(), received:new Map(), epoch:null,cursor:0};
+    trackRecordSyncState = {...server, sent:new Map(), received:new Map(), withdrawn:new Set(), epoch:null,cursor:0};
   }
   const state = trackRecordSyncState;
   const capabilities = await communityFetch(server,'',{method:'GET'},'/v1/track-records').then(async response =>
@@ -346,9 +365,16 @@ async function refreshTrackRecords() {
   state.supportsLmp2Variants = supportsLmp2Variants;
   state.privateRequestsAvailable = privateRequestsAvailable;
   const identity = privateRequestsAvailable ? trackRecordIdentity() : null;
+  const catalogGeneration = generation;
+  const catalogCurrent = () => !movingTelemetry && generation === catalogGeneration;
+  const withdrawn = identity && capabilities.telemetryAvailability === true ? await withdrawnTelemetryKeys() : [];
+  if (catalogCurrent() && indexedTelemetryGeneration === generation) {
+    const withdrawnSet = new Set(withdrawn);
+    for (const key of state.withdrawn) if (!withdrawnSet.has(key)) state.withdrawn.delete(key);
+  }
   let eligibility;
   const unsent = () => {
-    if (!identity || config.trackRecordClientId !== identity.client || !shareTrackRecords()) return [];
+    if (!identity || config.trackRecordClientId !== identity.client || !shareTrackRecords() || !catalogCurrent()) return [];
     eligibility = {excludedSessions:0,eligibleRecords:0};
     const records = localTrackRecords(state.minimumGameVersion,eligibility,capabilities.resultOnlyTrackRecords === true,supportsLmp2Variants);
     eligibility.eligibleRecords = records.size;
@@ -358,16 +384,19 @@ async function refreshTrackRecords() {
     });
   };
   let pending = [];
+  let pendingWithdrawals = [];
   let more = false;
   do {
     const active = !identity || (config.primaryDriver && config.trackRecordClientId === identity.client);
     if (!active || trackRecordSyncState !== state) return {records:[],minimumGameVersion:null};
-    const batch = shareTrackRecords() ? pending.splice(0,200) : [];
-    if (!shareTrackRecords()) pending.length = 0;
+    if (!shareTrackRecords() || !catalogCurrent()) pending.length = 0;
+    if (!catalogCurrent()) pendingWithdrawals.length = 0;
+    const batch = pending.splice(0,200);
+    const unavailableLapKeys = pendingWithdrawals.splice(0,200);
     const response = await communityFetch(server,'',{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({client:identity?.client ?? null,secret:identity?.secret,driver:identity && config.primaryDriver,epoch:state.epoch,cursor:state.cursor,
-        records:batch.map(([,record]) => record)})
+        records:batch.map(([,record]) => record),...(unavailableLapKeys.length && {unavailableLapKeys})})
     },'/v1/track-records');
     const data = JSON.parse((await readCommunityBody(response,1024*1024)).toString('utf8'));
     if (trackRecordSyncState !== state) return {records:[],minimumGameVersion:null};
@@ -381,6 +410,7 @@ async function refreshTrackRecords() {
     if (epochChanged) {
       state.sent.clear();
       state.received.clear();
+      state.withdrawn.clear();
     }
     state.minimumGameVersion = minimumGameVersion;
     if (typeof data.minimumGameVersion === 'string' &&
@@ -392,6 +422,14 @@ async function refreshTrackRecords() {
     if (!policyChanged && !epochChanged) {
       for (const [key,record] of batch) state.sent.set(key,record);
     }
+    for (const key of unavailableLapKeys) state.withdrawn.add(key);
+    if (unavailableLapKeys.length) {
+      const withheld = new Set(unavailableLapKeys);
+      for (const [key,record] of state.sent) if (withheld.has(record.lapKey)) state.sent.delete(key);
+    }
+    if (catalogCurrent() && (!unavailableLapKeys.length || epochChanged)) {
+      pendingWithdrawals = withdrawn.filter(key => !state.withdrawn.has(key));
+    }
     if (policyChanged || epochChanged || !batch.length) pending = unsent();
     for (const record of data.records) {
       if (record?.removed === true) { state.received.delete(record.id); continue; }
@@ -402,7 +440,7 @@ async function refreshTrackRecords() {
     state.epoch = data.epoch;
     state.cursor = data.cursor;
     more = data.more === true;
-  } while (pending.length || more);
+  } while (pending.length || pendingWithdrawals.length || more);
   return {records:[...state.received.values()],minimumGameVersion:state.minimumGameVersion,privateRequestsAvailable,eligibility,serverVersion};
 }
 
@@ -411,9 +449,12 @@ async function uploadCommunityLap(server, source, session, lap, sender) {
   if (archive.size > communityMaxBytes) throw new Error('The lap ZIP exceeds 32 MiB.');
   const details = {
     track:session.trackName || session.track, layout:session.trackLayout || session.track,
-    driver:session.driver, car:session.model || session.car, gameVersion:session.gameVersion, time:lap.time
+    driver:session.driver, car:session.model || session.car, gameVersion:session.gameVersion, time:lap.time,
+    carClass:session.carClass, lmp2Variant:session.lmp2Variant
   };
-  for (const key of ['track','layout','driver','car','gameVersion']) details[key] = String(details[key] ?? '').slice(0, 160);
+  for (const key of ['track','layout','driver','car','gameVersion','carClass','lmp2Variant']) {
+    details[key] = String(details[key] ?? '').slice(0, 160);
+  }
   let sent = 0;
   async function* transfer() {
     for await (const chunk of fs.createReadStream(source)) {
@@ -438,7 +479,85 @@ async function uploadCommunityLap(server, source, session, lap, sender) {
 let config = {};
 let sessionIndex = [];
 let resultRecordIndex = [];
+let resultEventIndex = [];
 let activeScan;
+let recordingInventory;
+let recordingInventoryDirty = false;
+let indexedTelemetryKeys = new Set();
+let missingTelemetryKeys = new Set();
+
+async function reconcileTelemetryFiles(recordings, folders, inventoryPath, token) {
+  if (!recordingInventory) {
+    const entries = await fs.promises.readFile(inventoryPath,'utf8')
+      .then(text => JSON.parse(text)).catch(() => []);
+    recordingInventory = new Map((Array.isArray(entries) ? entries : []).filter(entry =>
+      Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1]?.path === 'string' &&
+      Array.isArray(entry[1].keys) && Array.isArray(entry[1].previousKeys)));
+  }
+  const normaliseFilename = name => process.platform === 'win32' ? name.toLowerCase() : name;
+  const directoryState = new Map(await Promise.all(folders.filter(Boolean).map(async folder => {
+    const resolved = normaliseFilename(path.resolve(folder));
+    try {
+      const before = await fs.promises.stat(folder,{bigint:true});
+      const names = new Set((await fs.promises.readdir(folder)).map(normaliseFilename));
+      const after = await fs.promises.stat(folder,{bigint:true});
+      if (before.dev === after.dev && before.ino === after.ino) {
+        return [resolved,{stamp:`${after.dev}:${after.ino}`,names}];
+      }
+    } catch { /* An unavailable or replaced folder does not prove that a file was removed. */ }
+    return [resolved,undefined];
+  })));
+  if (token !== generation || movingTelemetry) return;
+  const present = new Set();
+  const liveKeys = new Set();
+  for (const session of recordings) {
+    const filename = normaliseFilename(path.resolve(session.path));
+    present.add(filename);
+    const folder = directoryState.get(path.dirname(filename));
+    const laps = session.laps.filter(lap => lap.kind === 'complete' && lap.time > 0);
+    const signature = createHash('sha256').update(JSON.stringify([
+      session.recordingStamp,recordingKeyFields(session),laps.map(lap => [lap.id,lap.start,lap.end,lap.time])
+    ])).digest('hex');
+    let entry = recordingInventory.get(filename);
+    if (entry?.signature !== signature || (folder && folder.stamp !== entry.folder) || entry.missing) {
+      const keys = entry?.signature === signature ? entry.keys : laps.map(lap => recordLapKey(session,lap));
+      const previousKeys = [...new Set([...(entry?.previousKeys ?? []),...(entry?.keys ?? [])])]
+        .filter(key => !keys.includes(key));
+      entry = {path:session.path,signature,keys,previousKeys,folder:folder?.stamp ?? entry?.folder};
+      if (folder) {
+        recordingInventory.set(filename,entry);
+        recordingInventoryDirty = true;
+      }
+    }
+    for (const key of entry.keys) liveKeys.add(key);
+  }
+  const missing = [];
+  const nextMissingKeys = new Set();
+  for (const [filename,entry] of recordingInventory) {
+    if (present.has(filename)) continue;
+    const folder = directoryState.get(path.dirname(filename));
+    if (folder && entry.folder === folder.stamp) {
+      const absent = !folder.names.has(path.basename(filename));
+      if (absent !== Boolean(entry.missing)) {
+        entry.missing = absent;
+        recordingInventoryDirty = true;
+      }
+      if (absent) missing.push(entry.path);
+    }
+    if (entry.missing) {
+      for (const key of [...entry.keys,...entry.previousKeys]) if (!liveKeys.has(key)) nextMissingKeys.add(key);
+    }
+  }
+  if (recordingInventoryDirty) {
+    const temporary = inventoryPath + '.tmp';
+    try {
+      await fs.promises.writeFile(temporary,JSON.stringify([...recordingInventory]),'utf8');
+      await fs.promises.rename(temporary,inventoryPath);
+      recordingInventoryDirty = false;
+    } catch { /* Retry persisting the inventory on the next scan. */ }
+  }
+  return {missing,liveKeys,missingKeys:nextMissingKeys};
+}
 async function telemetryDigest(filename) {
   const hash = createHash('sha256');
   for await (const chunk of fs.createReadStream(filename)) hash.update(chunk);
@@ -451,14 +570,17 @@ async function telemetryStamp(filename) {
   return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
 }
 
-async function checkTelemetryWal(filename) {
+async function telemetryJournal(filename) {
   try {
-    await fs.promises.lstat(filename + '.wal');
+    return await fs.promises.lstat(filename + '.wal');
   } catch (error) {
     if (error.code === 'ENOENT') return;
     throw error;
   }
-  throw new Error('This recording has an active database journal.');
+}
+
+async function checkTelemetryWal(filename) {
+  if (await telemetryJournal(filename)) throw new Error('This recording has an active database journal.');
 }
 
 async function moveTelemetryFile(source, destination) {
@@ -515,6 +637,7 @@ async function moveTelemetryFile(source, destination) {
 let movingTelemetry = false;
 let failedImports = [];
 let generation = 0;
+let indexedTelemetryGeneration;
 let configPath;
 let watchers = [];
 let watchTimer;
@@ -596,7 +719,7 @@ const settingsFileFields = new Map([
 ]);
 
 function publicSettings() {
-  const {discordWebhookEncrypted, communityKeyEncrypted, communityOwnerEncrypted, trackRecordClientId, trackRecordSecretEncrypted,
+  const {discordWebhookEncrypted, platinumWebhookEncrypted, platinumWebhookSince, communityKeyEncrypted, communityOwnerEncrypted, trackRecordClientId, trackRecordSecretEncrypted,
     previousRecordDriver, trackRecordDriverProfiles, ...preferences} = config;
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
@@ -850,6 +973,8 @@ if (primaryInstance) app.whenReady().then(async () => {
   fs.mkdirSync(app.getPath('userData'), {recursive: true});
   configPath = path.join(app.getPath('userData'), 'settings.json');
   try { config = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch {}
+  const resetTelemetryOnly = config.showTelemetryOnly === true;
+  if (resetTelemetryOnly) config.showTelemetryOnly = false;
   const resetLegacyTextScale = config.textScaleBaseline !== 90;
   if (resetLegacyTextScale) {
     // The old 90% scale is now the renderer's 100% default.
@@ -874,11 +999,12 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     config.tprHttpsDefaultsApplied = true;
     save();
-  } else if (resetLegacyTextScale || resetBrakeThresholds) {
+  } else if (resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly) {
     save();
   }
+  const mainPlacement = () => windowPlacement('main', 1536, 980, 1024, 620);
   const win = new BrowserWindow({
-    ...windowPlacement('main', 1536, 980, 1024, 620),
+    ...mainPlacement(),
     icon: windowIcon,
     title: 'Total Telemetry', backgroundColor: '#101513',
     webPreferences: {preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true}
@@ -927,6 +1053,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
   win.webContents.on('did-create-window', (child, {frameName}) => {
     popouts.set(frameName, child);
+    if (config.keepPopoutsAboveMain !== false) child.setParentWindow(win);
     child.on('focus',publishWindowFocus);
     child.on('blur',publishWindowFocus);
     child.on('minimize',publishWindowFocus);
@@ -943,9 +1070,46 @@ if (primaryInstance) app.whenReady().then(async () => {
       publishWindowFocus();
     });
   });
-  if (config.windowPositions?.main?.maximized) win.maximize();
+  function fit1080pWindow() {
+    if (config.lockWindow1080p !== true || win.isDestroyed()) return;
+    const {workArea,scaleFactor} = screen.getDisplayMatching(win.getBounds());
+    const width = Math.min(workArea.width,Math.floor(1920 / scaleFactor));
+    const height = Math.min(workArea.height,Math.floor(1080 / scaleFactor));
+    if (win.isMaximized()) win.unmaximize();
+    win.setMinimumSize(Math.min(1024,width),Math.min(620,height));
+    win.setBounds({
+      x:workArea.x + Math.floor((workArea.width - width) / 2),
+      y:workArea.y + Math.floor((workArea.height - height) / 2),
+      width,height
+    });
+    win.setMaximizable(false);
+    win.setResizable(false);
+  }
+
+  function restoreMainWindow() {
+    const {x,y,width,height,minWidth,minHeight} = mainPlacement();
+    win.setResizable(true);
+    win.setMaximizable(true);
+    win.setMinimumSize(minWidth,minHeight);
+    if (x === undefined || y === undefined) {
+      win.setSize(width,height);
+      win.center();
+    } else win.setBounds({x,y,width,height});
+    if (config.windowPositions?.main?.maximized) win.maximize();
+  }
+
+  if (config.lockWindow1080p === true) {
+    if (!config.windowPositions?.main) rememberWindow('main',win);
+    fit1080pWindow();
+  } else if (config.windowPositions?.main?.maximized) win.maximize();
+  screen.on('display-metrics-changed',fit1080pWindow);
+  screen.on('display-removed',fit1080pWindow);
+  win.on('closed', () => {
+    screen.removeListener('display-metrics-changed',fit1080pWindow);
+    screen.removeListener('display-removed',fit1080pWindow);
+  });
   win.on('close', () => {
-    rememberWindow('main', win);
+    if (config.lockWindow1080p !== true) rememberWindow('main', win);
     for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key, child);
     save();
     for (const child of popouts.values()) if (!child.isDestroyed()) child.close();
@@ -953,52 +1117,81 @@ if (primaryInstance) app.whenReady().then(async () => {
   win.webContents.on('will-navigate', event => event.preventDefault());
 
   const scheduleURL = new URL('https://lmuportal.com/');
+  const scheduleAuthOrigin = 'https://db.lmuportal.space';
+  const discordOrigin = 'https://discord.com';
   let scheduleView;
+  let scheduleReady = false;
+  let scheduleRequested = false;
+  let schedulePage = scheduleURL.href;
   function closeSchedule() {
+    scheduleReady = scheduleRequested = false;
     if (!scheduleView) return;
     if (!win.isDestroyed()) win.contentView.removeChildView(scheduleView);
     scheduleView.webContents.close();
     scheduleView = undefined;
   }
   win.on('closed', closeSchedule);
-  win.webContents.on('did-start-navigation', () => scheduleView?.setVisible(false));
+  win.webContents.on('did-start-navigation', closeSchedule);
   ipcMain.handle('show-schedule', async ({sender, senderFrame}, top) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
-    if (config.scheduleEnabled !== true) {
+    if (top === false) {
       closeSchedule();
       return;
     }
     if (!Number.isInteger(top) || top < 0) {
+      scheduleRequested = false;
       scheduleView?.setVisible(false);
       return;
     }
+    scheduleRequested = true;
     if (!scheduleView) {
       scheduleView = new WebContentsView({webPreferences:{
-        partition:'lmu-schedule', nodeIntegration:false, contextIsolation:true, sandbox:true
+        partition:'persist:lmu-schedule', nodeIntegration:false, contextIsolation:true, sandbox:true
       }});
       scheduleView.setVisible(false);
+      scheduleView.setBackgroundColor('#00000000');
       const contents = scheduleView.webContents;
+      const rememberSchedulePage = (_, url) => {
+        const destination = URL.parse(url);
+        if (destination?.origin === scheduleURL.origin && !destination.searchParams.has('code') &&
+            !new URLSearchParams(destination.hash.slice(1)).has('access_token')) schedulePage = destination.href;
+      };
+      contents.on('did-navigate', rememberSchedulePage);
+      contents.on('did-navigate-in-page', (event,url,isMainFrame) => {
+        if (isMainFrame) rememberSchedulePage(event,url);
+      });
       contents.session.setPermissionCheckHandler(() => false);
       contents.session.setPermissionRequestHandler((_, __, callback) => callback(false));
       contents.setWindowOpenHandler(() => ({action:'deny'}));
-      const keepInPortal = (event, url) => {
-        if (URL.parse(event.url ?? url)?.origin !== scheduleURL.origin) event.preventDefault();
+      const allowScheduleNavigation = (event, url, _, isMainFrame) => {
+        if ((event.isMainFrame ?? isMainFrame) === false) return;
+        const destination = URL.parse(event.url ?? url);
+        if (destination?.origin === scheduleURL.origin || destination?.origin === discordOrigin) return;
+        if (destination?.origin === scheduleAuthOrigin &&
+            (destination.pathname === '/auth/v1/callback' ||
+             (destination.pathname === '/auth/v1/authorize' && destination.searchParams.get('provider') === 'discord'))) return;
+        event.preventDefault();
       };
-      contents.on('will-navigate', keepInPortal);
-      contents.on('will-redirect', keepInPortal);
+      contents.on('will-navigate', allowScheduleNavigation);
+      contents.on('will-redirect', allowScheduleNavigation);
       win.contentView.addChildView(scheduleView);
     }
     const [width, height] = win.getContentSize();
     scheduleView.setBounds({x:0, y:Math.min(top,height), width, height:Math.max(0,height-top)});
-    scheduleView.setVisible(true);
+    scheduleView.setVisible(scheduleReady);
     const current = scheduleView;
     if (!current.webContents.getURL() && !current.webContents.isLoadingMainFrame()) {
       try {
-        await current.webContents.loadURL(scheduleURL.href);
+        await current.webContents.loadURL(schedulePage);
+        if (scheduleView === current) {
+          scheduleReady = true;
+          current.setVisible(scheduleRequested);
+        }
       } catch (error) {
         if (scheduleView !== current) return;
         console.warn('LMU Portal load failed:', error.code ?? error.message);
         closeSchedule();
+        schedulePage = scheduleURL.href;
         throw new Error('LMU Portal could not be loaded.');
       }
     }
@@ -1006,7 +1199,7 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   ipcMain.handle('focus-panel', ({sender, senderFrame}, key) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
-    const child = popouts.get(key);
+    const child = key === 'main' ? win : popouts.get(key);
     if (!child || child.isDestroyed()) return;
     if (child.isMinimized()) child.restore();
     if (!child.isVisible()) child.show();
@@ -1053,21 +1246,50 @@ if (primaryInstance) app.whenReady().then(async () => {
     await fs.promises.rename(temporary,trainerCachePath);
   });
   ipcMain.handle('save-settings', (_, changes) => {
+    const popoutPreferenceChanged = typeof changes.keepPopoutsAboveMain === 'boolean' &&
+      config.keepPopoutsAboveMain !== changes.keepPopoutsAboveMain;
     const allowed = ['shareTrackRecords', 'notificationSound', 'autoLoadTelemetry', 'aeroVisualizerEnabled', 'suspensionVisualizerEnabled', 'suspensionLimits', 'trainerColdTyreTemperature', 'measurementUnits', 'turboPressureReference', 'limit', 'heights', 'enabled', 'presets', 'graphPresets', 'graphOrder', 'cornerTimeLossOpen', 'tyres', 'colors', 'speedActivations', 'deltaChannels', 'chartOverlays', 'hotTemperatures', 'hotTemperaturesByClass', 'hiddenGraphs', 'hiddenSummary', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures', 'interfaceColour', 'elementColours', 'colourPresets', 'interfaceColourMode', 'interfaceBackgroundColour', 'graphBackgroundColour', 'textScalePercent', 'racingLineSpread', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'summaryHeight', 'telemetrySidebarWidth', 'extraGraphChannels', 'telemetryNames', 'telemetryDecimals', 'telemetryReminderSeen'];
     for (const key of allowed) if (Object.hasOwn(changes, key)) config[key] = changes[key];
     if (displayFields.telemetryGraphScrollPercent(changes.telemetryGraphScrollPercent)) {
       config.telemetryGraphScrollPercent = changes.telemetryGraphScrollPercent;
     }
-    for (const key of ['sortCornersByNumber', 'sortTrainerCornersByNumber', 'trainerShowFastestLap', 'trainerShowFastestCorner', 'sessionDetailsPinned', 'scheduleEnabled']) {
+    for (const key of ['sortCornersByNumber', 'sortTrainerCornersByNumber', 'trainerShowFastestLap', 'trainerShowFastestCorner', 'sessionDetailsPinned']) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
     }
-    if (changes.scheduleEnabled === false) closeSchedule();
+    if (['telemetry', 'results'].includes(changes.sessionRowAction)) config.sessionRowAction = changes.sessionRowAction;
+    if (Array.isArray(changes.favouriteSessions)) {
+      config.favouriteSessions = [...new Set(changes.favouriteSessions.filter(key => typeof key === 'string' && key))];
+    }
+    if (Array.isArray(changes.telemetryBookmarks)) {
+      config.telemetryBookmarks = changes.telemetryBookmarks.filter(entry =>
+        typeof entry?.path === 'string' && Number.isInteger(entry.lapId) &&
+        Number.isFinite(entry.elapsed) && entry.elapsed >= 0 &&
+        typeof entry.note === 'string' && entry.note.length <= 500 && entry.note.trim() &&
+        ['distance','time'].includes(entry.axis) && Array.isArray(entry.range) &&
+        entry.range.length === 2 && entry.range.every(Number.isFinite) &&
+        (entry.reference === null || (typeof entry.reference?.path === 'string' && Number.isInteger(entry.reference.lapId))));
+    }
     if (typeof changes.previousStatsDriver === 'string' && config.primaryDriver) {
       const previous = changes.previousStatsDriver.trim().slice(0, 160);
       config.previousStatsDriver = driverIdentity(previous) === driverIdentity(config.primaryDriver) ? '' : previous;
     }
     if (changes.colourSchemePromptVersion === app.getVersion()) config.colourSchemePromptVersion = app.getVersion();
+    if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
+    if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
+    if (typeof changes.analyseTrainingInBackground === 'boolean') config.analyseTrainingInBackground = changes.analyseTrainingInBackground;
+    if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
+    if (typeof changes.lockWindow1080p === 'boolean' && (config.lockWindow1080p === true) !== changes.lockWindow1080p) {
+      if (changes.lockWindow1080p) rememberWindow('main',win);
+      config.lockWindow1080p = changes.lockWindow1080p;
+      if (config.lockWindow1080p) fit1080pWindow();
+      else restoreMainWindow();
+    }
     save();
+    if (popoutPreferenceChanged) {
+      for (const child of popouts.values()) {
+        if (!child.isDestroyed()) child.setParentWindow(config.keepPopoutsAboveMain ? win : null);
+      }
+    }
     return publicSettings();
   });
   ipcMain.handle('transfer-settings-file', async (_, action, category) => {
@@ -1115,7 +1337,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     config = next;
     return {filename:path.basename(filename), settings:{...publicSettings(), appVersion:app.getVersion()}};
   });
-  ipcMain.handle('set-discord-webhook', (_, value) => {
+  ipcMain.handle('set-discord-webhook', ({sender}, value) => {
+    if (sender !== win.webContents) throw new Error('Open Settings in the main window.');
     const next = {...config};
     if (value === null) {
       next.discordWebhookEncrypted = '';
@@ -1135,13 +1358,15 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (movingTelemetry) throw new Error('Wait for the telemetry move to finish.');
     const result = await dialog.showMessageBox(win, {
       type: 'warning', title: 'Reset all settings', message: 'Reset all Total Telemetry settings?',
-      detail: 'This clears saved preferences, presets and folder locations. Your community server address, shared key and Discord webhook setting are kept. You must confirm your driver again. Confirming the same driver restores your Track Records identity and open requests. Your telemetry recordings and results files stay on disk.',
+      detail: 'This clears saved preferences, presets and folder locations. Your community server address, shared key and Discord webhook settings are kept. You must confirm your driver again. Confirming the same driver restores your Track Records identity and open requests. Your telemetry recordings and results files stay on disk.',
       buttons: ['Cancel', 'Reset all settings'], defaultId: 0, cancelId: 0
     });
     if (result.response !== 1 || win.isDestroyed()) return;
-    const {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion} = config;
+    const {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen} = config;
     const {trackRecordClientId,trackRecordSecretEncrypted,primaryDriver,previousRecordDriver,trackRecordDriverProfiles} = config;
-    const retained = {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion,
+    const retained = {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
+      telemetryBookmarks:config.telemetryBookmarks,
+      deletedTelemetryRecordings:config.deletedTelemetryRecordings,
       trackRecordClientId,trackRecordSecretEncrypted,trackRecordDriverProfiles,previousRecordDriver:primaryDriver || previousRecordDriver};
     save(retained);
     config = retained;
@@ -1300,6 +1525,63 @@ if (primaryInstance) app.whenReady().then(async () => {
       movingTelemetry = false;
     }
   });
+  ipcMain.handle('trash-telemetry-recording', async ({sender,senderFrame},filename,stamp) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame || movingTelemetry) {
+      throw new Error('Telemetry maintenance is unavailable.');
+    }
+    if (typeof stamp !== 'string' || typeof filename !== 'string' || path.extname(filename).toLowerCase() !== '.duckdb' ||
+        ![config.telemetry,config.secondaryTelemetry].some(folder => folder &&
+          path.relative(path.resolve(folder),path.dirname(path.resolve(filename))) === '')) {
+      throw new Error('Choose a recording from My Recent Sessions.');
+    }
+    movingTelemetry = true;
+    try {
+      await activeScan?.catch(() => {});
+      const session = sessionIndex.find(item => item.path === filename);
+      if (session?.recordingStamp !== stamp) throw new Error('This recording changed. Review it again before deleting.');
+      const stats = await fs.promises.lstat(filename,{bigint:true});
+      if (!stats.isFile() || `${stats.mtimeNs}:${stats.size}` !== stamp) {
+        throw new Error('This recording changed. Review it again before deleting.');
+      }
+      const keys = session.laps.filter(lap => lap.kind === 'complete' && lap.time > 0).map(lap => recordLapKey(session,lap));
+      const prior = config.deletedTelemetryRecordings ?? [];
+      const entry = {path:filename,keys};
+      if (keys.length) {
+        const next = {...config,deletedTelemetryRecordings:[...prior,entry]};
+        save(next);
+        config = next;
+      }
+      try {
+        if (await telemetryStamp(filename) !== [stats.dev,stats.ino,stats.size,stats.mtimeNs,stats.ctimeNs].join(':')) {
+          throw new Error('This recording changed. Review it again before deleting.');
+        }
+        const journal = await telemetryJournal(filename);
+        if (journal && !journal.isFile()) throw new Error('The recording journal could not be safely recovered.');
+        const expectedStamp = journal ? await backend('checkpoint-recording',{path:filename,stamp}) : stamp;
+        await checkTelemetryWal(filename);
+        const current = await fs.promises.lstat(filename,{bigint:true});
+        if (!current.isFile() || current.dev !== stats.dev || current.ino !== stats.ino ||
+            `${current.mtimeNs}:${current.size}` !== expectedStamp || (!journal && current.ctimeNs !== stats.ctimeNs)) {
+          throw new Error('This recording changed. Review it again before deleting.');
+        }
+        await shell.trashItem(filename);
+      } catch (error) {
+        if (keys.length) {
+          config = {...config,deletedTelemetryRecordings:prior};
+          save();
+        }
+        throw error;
+      }
+      generation++;
+      sessionIndex = sessionIndex.filter(item => item.path !== filename);
+      if (keys.length) {
+        entry.removed = true;
+        try { save(); } catch { /* An interrupted write can be recovered by checking the path. */ }
+      }
+    } finally {
+      movingTelemetry = false;
+    }
+  });
   ipcMain.handle('trash-failed-imports', async ({sender}) => {
     if (sender !== win.webContents || movingTelemetry) throw new Error('Telemetry maintenance is unavailable.');
     const candidates = [...new Map(failedImports.map(file => [file.path,file])).values()];
@@ -1338,26 +1620,46 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
   function indexTelemetry() {
     return backend('index', {telemetry: config.telemetry, secondaryTelemetry: config.secondaryTelemetry,
-      results: config.results, primaryDriver: config.primaryDriver, cache: path.join(app.getPath('userData'), 'lap-index-v1.json')});
+      results: config.results, primaryDriver: config.primaryDriver, previousStatsDriver: config.previousStatsDriver,
+      cache: path.join(app.getPath('userData'), 'lap-index-v1.json')});
   }
   ipcMain.handle('scan', async () => {
     if (movingTelemetry) return {moving:true};
     if (activeScan) return activeScan;
     const token = generation;
-    activeScan = indexTelemetry().then(result => {
-      if (token !== generation) return {stale: true};
+    const folders = [config.telemetry,config.secondaryTelemetry];
+    const inventoryPath = path.join(app.getPath('userData'),'telemetry-inventory-v1.json');
+    activeScan = indexTelemetry().then(async result => {
+      if (token !== generation || movingTelemetry) return {stale:true};
+      const files = await reconcileTelemetryFiles(result.sessions,folders,inventoryPath,token);
+      if (!files || token !== generation || movingTelemetry) return {stale:true};
       sessionIndex = result.sessions;
+      if (files.missingKeys.size !== missingTelemetryKeys.size ||
+          [...files.missingKeys].some(key => !missingTelemetryKeys.has(key))) generation++;
+      indexedTelemetryGeneration = generation;
+      indexedTelemetryKeys = files.liveKeys;
+      missingTelemetryKeys = files.missingKeys;
       failedImports = result.failedImports ?? [];
       resultRecordIndex = result.resultRecords ?? [];
-      return {...result,recordedDrivers:recordedDriverChoices()};
+      resultEventIndex = result.resultEvents ?? [];
+      return {...result,missingTelemetryPaths:files.missing,recordedDrivers:recordedDriverChoices()};
     }).finally(() => { activeScan = null; });
     return activeScan;
   });
-  ipcMain.handle('read-summary-channels', (_, sessionPath, channels) => {
+  ipcMain.handle('event-results-details', ({sender}, filename, stage, detail) => {
+    if (sender !== win.webContents || !resultEventIndex.some(event =>
+      event.path === filename && event.session === stage)) {
+      throw new Error('Results are no longer in the library.');
+    }
+    return backend('event-results-details',{path:filename,stage,source:detail === true,activity:detail === 'activity'});
+  });
+  ipcMain.handle('read-summary-channels', (_, sessionPath, channels, lapIds) => {
     const session = sessionIndex.find(item => item.path === sessionPath);
     if (!session) throw new Error('Session is no longer in the library.');
     const requested = new Set(Array.isArray(channels) ? channels : []);
-    return backend('summary', {path: session.path, laps: session.laps,
+    const ids = Array.isArray(lapIds) ? new Set(lapIds) : null;
+    const laps = ids ? session.laps.filter(lap => ids.has(lap.id) && lap.kind === 'complete' && lap.time > 0) : session.laps;
+    return backend('summary', {path: session.path, laps, stintMetrics: ids !== null,
       channels: session.summaryChannels.filter(name => requested.has(name))});
   });
   ipcMain.handle('practice-review', (_, sessionPath, lapIds, corners) => {
@@ -1602,7 +1904,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const clean = items => items.filter(item => item && typeof item.id === 'string' && communityId.test(item.id) &&
       Number.isFinite(item.time) && item.time > 0).map(item => ({
         id:item.id, time:item.time,
-        ...Object.fromEntries(['track','layout','driver','car','gameVersion'].map(key =>
+        ...Object.fromEntries(['track','layout','driver','car','gameVersion','carClass','lmp2Variant'].map(key =>
           [key, typeof item[key] === 'string' ? item[key].slice(0, 160) : '']))
       }));
     if (data?.filterOptions && Array.isArray(data.laps) && [data.page, data.pageCount, data.total].every(Number.isSafeInteger)) {

@@ -23,13 +23,16 @@ function metadata(header) {
   if (typeof header !== 'string' || header.length > 8192) throw new Error('Missing lap details.');
   const value = JSON.parse(Buffer.from(header, 'base64url').toString('utf8'));
   const result = {};
-  for (const key of ['track', 'layout', 'driver', 'gameVersion', 'car']) {
+  for (const key of ['track', 'layout', 'driver', 'gameVersion', 'car', 'carClass']) {
     result[key] = typeof value?.[key] === 'string' ? value[key].trim().slice(0, 160) : '';
   }
   if (!result.track || !result.car || !Number.isFinite(value?.time) || value.time <= 0) {
     throw new Error('Invalid lap details.');
   }
-  return {...result, time:value.time};
+  const lmp2 = result.carClass.toUpperCase() === 'LMP2';
+  if (lmp2) result.carClass = 'LMP2';
+  const variant = typeof value.lmp2Variant === 'string' ? value.lmp2Variant.trim().toUpperCase() : '';
+  return {...result, ...(lmp2 && ['WEC','ELMS'].includes(variant) ? {lmp2Variant:variant} : {}), time:value.time};
 }
 
 async function upload(request, response, root) {
@@ -229,7 +232,8 @@ async function trackRecordRequest(request,response,root,store,client,action,id) 
   let updated;
   if (action === 'request') {
     const record = store.records[id];
-    if (!record || record.removed || record.client === client || !record.record.lapKey || !store.identities?.[record.client]) return reply(response,404,{error:'Record unavailable.'});
+    if (!record || record.removed || record.telemetryUnavailable || record.client === client ||
+        !record.record.lapKey || !store.identities?.[record.client]) return reply(response,404,{error:'Record telemetry unavailable.'});
     if (record.record.lapKey !== request.headers['x-tt-record-lap']) return reply(response,409,{error:'Record changed.'});
     const existing = Object.values(requests).find(item => item.requester === client && item.recordId === id &&
       item.record.lapKey === record.record.lapKey && activeRequest(item));
@@ -288,7 +292,80 @@ function meetsMinimumGameVersion(raw, minimum) {
   return true;
 }
 
-function trackRecordsStore(root, minimumGameVersion) {
+const trophyEventTypes = {
+  contest:'Trophies Unlocked',
+  platinum:'Platinum Unlocked',
+  earned:'Trophy Earned',
+  moved:'Trophy Changed',
+  lost:'Trophy Lost',
+  improved:'Platinum Lap Improved',
+  platinumAward:'Platinum Earned or Promoted'
+};
+
+function trophyContests(records, minimumGameVersion) {
+  const contests = new Map();
+  const identity = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g,' ');
+  for (const {record,removed} of Object.values(records)) {
+    if (removed || record.validity !== 'official' || !meetsMinimumGameVersion(record.gameVersion,minimumGameVersion)) continue;
+    const category = identity(record.carClass) === 'lmp2'
+      ? 'LMP2 ' + (record.lmp2Variant === 'ELMS' ? 'ELMS' : 'WEC')
+      : record.carClass || 'Unknown';
+    const key = JSON.stringify([record.track,record.layout,category].map(identity));
+    if (!contests.has(key)) contests.set(key,{category,drivers:new Map(),medals:new Map(),record});
+    const driver = identity(record.driver);
+    const {drivers} = contests.get(key);
+    if (!drivers.has(driver) || drivers.get(driver).time > record.time) drivers.set(driver,record);
+  }
+  for (const {drivers,medals} of contests.values()) {
+    const ranked = [...drivers].sort((a,b) => a[1].time - b[1].time);
+    if (ranked.length < 2) continue;
+    let rank = 0;
+    for (const [index,[key,record]] of ranked.entries()) {
+      if (index && record.time !== ranked[index - 1][1].time) rank = index;
+      if (rank >= 3) break;
+      const medal = rank === 0 ? ranked.length >= 3 ? 0 : 1 : rank + 1;
+      medals.set(key,{medal,record});
+    }
+  }
+  return contests;
+}
+
+function trophyEvents(previous, current, minimumGameVersion) {
+  const before = trophyContests(previous,minimumGameVersion);
+  const after = trophyContests(current,minimumGameVersion);
+  const labels = ['Platinum','Gold','Silver','Bronze'];
+  const colours = [0xbba3e7,0xeab622,0xc7d2dc,0xcd895b];
+  const events = [];
+  for (const key of new Set([...before.keys(),...after.keys()])) {
+    const old = before.get(key), next = after.get(key);
+    const {record,category} = next ?? old;
+    const description = [record.track,record.layout !== record.track ? record.layout : '',category].filter(Boolean).join(' · ');
+    const previousCount = old?.drivers.size ?? 0, count = next?.drivers.size ?? 0;
+    const add = (type,title,medal,time) => {
+      const milliseconds = Math.round(time * 1000);
+      const lap = Number.isFinite(milliseconds)
+        ? ' · ' + Math.floor(milliseconds / 60000) + ':' + ((milliseconds % 60000) / 1000).toFixed(3).padStart(6,'0')
+        : '';
+      events.push({type,platinumAward:medal === 0 && (type === 'earned' || type === 'moved'),title:('🏆 ' + title).slice(0,256),description:description + lap,color:colours[medal] ?? colours[0]});
+    };
+    if (previousCount < 2 && count >= 2) add('contest',trophyEventTypes.contest);
+    if (previousCount < 3 && count >= 3) add('platinum',trophyEventTypes.platinum);
+    for (const driver of new Set([...(old?.medals.keys() ?? []),...(next?.medals.keys() ?? [])])) {
+      const prior = old?.medals.get(driver), earned = next?.medals.get(driver);
+      const from = prior?.medal, to = earned?.medal;
+      const name = (earned ?? prior).record.driver;
+      const time = to === 0 ? earned.record.time : undefined;
+      if (from !== to) {
+        if (from === undefined) add('earned',name + ' Earned ' + labels[to],to,time);
+        else if (to === undefined) add('lost',name + ' Lost ' + labels[from]);
+        else add('moved',name + ' Moved from ' + labels[from] + ' to ' + labels[to],to,time);
+      } else if (to === 0 && time < prior.record.time) add('improved',name + ' Improved Their Platinum Lap',to,time);
+    }
+  }
+  return events;
+}
+
+function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
   const filename = path.join(root,'track-records.json');
   let store;
   let queue = Promise.resolve();
@@ -329,10 +406,12 @@ function trackRecordsStore(root, minimumGameVersion) {
         (hasDuplicateTrackRecords(store.records) || hasDuplicateTrackRecords(next.records))) {
       next = {...next,epoch:randomUUID()};
     }
+    const previous = store;
     const temporary = filename + '.tmp';
     await files.writeFile(temporary,JSON.stringify(next));
     await files.rename(temporary,filename);
     store = next;
+    if (previous && previous.records !== next.records) onRecordsChanged?.(previous.records,next.records,minimumGameVersion);
   };
   return async (request,response,requestRoute) => {
     if (requestRoute) {
@@ -366,7 +445,10 @@ function trackRecordsStore(root, minimumGameVersion) {
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if ((input.client !== null && (typeof input.client !== 'string' || !recordClientId.test(input.client))) ||
           !Array.isArray(input.records) || input.records.length > 200) throw new Error('Invalid record batch.');
-      data = {...input,records:input.records.map(timingRecord)};
+      const unavailableLapKeys = input.unavailableLapKeys ?? [];
+      if (!Array.isArray(unavailableLapKeys) || unavailableLapKeys.length > 200 ||
+          unavailableLapKeys.some(key => typeof key !== 'string' || !validId.test(key))) throw new Error('Invalid telemetry keys.');
+      data = {...input,records:input.records.map(timingRecord),unavailableLapKeys};
     } catch {
       return reply(response,400,{error:'Invalid track record batch.'});
     }
@@ -396,12 +478,27 @@ function trackRecordsStore(root, minimumGameVersion) {
         const key = sharedRecordId(data.client,record);
         const previous = changes[key] ?? store.records[key];
         if (!previous || !meetsMinimumGameVersion(previous.record.gameVersion, minimumGameVersion) || previous.record.time > record.time ||
-            (previous.record.time === record.time && previous.record.resultOnly && record.lapKey)) {
+            (previous.record.time === record.time && (previous.record.resultOnly || previous.telemetryUnavailable) && record.lapKey)) {
           changes[key] = {client:data.client,revision:++revision,record};
         }
       }
-      if (revision !== store.revision) {
-        const next = {...store,revision,records:{...store.records,...changes}};
+      const unavailable = new Set(verified ? data.unavailableLapKeys : []);
+      let requestChanges;
+      if (unavailable.size) {
+        for (const [key,entry] of Object.entries({...store.records,...changes})) {
+          if (entry.client === data.client && !entry.removed && !entry.telemetryUnavailable &&
+              unavailable.has(entry.record.lapKey)) changes[key] = {...entry,telemetryUnavailable:true,revision:++revision};
+        }
+        for (const [id,entry] of Object.entries(store.requests ?? {})) {
+          if (entry.owner === data.client && unavailable.has(entry.record.lapKey) &&
+              ['pending','accepted'].includes(entry.status)) {
+            requestChanges ??= {...store.requests};
+            requestChanges[id] = {...entry,status:'denied',reason:'telemetry-unavailable',updatedAt:Date.now()};
+          }
+        }
+      }
+      if (revision !== store.revision || requestChanges) {
+        const next = {...store,revision,records:{...store.records,...changes},...(requestChanges && {requests:requestChanges})};
         await persist(next);
       }
       const reset = data.epoch !== store.epoch || !Number.isSafeInteger(data.cursor) ||
@@ -417,7 +514,8 @@ function trackRecordsStore(root, minimumGameVersion) {
       const more = changed.length > page.length;
       reply(response,200,{epoch:store.epoch,reset,more,minimumGameVersion,
         cursor:more ? page.at(-1)[1].revision : store.revision,
-        records:page.map(([id,value]) => value.removed ? {id,removed:true} : {id,...value.record,requestable:Boolean(value.record.lapKey && store.identities?.[value.client])})});
+        records:page.map(([id,value]) => value.removed ? {id,removed:true} : {id,...value.record,
+          requestable:Boolean(!value.telemetryUnavailable && value.record.lapKey && store.identities?.[value.client])})});
     });
 
   };
@@ -492,7 +590,7 @@ async function serve(request, response, {root, expected, owner, syncTrackRecords
     return syncTrackRecords(request,response,['owner-' + (recordOwnerRoute[1] || 'list'),recordOwnerRoute[2]]);
   }
   if (url.pathname === '/v1/track-records' && request.method === 'GET') {
-    return reply(response,200,{privateRecordProtocol:1,resultOnlyTrackRecords:true,lmp2Variants:true,serverVersion});
+    return reply(response,200,{privateRecordProtocol:1,resultOnlyTrackRecords:true,lmp2Variants:true,telemetryAvailability:true,serverVersion});
   }
   if (url.pathname === '/v1/track-records' && request.method === 'POST') return syncTrackRecords(request,response);
   if (url.pathname === '/v1/track-records/requests' && request.method === 'GET') return syncTrackRecords(request,response,['list']);
@@ -535,7 +633,7 @@ async function serve(request, response, {root, expected, owner, syncTrackRecords
   reply(response, 404, {error:'Lap or route is unavailable.'});
 }
 
-function createCommunityServer({directory, key, ownerPassword, minimumGameVersion = '', updatesDirectory, serverVersion, onError = console.error}) {
+function createCommunityServer({directory, key, ownerPassword, minimumGameVersion = '', updatesDirectory, serverVersion, onRecordsChanged, onError = console.error}) {
   if (typeof key !== 'string' || !validKey.test(key)) throw new Error('Enter an access key of 24–256 characters without spaces.');
   if (ownerPassword && (typeof ownerPassword !== 'string' || !/^[!-~]{12,256}$/.test(ownerPassword) || ownerPassword === key)) {
     throw new Error('Enter a separate owner password of 12–256 characters without spaces.');
@@ -547,7 +645,7 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
   fs.mkdirSync(root, {recursive:true});
   if (updatesDirectory) fs.mkdirSync(updatesDirectory,{recursive:true});
   const serveUpdates = updatesDirectory ? tprUpdates(updatesDirectory) : null;
-  const options = {root,serveUpdates,serverVersion,syncTrackRecords:trackRecordsStore(root, minimumGameVersion),
+  const options = {root,serveUpdates,serverVersion,syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
     expected:Buffer.from('Bearer ' + key),owner:ownerPassword ? Buffer.from(ownerPassword) : null};
   return http.createServer({requestTimeout:120_000}, (request, response) => {
     serve(request, response, options).catch(error => {
@@ -588,7 +686,7 @@ async function sharedLapSummary(directory) {
     drivers:[...drivers.values()].sort((a,b) => a.name.localeCompare(b.name))};
 }
 
-module.exports = {createCommunityServer,sharedLapSummary,installerPattern,maxInstallerBytes};
+module.exports = {trophyEventTypes,trophyEvents,createCommunityServer,sharedLapSummary,installerPattern,maxInstallerBytes};
 
 if (require.main === module) {
   const host = process.env.TT_COMMUNITY_BIND || '127.0.0.1';

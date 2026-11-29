@@ -6,11 +6,57 @@ const {randomBytes, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {createCommunityServer, sharedLapSummary} = require('./server.cjs');
+const {createCommunityServer, sharedLapSummary, trophyEventTypes, trophyEvents} = require('./server.cjs');
+const {createReleasePuller, repository} = require('./github-updates.cjs');
 const {communityDefaults} = require('./package.json');
 
 let window, server, pending = false;
 let settings, proxy;
+let githubConfig = {}, githubPuller, githubCheck;
+let githubStatus = '', appQuitting = false, serverRelease;
+let trophyDiscord = {}, trophyDiscordStatus = '', trophyPosts = Promise.resolve();
+const trophyDiscordPath = () => path.join(app.getPath('userData'),'trophy-discord.json');
+
+function discordWebhook(value) {
+  const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : null;
+  if (url?.origin !== 'https://discord.com' || url.username || url.password || url.hash ||
+      !/^\/api(?:\/v\d+)?\/webhooks\/\d+\/[A-Za-z0-9_-]+$/.test(url.pathname) ||
+      [...url.searchParams].some(([key,id]) => key !== 'thread_id' || !/^\d+$/.test(id))) {
+    throw new Error('Enter a valid Discord webhook URL.');
+  }
+  url.searchParams.set('wait','true');
+  return url;
+}
+
+function trophyDiscordState() {
+  return {configured:Boolean(trophyDiscord.protectedWebhook),events:trophyDiscord.events ?? [],
+    eventTypes:trophyEventTypes,status:trophyDiscordStatus};
+}
+
+function queueTrophyPosts(previous, current, minimumGameVersion) {
+  const config = trophyDiscord;
+  if (!config.protectedWebhook || !config.events?.length) return;
+  const events = trophyEvents(previous,current,minimumGameVersion)
+    .filter(event => config.events.includes(event.type) || event.platinumAward && config.events.includes('platinumAward'));
+  if (!events.length) return;
+  trophyPosts = trophyPosts.then(async () => {
+    if (trophyDiscord !== config) return;
+    const url = discordWebhook(safeStorage.decryptString(Buffer.from(config.protectedWebhook,'base64')));
+    for (let offset = 0; offset < events.length && trophyDiscord === config; offset += 8) {
+      const embeds = events.slice(offset,offset + 8).map(({title,description,color}) => ({title,description,color}));
+      const response = await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15_000),
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({embeds,allowed_mentions:{parse:[]}})});
+      await response.body?.cancel();
+      if (!response.ok) throw new Error();
+      trophyDiscordStatus = 'Trophy activity posted to Discord.';
+    }
+  }).catch(() => {
+    if (trophyDiscord === config) trophyDiscordStatus = 'Trophy activity could not be posted. Check the saved Discord webhook.';
+  });
+}
+
+const githubConfigPath = () => path.join(app.getPath('userData'),'github-updates.json');
+const tprHostname = '';
 const caddyPath = () => path.join(process.resourcesPath,'caddy','caddy.exe');
 const hasCaddy = () => app.isPackaged && process.platform === 'win32' && fs.existsSync(caddyPath());
 
@@ -83,6 +129,45 @@ function protectKey(key) {
   return safeStorage.encryptString(key).toString('base64');
 }
 
+function githubUpdateState() {
+  return {enabled:Boolean(githubConfig.enabled), configured:Boolean(githubConfig.protectedToken),
+    busy:Boolean(githubCheck), status:githubStatus, serverRelease};
+}
+
+function reportGithubUpdate(status) {
+  githubStatus = status;
+  if (window && !window.isDestroyed()) window.webContents.send('community-host-github-status',githubUpdateState());
+}
+
+async function checkGithubUpdates() {
+  if (!githubPuller || !githubConfig.protectedToken || githubCheck || pending) return;
+  const check = new AbortController();
+  githubCheck = check;
+  reportGithubUpdate('Checking GitHub for TPR releases…');
+  let status;
+  try {
+    let token;
+    try {
+      token = safeStorage.decryptString(Buffer.from(githubConfig.protectedToken,'base64'));
+    } catch {
+      throw new Error('Saved GitHub access could not be read. Enter a new token.');
+    }
+    status = await githubPuller(token,check.signal,reportGithubUpdate,{
+      autoDownload:githubConfig.enabled,
+      onServerRelease:version => {
+        serverRelease = version && version.localeCompare(app.getVersion(),'en',{numeric:true}) > 0 ? version : undefined;
+        reportGithubUpdate(githubStatus);
+      }
+    });
+  } catch (error) {
+    status = error.message;
+  } finally {
+    githubCheck = undefined;
+    reportGithubUpdate(check.signal.aborted ? githubStatus : status);
+    if (check.signal.aborted && githubConfig.protectedToken && !appQuitting) void checkGithubUpdates();
+  }
+}
+
 function saveSettings(value) {
   const destination = path.join(app.getPath('userData'), 'server-settings.json');
   const temporary = destination + '.' + randomUUID();
@@ -96,8 +181,8 @@ function saveSettings(value) {
 }
 
 function loadSettings() {
-  const defaults = {port:communityDefaults.port, scope:'network', httpsEnabled:false,
-    httpsHostname:'', minimumGameVersion:'', directory:path.join(app.getPath('userData'), 'laps'),
+  const defaults = {port:communityDefaults.port, scope:'network', httpsEnabled:hasCaddy(),
+    httpsHostname:tprHostname, minimumGameVersion:'', directory:path.join(app.getPath('userData'), 'laps'),
     key:communityDefaults.key, ownerPassword:randomBytes(24).toString('hex')};
   try {
     const {protectedKey, protectedOwnerPassword, port, scope, directory, minimumGameVersion, httpsEnabled, httpsHostname} = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'server-settings.json'), 'utf8'));
@@ -131,6 +216,23 @@ else {
   });
   app.whenReady().then(() => {
     settings = loadSettings();
+    try {
+      const saved = JSON.parse(fs.readFileSync(trophyDiscordPath(),'utf8'));
+      if (typeof saved.protectedWebhook === 'string' && Array.isArray(saved.events)) {
+        trophyDiscord = {protectedWebhook:saved.protectedWebhook,events:saved.events.filter(type => Object.hasOwn(trophyEventTypes,type))};
+      }
+    } catch {}
+    if (updatesDirectory()) {
+      githubPuller = createReleasePuller(updatesDirectory());
+      try {
+        const saved = JSON.parse(fs.readFileSync(githubConfigPath(),'utf8'));
+        if (typeof saved.protectedToken === 'string') {
+          githubConfig = {protectedToken:saved.protectedToken,enabled:saved.enabled === true};
+        }
+      } catch {}
+      setInterval(checkGithubUpdates,5 * 60_000).unref();
+      void checkGithubUpdates();
+    }
     Menu.setApplicationMenu(null);
     const workArea = screen.getPrimaryDisplay().workArea;
     window = new BrowserWindow({width:Math.min(1100, workArea.width - 24), height:Math.min(640, workArea.height - 48), minWidth:Math.min(640, workArea.width - 24), useContentSize:true, show:false, backgroundColor:'#101513',
@@ -147,7 +249,63 @@ else {
         return action(...args);
       });
     }
+    handle('community-host-trophy-discord-state', trophyDiscordState);
+    handle('community-host-trophy-discord-save', ({webhook,events,remove}) => {
+      if (typeof webhook !== 'string' || webhook.length > 512 || !Array.isArray(events) ||
+          events.some(type => !Object.hasOwn(trophyEventTypes,type))) throw new Error('Invalid Discord settings.');
+      let protectedWebhook = remove ? undefined : trophyDiscord.protectedWebhook;
+      if (webhook && !remove) {
+        discordWebhook(webhook);
+        protectedWebhook = protectKey(webhook);
+        if (!protectedWebhook) throw new Error('Encrypted credential storage is unavailable.');
+      }
+      if (!protectedWebhook && events.length && !remove) throw new Error('Enter a Discord webhook URL before enabling events.');
+      const next = {protectedWebhook,events:remove ? [] : [...new Set(events)]};
+      const destination = trophyDiscordPath();
+      const temporary = destination + '.' + randomUUID();
+      try {
+        fs.writeFileSync(temporary,JSON.stringify(next),{flag:'wx',mode:0o600});
+        fs.renameSync(temporary,destination);
+      } finally {
+        fs.rmSync(temporary,{force:true});
+      }
+      trophyDiscord = next;
+      trophyDiscordStatus = next.events.length ? 'Trophy activity posting is enabled.' : 'Trophy activity posting is off.';
+      return trophyDiscordState();
+    });
     handle('community-host-state', snapshot);
+    handle('community-host-github-state', githubUpdateState);
+    handle('community-host-github-check', checkGithubUpdates);
+    handle('community-host-open-server-download', () => {
+      if (!serverRelease) return;
+      return shell.openExternal('https://github.com/' + repository + '/releases/tag/community-server-tpr-v' + serverRelease);
+    });
+    handle('community-host-github-save', async ({enabled, token, remove}) => {
+      if (!githubPuller) throw new Error('GitHub updates are available in the packaged TPR server.');
+      if (pending) throw new Error('Wait for the server to finish changing state.');
+      if (typeof token !== 'string' || token.length > 512 || /\s/.test(token)) throw new Error('Enter a valid GitHub access token.');
+      let protectedToken = remove ? undefined : githubConfig.protectedToken;
+      if (token && !remove) {
+        protectedToken = protectKey(token);
+        if (!protectedToken) throw new Error('Encrypted credential storage is unavailable.');
+      }
+      if (enabled && !protectedToken) throw new Error('Enter a GitHub token before enabling automatic updates.');
+      const next = {enabled:enabled === true,protectedToken};
+      const destination = githubConfigPath();
+      const temporary = destination + '.' + randomUUID();
+      try {
+        fs.writeFileSync(temporary,JSON.stringify(next),{flag:'wx',mode:0o600});
+        fs.renameSync(temporary,destination);
+      } finally {
+        fs.rmSync(temporary,{force:true});
+      }
+      githubConfig = next;
+      serverRelease = undefined;
+      githubCheck?.abort();
+      reportGithubUpdate(next.enabled ? 'GitHub access saved.' : 'Automatic downloads are off.');
+      if (next.protectedToken && !githubCheck) void checkGithubUpdates();
+      return githubUpdateState();
+    });
     handle('community-host-record-summary', () => sharedLapSummary(settings.directory));
     handle('community-host-choose-directory', async initial => {
       const result = await dialog.showOpenDialog(window, {
@@ -189,7 +347,8 @@ else {
       pending = true;
       let listener;
       try {
-        listener = createCommunityServer({...next, serverVersion:app.getVersion(), updatesDirectory:updatesDirectory(), onError:message => console.error(message)});
+        listener = createCommunityServer({...next, serverVersion:app.getVersion(),
+          updatesDirectory:updatesDirectory(), onRecordsChanged:queueTrophyPosts, onError:message => console.error(message)});
         await listen(listener, port, useHttps || scope === 'local' ? '127.0.0.1' : '0.0.0.0');
         if (useHttps) await startCaddy(hostname,port);
         saveSettings(next);
@@ -227,7 +386,7 @@ else {
         const [width,contentHeight] = window.getContentSize();
         const frameHeight = window.getSize()[1] - contentHeight;
         const {workArea} = screen.getDisplayMatching(window.getBounds());
-        window.setContentSize(width,Math.min(height + 36,workArea.height - frameHeight));
+        window.setContentSize(width,Math.min(height + 8,workArea.height - frameHeight));
         window.center();
       } catch (error) {
         if (!window.isDestroyed()) console.error('Could not fit the server window:', error.message);
@@ -239,5 +398,9 @@ else {
   });
 }
 
-app.on('before-quit',stopCaddy);
+app.on('before-quit',() => {
+  appQuitting = true;
+  githubCheck?.abort();
+  stopCaddy();
+});
 app.on('window-all-closed', () => app.quit());

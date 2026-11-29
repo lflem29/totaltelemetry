@@ -1,4 +1,4 @@
-"""Read LMU recordings and correlate session results without modifying either."""
+"""Read LMU recordings, correlate session results, and prepare recordings for recycling."""
 import bisect
 from contextlib import contextmanager
 import csv
@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 import tempfile
 import zipfile
@@ -22,6 +23,26 @@ import duckdb
 
 def db(path):
     return duckdb.connect(str(path), read_only=True, config={'enable_external_access': 'false'})
+
+
+def checkpoint_recording(payload):
+    path = Path(payload['path'])
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or f'{before.st_mtime_ns}:{before.st_size}' != payload['stamp']:
+        raise ValueError('This recording changed. Review it again before deleting.')
+    try:
+        # DuckDB takes a write lock and replays committed journal entries before checkpointing.
+        with duckdb.connect(str(path), config={'enable_external_access': 'false'}) as con:
+            con.execute('CHECKPOINT')
+    except duckdb.Error as exc:
+        detail = str(exc).lower()
+        if 'lock' in detail or 'another process' in detail or 'sharing violation' in detail:
+            raise ValueError('This recording is in use. Close Le Mans Ultimate and retry.') from exc
+        raise ValueError('The recording journal could not be safely recovered.') from exc
+    after = path.lstat()
+    if not stat.S_ISREG(after.st_mode) or (after.st_dev, after.st_ino) != (before.st_dev, before.st_ino):
+        raise ValueError('This recording changed. Review it again before deleting.')
+    return f'{after.st_mtime_ns}:{after.st_size}'
 
 
 def quoted(name):
@@ -297,16 +318,36 @@ def inspect(path):
                 sessionSummary={'settings': settings, 'energyUsedByLap': energy_by_lap, 'temperatureEndpoints': temperature_endpoints, 'weatherEndpoints': weather_endpoints, 'conditionEndpoints': conditions, 'peakTemperaturesByLap': peak_temperatures_by_lap, 'chartEndpoints': chart_endpoints, 'hypercarSetup': hypercar_setup(metadata.get('CarSetup'))})
 
 
-def read_results(path):
+def results_root(path):
     if path.stat().st_size > 30_000_000:
         raise ValueError('Results file exceeds 30 MB')
     tree = ET.parse(path)
     root = tree.find('.//RaceResults')
+    return tree.getroot() if root is None else root
+
+
+def read_results(path, root=None):
     if root is None:
-        root = tree.getroot()
+        root = results_root(path)
     track = root.findtext('TrackCourse') or root.findtext('TrackVenue') or ''
     drivers = []
-    for stage in root:
+    stages = [stage for stage in root if stage.find('Driver') is not None]
+    stage_starts = {}
+    stage_ends = {}
+    file_stamp = re.fullmatch(r'(\d{4}_\d{2}_\d{2}_\d{2}_\d{2}_\d{2})-[^/]+\.xml', path.name, re.IGNORECASE)
+    for stage in stages:
+        start = stage.findtext('DateTime') or (root.findtext('DateTime') if len(stages) == 1 else None)
+        if start and (start := start.strip()).isascii() and start.isdecimal() and len(start) == 10:
+            stage_starts[stage.tag] = int(start)
+            if file_stamp:
+                try:
+                    local_start = datetime.strptime((stage.findtext('TimeString') or '').strip(), '%Y/%m/%d %H:%M:%S')
+                    local_end = datetime.strptime(file_stamp[1], '%Y_%m_%d_%H_%M_%S')
+                    elapsed = (local_end - local_start).total_seconds()
+                    if 0 <= elapsed <= 24 * 3600:
+                        stage_ends[stage.tag] = int(start) + elapsed
+                except ValueError:
+                    pass
         for driver in stage.findall('Driver'):
             def numeric(value):
                 try:
@@ -318,15 +359,26 @@ def read_results(path):
             laps = [dict(number=int(lap.get('num', '0')), et=numeric(lap.get('et')),
                          sectors=[numeric(lap.get(f's{i}')) for i in range(1, 4)],
                          time=numeric(lap.text), position=numeric(lap.get('p')), pit=lap.get('pit') == '1') for lap in driver.findall('Lap')]
-            drivers.append(dict(driver=driver.findtext('Name', ''), car=driver.findtext('VehName', ''),
+            swaps = []
+            for swap in driver.findall('Swap'):
+                first = swap.get('startLap', '')
+                last = swap.get('endLap', '')
+                name = (swap.text or '').strip()
+                if name and name != '???' and first.isascii() and first.isdecimal() and last.isascii() and last.isdecimal():
+                    swaps.append((name, int(first), int(last)))
+            drivers.append(dict(driver=driver.findtext('Name', ''), car=driver.findtext('VehName', ''), swaps=swaps,
                                 model=driver.findtext('CarType', ''), carClass=driver.findtext('CarClass', ''),
-                                stage=stage.tag, laps=laps,
+                                stage=stage.tag, laps=laps, human=driver.findtext('isPlayer') != '0',
                                 qualifyingPosition=driver.findtext('ClassPosition') if stage.tag.lower().startswith('qual') else None,
                                 raceResult={key: numeric(driver.findtext(tag)) for key, tag in {
                                     'position': 'Position', 'classPosition': 'ClassPosition',
                                     'grid': 'GridPos', 'best': 'BestLapTime', 'laps': 'Laps',
                                     'finishTime': 'FinishTime',
                                 }.items()} if stage.tag.lower().startswith('race') else None))
+    ordered_starts = sorted(stage_starts.items(), key=lambda item: item[1])
+    for (stage, start), (_, next_start) in zip(ordered_starts, ordered_starts[1:]):
+        if next_start > start:
+            stage_ends[stage] = min(stage_ends.get(stage, next_start), next_start)
     event_start = root.findtext('DateTime', '').strip()
     event = (event_start, root.findtext('Setting', ''), root.findtext('ServerName', ''))
     try:
@@ -334,7 +386,7 @@ def read_results(path):
     except ValueError:
         recorded = ''
     return dict(path=str(path), track=track, venue=root.findtext('TrackVenue', '').strip(),
-                recorded=recorded, event=event, gameVersion=root.findtext('GameVersion', '').strip(), drivers=drivers)
+                recorded=recorded, stageStarts=stage_starts, stageEnds=stage_ends, event=event, gameVersion=root.findtext('GameVersion', '').strip(), drivers=drivers)
 
 
 def normalize(value):
@@ -368,13 +420,14 @@ def session_model(car):
     return re.sub(r'\s+custom team\b.*$', '', car, flags=re.IGNORECASE).strip()
 
 
-def race_gaps(drivers):
+def race_gaps(drivers, *, include_class_positions=False):
     drivers = list(drivers)
     leader_times, class_times = {}, {}
     field = []
     for driver in drivers:
         crossings = []
         category = car_class(driver['carClass']) or driver['carClass'].strip()
+        variant = (lmp2_variant(driver['carClass']) or 'WEC') if category == 'LMP2' else ''
         for lap, next_lap in zip(driver['laps'], driver['laps'][1:] + [None]):
             number, start, duration = lap['number'], lap['et'], lap['time']
             if number <= 0 or start is None:
@@ -387,58 +440,121 @@ def race_gaps(drivers):
                 continue
             crossings.append((number, finish))
             leader_times[number] = min(finish, leader_times.get(number, finish))
-            key = (category, number)
+            key = (category, variant, number)
             class_times[key] = min(finish, class_times.get(key, finish))
         positions = [[lap['number'], int(position)] for lap in driver['laps']
                      if lap['number'] > 0 and (position := lap['position']) is not None
                      and position.is_integer() and 1 <= position <= len(drivers) and lap['et'] is not None]
-        field.append((driver, category, crossings, positions))
+        field.append((driver, category, variant, crossings, positions))
 
-    return [dict(driver=driver['driver'], car=driver['car'], category=category,
-                 result=driver['raceResult'], positions=positions,
+    series = [dict(driver=driver['driver'], car=driver['car'], category=category, lmp2Variant=variant,
+                 result=driver['raceResult'], positions=positions, swaps=driver.get('swaps', []),
                  pitLaps=[lap['number'] for lap in driver['laps'] if lap['pit']],
                  lapTimes=[[lap['number'], lap['time']] for lap in driver['laps']
                            if lap['time'] and lap['time'] > 0 and not lap['pit']],
                  gaps=[[number, round(finish - leader_times[number], 3),
-                        round(finish - class_times[category, number], 3)] for number, finish in crossings],
+                        round(finish - class_times[category, variant, number], 3)] for number, finish in crossings],
                  lastCrossing=crossings[-1] if crossings else None)
-            for driver, category, crossings, positions in field]
+              for driver, category, variant, crossings, positions in field]
+    if include_class_positions:
+        class_crossings = {}
+        for index, (_, category, variant, crossings, _) in enumerate(field):
+            series[index]['classPositions'] = []
+            for number, finish in crossings:
+                cars = class_crossings.setdefault((category, variant, number), {})
+                cars[index] = min(finish, cars.get(index, finish))
+        # Rank by the time each car reaches the end of the same numbered lap.
+        for (_, _, number), cars in sorted(class_crossings.items()):
+            for position, (index, _) in enumerate(sorted(cars.items(), key=itemgetter(1)), 1):
+                series[index]['classPositions'].append([number, position])
+    return series
+
+
+def recording_start(recording):
+    stamp = re.search(r'\d{4}-\d{2}-\d{2}T\d{2}_\d{2}_\d{2}Z(?=\.duckdb$|$)',
+                      recording['recorded'], re.IGNORECASE)
+    try:
+        date = datetime.fromisoformat(stamp[0].replace('_', ':').upper() if stamp else recording['recorded'])
+        return date.timestamp() if date.tzinfo is not None else None
+    except ValueError:
+        return None
+
+
+def matching_laps(complete, driver, name):
+    swaps = [(first, last) for participant, first, last in driver.get('swaps', ()) if normalize(participant) == name]
+    laps = [lap for lap in driver['laps'] if any(first <= lap['number'] <= last for first, last in swaps)] if swaps else driver['laps']
+    mapping = {}
+    for lap in complete:
+        matches = [row for row in laps if row['et'] is not None
+                   and abs(row['et'] - lap['start']) <= .08]
+        if len(matches) == 1:
+            mapping[lap['id']] = matches[0]
+    comparable = [(lap['time'], row['time']) for lap in complete
+                  if lap['time'] and (row := mapping.get(lap['id'])) and (row['time'] or 0) > 0]
+    # A measured disagreement rules out the candidate. Missing times leave UTC evidence usable.
+    if any(abs(recorded - official) > .04 for recorded, official in comparable):
+        return None, {}
+    if not comparable:
+        return (0, 0), {}
+    return (len(comparable), len(mapping)), mapping
 
 
 def correlate(recording, results):
     candidates = []
+    nearby = []
+    start = recording_start(recording)
     identity = tuple(normalize(recording[k]) for k in ('driver', 'car'))
+    session = recording['session'].lower()
+    session_type = next((kind for kind in ('practice', 'qual', 'race', 'warm') if session.startswith(kind)), None)
+    session_number = re.search(r'\d+$', session)
     complete = [lap for lap in recording['laps'] if lap['kind'] in ('complete', 'in-lap')]
     for result in results:
         if normalize(recording['track']) != normalize(result['track']):
             continue
         for driver in result['drivers']:
-            if tuple(normalize(driver[k]) for k in ('driver', 'car')) != identity:
+            if normalize(driver['car']) != identity[1] or (
+                normalize(driver['driver']) != identity[0] and
+                not any(normalize(name) == identity[0] for name, _, _ in driver.get('swaps', ()))
+            ):
                 continue
             stage = driver['stage'].lower()
-            session = recording['session'].lower()
-            if session.startswith('practice') and not stage.startswith('practice'):
+            if session_type and not stage.startswith(session_type):
                 continue
-            if session.startswith('qual') and not stage.startswith('qual'):
+            stage_number = re.search(r'\d+$', stage)
+            if session_number and stage_number and session_number[0] != stage_number[0]:
                 continue
-            if session.startswith('race') and not stage.startswith('race'):
-                continue
-            mapping = {}
-            for lap in complete:
-                matches = [row for row in driver['laps'] if row['et'] is not None
-                           and abs(row['et'] - lap['start']) <= .08]
-                if len(matches) == 1:
-                    mapping[lap['id']] = matches[0]
-            anchors = [lap for lap in complete if lap['time'] and lap['id'] in mapping]
-            agreements = sum(abs((mapping[lap['id']]['time'] or 0) - lap['time']) <= .04 for lap in anchors)
-            if agreements and agreements == len(anchors):
-                candidates.append(((agreements, len(mapping)), result, driver, mapping))
-    if not candidates:
-        return None
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    if len(candidates) > 1 and candidates[0][0] == candidates[1][0]:
-        return None
-    _, result, driver, mapping = candidates[0]
+            candidates.append((result, driver))
+            stage_start = result.get('stageStarts', {}).get(driver['stage'])
+            if session_type and all(identity) and start is not None and stage_start is not None:
+                stage_end = result.get('stageEnds', {}).get(driver['stage'], stage_start + 180)
+                # Allow for telemetry starting just before the stage marker.
+                if stage_start - 30 <= start <= stage_end:
+                    nearby.append((result, driver))
+
+    def ranked_matches(pool):
+        ranked = []
+        for result, driver in pool:
+            score, mapping = matching_laps(complete, driver, identity[0])
+            if score and score[0]:
+                ranked.append((score, result, driver, mapping))
+        ranked.sort(key=lambda item: item[0], reverse=True)
+        return ranked
+
+    match = None
+    if len(nearby) == 1:
+        result, driver = nearby[0]
+        score, mapping = matching_laps(complete, driver, identity[0])
+        if score is not None:
+            match = result, driver, mapping
+        else:
+            nearby.clear()
+    if match is None:
+        ranked = ranked_matches(nearby) or ranked_matches(candidates)
+        if not ranked or (len(ranked) > 1 and ranked[0][0] == ranked[1][0]):
+            return None
+        match = ranked[0][1:]
+
+    result, driver, mapping = match
     for lap in complete:
         row = mapping.get(lap['id'])
         if row is None:
@@ -452,7 +568,7 @@ def correlate(recording, results):
                                 for split, fallback in zip(row['sectors'], lap['sectors'])])
         else:
             lap.update(time=None, validity='no official time')
-    match = dict(path=result['path'], model=driver['model'], carClass=driver['carClass'], gameVersion=result['gameVersion'], event=tuple(result['event']),
+    match = dict(path=result['path'], stage=driver['stage'], resultDriver=driver['driver'], model=driver['model'], carClass=driver['carClass'], gameVersion=result['gameVersion'], event=tuple(result['event']),
                  qualifyingPosition=driver['qualifyingPosition'])
     if recording['session'].lower().startswith('race'):
         match['raceGaps'] = race_gaps(row for row in result['drivers'] if row['stage'] == driver['stage'])
@@ -474,6 +590,99 @@ def qualifying_position(race, race_match, prior, prior_match):
 
 def directory(folder, suffix):
     return sorted(p for p in Path(folder).glob('*') if p.is_file() and p.suffix.lower() == suffix) if folder else []
+
+
+def event_history(results, recordings, matches, primary_driver, previous_driver):
+    linked = {}
+    for recording in sorted(recordings, key=lambda item: item['timed']):
+        match = matches[recording['path']]
+        if match:
+            linked[match['path'], match['stage']] = recording
+    drivers = [normalize(name) for name in (primary_driver, previous_driver) if name]
+    events = {}
+    for result in results:
+        stages = {}
+        for driver in result['drivers']:
+            stages.setdefault(driver['stage'], []).append(driver)
+        for stage, field in stages.items():
+            recording = linked.get((result['path'], stage))
+            if recording:
+                result_driver = matches[recording['path']]['resultDriver']
+                driver = next((entry for entry in field if normalize(entry['driver']) == normalize(result_driver)
+                               and normalize(entry['car']) == normalize(recording['car'])), None)
+            else:
+                recording = None
+                people = [entry for entry in field if entry['human'] and entry['driver'].strip()]
+                driver = next((entry for name in drivers for entry in people
+                               if normalize(entry['driver']) == name), None)
+                if not drivers and len(people) == 1:
+                    driver = people[0]
+            if not driver:
+                continue
+            times = [lap['time'] for lap in driver['laps'] if lap['time'] and lap['time'] > 0 and not lap['pit']]
+            race = driver['raceResult'] or {}
+            category = car_class(driver['carClass'])
+            event = dict(
+                path=result['path'], filename=Path(result['path']).name, session=stage,
+                recorded=result['recorded'], track=result['track'], trackName=result['venue'] or result['track'],
+                trackLayout=result['track'], driver=recording['driver'] if recording else driver['driver'],
+                resultsDriver=driver['driver'], car=driver['car'], model=driver['model'],
+                carClass=category, lmp2Variant=(lmp2_variant(driver['carClass']) or 'WEC') if category == 'LMP2' else '',
+                best=race.get('best') or min(times, default=None), timed=len(times),
+                completedLaps=race.get('laps') if race.get('laps') is not None else len({lap['number'] for lap in driver['laps'] if lap['number'] > 0}),
+                qualifyingPosition=driver['qualifyingPosition'],
+                race=bool(race), classFinish=race.get('classPosition'),
+                telemetryPath=recording['path'] if recording else None, resultsOnly=not recording)
+            if event['best'] is not None and event['best'] <= 0:
+                event['best'] = min(times, default=None)
+            key = (tuple(result['event']), result['recorded'], result['track'], stage, driver['driver'], driver['car'])
+            if not result['recorded']:
+                key += (result['path'],)
+            if key not in events or recording:
+                events[key] = event
+    return list(events.values())
+
+
+def event_results_details(payload):
+    path = Path(payload['path'])
+    root = results_root(path)
+    stage = next((element for element in root if element.tag == payload['stage']), None)
+    if stage is None:
+        raise ValueError('Results session is no longer available')
+    if payload.get('source'):
+        data = path.read_bytes()
+        if data.startswith((b'\xff\xfe', b'\xfe\xff')) or data.startswith((b'<\x00', b'\x00<')):
+            encoding = 'utf-16' if data.startswith((b'\xff\xfe', b'\xfe\xff')) else (
+                'utf-16-le' if data.startswith(b'<') else 'utf-16-be')
+        else:
+            declaration = re.match(rb"<[?]xml[^>]*encoding=['\"]([A-Za-z0-9._-]+)['\"]", data.removeprefix(b'\xef\xbb\xbf'))
+            encoding = declaration[1].decode('ascii') if declaration else 'utf-8'
+            if encoding.lower() == 'utf-8':
+                encoding = 'utf-8-sig'
+        return data.decode(encoding)
+    if payload.get('activity'):
+        stream = stage.find('Stream')
+        return [[element.tag, element.attrib, (element.text or '').strip()]
+                for element in stream] if stream is not None else []
+    field = [driver for driver in read_results(path, root)['drivers'] if driver['stage'] == stage.tag]
+    entries = []
+    for element, driver in zip(stage.findall('Driver'), field):
+        entry = {key: driver[key] for key in ('driver', 'car', 'model', 'carClass', 'laps', 'swaps')}
+        category = car_class(driver['carClass'])
+        entry['category'] = category
+        entry['lmp2Variant'] = lmp2_variant(driver['carClass'])
+        entry['fields'] = {child.tag: child.text.strip() for child in element if child.tag != 'Lap'
+                           and len(child) == 0 and child.text and child.text.strip()}
+        for lap, source in zip(entry['laps'], element.findall('Lap')):
+            lap['topSpeed'] = source.get('topspeed')
+        entries.append(entry)
+
+    def fields(element):
+        return [[child.tag, child.text.strip()] for child in element
+                if len(child) == 0 and child.text and child.text.strip()]
+
+    return dict(metadata=fields(root) + fields(stage), entries=entries, activity=bool(stage.find('Stream')),
+                raceGaps=race_gaps(field, include_class_positions=True) if stage.tag.lower().startswith('race') else [])
 
 
 def results_track_records(results, recordings, primary_driver):
@@ -552,7 +761,7 @@ def index(payload):
                         or any(not {'sectors', 'topSpeed', 'pitLaneAtBoundary'} <= lap.keys() for lap in data['laps'])
                     )
                 else:
-                    needs_update = not {'event', 'venue', 'recorded', 'gameVersion'} <= data.keys() or any('carClass' not in driver or 'raceResult' not in driver or any(not {'sectors', 'position'} <= lap.keys() for lap in driver['laps'])
+                    needs_update = not {'event', 'venue', 'recorded', 'gameVersion', 'stageStarts', 'stageEnds'} <= data.keys() or any(not {'carClass', 'raceResult', 'human', 'swaps'} <= driver.keys() or any(not {'sectors', 'position'} <= lap.keys() for lap in driver['laps'])
                                        for driver in data['drivers'])
             if not entry or entry['stamp'] != stamp or needs_update:
                 entry = dict(stamp=stamp, data=parser(path))
@@ -601,6 +810,8 @@ def index(payload):
         match = correlate(item, results)
         matches[item['path']] = match
         item['results'] = match['path'] if match else None
+        item['resultsStage'] = match['stage'] if match else None
+        item['resultsDriver'] = match['resultDriver'] if match else None
         if match and 'raceGaps' in match:
             item['raceGaps'] = match['raceGaps']
         item['model'] = (match['model'] if match else '') or session_model(item['car'])
@@ -626,6 +837,7 @@ def index(payload):
         temporary.write_text(json.dumps(cached, allow_nan=False), encoding='utf8')
         os.replace(temporary, cache_path)
     return dict(sessions=sorted(items, key=lambda x: x['recorded'], reverse=True), errors=errors, failedImports=failed_imports,
+                resultEvents=event_history(results, items, matches, payload.get('primaryDriver'), payload.get('previousStatsDriver')),
                 resultRecords=results_track_records(results, items, payload.get('primaryDriver')),
                 resultGameVersions=sorted({result['gameVersion'] for result in results if result['gameVersion']}))
 
@@ -701,7 +913,10 @@ def results_distance(payload):
                     if driver.findtext('isPlayer') == '0':
                         continue
                     car = (driver.findtext('CarType') or driver.findtext('VehName') or '').strip()
-                    category = car_class(driver.findtext('CarClass', ''))
+                    raw_class = driver.findtext('CarClass', '')
+                    category = car_class(raw_class)
+                    if category == 'LMP2':
+                        category += ' ' + (lmp2_variant(raw_class) or 'WEC')
                     lap_rows = driver.findall('Lap')
                     count = lap_count(driver.findtext('Laps'))
                     if driver.find('Laps') is None:
@@ -768,6 +983,24 @@ def activation_seconds_by_lap(rows, laps, finish):
     return values
 
 
+def stint_tyre_temperature(con, laps, start, rate, columns):
+    wheels = ('value1', 'value2', 'value3', 'value4')
+    if not rate or rate <= 0 or start is None or not set(wheels).issubset(columns):
+        return None
+    bounds = [(max(0, math.ceil((lap['start'] - start) * rate - 1e-6)),
+               math.ceil((lap['end'] - start) * rate - 1e-6)) for lap in laps]
+    slots = ','.join('(?, ?)' for _ in bounds)
+    readings = [f'try_cast({wheel} AS DOUBLE)' for wheel in wheels]
+    valid = ' AND '.join(f'isfinite({value})' for value in readings)
+    mean = ' + '.join(readings)
+    return con.execute(
+        f'WITH lap_bounds(lo, hi) AS (VALUES {slots}) '
+        f'SELECT avg(({mean}) / 4) FROM lap_bounds '
+        f'JOIN "TyresTempCentre" ON rowid >= lo AND rowid < hi WHERE {valid}',
+        [value for bound in bounds for value in bound]
+    ).fetchone()[0]
+
+
 def load_summary_channels(payload):
     laps = payload['laps']
     if not laps:
@@ -788,6 +1021,10 @@ def load_summary_channels(payload):
             if not columns:
                 continue
             unit = sampled[name][1] if name in sampled else logged_events[name]
+            if payload.get('stintMetrics') and name == 'TyresTempCentre':
+                rate = sampled.get(name, (None, None))[0]
+                result[name] = {'unit': unit, 'average': stint_tyre_temperature(con, laps, start, rate, columns)}
+                continue
             is_peak = name in ('Engine RPM', 'TyresPressure') or (unit or '').strip().casefold() in {'c', '°c', 'f', '°f', 'k'}
             if name in sampled:
                 rate, _ = sampled[name]
@@ -1211,7 +1448,7 @@ if __name__ == '__main__':
     try:
         command = sys.argv[1]
         payload = json.loads(sys.stdin.buffer.read())
-        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap}[command](payload)
+        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details}[command](payload)
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True, allow_nan=False,
                                            separators=(',', ':')).encode('ascii'))
     except Exception as exc:

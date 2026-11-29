@@ -1,4 +1,6 @@
-- Enable Schedule in Settings → Beta to open LMU Portal inside Total Telemetry.
-- My Recent Sessions shows coloured icons for Practice, Qualifying and Race. Date and Time, Session Type, Session Result, Best Lap, Timed Laps and Distance Driven use 150% text size. Distances display in whole units.
-- Telemetry Graph Scroll Speed defaults to 30%. Saved speeds still apply.
-- The telemetry graph cursor is now a dashed white line with dashes twice as long as the sector dividers.
+- Adds a one-time Welcome to v1.3 dialog with the new Results tab, blue and green session shortcuts, the default session-row action, and background activity.
+- Keeps Results and Telemetry on the same My Sessions selection. Open Results sits opposite Share Your Best Lap, and clearing from either tab clears both.
+- Uses the same class filter for standings and race charts, with green and red chevrons beside finishing positions.
+- Updates the driver lap-times panel and removes duplicate chart redraws during driver selection.
+- Loads results when a scan finds their XML, rejects conflicting lap times when pairing files, and adds a telemetry waveform to the red delete control.
+- Adds System settings and improved background-work controls.

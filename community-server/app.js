@@ -91,10 +91,9 @@ $('open-tpr-updates').onclick = async () => {
 };
 function renderServerRelease() {
   const version = githubUpdate?.serverRelease;
-  $('server-release').hidden = !version;
-  $('open-server-release').disabled = busy || Boolean(state?.running);
-  $('server-release-status').textContent = version ? 'Server ' + version + ' Available. ' +
-    (state?.running ? 'Stop the server to open the release.' : 'Close the app before replacing its files.') : '';
+  $('open-server-download').disabled = !version;
+  $('server-release-status').textContent = version ? 'Server ' + version + ' is available as a ZIP download.' :
+    'No server update available.';
 }
 
 function renderGithubUpdates(update, refreshSettings = false) {
@@ -126,16 +125,16 @@ async function saveGithubUpdates(remove = false) {
   }
 }
 
-communityHost.onGithubStatus?.(update => renderGithubUpdates(update));
+communityHost.onGithubStatus(update => renderGithubUpdates(update));
 $('github-updates-form').onsubmit = event => {
   event.preventDefault();
   void saveGithubUpdates();
 };
 $('remove-github-token').onclick = () => saveGithubUpdates(true);
 $('check-github-updates').onclick = () => communityHost.checkGithubUpdates();
-$('open-server-release').onclick = async () => {
+$('open-server-download').onclick = async () => {
   try {
-    await communityHost.openServerRelease();
+    await communityHost.openServerDownload();
   } catch (error) {
     showMessage(error.message,true);
   }
@@ -223,3 +222,56 @@ const initialRender = (async () => {
   void refreshRecordSummary();
   setInterval(refreshRecordSummary,30_000);
 })();
+
+const trophyDiscordDialog = $('trophy-discord');
+const trophyDiscordOptions = $('trophy-discord-options');
+const trophyDiscordWebhook = $('trophy-discord-webhook');
+const trophyDiscordStatus = $('trophy-discord-status');
+
+function renderTrophyDiscord({configured,events,eventTypes,status}) {
+  trophyDiscordWebhook.value = '';
+  trophyDiscordWebhook.placeholder = configured ? 'Webhook saved' : 'No webhook saved';
+  $('remove-trophy-discord').disabled = !configured;
+  for (const label of trophyDiscordOptions.querySelectorAll('label')) label.remove();
+  for (const [type,title] of Object.entries(eventTypes)) {
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    label.className = 'https-option';
+    checkbox.type = 'checkbox';
+    checkbox.value = type;
+    checkbox.checked = events.includes(type);
+    label.append(checkbox,title);
+    trophyDiscordOptions.append(label);
+  }
+  trophyDiscordStatus.textContent = status || (events.length ? 'Trophy activity posting is enabled.' : 'Trophy activity posting is off.');
+}
+
+$('open-trophy-discord').onclick = async () => {
+  try {
+    renderTrophyDiscord(await communityHost.trophyDiscordState());
+    trophyDiscordDialog.showModal();
+  } catch (error) {
+    showMessage(error.message,true);
+  }
+};
+trophyDiscordDialog.addEventListener('close', () => { trophyDiscordWebhook.value = ''; });
+async function saveTrophyDiscord(remove = false) {
+  const save = $('save-trophy-discord');
+  const removeButton = $('remove-trophy-discord');
+  const wasConfigured = !removeButton.disabled;
+  save.disabled = removeButton.disabled = true;
+  try {
+    const events = [...trophyDiscordOptions.querySelectorAll('input:checked')].map(input => input.value);
+    renderTrophyDiscord(await communityHost.saveTrophyDiscord({events,webhook:trophyDiscordWebhook.value.trim(),remove}));
+  } catch (error) {
+    removeButton.disabled = !wasConfigured;
+    trophyDiscordStatus.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /,'');
+  } finally {
+    save.disabled = false;
+  }
+}
+$('trophy-discord-form').onsubmit = event => {
+  event.preventDefault();
+  void saveTrophyDiscord();
+};
+$('remove-trophy-discord').onclick = () => saveTrophyDiscord(true);

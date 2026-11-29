@@ -3,12 +3,19 @@
 const {contextBridge, ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('communityHost', {
   recordSummary: () => ipcRenderer.invoke('community-host-record-summary'),
+  trophyDiscordState: () => ipcRenderer.invoke('community-host-trophy-discord-state'),
+  saveTrophyDiscord: options => ipcRenderer.invoke('community-host-trophy-discord-save',options),
   state: () => ipcRenderer.invoke('community-host-state'),
   onProxyExit: callback => ipcRenderer.on('community-host-proxy-exit',(_,message) => callback(message)),
   start: options => ipcRenderer.invoke('community-host-start', options),
   stop: () => ipcRenderer.invoke('community-host-stop'),
   chooseDirectory: initial => ipcRenderer.invoke('community-host-choose-directory', initial),
   openUpdates: () => ipcRenderer.invoke('community-host-open-updates'),
+  githubState: () => ipcRenderer.invoke('community-host-github-state'),
+  saveGithubUpdates: options => ipcRenderer.invoke('community-host-github-save',options),
+  openServerDownload: () => ipcRenderer.invoke('community-host-open-server-download'),
+  checkGithubUpdates: () => ipcRenderer.invoke('community-host-github-check'),
+  onGithubStatus: callback => ipcRenderer.on('community-host-github-status',(_,state) => callback(state)),
   bundledKey: () => ipcRenderer.invoke('community-host-bundled-key'),
   generateKey: () => ipcRenderer.invoke('community-host-generate-key'),
   copy: value => ipcRenderer.invoke('community-host-copy', value)

@@ -10,15 +10,22 @@
 </head>
 <body>
 <header class="masthead">
-  <div class="brand"><img class="brand-icon" src="total-telemetry-icon.png" alt="" width="44" height="44"><div>Total Telemetry <span id="app-version" hidden></span><small>LE MANS ULTIMATE</small></div></div>
+  <div class="brand">
+    <img class="brand-icon" src="total-telemetry-icon.png" alt="" width="44" height="44">
+    <span id="header-loading-lights" class="loading-lights" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="header-loading-caption" aria-hidden="true">LOAD</span>
+    <div>Total Telemetry <span id="app-version" hidden></span><small><span class="brand-subtitle">LE MANS ULTIMATE<span id="header-sync" hidden><span class="sync-word" aria-hidden="true"></span><span class="loading-lights" data-sweep aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="header-activity-status">Syncing Community Server</span></span></span></small></div>
+    <span id="header-loading-status" class="header-activity-status" role="status"></span>
+  </div>
   <div class="masthead-actions">
     <nav aria-label="Views">
       <button id="library-tab" data-ui-icon="folder" class="active">Sessions</button>
+      <button id="results-tab" data-ui-icon="summary" type="button" aria-controls="event-results" aria-pressed="false">Results</button>
       <button id="viewer-tab" data-ui-icon="wave">Telemetry</button>
       <button id="trainer-tab" data-ui-icon="wheel" type="button">Training</button>
       <button id="records-tab" data-ui-icon="watch" type="button">Records</button>
-      <button id="open-trophy-standings" class="icon-button" type="button" aria-haspopup="dialog" aria-controls="trophy-standings">Trophies</button>
-      <button id="schedule-tab" data-ui-icon="calendar" type="button" aria-controls="schedule" aria-pressed="false" hidden>Schedule</button>
+      <button id="open-trophy-standings" class="icon-button" type="button" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
+      <button id="schedule-tab" data-ui-icon="calendar" type="button" aria-controls="schedule" aria-pressed="false">Schedule</button>
     </nav>
   </div>
   <div class="head-right"><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span id="server-connection-label">Disconnected</span><svg class="server-lock" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path class="server-lock-closed" d="M7 9V6a3 3 0 0 1 6 0v3"/><path class="server-lock-open" d="M7 9V6a3 3 0 0 1 6 0"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="tpr-update-available" data-ui-icon="update" type="button" hidden>Update Available</button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
@@ -28,74 +35,16 @@
   </span>
 </header>
 <section id="schedule" aria-label="Schedule" hidden>
-  <p id="schedule-status" role="status">Loading LMU Portal…</p>
+  <p id="schedule-status" role="status"></p>
   <button id="schedule-retry" type="button" hidden>Retry</button>
 </section>
-<div id="auto-load-session-notice" hidden role="status"><span>Auto-loading your last session…</span></div>
-<dialog id="trophy-standings" aria-labelledby="trophy-standings-title">
-  <div class="dialog-title">
-    <div class="trophy-heading">
-      <h2 id="trophy-standings-title">Trophy Standings</h2>
-      <p class="trophy-scoring">Shared Track Records · Platinum 5 Points (3+ Drivers) · Gold 3 Points · Silver 2 Points · Bronze 1 Point</p>
-    </div>
-    <form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form>
-  </div>
-  <p id="trophy-status" role="status"></p>
-  <div id="trophy-content" hidden>
-    <div class="trophy-grid">
-      <div class="trophy-table" tabindex="0" role="region" aria-label="Driver rankings"><table>
-        <thead><tr><th scope="col">Rank</th><th scope="col">Driver</th><th scope="col" class="record-platinum">Platinum</th><th scope="col" class="record-gold">Gold</th><th scope="col" class="record-silver">Silver</th><th scope="col" class="record-bronze">Bronze</th><th scope="col">Points</th></tr></thead>
-        <tbody id="trophy-rows"></tbody>
-      </table></div>
-      <div class="trophy-side">
-        <section id="trophy-friend-card" hidden>
-          <h3>Compare with a Friend</h3>
-          <select id="trophy-friend" aria-label="Friend to Compare"></select>
-          <p id="trophy-comparison"></p>
-          <table>
-            <thead><tr><th scope="col">Trophies</th><th scope="col">You</th><th scope="col" id="trophy-friend-name"></th></tr></thead>
-            <tbody id="trophy-comparison-rows"></tbody>
-          </table>
-        </section>
-      </div>
-    </div>
-    <section id="trophy-by-track" aria-labelledby="trophy-by-track-title">
-      <h3 id="trophy-by-track-title">Trophies by Track</h3>
-      <p id="trophy-by-track-empty"></p>
-      <div id="trophy-by-track-table" role="region" aria-labelledby="trophy-by-track-title" tabindex="0" hidden>
-        <table>
-          <thead><tr><th scope="col">Track</th><th scope="col">Layout</th><th scope="col">Class</th><th scope="col">Trophy</th></tr></thead>
-          <tbody id="trophy-by-track-rows"></tbody>
-        </table>
-      </div>
-    </section>
-    <div id="trophy-opportunities" class="trophy-opportunities" hidden>
-      <section id="trophy-close-card" aria-labelledby="trophy-close-title" hidden>
-        <div>
-          <h3 id="trophy-close-title">Closest Chance to Move Up</h3>
-          <p id="trophy-close-contest"></p>
-        </div>
-        <button id="trophy-view-contest" class="button-secondary" type="button">View Track Records</button>
-      </section>
-      <section id="trophy-easy-card" aria-labelledby="trophy-easy-title" hidden>
-        <div>
-          <h3 id="trophy-easy-title">Easy Points</h3>
-          <p id="trophy-easy-contest"></p>
-          <p>Record a Valid Lap to Collect Points</p>
-        </div>
-        <button id="trophy-view-easy-contest" class="button-secondary" type="button">View Track Records</button>
-      </section>
-    </div>
-  </div>
-</dialog>
-
 <dialog id="server-events-dialog" aria-labelledby="server-events-title">
   <div class="dialog-title"><h2 id="server-events-title">Server Communication</h2><form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form></div>
   <p id="server-sync-health" role="status"></p>
-  <p id="server-version-row" hidden><strong>Server Version</strong> <span id="connected-server-version"></span></p>
   <h3 id="server-important-events-title">Important Events</h3>
   <p id="server-events-empty">No important events yet.</p>
   <ul id="server-events" aria-labelledby="server-important-events-title"></ul>
+  <p id="server-version-row" hidden>Server Version <span id="connected-server-version"></span></p>
 </dialog>
 <dialog id="owner-records-dialog" aria-labelledby="owner-records-title">
   <div class="dialog-title"><h2 id="owner-records-title">Shared Records and Lap Access</h2><form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form></div>
@@ -106,6 +55,76 @@
   <p id="notifications-empty">No notifications.</p><ul id="notification-list"></ul>
 </dialog>
 <main>
+  <section id="trophy-standings" aria-labelledby="trophy-standings-title" hidden>
+    <div class="trophy-heading">
+      <h2 id="trophy-standings-title">Trophy Standings</h2>
+      <p class="trophy-scoring">Shared Track Records · Platinum 5 Points (3+ Drivers) · Gold 3 Points · Silver 2 Points · Bronze 1 Point</p>
+    </div>
+    <div class="trophy-layout">
+      <div class="trophy-main">
+        <p id="trophy-status" role="status"></p>
+        <div id="trophy-content" hidden>
+          <div class="trophy-grid">
+            <div class="trophy-table" tabindex="0" role="region" aria-label="Driver rankings"><table>
+              <thead><tr><th scope="col">Rank</th><th scope="col">Driver</th><th scope="col" class="record-platinum">Platinum</th><th scope="col" class="record-gold">Gold</th><th scope="col" class="record-silver">Silver</th><th scope="col" class="record-bronze">Bronze</th><th scope="col">Points</th></tr></thead>
+              <tbody id="trophy-rows"></tbody>
+            </table></div>
+            <div class="trophy-side">
+              <section id="trophy-friend-card" hidden>
+                <h3>Compare with a Friend</h3>
+                <select id="trophy-friend" aria-label="Friend to Compare"></select>
+                <p id="trophy-comparison"></p>
+                <table>
+                  <thead><tr><th scope="col">Trophies</th><th scope="col">You</th><th scope="col" id="trophy-friend-name"></th></tr></thead>
+                  <tbody id="trophy-comparison-rows"></tbody>
+                </table>
+              </section>
+            </div>
+          </div>
+          <section id="trophy-by-track" aria-labelledby="trophy-by-track-title">
+            <h3 id="trophy-by-track-title">Trophies by Track</h3>
+            <p id="trophy-by-track-empty"></p>
+            <div id="trophy-by-track-table" role="region" aria-labelledby="trophy-by-track-title" tabindex="0" hidden>
+              <table>
+                <thead><tr><th scope="col">Track</th><th scope="col">Layout</th><th scope="col">Class</th><th scope="col">Trophy</th></tr></thead>
+                <tbody id="trophy-by-track-rows"></tbody>
+              </table>
+            </div>
+          </section>
+          <div id="trophy-opportunities" class="trophy-opportunities" hidden>
+            <section id="trophy-close-card" aria-labelledby="trophy-close-title" hidden>
+              <div>
+                <h3 id="trophy-close-title">Closest Chance to Move Up</h3>
+                <p id="trophy-close-contest"></p>
+              </div>
+              <button id="trophy-view-contest" class="button-secondary" type="button">View Track Records</button>
+            </section>
+            <section id="trophy-easy-card" aria-labelledby="trophy-easy-title" hidden>
+              <div>
+                <h3 id="trophy-easy-title">Easy Points</h3>
+                <p id="trophy-easy-contest"></p>
+                <p>Record and Share a Valid Lap to Collect Points</p>
+              </div>
+              <button id="trophy-view-easy-contest" class="button-secondary" type="button">View Track Records</button>
+            </section>
+          </div>
+        </div>
+      </div>
+      <aside class="trophy-activity" aria-labelledby="trophy-activity-title">
+        <div class="trophy-activity-heading">
+          <h3 id="trophy-activity-title">Trophy Activity</h3>
+          <select id="trophy-activity-filter" aria-label="Filter Trophy Activity">
+            <option value="all">All Activity</option>
+            <option value="mine">My Activity</option>
+          </select>
+        </div>
+        <p id="trophy-activity-status" role="status"></p>
+        <div id="trophy-activity-scroll" role="region" aria-labelledby="trophy-activity-title" tabindex="0" hidden>
+          <ul id="trophy-activity-events"></ul>
+        </div>
+      </aside>
+    </div>
+  </section>
   <section id="aero" class="visualiser-window" hidden aria-labelledby="aero-title">
     <h1 id="aero-title">Aero Visualiser</h1>
     <div class="visualiser-laps"><p id="aero-loaded" class="selected-color"></p><p id="aero-reference" class="reference-color"></p></div>
@@ -192,16 +211,24 @@
     </details>
     <div id="suspension-plots"></div>
   </section>
-  <section id="trainer" hidden aria-labelledby="trainer-title">
+  <section id="trainer" hidden aria-labelledby="trainer-heading">
     <div class="trainer-intro">
-    <header class="trainer-heading"><h1 id="trainer-title">Driver Trainer Is for Practice Sessions Only</h1><div id="trainer-scan" hidden><progress id="trainer-progress" aria-label="Practice history scan"></progress> <span id="trainer-progress-label"></span><small class="trainer-scan-note">Checking saved practice sessions may take a few minutes.</small></div></header>
-    <p class="trainer-intro-copy">Use telemetry from in-game Practice sessions to pick one thing to work on in your next stint.</p>
-    <div class="trainer-context"><p id="trainer-combo"></p><div class="trainer-session-row"><strong>Current Session</strong> <span id="trainer-current"></span> <strong class="trainer-session-laps" id="trainer-current-laps"></strong> <button id="trainer-choose" type="button">Choose a Different Session</button></div><div class="trainer-session-row"><strong>Comparing With</strong> <span id="trainer-reference"></span> <strong class="trainer-session-laps" id="trainer-reference-laps"></strong> <button id="trainer-choose-reference" type="button">Choose Comparison Session</button></div><small>New practice sessions load automatically after three clean, timed laps in one stint.</small></div>
+    <h1 id="trainer-heading">Training Uses the Currently Loaded Telemetry Sessions</h1>
+    <div class="trainer-context">
+      <p id="trainer-combo"></p>
+      <div><strong id="trainer-current-label">Current Stint</strong> <span id="trainer-current"></span> <strong class="trainer-session-laps" id="trainer-current-laps"></strong></div>
+      <div><strong id="trainer-reference-label">Comparison Stint</strong> <span id="trainer-reference"></span> <strong class="trainer-session-laps" id="trainer-reference-laps"></strong></div>
+      <label id="trainer-recent-comparison-control" hidden>Comparison Source <select id="trainer-recent-comparison"></select></label>
+    </div>
     <div class="trainer-map-frame"><canvas id="trainer-map" aria-label="Track map" role="img"></canvas></div>
     </div>
     <p id="trainer-status" role="status"></p>
     <div id="trainer-analysis" hidden>
-      <div id="trainer-focus" role="group" aria-label="Practice Focus"><button data-focus="0" aria-pressed="true">Consistent Braking</button><button data-focus="1" aria-pressed="false">Consistent Corner Exits</button><button data-focus="2" aria-pressed="false">Session Lap Times</button></div>
+      <section id="trainer-recommendation" aria-labelledby="trainer-recommendation-title" hidden>
+        <div><h2 id="trainer-recommendation-title">One Thing to Work On</h2><p id="trainer-recommendation-action"></p><p id="trainer-recommendation-evidence"></p></div>
+        <button id="trainer-open-recommendation" class="button-secondary" data-ui-icon="wave" type="button">View Corner in Telemetry</button>
+      </section>
+      <div id="trainer-focus" role="group" aria-label="Training Focus"><button data-focus="0" aria-pressed="true">Consistent Braking</button><button data-focus="1" aria-pressed="false">Consistent Corner Exits</button><button data-focus="2" aria-pressed="false">Session Lap Times</button></div>
       <section class="trainer-chart">
         <div class="trainer-chart-heading">
           <div class="trainer-corner-heading">
@@ -212,7 +239,7 @@
             <label id="trainer-cold-control" hidden><span>Consider Tyres Cold When at or Below</span> <select id="trainer-cold-threshold"></select> <span id="trainer-cold-exclusion">(Exclude Laps)</span></label>
             <label class="trainer-assist" id="trainer-abs-control" hidden><input id="trainer-show-abs" type="checkbox"> ABS</label>
             <label class="trainer-assist" id="trainer-tc-control" hidden><input id="trainer-show-tc" type="checkbox" checked> TC</label>
-            <label class="trainer-assist" id="trainer-comparison-control" hidden><input id="trainer-show-comparison" type="checkbox" checked> <span id="trainer-comparison-label">Previous Session Traces</span></label>
+            <label class="trainer-assist" id="trainer-comparison-control" hidden><input id="trainer-show-comparison" type="checkbox" checked> Comparison Traces</label>
           </div>
         </div>
         <div id="trainer-chart-legend" hidden><span id="trainer-plot-axis">Lap in Stint</span><span id="trainer-current-legend">Current Stint</span>
@@ -225,9 +252,8 @@
         <div id="trainer-priorities" role="group" aria-labelledby="trainer-priority-label"></div>
       </section>
     </div>
-    <footer class="trainer-footer"><span class="trainer-trophy-summary"><strong id="trainer-awards"></strong> of <strong id="trainer-unlocked"></strong> unlocked achievements earned. <small class="trainer-unlock-note">Visit more tracks in Practice to unlock more.</small></span><progress id="trainer-awards-meter" aria-hidden="true"></progress><button id="trainer-trophies" type="button" aria-haspopup="dialog">View Training Achievements</button></footer>
+    <footer class="trainer-footer"><span class="trainer-trophy-summary"><strong id="trainer-awards"></strong> of <strong id="trainer-unlocked"></strong> unlocked achievements earned. <small class="trainer-unlock-note">Drive on more tracks to unlock more.</small></span><progress id="trainer-awards-meter" aria-hidden="true"></progress><button id="trainer-trophies" type="button" aria-haspopup="dialog">View Training Achievements</button></footer>
   </section>
-  <dialog id="trainer-session-dialog" aria-labelledby="trainer-session-heading"><form method="dialog"><h2 id="trainer-session-heading">Choose a Different Session</h2><label for="trainer-session-choice">Practice session</label><select id="trainer-session-choice"></select><div class="trainer-dialog-actions"><button class="button-secondary" value="cancel">Cancel</button><button value="load">Load Session</button></div></form></dialog>
   <dialog id="trainer-trophy-dialog" aria-labelledby="trainer-trophy-heading"><div class="trainer-chart-heading"><h2 id="trainer-trophy-heading">Training Achievements</h2><form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form></div><p id="trainer-trophy-progress"></p><div class="trainer-completion"><progress id="trainer-completion-meter" aria-label="Unlocked achievements earned"></progress><strong id="trainer-percent"></strong></div><h3 id="trainer-trophy-track"></h3><p id="trainer-streak"></p><div id="trainer-trophy-cards"></div><div id="trainer-tracks" role="group" aria-label="Training achievement progress by track"></div></dialog>
   <section id="library">
     <div class="library-content">
@@ -238,10 +264,11 @@
         </dl>
         <div id="library-tabs" class="view-tabs" role="tablist" aria-label="Session Library Views">
           <button id="recent-sessions-title" type="button" role="tab" aria-selected="true" aria-controls="recent-sessions-panel">My Recent Sessions</button>
-          <button id="comparison-laps-title" type="button" role="tab" aria-selected="false" aria-controls="comparison-laps" tabindex="-1">Community Laps</button>
+          <button id="comparison-laps-title" type="button" role="tab" aria-selected="false" aria-controls="comparison-laps" tabindex="-1">Imported Laps</button>
         </div>
         <section id="recent-sessions-panel" role="tabpanel" aria-labelledby="recent-sessions-title" tabindex="0">
           <div id="recent-session-filters" class="filter-bar library-filter-bar">
+            <button id="show-favourite-sessions" data-ui-icon="star" class="button-secondary favourite-toggle" type="button" aria-pressed="false">Favourites Only</button>
             <label>Session Type<select id="recent-session-type">
               <option value="">All Session Types</option>
               <option value="practice">Practice</option>
@@ -256,13 +283,9 @@
               <option value="">Newest First</option><option value="track">Track</option><option value="class">Class</option><option value="car">Car</option>
             </select></label>
             <div id="recent-list-toolbar" class="filter-actions">
-              <p id="recent-load-guide" class="table-load-guide" hidden>Click a session row to open it in the Telemetry Viewer. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
+              <p id="recent-load-guide" class="table-load-guide" hidden><span id="recent-row-action-guide"></span> <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
               <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="recent-list-actions" class="list-result-actions"><span id="recent-list-count" class="list-count" role="status" hidden></span><button id="reset-library-filters" class="button-secondary" type="button">Reset Filters</button></div>
             </div>
-          </div>
-          <div id="library-loading" hidden>
-            <p id="library-loading-label" role="status">Loading session recordings…</p>
-            <progress aria-labelledby="library-loading-label"></progress>
           </div>
           <div id="recent-empty-state" class="list-empty"><p id="recent-sessions-no-matches" role="status" hidden>No recent sessions match these filters.</p></div>
           <div id="empty" class="list-empty" hidden>
@@ -274,7 +297,7 @@
             </figure>
             <button id="empty-folders">Choose Folder</button>
           </div>
-          <div class="table-wrap lap-list-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th>Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Timed Laps</th><th class="numeric-cell" title="Estimated from recorded speed over time">Distance Driven</th><th scope="col" class="session-comparison">Reference</th></tr></thead><tbody id="sessions"></tbody></table></div>
+          <div class="table-wrap lap-list-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th>Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Timed Laps</th><th class="numeric-cell" title="Estimated from recorded speed over time">Distance Driven</th><th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
           <details id="issues" hidden><summary>Files That Did Not Import</summary><ul id="issue-list"></ul>
             <button type="button" class="button-secondary" id="trash-failed-imports" hidden>Clean Up Files That Did Not Import</button>
             <p id="trash-failed-imports-status" role="status"></p>
@@ -301,7 +324,7 @@
           </div>
           <p id="comparison-import-status" role="status"></p>
           <div id="imported-empty-state" class="list-empty"><p id="imported-laps-empty" hidden>No saved laps yet.</p></div>
-          <div class="table-wrap lap-list-table" id="imported-laps-table" role="region" aria-label="Community Laps Table" tabindex="0" hidden>
+          <div class="table-wrap lap-list-table" id="imported-laps-table" role="region" aria-label="Imported Laps Table" tabindex="0" hidden>
             <table aria-labelledby="comparison-laps-title">
               <thead><tr><th>Driver</th><th>Track</th><th>Layout</th><th>Car</th><th class="numeric-cell">Best Lap</th><th>Game Version</th><th>Actions</th></tr></thead>
               <tbody id="comparison-lap-list"></tbody>
@@ -326,6 +349,65 @@
           <h2 id="favourite-tracks-title">Favourite Track</h2>
           <ol id="favourite-track-list"></ol>
         </section>
+      </section>
+    </div>
+  </section>
+  <section id="event-results-empty" class="viewer-empty" aria-labelledby="event-results-empty-title" hidden>
+    <div class="viewer-empty-panel">
+      <h1 id="event-results-empty-title">No Session Loaded</h1>
+      <p id="event-results-empty-description">Open a session from My Sessions to view its results.</p>
+      <div class="viewer-empty-actions">
+        <button id="results-open-recent" type="button">Open a Recent Session</button>
+      </div>
+    </div>
+  </section>
+  <section id="event-results" aria-label="Results" hidden>
+    <div id="event-results-page">
+      <section class="results-overview" aria-labelledby="event-results-title">
+        <header class="results-session-header">
+          <div class="results-session-identity">
+            <div class="results-title-row">
+              <h2 id="event-results-title" tabindex="-1">Results</h2>
+              <strong id="event-race-length" hidden></strong>
+              <select id="event-class-filter" aria-label="Filter Results by Class" hidden>
+                <option value="">Overall</option>
+              </select>
+            </div>
+            <div id="event-results-badges"></div>
+          </div>
+          <div class="actions">
+            <button id="results-back-to-sessions" class="button-secondary" type="button">Back to Sessions</button>
+            <button id="clear-results-session" class="button-secondary" data-ui-icon="close" type="button">Clear Loaded Session</button>
+            <button id="event-open-telemetry" type="button" data-ui-icon="wave" hidden>Open Telemetry</button>
+          </div>
+        </header>
+        <p id="event-classification-status" role="status" hidden></p>
+        <div class="results-classification-layout">
+          <div id="event-classification" class="table-wrap" role="region" aria-label="Session classification" tabindex="0" hidden>
+            <table aria-label="Session classification">
+              <thead><tr>
+                <th scope="col" title="Finishing position and places gained or lost">Pos.</th><th scope="col">Class</th>
+                <th scope="col">Driver</th><th scope="col">Car</th><th scope="col">Laps</th><th scope="col">Led</th>
+                <th scope="col">Total Time / Gap</th><th scope="col">Best Lap</th><th scope="col">Top Speed</th>
+              </tr></thead>
+              <tbody id="event-classification-rows"></tbody>
+            </table>
+          </div>
+          <aside id="driver-lap-times-sidebar" aria-labelledby="driver-lap-times-title" hidden></aside>
+        </div>
+      </section>
+      <section id="event-race-summary" aria-labelledby="event-race-heading" hidden>
+        <div class="race-summary-heading">
+          <h3 id="event-race-heading">Race Summary</h3>
+          <div id="event-race-chart-controls" class="race-chart-controls" hidden>
+            <label>Graph <select id="event-race-chart-mode"><option value="gaps">Race Gaps</option><option value="positions" selected>Position History</option></select></label>
+          </div>
+          <h3 id="event-race-gaps-title">Race Gaps to the Leader</h3>
+          <div id="event-race-trace-legend" aria-label="Highlighted Drivers" hidden></div>
+          <button id="event-show-race-stints" class="button-secondary" type="button" popovertarget="event-race-stints" hidden>Stint Summary</button>
+        </div>
+        <div id="event-race-gaps"></div>
+        <div id="event-race-stints" popover></div>
       </section>
     </div>
   </section>
@@ -364,7 +446,6 @@
     </div>
     <div class="records-feedback">
 
-      <p id="records-loading" role="status" hidden></p>
     </div>
     <div id="records-empty-state" class="list-empty"><p id="records-status" role="status"></p></div>
     <div id="records-table" class="table-wrap lap-list-table" role="region" aria-label="Track Records Table" tabindex="0" hidden><table>
@@ -372,10 +453,10 @@
       <tbody id="record-rows"></tbody>
     </table></div>
   </section>
-  <section id="viewer-empty" aria-labelledby="viewer-empty-title" hidden>
+  <section id="viewer-empty" class="viewer-empty" aria-labelledby="viewer-empty-title" hidden>
     <div class="viewer-empty-panel">
       <h1 id="viewer-empty-title">No Session Loaded</h1>
-      <p>Open a session or import a lap to view its telemetry.</p>
+      <p id="viewer-empty-description">Open a session or import a lap to view its telemetry.</p>
       <div class="viewer-empty-actions">
         <button id="viewer-open-recent" type="button">Open a Recent Session</button>
         <button id="viewer-import-lap" data-ui-icon="importLap" class="button-secondary" type="button">Import a Locally Saved Lap File</button>
@@ -391,7 +472,6 @@
           <button id="clear-viewer-session" data-ui-icon="close" class="button-secondary" type="button">Clear Loaded Session</button>
         </div>
         <select id="lap-select"></select>
-        <button id="export-best-lap" data-ui-icon="share" type="button" hidden disabled>Share Your Best Lap from This Session</button>
       </div>
       <section class="lap-history" aria-labelledby="lap-history-title">
         <h1 id="track"></h1>
@@ -415,17 +495,19 @@
             <button type="button"><selectedcontent></selectedcontent></button>
           </select>
           <div class="visualiser-actions">
-            <button id="aero-tab" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop out Aero Visualiser" hidden>Aero</button>
-            <button id="suspension-tab" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop out Suspension Visualiser" hidden>Suspension</button>
+            <button id="aero-tab" data-ui-icon="aero" class="button-secondary" type="button" aria-label="Pop out Aero Visualiser" hidden title="Pop out Aero Visualiser"></button>
+            <button id="suspension-tab" data-ui-icon="suspension" class="button-secondary" type="button" aria-label="Pop out Suspension Visualiser" hidden title="Pop out Suspension Visualiser"></button>
           </div>
         </div>
       </div>
+      <button id="export-best-lap" class="viewer-toolbar-action" data-ui-icon="share" type="button" hidden disabled>Share Your Best Lap from This Session</button>
+      <button id="viewer-open-results" class="viewer-toolbar-action" data-ui-icon="summary" type="button" hidden>Open Results</button>
     </div>
     <div class="workbench" id="telemetry-workbench">
       <div class="plot-pane">
         <div class="plot-column" id="plot-column">
           <section class="map-card">
-            <div class="card-head"><div class="session-details-heading"><h2>Session Details</h2><span id="session-car-thumbnail" aria-hidden="true" hidden></span></div><span id="session-details-matchup" hidden></span><span id="map-status"></span><div class="session-details-actions"><label class="check"><input id="show-track-reference" type="checkbox" checked disabled> Show Reference Trace</label><button id="pop-out-graphs" data-ui-icon="pop" class="button-secondary" type="button">Pop Out Telemetry Graphs</button><button id="pin-session-details" data-ui-icon="pin" class="button-secondary" type="button" aria-pressed="false" aria-label="Pin Session Details" title="Pin Session Details"></button><button id="toggle-map" type="button" aria-controls="map-content" aria-expanded="true" aria-label="Collapse Session Details"></button></div></div>
+            <div class="card-head"><div class="session-details-heading"><h2>Session Details</h2><span id="session-car-thumbnail" aria-hidden="true" hidden></span></div><span id="session-details-matchup" hidden></span><span id="map-status"></span><div class="session-details-actions"><label class="check"><input id="show-track-reference" type="checkbox" checked disabled> Show Reference Trace</label><button id="pop-out-graphs" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Telemetry Graphs" title="Pop Out Telemetry Graphs"></button><button id="toggle-graphs-fullscreen" data-ui-icon="full" class="button-secondary" type="button" aria-haspopup="dialog" aria-label="Full Screen Telemetry Graphs" title="Full Screen Telemetry Graphs"></button><button id="pin-session-details" data-ui-icon="pin" class="button-secondary" type="button" aria-pressed="false" aria-label="Pin Session Details" title="Pin Session Details"></button><button id="toggle-map" type="button" aria-controls="map-content" aria-expanded="true" aria-label="Collapse Session Details"></button></div></div>
             <div id="map-content">
               <section id="map-conditions" aria-labelledby="map-conditions-title">
                 <h3 id="map-conditions-title">Conditions</h3>
@@ -478,25 +560,26 @@
             <button type="button" data-graph-axis="time" data-ui-icon="clock" title="Plot by elapsed time" aria-pressed="false" disabled>Time</button>
           </div>
           <div class="sector-zoom" role="group" aria-label="Zoom To Sector">
-            <button type="button" data-zoom-sector="1" data-ui-icon="zoomIn" title="Zoom To Sector 1" aria-label="Zoom To Sector 1" disabled>Zoom To Sector 1</button>
-            <button type="button" data-zoom-sector="2" data-ui-icon="zoomIn" title="Zoom To Sector 2" aria-label="Zoom To Sector 2" disabled>Zoom To Sector 2</button>
-            <button type="button" data-zoom-sector="3" data-ui-icon="zoomIn" title="Zoom To Sector 3" aria-label="Zoom To Sector 3" disabled>Zoom To Sector 3</button>
+            <button type="button" data-zoom-sector="1" data-ui-icon="zoomIn" title="Zoom To Sector 1" aria-label="Zoom To Sector 1" disabled>Sector 1</button>
+            <button type="button" data-zoom-sector="2" data-ui-icon="zoomIn" title="Zoom To Sector 2" aria-label="Zoom To Sector 2" disabled>Sector 2</button>
+            <button type="button" data-zoom-sector="3" data-ui-icon="zoomIn" title="Zoom To Sector 3" aria-label="Zoom To Sector 3" disabled>Sector 3</button>
           </div>
-          <div id="viewer-message" role="status" hidden></div>
           <div id="graph-preset-actions" class="actions">
             <select id="graph-preset" aria-label="Active telemetry graph preset"></select>
             <button id="save-graph-preset" data-ui-icon="save" type="button" aria-label="Save Preset for Telemetry Graphs">Save Preset</button>
             <button id="remove-graph-preset" class="button-secondary" type="button" disabled>Remove Preset</button>
-            <button id="choose-graphs" data-ui-icon="sliders" type="button">Select Active Telemetry Graphs</button>
+            <button id="choose-graphs" data-ui-icon="sliders" type="button" title="Select Active Telemetry Graphs" aria-label="Select Active Telemetry Graphs">Active Graphs</button>
           </div>
+          <div id="viewer-message" role="status" hidden></div>
         </div>
       </div>
       <button id="viewer-divider" type="button" aria-label="Resize telemetry sidebar"></button>
       <aside class="telemetry" id="telemetry-sidebar">
         <div class="telemetry-head">
-          <div class="telemetry-title-row" role="group" aria-label="Sidebar controls">
+          <div class="telemetry-tabs" role="group" aria-label="Sidebar controls">
             <button id="show-track-view" data-ui-icon="circuit" type="button" aria-controls="track-location" aria-pressed="true">Track View</button>
             <button id="show-telemetry-channels" data-ui-icon="wave" type="button" aria-controls="channel-list" aria-pressed="false">Telemetry Channels</button>
+            <button id="show-telemetry-bookmarks" data-ui-icon="bookmark" type="button" aria-controls="telemetry-bookmarks" aria-pressed="false">Bookmarks</button>
           </div>
           <div id="telemetry-channel-actions" class="actions" hidden>
             <select id="preset" aria-label="Telemetry preset"></select>
@@ -507,6 +590,11 @@
         </div>
         <div id="telemetry-panels">
           <div id="channel-list"></div>
+          <section id="telemetry-bookmarks" aria-label="Session Bookmarks" hidden>
+            <button id="add-telemetry-bookmark" data-ui-icon="bookmark" class="button-secondary" type="button" title="Lock the cursor to add a bookmark" disabled>Add Bookmark</button>
+            <p id="telemetry-bookmarks-empty">Lock the cursor on a graph, then choose Add Bookmark.</p>
+            <ul id="telemetry-bookmark-list"></ul>
+          </section>
           <section id="track-location" aria-label="Track View" hidden>
             <div class="track-location-toolbar">
               <div class="actions">
@@ -520,7 +608,7 @@
                 </select>
                 <label><input id="track-pedals" type="checkbox" checked> Brake and Throttle</label>
                 <span id="track-activations" class="actions" role="group" aria-label="Track driving aids"></span>
-                <button id="pop-out-track" data-ui-icon="pop" class="button-secondary" type="button">Pop Out Track View</button>
+                <button id="pop-out-track" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Track View" title="Pop Out Track View"></button>
               </div>
               <div class="track-location-key">
                 <span class="track-road-key" title="Approximate road surface estimated from the GPS route">Estimated Road</span>
@@ -536,56 +624,113 @@
                   aria-label="Resize Session Summary. Use arrow keys." aria-controls="session-summary"></button>
           <section id="session-summary" class="session-summary" aria-labelledby="session-summary-title">
             <div class="session-summary-header">
-              <h2 id="session-summary-title" data-ui-icon="summary">Session Summary</h2>
+              <div class="telemetry-tabs" role="tablist" aria-label="Session Views">
+                <button id="session-summary-title" data-ui-icon="summary" type="button" role="tab" aria-controls="session-summary-panel" aria-selected="true">Session Summary</button>
+                <button id="compare-sessions" data-ui-icon="compare" type="button" role="tab" aria-controls="compare-sessions-panel" aria-selected="false" tabindex="-1" disabled>Session Comparison</button>
+              </div>
               <div class="session-summary-actions">
-                <button id="choose-summary-channels" data-ui-icon="sliders" type="button" aria-haspopup="dialog">Select Summary Channels</button>
-                <button id="export-summary-image" data-ui-icon="download" class="button-secondary" type="button" aria-label="Export Image for Vehicle Performance">Export Image</button>
-                <button id="toggle-summary-fullscreen" data-ui-icon="full" type="button" aria-haspopup="dialog">Full Screen</button>
-                <button id="pop-out-summary" data-ui-icon="pop" class="button-secondary" type="button">Pop Out Session Summary</button>
+                <button id="export-summary-image" data-ui-icon="camera" class="button-secondary" type="button" aria-label="Export Image for Vehicle Performance" title="Export Image for Vehicle Performance"></button>
+                <button id="toggle-summary-fullscreen" data-ui-icon="full" type="button" aria-haspopup="dialog" aria-label="Full Screen Session Summary" title="Full Screen Session Summary"></button>
+                <button id="pop-out-summary" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Session Summary" title="Pop Out Session Summary"></button>
               </div>
             </div>
-            <div class="summary-performance-switch" role="group" aria-label="Session Summary Category">
-              <button id="show-driver-performance" data-ui-icon="wheel" type="button" aria-controls="driver-performance" aria-pressed="false">Driver Performance</button>
-              <button id="show-vehicle-performance" data-ui-icon="gauge" type="button" aria-controls="session-highlights" aria-pressed="true">Vehicle Performance</button>
-              <button id="show-race-summary" type="button" aria-controls="race-summary" aria-pressed="false" hidden>Race Summary</button>
+            <div id="session-summary-panel" role="tabpanel" aria-labelledby="session-summary-title">
+              <div class="summary-performance-switch" role="group" aria-label="Session Summary Category">
+                <button id="show-driver-performance" data-ui-icon="wheel" type="button" aria-controls="driver-performance" aria-pressed="false">Driver Performance</button>
+                <button id="show-vehicle-performance" data-ui-icon="gauge" type="button" aria-controls="session-highlights" aria-pressed="true">Vehicle Performance</button>
+              </div>
+              <button id="choose-summary-channels" data-ui-icon="sliders" type="button" aria-haspopup="dialog">Select Channels</button>
+              <div class="session-summary-content">
+                <section id="driver-performance" aria-label="Driver Performance" hidden>
+                  <div id="practice-tabs" class="view-tabs" role="tablist" aria-label="Driver Performance Views">
+                    <button id="practice-tab-overview" type="button" role="tab" aria-selected="true" aria-controls="practice-overview">Overview</button>
+                    <button id="practice-tab-consistency" type="button" role="tab" aria-selected="false" aria-controls="practice-consistency" tabindex="-1">Lap and Sector Consistency</button>
+                  </div>
+                  <div id="practice-filters" class="filter-bar" hidden>
+                    <select id="practice-stint" aria-label="Stint"></select>
+                    <select id="practice-condition" aria-label="Track Condition"></select>
+                    <div class="filter-actions"><button id="reset-practice-filters" class="button-secondary" type="button">Reset Filters</button></div>
+                  </div>
+                  <p id="practice-status" role="status"></p>
+                  <div id="practice-content">
+                    <div id="practice-overview" role="tabpanel" aria-labelledby="practice-tab-overview" tabindex="0"></div>
+                    <div id="practice-consistency" role="tabpanel" aria-labelledby="practice-tab-consistency" tabindex="0" hidden></div>
+                  </div>
+                </section>
+                <section id="session-highlights" aria-label="Session Charts">
+                  <div id="session-charts"></div>
+                </section>
+              </div>
             </div>
-            <div class="session-summary-content">
-              <section id="driver-performance" aria-label="Driver Performance" hidden>
-                <div id="practice-tabs" class="view-tabs" role="tablist" aria-label="Driver Performance Views">
-                  <button id="practice-tab-overview" type="button" role="tab" aria-selected="true" aria-controls="practice-overview">Overview</button>
-                  <button id="practice-tab-consistency" type="button" role="tab" aria-selected="false" aria-controls="practice-consistency" tabindex="-1">Lap and Sector Consistency</button>
-                </div>
-                <div id="practice-filters" class="filter-bar" hidden>
-                  <select id="practice-stint" aria-label="Stint"></select>
-                  <select id="practice-condition" aria-label="Track Condition"></select>
-                  <div class="filter-actions"><button id="reset-practice-filters" class="button-secondary" type="button">Reset Filters</button></div>
-                </div>
-                <p id="practice-status" role="status"></p>
-                <div id="practice-content">
-                  <div id="practice-overview" role="tabpanel" aria-labelledby="practice-tab-overview" tabindex="0"></div>
-                  <div id="practice-consistency" role="tabpanel" aria-labelledby="practice-tab-consistency" tabindex="0" hidden></div>
-                </div>
-              </section>
-              <section id="session-highlights" aria-label="Session Charts">
-                <div id="session-charts"></div>
-              </section>
-              <section id="race-summary" aria-label="Race Summary" hidden>
-                <div id="race-result"></div>
-                <div id="race-chart-controls" class="race-chart-controls" hidden>
-                  <label>Field <select id="race-field"></select></label>
-                  <label>Graph <select id="race-chart-mode"><option value="gaps">Race Gaps</option><option value="positions" selected>Position History</option></select></label>
-                </div>
-                <h3 id="race-gaps-title">Race Gaps to the Leader</h3>
-                <div id="race-gaps"></div>
-                <div id="race-stints"></div>
-              </section>
-            </div>
+            <section id="compare-sessions-panel" role="tabpanel" aria-labelledby="compare-sessions" tabindex="0" hidden>
+              <div class="stint-compare-results stint-compare-metrics"><table aria-label="Stint metrics">
+                <thead><tr>
+                  <th scope="col">Metric</th>
+                  <th scope="col" class="selected-color">Current Stint</th>
+                  <th scope="col" class="reference-color">Comparison Stint</th>
+                  <th scope="col">Difference</th>
+                </tr></thead>
+                <tbody id="stint-compare-metrics"></tbody>
+              </table></div>
+              <p id="stint-compare-status" role="status" hidden></p>
+              <h3 id="stint-telemetry-comparison-title">Stint Telemetry</h3>
+              <div class="stint-compare-results"><table aria-labelledby="stint-telemetry-comparison-title">
+                <thead><tr><th scope="col">Timed Lap Metric</th><th scope="col">Current Stint</th><th scope="col">Comparison Stint</th></tr></thead>
+                <tbody id="stint-telemetry-comparison"></tbody>
+              </table></div>
+              <h3 id="session-compare-conditions-title">Session Conditions</h3>
+              <div class="stint-compare-results"><table aria-labelledby="session-compare-conditions-title">
+                <thead><tr><th scope="col">Condition</th><th scope="col">Current Session</th><th scope="col">Comparison Session</th></tr></thead>
+                <tbody id="session-compare-conditions"></tbody>
+              </table></div>
+            </section>
           </section>
         </div>
       </aside>
     </div>
   </section>
 </main>
+<dialog id="driver-lap-times" aria-labelledby="driver-lap-times-title">
+  <div id="driver-lap-times-content">
+    <div class="dialog-title">
+      <h2 id="driver-lap-times-title">Lap Times</h2>
+      <button id="close-driver-lap-times" class="button-secondary" type="button" autofocus>Close</button>
+    </div>
+    <label id="driver-lap-picker-label" hidden>Driver <select id="driver-lap-picker"></select></label>
+    <p id="driver-lap-times-empty" hidden>No laps recorded for this driver.</p>
+    <div id="driver-lap-times-table" class="table-wrap" tabindex="0" role="region" aria-label="Lap Times">
+      <table>
+        <thead><tr><th scope="col">Lap</th><th scope="col">Lap Time</th></tr></thead>
+        <tbody id="driver-lap-times-rows"></tbody>
+      </table>
+    </div>
+  </div>
+</dialog>
+<dialog id="welcome-v13" aria-labelledby="welcome-v13-title" aria-describedby="welcome-v13-note">
+  <h2 id="welcome-v13-title">Welcome to v1.3</h2>
+  <p id="welcome-v13-note">The new Results tab shows session standings, driver lap times, position history and race gaps.</p>
+  <form method="dialog">
+    <fieldset aria-describedby="welcome-session-shortcuts">
+      <legend>Open Session Rows In</legend>
+      <p id="welcome-session-shortcuts">In My Sessions, the blue Telemetry and green Results buttons choose which tab opens first.</p>
+      <div class="welcome-session-choices">
+        <label><input type="radio" name="sessionView" value="telemetry" checked autofocus>
+          <span class="welcome-session-action session-open-telemetry" data-ui-icon="wave" aria-hidden="true"></span>
+          Telemetry
+        </label>
+        <label><input type="radio" name="sessionView" value="results">
+          <span class="welcome-session-action session-open-results" data-ui-icon="summary" aria-hidden="true"></span>
+          Results
+        </label>
+      </div>
+    </fieldset>
+    <div class="welcome-background">
+      <label><input id="welcome-background-activity" type="checkbox" aria-describedby="welcome-background-help"> Allow Background Activity</label>
+      <p id="welcome-background-help">Allow Community Server sync and update checks while the app is unfocused. For less background work while sim racing, leave this off.</p>
+    </div>
+    <div class="actions"><button value="save">Continue</button></div>
+  </form>
+</dialog>
 <dialog id="colour-scheme-prompt" aria-labelledby="colour-scheme-title" aria-describedby="colour-scheme-note">
   <h2 id="colour-scheme-title">Try a Colour Scheme</h2>
   <p id="colour-scheme-note">Choose a preset to preview it. You can change your theme anytime in Display Settings.</p>
@@ -607,6 +752,9 @@
     <button autofocus>Got it</button>
   </form>
 </dialog>
+<dialog id="graphs-fullscreen" aria-labelledby="graphs-fullscreen-title">
+  <div class="dialog-title"><h2 id="graphs-fullscreen-title">Telemetry Graphs</h2><form method="dialog"><button class="button-secondary" data-ui-icon="exitFull" aria-label="Exit Full Screen" title="Exit Full Screen"></button></form></div>
+</dialog>
 <dialog id="summary-fullscreen" aria-label="Full-screen Session Summary"></dialog>
 <dialog id="tpr-update-dialog" aria-labelledby="tpr-update-title">
   <h2 id="tpr-update-title">TPR Update</h2>
@@ -620,7 +768,7 @@
   <form method="dialog"><div class="dialog-title"><h2>Settings</h2><button class="button-secondary" value="close" aria-label="Close" data-ui-icon="close">Close</button></div></form>
   <div id="settings-tabs" role="tablist" aria-label="Settings Sections">
     <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
-    <button id="settings-tab-audio" type="button" role="tab" aria-controls="settings-panel-audio" aria-selected="false" tabindex="-1">Audio</button>
+    <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
     <button id="settings-tab-telemetry-data" type="button" role="tab" aria-controls="settings-panel-telemetry-data" aria-selected="false" tabindex="-1">Telemetry Data</button>
     <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU Folders</button>
     <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
@@ -637,7 +785,14 @@
           <button id="settings-summary">Session summary</button>
         </div>
         <p id="settings-channel-note" hidden>Open a recording to choose its telemetry channels.</p>
+        <label class="check"><input type="checkbox" id="keep-popouts-above-main" checked> Keep Pop-Out Windows Above the Main Window</label>
         <div class="appearance-settings">
+          <label>Open Session Rows In
+            <select id="session-row-action">
+              <option value="telemetry">Telemetry</option>
+              <option value="results">Results</option>
+            </select>
+          </label>
           <label>Telemetry Graph Scroll Speed
             <select id="telemetry-graph-scroll-speed">
               <option value="10">10%</option><option value="20">20%</option><option value="30" selected>30%</option>
@@ -743,6 +898,8 @@
         <progress id="telemetry-move-progress" aria-label="Telemetry move progress" hidden></progress>
         <p id="telemetry-move-status" role="status"></p>
         <ul id="telemetry-move-issues" hidden></ul>
+        <button type="button" class="button-secondary" id="maintenance-trash-failed-imports" disabled>Clean Up Files That Did Not Import</button>
+        <p id="maintenance-trash-failed-imports-status" role="status"></p>
       </section>
   </div>
   <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
@@ -773,9 +930,10 @@
       </section>
   </div>
   <div id="settings-panel-beta" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-beta" tabindex="0" hidden>
-    <label class="trainer-setting"><input id="enable-schedule" type="checkbox"><span>Enable Schedule (beta)</span></label>
     <label class="trainer-setting"><input id="enable-aero" type="checkbox"><span>Enable Aero Visualiser (beta)</span></label>
     <label class="trainer-setting"><input id="enable-suspension" type="checkbox"><span>Enable Suspension Visualiser (beta)</span></label>
+    <label class="trainer-setting"><input id="lock-window-1080p" type="checkbox" aria-describedby="lock-window-1080p-help"><span>Lock Main Window to 1920 × 1080 Layout</span></label>
+    <p id="lock-window-1080p-help" class="muted">Fits the main window within the display’s available desktop space, accounting for the taskbar and display scaling. Turn off to restore your previous window size.</p>
   </div>
   <div id="settings-panel-temperatures" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-temperatures" tabindex="0" hidden>
     <section class="settings-section" aria-labelledby="hot-temperatures-title">
@@ -794,8 +952,13 @@
     </div>
     <p id="temperatures-settings-file-status" role="status"></p>
   </div>
-  <div id="settings-panel-audio" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-audio" tabindex="0" hidden>
-    <label class="check"><input id="notification-sound" type="checkbox"> Play a Chime for All Notifications</label>
+  <div id="settings-panel-system" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-system" tabindex="0" hidden>
+    <label class="check"><input id="allow-background-activity" type="checkbox" aria-describedby="background-activity-help"> Allow Background Activity</label>
+    <p id="background-activity-help">Allow automatic Community Server sync and update checks while the app is unfocused. Turn this off to resume those checks when you return. Manual actions still work.</p>
+    <label class="check"><input id="analyse-training-in-background" type="checkbox" aria-describedby="background-training-help" checked> Analyse Training in Background</label>
+    <p id="background-training-help">Analyse sessions and save Training data while you use other tabs. Training waits for Telemetry and Results to load and pauses when the app loses focus. Turn this off to limit analysis and cache writes to the Training tab.</p>
+    <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help"> Play a Chime for All Notifications</label>
+    <p id="notification-sound-help">Play a sound when Total Telemetry shows a new notification.</p>
   </div>
   </div>
   <div class="settings-footer">
@@ -883,6 +1046,28 @@
   </form>
 </dialog>
 <dialog id="preset-dialog"><form id="preset-form" method="dialog"><h2 id="preset-dialog-title">Save Telemetry Preset</h2><label>Preset name<input id="preset-name" required maxlength="60"></label><div class="actions"><button class="button-secondary" type="button" id="cancel-preset">Cancel</button><button>Save</button></div></form></dialog>
+<dialog id="telemetry-bookmark-dialog" aria-labelledby="telemetry-bookmark-title">
+  <h2 id="telemetry-bookmark-title">Add Telemetry Bookmark</h2>
+  <p id="telemetry-bookmark-position"></p>
+  <form id="telemetry-bookmark-form" method="dialog">
+    <label for="telemetry-bookmark-note">Note</label>
+    <textarea id="telemetry-bookmark-note" rows="3" maxlength="500" required autofocus></textarea>
+    <div class="actions">
+      <button type="submit" class="button-secondary" value="cancel" formnovalidate>Cancel</button>
+      <button type="submit" value="save">Save Bookmark</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="delete-session-dialog" aria-labelledby="delete-session-title" aria-describedby="delete-session-details delete-session-description">
+  <h2 id="delete-session-title">Delete Session Telemetry?</h2>
+  <p id="delete-session-details"></p>
+  <p id="delete-session-description">The telemetry file goes to the Recycle Bin. XML results, shared lap times and uploaded copies stay available.</p>
+  <p id="delete-session-status" role="status"></p>
+  <form method="dialog" class="actions">
+    <button class="button-secondary" value="cancel" autofocus>Cancel</button>
+    <button id="delete-session-confirm" type="button" data-ui-icon="trash" disabled>Move to Recycle Bin</button>
+  </form>
+</dialog>
 <dialog id="confirm-primary-driver" aria-labelledby="confirm-primary-driver-title">
   <h2 id="confirm-primary-driver-title">Confirm Your Driver Name</h2>
   <label>Recorded driver name <select id="primary-driver-choice"></select></label>

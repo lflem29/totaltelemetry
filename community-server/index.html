@@ -75,15 +75,18 @@
             <button type="button" id="remove-github-token" disabled>Remove Token</button>
           </div>
           <p id="github-update-status" role="status"></p>
-          <div id="server-release" hidden>
+          <div id="server-release">
             <p id="server-release-status" role="status"></p>
-            <button type="button" id="open-server-release">Open Server Release</button>
+            <button type="button" id="open-server-download" disabled aria-describedby="server-release-status">Open Server Download</button>
           </div>
         </form>
       </section>
       <div class="server-column server-details">
         <section class="shared-record-summary" aria-labelledby="shared-record-title">
-          <h2 id="shared-record-title">Shared Laps</h2>
+          <div class="update-heading">
+            <h2 id="shared-record-title">Shared Laps</h2>
+            <button type="button" id="open-trophy-discord">Trophy Activity to Discord</button>
+          </div>
           <div class="shared-counts">
             <span>Shared Telemetry <output id="shared-telemetry-count">—</output></span>
             <span>Shared Records <output id="shared-record-count">—</output></span>
@@ -95,8 +98,8 @@
           <h2 id="connection-title">Connect Total Telemetry</h2>
           <p>Enter these details in Total Telemetry’s Sharing settings.</p>
           <label for="address">Connection Address</label>
-          <div class="field-action">
-            <select id="address" disabled></select>
+          <select id="address" disabled></select>
+          <div class="actions">
             <button id="copy-address" type="button" disabled>Copy Address</button>
             <button id="copy-key" type="button" disabled>Copy Key</button>
             <button id="copy-owner" type="button" disabled>Copy Owner Password</button>
@@ -106,5 +109,22 @@
       </div>
     </div>
   </main>
+  <dialog id="trophy-discord" aria-labelledby="trophy-discord-title">
+    <div class="update-heading">
+      <h2 id="trophy-discord-title">Trophy Activity to Discord</h2>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </div>
+    <p>Post new Trophy Activity while the Community Server is running.</p>
+    <form id="trophy-discord-form">
+      <label for="trophy-discord-webhook">Discord Webhook URL</label>
+      <input id="trophy-discord-webhook" type="password" autocomplete="off" spellcheck="false">
+      <fieldset id="trophy-discord-options"><legend>Events to Post</legend></fieldset>
+      <div class="actions">
+        <button type="submit" id="save-trophy-discord">Save Settings</button>
+        <button type="button" id="remove-trophy-discord">Remove Webhook</button>
+      </div>
+      <p id="trophy-discord-status" role="status"></p>
+    </form>
+  </dialog>
 </body>
 </html>
