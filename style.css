@@ -224,6 +224,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #settings-panel-sharing form>label{margin:0 0 7px}
 #community-server-form .check,.track-record-sharing .check,#settings-panels .check{display:flex;align-items:center;gap:6px}
 #community-server-form .check input,.track-record-sharing .check input,#settings-panels .check input[type="checkbox"]{width:auto;flex:none;margin:0}
+#settings-panel-system > p + .check{margin-block-start:14px}
 .track-record-sharing{margin-top:12px;padding-top:12px;border-top:1px solid var(--rule)}
 .settings-footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px;border-top:1px solid var(--rule);padding-top:12px}
 .settings-footer #check-tpr-update{margin-inline-start:auto}
@@ -1297,7 +1298,7 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 #event-race-stints :is(th,td){padding:5px 6px}
 #event-race-stints p{margin:5px 0 0;color:var(--muted)}
 
-.results-overview{display:flex;flex-direction:column;overflow:hidden;padding-bottom:10px}
+.results-overview{display:flex;flex-direction:column;overflow:hidden;padding-block:4px 10px}
 .results-session-header{display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:8px 14px;margin-bottom:10px}
 .results-session-header .actions{flex-wrap:wrap;gap:6px}
 .results-session-identity{min-width:0}
@@ -1318,8 +1319,9 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .classification-player{background:color-mix(in srgb,var(--panel),var(--selected,#60a37b) 15%)}
 .classification-number{display:inline-block;padding:1px 5px;border-radius:4px;background:var(--raised)}
 .classification-number{margin-right:6px;color:var(--muted)}
-.classification-fastest{color:var(--selected,#ffc84a);font-weight:700}
-#event-classification .classification-fastest svg{color:#eab622;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.classification-fastest{color:var(--fastest-lap,#c084fc);font-weight:700}
+.classification-lap-gap{font-size:.85em}
+#event-classification .classification-fastest svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 #event-classification td svg{width:1em;height:1em;vertical-align:-.15em;margin-right:4px}
 #event-results-page:has(#event-race-summary[hidden]):has(#event-classification:not([hidden])){grid-template-rows:minmax(0,1fr)}
 #event-classification td svg{fill:currentColor}
@@ -1332,9 +1334,6 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 
 #event-race-length{font-size:calc(26px * var(--text-scale));line-height:1.15;color:var(--accent);white-space:nowrap}
 
-#event-classification .classification-driver-link{
-  padding:2px 7px;text-transform:none;font-size:inherit
-}
 #driver-lap-times-table{max-height:60vh}
 #driver-lap-times-content th{position:sticky;top:0}
 #driver-lap-times-content :is(th,td){padding:6px 12px}

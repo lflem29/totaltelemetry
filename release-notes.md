@@ -1,6 +1,5 @@
-- Adds a one-time Welcome to v1.3 dialog with the new Results tab, blue and green session shortcuts, the default session-row action, and background activity.
-- Keeps Results and Telemetry on the same My Sessions selection. Open Results sits opposite Share Your Best Lap, and clearing from either tab clears both.
-- Uses the same class filter for standings and race charts, with green and red chevrons beside finishing positions.
-- Updates the driver lap-times panel and removes duplicate chart redraws during driver selection.
-- Loads results when a scan finds their XML, rejects conflicting lap times when pairing files, and adds a telemetry waveform to the red delete control.
-- Adds System settings and improved background-work controls.
+- Open driver lap times by clicking anywhere on a Results row or pressing Enter or Space on the focused row.
+- Show a purple stopwatch and time for the fastest lap. The other timed laps show their gap to the best time in the selected class or overall view.
+- Show a chevron and an unsigned number for places gained or lost, and an equals sign when the place is unchanged.
+- Give the Results class dropdown room for its full focus outline.
+- Add space between settings in the System tab.

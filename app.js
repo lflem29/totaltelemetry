@@ -735,6 +735,7 @@ function applyAppearance() {
   root.style.setProperty('--time-loss',timeDeltaColours['corner-loss']);
   root.style.setProperty('--time-gain',timeDeltaColours['corner-gain']);
   root.style.setProperty('--temperature-cooler',timeDeltaColours === lightSurfaceDeltaColours ? '#235c91' : '#83bdf2');
+  root.style.setProperty('--fastest-lap',timeDeltaColours === lightSurfaceDeltaColours ? '#7425a3' : '#c084fc');
   root.style.setProperty('--background-text', isLightBackground(background) ? '#000' : '#fff');
   root.style.setProperty('--graph-bg', graphBackground);
   root.style.setProperty('--graph-text', lightGraphBackground ? '#171e1a' : '');
@@ -4754,12 +4755,9 @@ function renderEventClassification(entries, event, raceGaps = []) {
     const driver = node('td',undefined,'classification-name');
     if (fields.CarNumber) driver.append(node('span','#' + fields.CarNumber,'classification-number'));
     if (entry.driver) {
-      const name = node('button',entry.driver,'button-secondary classification-driver-link');
-      name.type = 'button';
-      name.title = 'Show Lap Times';
-      name.setAttribute('aria-controls','driver-lap-times-content');
-      name.onclick = () => showDriverLapTimes(entry,name);
-      driver.append(name);
+      driver.append(node('strong',entry.driver));
+      row.setAttribute('aria-controls','driver-lap-times-content');
+      bindOpenableRow(row,() => showDriverLapTimes(entry,row),'Show Lap Times');
     } else driver.append('—');
     const car = node('td',undefined,'classification-name');
     car.append(carLabel('span',entry.model || entry.car || '—',entry.car));
@@ -4791,7 +4789,7 @@ function renderEventClassification(entries, event, raceGaps = []) {
       const {entry,positionLabel,placesChanged,ledCell,timeCell,lapCell,best} = model;
       const position = classRace ? model.classPlace : model.position;
       const grid = classRace ? model.classGrid : place(entry.fields.GridPos);
-      const progress = Number.isFinite(grid) && Number.isFinite(position) ? grid - position : 0;
+      const progress = Number.isFinite(grid) && Number.isFinite(position) ? grid - position : undefined;
       positionLabel.textContent = Number.isFinite(position) ? position : '—';
       placesChanged.replaceChildren();
       placesChanged.title = '';
@@ -4800,18 +4798,30 @@ function renderEventClassification(entries, event, raceGaps = []) {
         const gained = progress > 0;
         const count = Math.abs(progress);
         placesChanged.classList.add(timeDeltaClass(-progress));
-        placesChanged.append(uiIcon(gained ? 'chevronUp' : 'chevronDown'),(gained ? '+' : '−') + count);
+        placesChanged.append(uiIcon(gained ? 'chevronUp' : 'chevronDown'),String(count));
         placesChanged.title = (gained ? 'Gained ' : 'Lost ') + count + (count === 1 ? ' Place' : ' Places');
+      } else if (progress === 0) {
+        placesChanged.textContent = '=';
+        placesChanged.title = 'No Change in Position';
       }
       ledCell.textContent = event.race ? (classRace ? model.classLed : model.overallLed) : '—';
       const [total,timeColour] = event.race ? classificationTime(entry,leader) : ['—'];
       timeCell.textContent = total;
       timeCell.className = timeColour ?? '';
-      const fastestLap = Number.isFinite(best) && best === fastest;
+      const timedLap = Number.isFinite(best);
+      const fastestLap = timedLap && best === fastest;
       lapCell.textContent = lapTime(best);
       lapCell.classList.toggle('classification-fastest',fastestLap);
       lapCell.title = fastestLap ? 'Fastest Lap' : '';
       if (fastestLap) lapCell.prepend(uiIcon('watch'));
+      else if (timedLap) {
+        const gap = best - fastest;
+        const delta = node('span',timeGapLabel(gap),'classification-lap-gap');
+        const colour = timeDeltaClass(gap);
+        if (colour) delta.classList.add(colour);
+        delta.title = 'Gap to Fastest Lap';
+        lapCell.append(' ',delta);
+      }
     }
     const outside = rows.filter(row => group && raceIdentity(row.classLabel) !== filter.value);
     for (const {row} of scoped) row.hidden = false;
