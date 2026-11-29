@@ -1039,7 +1039,7 @@ const setupDampers = [
   ['Fast Bump','FastBump','FastBump'],['Fast Rebound','FastRebound','FastRebound']
 ];
 let loadedSetup, setupBusy = false;
-let setupChanges = {}, setupLibrary;
+let setupLibrary;
 const setupFilters = [
   [$('setup-class-filter'),'All Classes',entry => recordClassLabel(setupVehicle(entry)) || 'Unknown Class'],
   [$('setup-car-filter'),'All Cars',entry => setupVehicle(entry).model],
@@ -1067,6 +1067,7 @@ function renderSetupLibrary() {
     }
     select.disabled = setupBusy || !choices.length;
   }
+  $('setup-clear-filters').disabled = setupBusy || !setupFilters.some(([select]) => select.value);
   const picker = $('setup-file-picker');
   const filenames = new Map();
   for (const entry of entries) {
@@ -1082,16 +1083,18 @@ function renderSetupLibrary() {
   }
   if (entries.some(entry => entry.id === loadedSetup?.id)) picker.value = loadedSetup.id;
   picker.disabled = setupBusy || !entries.length;
-  const folder = $('setup-folder-path');
-  folder.textContent = folder.title = setupLibrary?.folder ?? '';
-  folder.hidden = !folder.textContent;
   $('setup-empty-description').textContent = setupLibrary?.unavailable
     ? 'Check the Le Mans Ultimate installation location in Settings.'
-    : setupLibrary && !setupLibrary.entries.length ? 'Save a setup in LMU or open a local .svm file.'
-    : 'Choose a setup from the list or open a local .svm file.';
+    : setupLibrary && !setupLibrary.entries.length ? 'Save a setup in LMU, then return to this tab.'
+    : 'Choose a setup from the list to view it.';
 }
 
 for (const [select] of setupFilters) select.onchange = renderSetupLibrary;
+$('setup-clear-filters').onclick = () => {
+  for (const [select] of setupFilters) select.value = '';
+  renderSetupLibrary();
+  $('setup-class-filter').focus();
+};
 $('setup-file-picker').onchange = ({target}) => {
   if (target.value && target.value !== loadedSetup?.id) void setupFileAction('load',target.value);
   else renderSetupLibrary();
@@ -1100,40 +1103,17 @@ $('setup-file-picker').onchange = ({target}) => {
 function setupValue(id, accessibleName, {dropdown = false, readOnly = false} = {}) {
   const field = loadedSetup.fields[id];
   if (!field) return node('span','—','muted');
-  const refresh = setupAdjusters.get(id) ?? [];
-  setupAdjusters.set(id,refresh);
-  const values = field.options.length ? field.options : [field];
-  const current = () => setupChanges[id] ?? field.index;
-  const offset = () => values.findIndex(value => value.index === current());
-  const change = index => {
-    if (index === field.index) delete setupChanges[id];
-    else setupChanges[id] = index;
-    for (const update of refresh) update();
-    setStatus($('setup-status'),'');
-  };
   if (dropdown && !readOnly && !field.locked) {
     const select = node('select');
     select.dataset.setupField = id;
     select.setAttribute('aria-label',accessibleName);
-    select.disabled = values.length < 2;
-    for (const {label,index} of values) option(select,label,index);
-    const update = () => {
-      select.value = current();
-      select.classList.toggle('setup-changed',current() !== field.index);
-    };
-    select.onchange = () => change(select.value);
-    refresh.push(update);
-    update();
+    select.disabled = true;
+    option(select,field.label,field.index);
     return select;
   }
-  const value = node('output',undefined,'setup-value');
+  const fuelNeedsCalculation = id === 'GENERAL.FuelCapacitySetting' && field.label.startsWith('Index ');
+  const value = node('output',fuelNeedsCalculation ? 'Calculated by LMU' : field.label,'setup-value');
   if (field.locked) value.classList.add('muted');
-  const updateValue = () => {
-    value.textContent = values[offset()]?.label ?? field.label;
-    value.classList.toggle('setup-changed',current() !== field.index);
-  };
-  refresh.push(updateValue);
-  updateValue();
   if (readOnly || field.locked) return value;
   const controls = node('div',undefined,'setup-adjuster');
   controls.dataset.setupField = id;
@@ -1142,21 +1122,14 @@ function setupValue(id, accessibleName, {dropdown = false, readOnly = false} = {
   const buttons = [-1,1].map(direction => {
     const button = node('button',undefined,'button-secondary');
     button.type = 'button';
+    button.disabled = true;
     button.setAttribute('aria-label',(direction < 0 ? 'Previous ' : 'Next ') + accessibleName);
     button.append(uiIcon(direction < 0 ? 'chevronLeft' : 'chevronRight'));
-    button.onclick = () => {
-      const choice = values[offset() + direction];
-      if (choice) change(choice.index);
-    };
-    const update = () => { button.disabled = !values[offset() + direction]; };
-    refresh.push(update);
-    update();
     return button;
   });
   controls.append(value,...buttons);
   return controls;
 }
-const setupAdjusters = new Map();
 
 function setupCard(title, rows, headings) {
   const card = node('section',undefined,'setup-card');
@@ -1208,27 +1181,15 @@ function renderSetups() {
   $('setup-identity').hidden = !loadedSetup;
   $('setup-title').textContent = loadedSetup?.filename.replace(/\.svm$/i,'') ?? 'Setups';
   if (!loadedSetup) return;
-  setupAdjusters.clear();
   const vehicle = setupVehicle(loadedSetup);
   $('setup-identity').replaceChildren(...[loadedSetup.track && trackLabel('span',loadedSetup.track),
     carLabel('span',vehicle.model),recordClassBadge(vehicle)].filter(Boolean));
-  const tyres = node('section',undefined,'setup-card');
-  const corners = node('div',undefined,'setup-tyres');
-  const carPlan = node('div',undefined,'setup-car-plan');
-  carPlan.setAttribute('aria-hidden','true');
-  corners.append(carPlan);
-  for (const name of ['Front Left','Front Right','Rear Left','Rear Right']) {
-    const tile = node('div',undefined,'setup-tyre');
-    tile.append(node('strong',name),setupValue(`${name.replace(' ','').toUpperCase()}.CompoundSetting`,name + ' Compound',{dropdown:true}));
-    corners.append(tile);
-  }
-  tyres.append(node('h2','Tyre Management'),corners);
   const energy = setupEnergy.filter(([label,id]) => loadedSetup.fields[id] && loadedSetup.fields[id].label !== 'N/A');
   if (!loadedSetup.fields['GENERAL.VirtualEnergySetting']) energy[0] = ['Fuel Carried','GENERAL.FuelSetting'];
   const energyTitle = loadedSetup.fields['GENERAL.VirtualEnergySetting'] ? 'Virtual Energy' : 'Fuel';
   const render = (section,...cards) => $('setup-' + section).replaceChildren(...cards.filter(Boolean));
-  render('basic',tyres,setupColumn(setupCard(energyTitle,energy.filter(([label]) => label !== 'Fuel Ratio')),
-    setupCard('Electronics',[setupBrakeBias,setupAbs,...setupElectronics]),setupCard('Aero',[setupRearWing])));
+  render('basic',setupColumn(setupCard(energyTitle,energy.filter(([label]) => label !== 'Fuel Ratio')),
+    setupCard('Aero',[setupRearWing])),setupCard('Electronics',[setupBrakeBias,setupAbs,...setupElectronics]));
   render('powertrain',setupColumn(setupCard('Engine',[...energy,
     ['Rev Limiter','ENGINE.RevLimitSetting'],['Engine Mixture','ENGINE.EngineMixtureSetting'],
     ['Water Radiator Cover','BODYAERO.WaterRadiatorSetting'],['Oil Radiator Cover','BODYAERO.OilRadiatorSetting']]),
@@ -1260,30 +1221,21 @@ function renderSetups() {
 
 async function setupFileAction(action,id) {
   if (setupBusy) return;
-  const opening = action === 'open' || action === 'load';
-  const editing = opening || action === 'save';
-  const reload = action === 'refresh' && loadedSetup?.id && !Object.keys(setupChanges).length;
-  if (opening && Object.keys(setupChanges).length && !window.confirm('Open another setup and discard unsaved changes?')) {
-    renderSetupLibrary();
-    return;
-  }
+  const loading = action === 'load';
   const focused = document.activeElement;
   setupBusy = true;
-  const buttons = ['setup-open','setup-save','setup-refresh'].map($);
-  buttons.forEach(button => { button.disabled = true; });
+  $('setup-clear-filters').disabled = true;
   for (const [select] of setupFilters) select.disabled = true;
   $('setup-file-picker').disabled = true;
   $('setup-browser').setAttribute('aria-busy','true');
-  $('setup-workspace').inert = Boolean(editing || reload);
+  $('setup-workspace').inert = true;
   const status = $('setup-status');
-  setStatus(status,editing ? '' : 'Reading Setups…',{temporary:false});
+  setStatus(status,loading ? '' : 'Reading Setups…',{temporary:false});
   try {
-    const result = await lmu.setupFile(action === 'refresh' ? 'library' : action,
-      action === 'save' ? setupChanges : action === 'load' ? id : undefined);
+    const result = await lmu.setupFile(loading ? 'load' : 'library',id);
     if (!result) return;
-    if (editing) {
+    if (loading) {
       loadedSetup = result.setup;
-      setupChanges = {};
       if (result.entry && setupLibrary) {
         const {entry} = result;
         setupLibrary.entries = [...setupLibrary.entries.filter(item => item.id !== entry.id),entry];
@@ -1292,16 +1244,14 @@ async function setupFileAction(action,id) {
         }
       }
       renderSetups();
-      if (opening) $('setup-tab-basic').click();
-      else setStatus(status,'Saved ' + loadedSetup.filename,{temporary:false});
+      $('setup-tab-basic').click();
     } else {
       setupLibrary = result;
-      if (reload && result.entries.some(entry => entry.id === loadedSetup.id)) {
-        const current = await lmu.setupFile('load',loadedSetup.id);
-        if (current?.setup) {
-          loadedSetup = current.setup;
-          renderSetups();
-        }
+      if (loadedSetup) {
+        const current = result.entries.some(entry => entry.id === loadedSetup.id)
+          ? await lmu.setupFile('load',loadedSetup.id) : undefined;
+        loadedSetup = current?.setup;
+        renderSetups();
       }
       setStatus(status,result.unavailable ? 'The LMU Setups folder is unavailable.' :
         result.skipped ? `${result.skipped} ${result.skipped === 1 ? 'setup or folder could' : 'setups or folders could'} not be read.` : '',{temporary:false});
@@ -1310,8 +1260,6 @@ async function setupFileAction(action,id) {
     setStatus(status,error.message.replace(/^Error invoking remote method 'setup-file': (Error: )?/,''),{error:true,temporary:false});
   } finally {
     setupBusy = false;
-    buttons.forEach(button => { button.disabled = false; });
-    $('setup-save').disabled = !loadedSetup;
     $('setup-workspace').inert = false;
     $('setup-browser').removeAttribute('aria-busy');
     if (status.textContent === 'Reading Setups…') setStatus(status,'');
@@ -1319,10 +1267,6 @@ async function setupFileAction(action,id) {
     if (view === 'setups' && focused?.closest('#setups') && !focused.disabled && document.activeElement === document.body) focused.focus();
   }
 }
-$('setup-open').onclick = () => void setupFileAction('open');
-$('setup-save').onclick = () => void setupFileAction('save');
-$('setup-refresh').onclick = () => void setupFileAction('refresh');
-
 function filterLibraryEntries(id, entries) {
   const controls = $(id);
   const fields = id === 'imported-lap-filters'
@@ -11055,6 +10999,7 @@ function updateWindowFocus(focus) {
   const wasInBackground = windowFocus === 'background';
   windowFocus = focus;
   document.documentElement.dataset.windowFocus = focus;
+  if (focus === 'main' && view === 'setups') void setupFileAction('library');
   headerCarAnimation.reset();
   if (focus !== 'main') notificationArrival?.cancel();
   if (focus === 'background' && playing) stop();

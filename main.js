@@ -779,7 +779,7 @@ async function readSetupFile(filename) {
     const entry = /^(\s*([\w]+Setting)\s*=\s*)(-?\d+)([ \t]*)(?:\/\/(.*))?$/i.exec(lines[line]);
     if (!section || !entry) continue;
     const [,prefix,key,index,space,comment] = entry;
-    const label = comment?.trim() ? decode(comment).trim() : index;
+    const label = comment?.trim() ? decode(comment).trim() : `Index ${index}`;
     const id = `${section}.${key}`;
     if (fields.has(id)) throw new Error('This setup contains duplicate settings.');
     fields.set(id,{line,prefix,index,space,comment,label});
@@ -793,10 +793,87 @@ async function readSetupFile(filename) {
   const family = vehicle?.length >= 3 ? vehicle.slice(-3,-1) : undefined;
   const identity = family && upgrade ? JSON.stringify([vehicleClass.split(/\s+/).sort(),family,upgrade,bop,encoding]) : undefined;
   const model = decode(vehicleClass.split(/\s+/).find(value => value.includes('_')) ?? family?.[0] ?? vehicleClass);
-  return {filename,fields,lines,identity,model,vehicleClass:decode(vehicleClass)};
+  const vehicleModel = family?.[0] && decode(family[0]).replace(/[_ -]\d{4}$/,'');
+  return {filename,fields,lines,identity,model,vehicleModel,vehicleClass:decode(vehicleClass)};
 }
 
-function setupOptions(document, matchingFiles) {
+const setupGarageKeys = new Map(Object.entries({
+  'GENERAL.VirtualEnergySetting':'VM_VIRTUAL_ENERGY', 'GENERAL.FuelSetting':'VM_FUEL_LEVEL',
+  'GENERAL.CGHeightSetting':'VM_WEIGHT_VERTICAL', 'GENERAL.CGRightSetting':'VM_WEIGHT_LATERAL',
+  'GENERAL.CGRearSetting':'VM_WEIGHT_DISTRIB', 'FRONTWING.FWSetting':'VM_FRONT_WING', 'REARWING.RWSetting':'VM_REAR_WING',
+  'BODYAERO.WaterRadiatorSetting':'VM_WATER_RADIATOR', 'BODYAERO.OilRadiatorSetting':'VM_OIL_RADIATOR',
+  'BODYAERO.BrakeDuctSetting':'VM_BRAKE_DUCTS', 'BODYAERO.BrakeDuctRearSetting':'VM_BRAKE_DUCTS_REAR',
+  'CONTROLS.RearBrakeSetting':'VM_BRAKE_BALANCE', 'CONTROLS.BrakeMigrationSetting':'VM_BRAKE_MIGRATION',
+  'CONTROLS.BrakePressureSetting':'VM_BRAKE_PRESSURE', 'CONTROLS.SteerLockSetting':'VM_STEER_LOCK',
+  'CONTROLS.TractionControlMapSetting':'VM_TRACTIONCONTROLMAP', 'CONTROLS.TCPowerCutMapSetting':'VM_TRACTIONCONTROLPOWERCUTMAP',
+  'CONTROLS.TCSlipAngleMapSetting':'VM_TRACTIONCONTROLSLIPANGLEMAP', 'CONTROLS.AntilockBrakeSystemMapSetting':'VM_ANTILOCKBRAKESYSTEMMAP',
+  'ENGINE.RevLimitSetting':'VM_REV_LIMITER', 'ENGINE.EngineMixtureSetting':'VM_ENGINE_MIXTURE',
+  'ENGINE.RegenerationMapSetting':'VM_REGEN_LEVEL', 'ENGINE.ElectricMotorMapSetting':'VM_ELECTRIC_MOTOR_MAP',
+  'DRIVELINE.DiffPowerSetting':'VM_DIFF_POWER', 'DRIVELINE.DiffCoastSetting':'VM_DIFF_COAST',
+  'DRIVELINE.DiffPreloadSetting':'VM_DIFF_PRELOAD', 'DRIVELINE.FrontDiffPowerSetting':'VM_FRONT_DIFF_POWER',
+  'DRIVELINE.FrontDiffCoastSetting':'VM_FRONT_DIFF_COAST', 'DRIVELINE.FrontDiffPreloadSetting':'VM_FRONT_DIFF_PRELOAD',
+  'SUSPENSION.LeftCasterSetting':'VM_LEFT_CASTER', 'SUSPENSION.RightCasterSetting':'VM_RIGHT_CASTER'
+}));
+for (const [corner,wheel] of Object.entries({FRONTLEFT:'FL',FRONTRIGHT:'FR',REARLEFT:'RL',REARRIGHT:'RR'})) {
+  for (const [field,key] of Object.entries({Compound:'COMPOUND',Pressure:'PRESSURE',Camber:'CAMBER',BrakeDisc:'BRAKEDISC',
+      Spring:'SPRING',TenderSpring:'TENDERSPRING',Packer:'PACKERS',RideHeight:'RIDEHEIGHT',SpringRubber:'SRUBBER',
+      SlowBump:'SLOWBUMP',SlowRebound:'SLOWREBOUND',FastBump:'FASTBUMP',FastRebound:'FASTREBOUND'})) {
+    setupGarageKeys.set(`${corner}.${field}Setting`,`WM_${key}-W_${wheel}`);
+  }
+}
+for (const axle of ['Front','Rear']) {
+  for (const [field,key] of Object.entries({WheelTrack:'WHEEL_TRACK',AntiSway:'ANTISWAY',ToeIn:'TOEIN',
+      '3rdSpring':'3RD_SPRING','3rdTenderSpring':'3RD_TENDERSPRING','3rdPacker':'3RD_PACKERS',
+      '3rdSlowBump':'3RD_SLOWBUMP','3rdSlowRebound':'3RD_SLOWREBOUND','3rdFastBump':'3RD_FASTBUMP','3rdFastRebound':'3RD_FASTREBOUND'})) {
+    setupGarageKeys.set(`SUSPENSION.${axle}${field}Setting`,`VM_${axle.toUpperCase()}_${key}`);
+  }
+}
+for (let number = 0; number < 4; number++) setupGarageKeys.set(`SUSPENSION.ChassisAdj0${number}Setting`,`VM_CHASSIS_ADJ_0${number}`);
+
+function setupLabelKey(label) {
+  return label.trim().toLowerCase().replace(/\s+/g,' ').replace(/\d+\.\d+/g,value => String(Number(value)));
+}
+
+function compatibleSetupSnapshots(document, snapshots) {
+  return snapshots.filter(snapshot => {
+    const anchors = new Set();
+    for (const [id,field] of document.fields) {
+      const key = setupGarageKeys.get(id);
+      const reading = snapshot[key];
+      if (!reading || !field.comment?.trim()) continue;
+      const [minimum,maximum,value,label] = reading;
+      if (maximum - minimum > 1 && String(value) === field.index && setupLabelKey(label) === setupLabelKey(field.label)) {
+        anchors.add(key.replace(/-W_(?:FL|FR|RL|RR)$/,''));
+      }
+    }
+    // Agree on several independent settings before using the recording as a garage index reference.
+    return anchors.size >= 4;
+  });
+}
+
+function addRecordedSetupOptions(choices, field, readings) {
+  if (!readings.length) return;
+  const index = Number(field.index);
+  const labelKey = field.comment?.trim() ? setupLabelKey(field.label) : undefined;
+  const observed = new Map();
+  let lower = -Infinity, upper = Infinity;
+  for (const [minimum,maximum,value,label] of readings) {
+    if (!setupAllowsAdjustment({label}) || maximum - minimum > 1024 || index < minimum || index >= maximum) return;
+    if (labelKey && (value === index) !== (setupLabelKey(label) === labelKey)) return;
+    lower = Math.max(lower,minimum);
+    upper = Math.min(upper,maximum);
+    if (!observed.has(value)) observed.set(value,label);
+  }
+  for (let value = lower; value < upper; value++) {
+    const key = String(value);
+    if (choices.has(key)) continue;
+    const label = observed.get(value);
+    // The index is authoritative. Only write a comment if LMU actually reported the label for this index.
+    choices.set(key,{index:key,label:label ?? `Index ${value}`,comment:label && /^[\x20-\x7e]+$/.test(label) ? label : undefined});
+  }
+}
+
+function setupOptions(document, matchingFiles, snapshots = []) {
   const options = new Map();
   for (const [id, field] of document.fields) {
     const choices = new Map([[field.index,field]]);
@@ -807,6 +884,8 @@ function setupOptions(document, matchingFiles) {
           choices.set(choice.index,choice);
         }
       }
+      if (!setupCoupledFields.has(id)) addRecordedSetupOptions(choices,field,
+        snapshots.map(snapshot => snapshot[setupGarageKeys.get(id)]).filter(Boolean));
     }
     options.set(id,choices);
   }
@@ -817,24 +896,29 @@ function setupAllowsAdjustment({label}) {
   return !/^(?:N\/A|Fixed|Non-adjustable|Not Adjustable|Unavailable|Not Applicable|Locked)$/i.test(label);
 }
 
+// Keep setup editing disabled while the car-specific adjustment values are being verified.
+const setupEditingEnabled = false;
 const setupFilters = [{name:'Le Mans Ultimate Setup',extensions:['svm']}];
-// A fuel or ratio change can affect several saved entries. Keep those fields read-only until they can be updated together.
+// Fuel capacity is calculated by LMU. A ratio-set change may also affect individual gear entries.
 const setupCoupledFields = new Set([
-  'GENERAL.FuelSetting','GENERAL.VirtualEnergySetting','GENERAL.FuelCapacitySetting',
+  'GENERAL.FuelCapacitySetting',
   'DRIVELINE.RatioSetSetting','DRIVELINE.FinalDriveSetting','DRIVELINE.ReverseSetting',
   ...Array.from({length:7},(_,index) => 'DRIVELINE.Gear' + (index + 1) + 'Setting')
 ]);
 
 function setupForViewer(document, options, entry) {
-  const fields = Object.fromEntries([...options].map(([id,choices]) => {
-    const field = document.fields.get(id);
-    const editable = !setupCoupledFields.has(id);
-    return [id,{index:field.index,label:field.label,locked:!setupAllowsAdjustment(field),options:editable
+  const fields = Object.fromEntries([...document.fields].map(([id,field]) => {
+    const choices = !setupCoupledFields.has(id) && options?.get(id);
+    return [id,{index:field.index,label:field.label,locked:!setupAllowsAdjustment(field),options:choices
       ? [...choices.values()].sort((a,b) => Number(a.index) - Number(b.index)).map(({index,label}) => ({index,label})) : []}];
   }));
-  const directory = path.dirname(document.filename);
-  const track = entry?.track ?? (path.basename(path.dirname(directory)).toLowerCase() === 'settings' ? path.basename(directory) : undefined);
+  const track = setupDocumentTrack(document,entry);
   return {id:entry?.id,filename:path.basename(document.filename),model:document.model,vehicleClass:document.vehicleClass,track,fields};
+}
+
+function setupDocumentTrack(document, entry) {
+  const directory = path.dirname(document.filename);
+  return entry?.track ?? (path.basename(path.dirname(directory)).toLowerCase() === 'settings' ? path.basename(directory) : undefined);
 }
 
 function setupDirectoryCandidates({lmuUserData,telemetry,results}) {
@@ -887,7 +971,7 @@ async function scanSetupDirectory(root) {
   return {files,skipped};
 }
 
-async function optionsForSetup(document) {
+async function optionsForSetup(document, track) {
   const matches = [];
   if (document.identity) {
     const directory = path.dirname(document.filename);
@@ -898,7 +982,35 @@ async function optionsForSetup(document) {
       if (sibling?.identity === document.identity) matches.push(sibling);
     }
   }
-  return setupOptions(document,matches);
+  const snapshots = track ? await matchingRecordedSetupRanges(document,track) : [];
+  return setupOptions(document,matches,compatibleSetupSnapshots(document,snapshots));
+}
+
+function setupTrackKey(value) {
+  const key = String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g,'');
+  if (['autodromonazionalemonza','autodromonazionaledimonza'].includes(key)) return 'monza';
+  if (key === 'circuitdelasarthe') return 'lemans';
+  if (['algarveinternationalcircuit','autodromointernacionaldoalgarve'].includes(key)) return 'portimao';
+  return key;
+}
+
+async function matchingRecordedSetupRanges(document, track) {
+  const nameKey = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g,'').replace(/lmgt3/g,'gt3');
+  const modelKey = value => nameKey(value).replace(/(?:gt3|gte|lmp[23])$/,'');
+  const models = new Set([document.model,document.vehicleModel].map(modelKey).filter(Boolean));
+  const classes = document.vehicleClass.toLowerCase().split(/\s+/);
+  const carClass = classes.map(nameKey).find(value => ['gt3','gte','hypercar','lmp2','lmp3'].includes(value));
+  if (!models.size || !carClass) return [];
+  const lmp2Variant = classes.some(value => value.startsWith('elms')) ? 'ELMS' : 'WEC';
+  const trackKey = setupTrackKey(track);
+  if (!trackKey) return [];
+  await activeScan?.catch(() => {});
+  const paths = sessionIndex.filter(session => nameKey(session.carClass) === carClass &&
+    (carClass !== 'lmp2' || session.lmp2Variant === lmp2Variant) &&
+    [session.model,session.car].some(value => models.has(modelKey(value))) &&
+    [session.trackName,session.trackLayout].some(value => setupTrackKey(value) === trackKey))
+    .slice(0,8).map(session => session.path);
+  return paths.length ? backend('setup-ranges',{paths}).catch(() => []) : [];
 }
 
 async function suggestedSetupFilename(filename) {
@@ -1488,12 +1600,12 @@ if (primaryInstance) app.whenReady().then(async () => {
         const {files,skipped} = await scanSetupDirectory(root);
         setupLibraryFiles = files;
         setupLibraryRoot = root;
-        return {folder,entries:[...files.values()].map(({item}) => item),skipped};
+        return {entries:[...files.values()].map(({item}) => item),skipped};
       } catch (error) {
         if (config.lmuUserData || error.code !== 'ENOTDIR') throw new Error('The LMU Setups folder could not be read.');
       }
     }
-    return {folder:candidates[0],entries:[],unavailable:true};
+    return {entries:[],unavailable:true};
   }
 
   function rememberSetupDocument(document) {
@@ -1504,6 +1616,7 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   ipcMain.handle('setup-file', async ({sender}, action, value) => {
     if (sender !== win.webContents || config.setupsEnabled !== true || setupFileBusy) return;
+    if (!setupEditingEnabled && action !== 'library' && action !== 'load') throw new Error('Setups is read-only.');
     setupFileBusy = true;
     try {
       if (action === 'library') return await refreshSetupLibrary();
@@ -1517,18 +1630,20 @@ if (primaryInstance) app.whenReady().then(async () => {
         } else {
           const listed = setupLibraryFiles.get(value)?.filename;
           filename = listed && await fs.promises.realpath(listed).catch(() => undefined);
-          if (!filename || filename !== listed) throw new Error('This setup is no longer in the library. Refresh the list and try again.');
+          if (!filename || filename !== listed) throw new Error('This setup is no longer in the library. Reopen the Setups tab to update the list.');
         }
         const document = await readSetupFile(filename);
-        const options = await optionsForSetup(document);
-        setupDocument = document;
-        setupOptionIndex = options;
         const entry = rememberSetupDocument(document);
-        return {setup:setupForViewer(document,options,entry),entry};
+        if (setupEditingEnabled) {
+          setupOptionIndex = await optionsForSetup(document,setupDocumentTrack(document,entry));
+          setupDocument = document;
+        }
+        return {setup:setupForViewer(document,setupOptionIndex,entry),entry};
       }
       if (action !== 'save' || !setupDocument || !isSettingsObject(value)) throw new Error('Open a setup before saving.');
       const lines = setupDocument.lines.slice();
       const fields = new Map(setupDocument.fields);
+      let fuelChanged = false;
       for (const [id,index] of Object.entries(value)) {
         const field = setupDocument.fields.get(id);
         const choice = setupOptionIndex.get(id)?.get(index);
@@ -1537,6 +1652,15 @@ if (primaryInstance) app.whenReady().then(async () => {
           const suffix = choice.comment !== undefined ? '//' + choice.comment : '';
           lines[field.line] = field.prefix + choice.index + field.space + suffix;
           fields.set(id,{...field,index:choice.index,comment:choice.comment,label:choice.label});
+          if (id === 'GENERAL.FuelSetting' || id === 'GENERAL.VirtualEnergySetting') fuelChanged = true;
+        }
+      }
+      if (fuelChanged) {
+        const key = 'GENERAL.FuelCapacitySetting';
+        const capacity = fields.get(key);
+        if (capacity?.comment !== undefined) {
+          lines[capacity.line] = capacity.prefix + capacity.index + capacity.space;
+          fields.set(key,{...capacity,comment:undefined,label:`Index ${capacity.index}`});
         }
       }
       const dir = path.dirname(setupDocument.filename);
@@ -1558,7 +1682,8 @@ if (primaryInstance) app.whenReady().then(async () => {
       }
       const saved = await fs.promises.realpath(filename).catch(() => filename);
       const document = {...setupDocument,filename:saved,lines,fields};
-      if (path.dirname(saved) !== dir) setupOptionIndex = await optionsForSetup(document);
+      const libraryEntry = catalogSetup(document,setupLibraryRoot);
+      if (path.dirname(saved) !== dir) setupOptionIndex = await optionsForSetup(document,setupDocumentTrack(document,libraryEntry));
       setupDocument = document;
       const entry = rememberSetupDocument(document);
       return {setup:setupForViewer(document,setupOptionIndex,entry),entry};

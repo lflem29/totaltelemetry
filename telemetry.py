@@ -90,6 +90,34 @@ def hypercar_setup(raw):
     return settings
 
 
+def recorded_setup_ranges(payload):
+    snapshots = []
+    for filename in payload['paths']:
+        try:
+            with db(Path(filename)) as con:
+                row = con.execute("SELECT value FROM metadata WHERE key = 'CarSetup'").fetchone()
+            if not row or not row[0] or len(row[0]) > 512 * 1024:
+                continue
+            setup = json.loads(row[0])
+        except (OSError, ValueError, duckdb.Error):
+            continue
+        if not isinstance(setup, dict):
+            continue
+        ranges = {}
+        for key, entry in setup.items():
+            if not key.startswith(('VM_', 'WM_')) or not isinstance(entry, dict) or entry.get('available') is not True:
+                continue
+            minimum, maximum, value = (entry.get(name) for name in ('minValue', 'maxValue', 'value'))
+            if not all(type(number) is int for number in (minimum, maximum, value)) or not minimum <= value < maximum:
+                continue
+            label = entry.get('stringValue')
+            if isinstance(label, str) and label.strip():
+                ranges[key] = [minimum, maximum, value, label.strip()]
+        if ranges:
+            snapshots.append(ranges)
+    return snapshots
+
+
 def weather_description(cloud, path_wetness, off_path_wetness):
     conditions = []
     if path_wetness is not None and path_wetness > 0:
@@ -1489,7 +1517,7 @@ if __name__ == '__main__':
     try:
         command = sys.argv[1]
         payload = json.loads(sys.stdin.buffer.read())
-        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details}[command](payload)
+        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details, 'setup-ranges': recorded_setup_ranges}[command](payload)
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True, allow_nan=False,
                                            separators=(',', ':')).encode('ascii'))
     except Exception as exc:

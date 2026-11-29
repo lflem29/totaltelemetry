@@ -1,4 +1,3 @@
-- Adds the optional Setups tab. Browse your LMU setup library by class, car and track, open saved setups directly, and save edits to a new copy.
-- The setup library follows the LMU installation's UserData/player/Settings folder automatically. The editor shows car-specific locked settings and offers adjustment values found in compatible local files.
-- Reduces lap-sharing notifications. Transfers show progress in context and the bell highlights incoming requests, ready laps and failures that need action.
-- Optional Community sharing can be retried without resending the private lap.
+- Makes the beta Setups tab a read-only viewer for local LMU setups.
+- Adds Clear Filters and updates the setup list when you open Setups or return to the app with Setups open.
+- Keeps the Training button green across colour presets.
