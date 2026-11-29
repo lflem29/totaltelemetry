@@ -556,7 +556,10 @@ function setView(name, recordScope) {
   const changingView = name !== view;
   if (changingView) {
     if (view === 'records') notifiedRecord = undefined;
-    if (view === 'event-results') closeDriverLapTimes();
+    if (view === 'event-results') {
+      closeDriverLapTimes();
+      $('event-race-stints').hidePopover();
+    }
     for (const id of listScrollContainers[view] ?? []) {
       const element = $(id);
       if (!element.hidden) listScrollPositions.set(id,[element.scrollLeft,element.scrollTop]);
@@ -1100,15 +1103,18 @@ $('setup-file-picker').onchange = ({target}) => {
   else renderSetupLibrary();
 };
 
-function setupValue(id, accessibleName, {dropdown = false, readOnly = false} = {}) {
+function setupValue(id, accessibleName, {compound = false, readOnly = false} = {}) {
   const field = loadedSetup.fields[id];
   if (!field) return node('span','—','muted');
-  if (dropdown && !readOnly && !field.locked) {
+  if (compound) {
+    if (setupVehicle(loadedSetup).carClass === 'GT3') return node('output','Medium','setup-value');
+    const label = field.label.replace(/^\d+(?:[.,]\d+)?\s*%\s*/,'');
+    if (field.locked) return node('output',label,'setup-value muted');
     const select = node('select');
     select.dataset.setupField = id;
     select.setAttribute('aria-label',accessibleName);
     select.disabled = true;
-    option(select,field.label,field.index);
+    option(select,label,field.index);
     return select;
   }
   const fuelNeedsCalculation = id === 'GENERAL.FuelCapacitySetting' && field.label.startsWith('Index ');
@@ -1153,7 +1159,7 @@ function setupCard(title, rows, headings) {
     row.append(name);
     fields.forEach((id,index) => row.insertCell().append(setupValue(id,
       [title,headings?.[index],label].filter(Boolean).join(' · '),
-      {dropdown:label === 'Compound',readOnly:label === 'Fuel Carried' && id === 'GENERAL.FuelCapacitySetting'})));
+      {compound:label === 'Compound',readOnly:label === 'Fuel Carried' && id === 'GENERAL.FuelCapacitySetting'})));
   }
   if (!body.rows.length) return;
   card.append(table);
@@ -1428,7 +1434,7 @@ const communityPager = $('community-page');
 const communityScroll = new IntersectionObserver(entries => {
   if (entries.some(entry => entry.isIntersecting) && communityDialog.open && communityPage < communityPageCount)
     void loadCommunityPage(communityPage + 1, '', true);
-}, {root:communityDialog});
+}, {root:communityTable});
 let communityQuery = {};
 let communityTarget;
 let communityPage = 1;
@@ -1533,7 +1539,8 @@ async function loadCommunityPage(page, message = '', append = false) {
   if (!append) {
     communityPage = communityPageCount = 1;
     communityList.replaceChildren();
-    communityTable.hidden = communityPager.hidden = true;
+    communityTable.scrollTo(0,0);
+    communityPager.textContent = '';
   }
   beginCommunityOperation('list');
   const finishLoading = beginHeaderLoad('community-laps','Loading Community Laps');
@@ -1558,9 +1565,10 @@ async function loadCommunityPage(page, message = '', append = false) {
     communityStatus.textContent = message || (!laps.length ? (target ? 'This alternate lap is no longer available on the server.' : 'No community laps match these filters.') :
       limited ? 'This server version shows up to 1,000 recent uploads. Update the server to search older laps.' : '');
     communityList.append(...laps.map(lap => communityLapRow(lap, ownerActions)));
-    communityTable.hidden = communityPager.hidden = !communityList.rows.length;
-    communityPager.textContent = communityList.rows.length + ' of ' + total + (total === 1 ? ' lap' : ' laps');
-    if (current < pageCount && laps.length) communityScroll.observe(communityPager);
+    if (communityList.rows.length) {
+      communityPager.textContent = communityList.rows.length + ' of ' + total + (total === 1 ? ' lap' : ' laps');
+    }
+    if (current < pageCount && laps.length) communityScroll.observe(communityList.lastElementChild);
   } catch (error) {
     communityStatus.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
     retry.onclick = () => void loadCommunityPage(page, message, append);
@@ -2852,6 +2860,31 @@ function recordTelemetryAlternative(row, standings, localTelemetry, minimum) {
   return available.sort((a,b) => a.time - b.time)[0];
 }
 
+const recordTimingLabels = ['Lap','Sector 1','Sector 2','Sector 3'];
+
+function recordTimingCell(milliseconds, fastest, index) {
+  const cell = node('td',undefined,'numeric-cell record-timing');
+  if (index === 0) cell.classList.add('session-best');
+  if (milliseconds === undefined) {
+    cell.textContent = '—';
+    return cell;
+  }
+  const seconds = milliseconds / 1000;
+  const time = node('span',index === 0 ? lapTime(seconds) : number(seconds,3) + ' s','record-time');
+  cell.append(time);
+  const label = recordTimingLabels[index];
+  if (milliseconds === fastest) {
+    time.classList.add('record-fastest');
+    time.title = 'Fastest ' + label;
+    if (index === 0) time.prepend(uiIcon('watch'));
+  } else {
+    const delta = node('span',timeGapLabel((milliseconds - fastest) / 1000),'record-time-gap corner-loss');
+    delta.title = 'Gap to Fastest ' + label;
+    cell.append(' ',delta);
+  }
+  return cell;
+}
+
 function renderRecords(lastSession) {
   recordsRefreshPending = false;
   const restoreNotifiedFocus = document.activeElement?.classList.contains('record-notification-target');
@@ -2963,11 +2996,25 @@ function renderRecords(lastSession) {
     }
     return a.bestLap.time - b.bestLap.time || a.session.driver.localeCompare(b.session.driver);
   });
+  const fastestTimes = new Map();
+  for (const record of records) {
+    const {version,dimensions,bestLap} = record;
+    const key = JSON.stringify([recordContestKey(dimensions),version]);
+    const times = [bestLap.time,bestLap.sectors?.[0],bestLap.sectors?.[1],bestLap.sectors?.[2]]
+      .map(value => Number.isFinite(value) && value > 0 ? Math.round(value * 1000) : undefined);
+    const benchmarks = fastestTimes.get(key) ?? Array(recordTimingLabels.length).fill(Infinity);
+    times.forEach((value,index) => {
+      if (value !== undefined) benchmarks[index] = Math.min(benchmarks[index],value);
+    });
+    fastestTimes.set(key,benchmarks);
+    record.times = times;
+    record.benchmarks = benchmarks;
+  }
   const rows = [];
   let notifiedRow;
   let previousTrack;
   for (const record of records) {
-    const {session,bestLap,dimensions,version,friend} = record;
+    const {session,bestLap,dimensions,version,friend,times,benchmarks} = record;
     const [track, layout, , car] = dimensions;
     const trackKey = JSON.stringify([track, layout]);
     if (previousTrack !== trackKey) {
@@ -2980,7 +3027,7 @@ function renderRecords(lastSession) {
     }
 
     const row = node('tr', undefined, 'record-result');
-    const time = node('td', undefined, 'numeric-cell session-best');
+    const [time,...sectors] = times.map((value,index) => recordTimingCell(value,benchmarks[index],index));
     const referenceCell = node('td', undefined, 'session-comparison');
     const telemetryCell = node('td', undefined, 'record-telemetry');
     let missingTelemetry = !friend && !session.path;
@@ -3009,7 +3056,6 @@ function renderRecords(lastSession) {
       const status = imported ? 'Ready to Open' : transferring ? (canDownload ? 'Downloading Lap…' : 'Sending Request…') :
         requestStatus ?? (canDownload ? downloadStatus : friend.requestable ? 'Request Required' :
           friend.resultOnly ? 'No Telemetry' : 'Unavailable');
-      time.textContent = lapTime(bestLap.time);
       telemetryCell.append(node('span',status,'telemetry-status'));
       if (requestError) {
         const problem = node('p',requestError,'system-warning');
@@ -3072,7 +3118,6 @@ function renderRecords(lastSession) {
         referenceCell.prepend(node('small','Your Best Lap Has No Telemetry'));
       }
     } else {
-      time.textContent = lapTime(bestLap.time);
       if (session.path) {
         bindOpenableRow(row,() => openSession(session,bestLap));
         addLoadedLapLabel(time,session.path,bestLap.id);
@@ -3135,9 +3180,7 @@ function renderRecords(lastSession) {
       }
     }
     if (bestLap.validity === 'unconfirmed') time.append(node('small', 'Validity Unconfirmed'));
-    row.append(recordClassCell(session), carLabel('td',car,session.car), node('td', session.driver || 'Unknown Driver'), time,
-      ...[0, 1, 2].map(index => node('td', Number.isFinite(bestLap.sectors?.[index])
-        ? number(bestLap.sectors[index], 3) + ' s' : '—', 'numeric-cell')),
+    row.append(recordClassCell(session), carLabel('td',car,session.car), node('td', session.driver || 'Unknown Driver'), time,...sectors,
       node('td', dateLabel(session.recorded, australianDate), 'record-date'),
       node('td', version || 'Unknown'), telemetryCell, referenceCell);
     rows.push(row);
@@ -9934,7 +9977,7 @@ $('reference-select').onchange=()=>{
 $('library-tab').onclick=()=>setView('library');
 $('results-tab').onclick = () => setView('event-results');
 $('viewer-tab').onclick=()=>setView('viewer');
-$('viewer-open-recent').onclick = $('results-open-recent').onclick = $('results-back-to-sessions').onclick = () => {
+$('viewer-open-recent').onclick = $('results-open-recent').onclick = () => {
   setView('library');
   $('recent-sessions-title').click();
   $('recent-sessions-title').focus();
@@ -10691,25 +10734,48 @@ function showScrollThumbs(scroller) {
   }
 }
 
+const stickyTableSelector = '.lap-list-table,.trophy-table,#trophy-by-track-table,#event-classification,#driver-lap-times-table,#community-laps-table';
+const stickyTables = new Set(document.querySelectorAll(stickyTableSelector));
+
+function syncTableScrollFade(scroller) {
+  const top = scroller.scrollTop;
+  if (top <= 0) {
+    scroller.removeAttribute('data-scroll-fade-edge');
+    return;
+  }
+  const edge = top + scroller.clientHeight >= scroller.scrollHeight - 1 ? 'end' : 'middle';
+  if (scroller.dataset.scrollFadeEdge !== edge) scroller.dataset.scrollFadeEdge = edge;
+}
+
 function showScrollbar(event) {
   const target = event.target;
   const scroller = target.nodeType === Node.DOCUMENT_NODE ? target.scrollingElement : target;
+  if (stickyTables.has(scroller)) syncTableScrollFade(scroller);
   if (scroller?.classList) showScrollThumbs(scroller);
 }
 document.addEventListener('scroll', showScrollbar, true);
 
 const scrollFadeEdges = new ResizeObserver(entries => {
   for (const {target,borderBoxSize} of entries) {
-    const scroller = target.closest('#library,.lap-list-table,.trophy-table,#trophy-by-track-table,.map-card,#trainer');
+    const scroller = target.closest('#library,.map-card,#trainer,' + stickyTableSelector);
     const property = target.matches('.trainer-footer') ? '--trainer-footer-height' : '--scroll-fade-header';
     const height = borderBoxSize[0].blockSize + scroller.clientTop;
     scroller.style.setProperty(property,height + 'px');
   }
 });
-for (const edge of document.querySelectorAll(
-  '#library-tabs, .lap-list-table thead, .trophy-table thead, #trophy-by-track-table thead, .map-card > .card-head, .trainer-footer'
-)) {
+for (const edge of document.querySelectorAll('#library-tabs,.map-card > .card-head,.trainer-footer')) {
   scrollFadeEdges.observe(edge,{box:'border-box'});
+}
+// Use the current header measurement directly when a table is scrolled. Chromium
+// can keep an earlier custom property value inside the scroll animation keyframes.
+const tableScrollLayout = new ResizeObserver(entries => {
+  for (const {target} of entries) syncTableScrollFade(target.closest(stickyTableSelector));
+});
+for (const scroller of stickyTables) {
+  const table = scroller.querySelector('table');
+  scrollFadeEdges.observe(table.tHead,{box:'border-box'});
+  tableScrollLayout.observe(scroller);
+  tableScrollLayout.observe(table);
 }
 
 function attachSectionSnap(scroller, selector, {charts = false, inset = () => 0, enabled = () => true, observe = []} = {}) {

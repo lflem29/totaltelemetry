@@ -418,11 +418,12 @@
                 <option value="">Overall</option>
               </select>
             </div>
-            <div id="event-results-badges"></div>
+            <div class="results-session-meta">
+              <div id="event-results-badges"></div>
+              <button id="clear-results-session" class="button-secondary" data-ui-icon="close" type="button">Clear Loaded Session</button>
+            </div>
           </div>
           <div class="actions">
-            <button id="results-back-to-sessions" class="button-secondary" type="button">Back to Sessions</button>
-            <button id="clear-results-session" class="button-secondary" data-ui-icon="close" type="button">Clear Loaded Session</button>
             <button id="event-open-telemetry" type="button" data-ui-icon="wave" hidden>Open Telemetry</button>
           </div>
         </header>
@@ -1025,13 +1026,13 @@
   <p id="community-laps-status" role="status"></p>
   <button id="retry-community-load" class="button-secondary" type="button" hidden>Retry</button>
   <progress class="lap-transfer-progress" id="community-laps-progress" aria-label="Community lap progress" hidden></progress>
-  <div class="table-wrap" id="community-laps-table" hidden>
+  <div class="table-wrap" id="community-laps-table" role="region" aria-label="Community lap results" tabindex="0">
     <table aria-labelledby="community-laps-title">
       <thead><tr><th>Driver</th><th>Track</th><th>Layout</th><th>Car</th><th class="numeric-cell">Best Lap</th><th>Game Version</th><th>Actions</th></tr></thead>
       <tbody id="community-laps-list"></tbody>
     </table>
   </div>
-  <p class="community-page" id="community-page" aria-live="polite" hidden></p>
+  <p class="community-page" id="community-page" aria-live="polite"></p>
 </dialog>
 <dialog id="best-lap-export-dialog" aria-labelledby="best-lap-export-title">
   <h2 id="best-lap-export-title">Export Best Lap</h2>

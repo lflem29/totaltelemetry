@@ -1402,13 +1402,55 @@ if (primaryInstance) app.whenReady().then(async () => {
     screen.removeListener('display-metrics-changed',fit1080pWindow);
     screen.removeListener('display-removed',fit1080pWindow);
   });
+  let closingWindow = false;
   win.on('close', () => {
+    closingWindow = true;
     if (config.lockWindow1080p !== true) rememberWindow('main', win);
     for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key, child);
     save();
     for (const child of popouts.values()) if (!child.isDestroyed()) child.close();
   });
   win.webContents.on('will-navigate', event => event.preventDefault());
+
+  const renderLog = path.join(app.getPath('userData'),'render-diagnostics.log');
+  function logRenderIssue(issue) {
+    const line = `${new Date().toISOString()} ${issue} (app ${app.getVersion()}, Electron ${process.versions.electron}, ${process.platform})\n`;
+    try {
+      const size = fs.statSync(renderLog,{throwIfNoEntry:false})?.size ?? 0;
+      fs.writeFileSync(renderLog,line,{flag:size < 32_768 ? 'a' : 'w'});
+    } catch (error) {
+      console.warn('Could not write render diagnostics:',error.code);
+    }
+  }
+  const logGpuExit = (_, {type,reason,exitCode}) => {
+    if (!closingWindow && type === 'GPU' && reason !== 'clean-exit') logRenderIssue(`GPU process exited: ${reason} (${exitCode})`);
+  };
+  app.on('child-process-gone',logGpuExit);
+  win.once('closed', () => app.off('child-process-gone',logGpuExit));
+  win.on('unresponsive', () => logRenderIssue('window unresponsive'));
+  win.on('responsive', () => logRenderIssue('window responding again'));
+
+  let lastRendererReload = 0;
+  win.webContents.on('render-process-gone', async (_, {reason,exitCode}) => {
+    if (closingWindow || win.isDestroyed() || reason === 'clean-exit') return;
+    logRenderIssue(`renderer exited: ${reason} (${exitCode})`);
+    // Recover once automatically. If the renderer exits again immediately, let the user decide.
+    if (Date.now() - lastRendererReload < 60_000) {
+      const result = await dialog.showMessageBox(win,{
+        type:'error',title:'Total Telemetry',message:'The app window stopped working again.',
+        detail:'Reloading returns you to My Sessions.',buttons:['Reload Window','Close App'],defaultId:0,cancelId:1,noLink:true
+      }).catch(() => null);
+      if (!result || closingWindow || win.isDestroyed()) return;
+      if (result.response === 1) {
+        win.close();
+        return;
+      }
+    }
+    lastRendererReload = Date.now();
+    setImmediate(() => {
+      if (!closingWindow && !win.isDestroyed()) win.webContents.reload();
+    });
+  });
 
   const scheduleURL = new URL('https://lmuportal.com/');
   const scheduleAuthOrigin = 'https://db.lmuportal.space';

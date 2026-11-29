@@ -1,3 +1,5 @@
-- Makes the beta Setups tab a read-only viewer for local LMU setups.
-- Adds Clear Filters and updates the setup list when you open Setups or return to the app with Setups open.
-- Keeps the Training button green across colour presets.
+- Adds lap and sector deltas to Records.
+- Keeps Community Laps at five visible rows and fixes the fade beneath sticky headers.
+- Tidies up Setup cards and shows tyre compounds without wear percentages.
+- Moves Clear Loaded Session beside the Results class badge and removes Back to Sessions.
+- Adds automatic recovery after a renderer crash and local diagnostics for renderer and GPU failures.

@@ -17,7 +17,7 @@
 @supports (animation-timeline:scroll(self block)){
   @media (forced-colors:none){
     :where(
-      dialog,#library,#records,.viewer-empty,#results-distance,.table-wrap,#trophy-standings,.trophy-table,#trophy-by-track-table,#trophy-activity-scroll,
+      dialog,#library,#records,#results-distance,.table-wrap,#trophy-standings,.trophy-table,#trophy-by-track-table,#trophy-activity-scroll,
       .plot-column,.session-details-pinned > .map-card,#telemetry-graphs-panel,#track-location,#telemetry-bookmarks,
       #channel-list,#channel-options,#channel-order-options,#graph-options,#graph-order-options,#merge-options,
       .session-summary-content,#compare-sessions-panel,#practice-content,.corner-detail-table,
@@ -27,15 +27,23 @@
       --scroll-fade-depth:min(108px,25%);
       --scroll-fade-header:0px;
       --scroll-fade-footer:0px;
+      --scroll-fade-top-edge:max(0px,calc(var(--scroll-fade-header) - 2px));
       --scroll-fade-bottom-edge:calc(100% - var(--scroll-fade-footer));
-      --scroll-fade-top:linear-gradient(to bottom,#000 0 var(--scroll-fade-header),
-        #0000 var(--scroll-fade-header),#000 calc(var(--scroll-fade-header) + var(--scroll-fade-depth)));
+      --scroll-fade-top:linear-gradient(to bottom,#000 0 var(--scroll-fade-top-edge),
+        #0000 var(--scroll-fade-top-edge) calc(var(--scroll-fade-header) + 2px),
+        #000 calc(var(--scroll-fade-header) + var(--scroll-fade-depth)));
       --scroll-fade-bottom:linear-gradient(to bottom,
         #000 calc(var(--scroll-fade-bottom-edge) - var(--scroll-fade-depth)),
         #0000 var(--scroll-fade-bottom-edge),#000 var(--scroll-fade-bottom-edge) 100%);
       mask-composite:intersect;
       animation:scroll-edge-fade 1ms steps(1,end) both;
       animation-timeline:scroll(self block)
+    }
+    :where([data-scroll-fade-edge="middle"]){
+      mask-image:var(--scroll-fade-top),var(--scroll-fade-bottom)!important
+    }
+    :where([data-scroll-fade-edge="end"]){
+      mask-image:var(--scroll-fade-top)!important
     }
     .scroll-at-section-start{
       --scroll-fade-top:linear-gradient(#000,#000);
@@ -602,8 +610,20 @@ button.button-secondary:hover:not(:disabled){background:var(--raised)}
 #imported-laps-table .reference-add[inert]{visibility:hidden}
 #community-laps-dialog{width:min(1120px,calc(100% - 32px));max-height:90vh}
 .community-filters{grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(194px * var(--text-scale))),1fr));align-items:end;gap:8px;margin:12px 0}
+#community-laps-table{
+  --community-heading-height:2.2rem;
+  --community-lap-height:2.6rem;
+  block-size:calc(2px + var(--community-heading-height) + 5 * var(--community-lap-height))
+}
+#community-laps-table table{border-collapse:separate;border-spacing:0}
+#community-laps-table :is(th,td){padding:2px 10px;white-space:nowrap;vertical-align:middle}
+#community-laps-table thead tr{height:var(--community-heading-height)}
+#community-laps-table thead th{position:sticky;top:0;z-index:1}
+#community-laps-list tr{height:var(--community-lap-height)}
+#community-laps-table .loaded-reference-label{display:inline;margin-inline-start:6px}
 .community-remove{margin-inline-start:6px;background:var(--raised);color:#ffb2a6;border-color:var(--rule)}
-.community-page{justify-content:space-between;flex-wrap:wrap;margin:10px 0;color:var(--muted)}
+#community-laps-status,.community-page{min-block-size:calc(1lh + 1px)}
+.community-page{margin:10px 0;color:var(--muted)}
 
 #comparison-import-status{font-size:calc(14px * var(--text-scale));overflow-wrap:anywhere}
 #comparison-import-status:not(:empty){margin-top:8px}
@@ -649,6 +669,9 @@ button{text-transform:capitalize}
 .lap-list-table .records-track-group th{padding-block:5px;font-size:.96em;font-weight:600;color:var(--muted);background:var(--panel)}
 .records-track-group:not(:first-child) th{border-top:4px solid var(--bg)}
 .numeric-cell{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#records-table .record-timing{white-space:normal}
+.record-time,.record-time-gap{white-space:nowrap}
+.record-fastest svg{width:1em;height:1em;vertical-align:-.15em;margin-inline-end:4px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 #records-table .record-date{padding-inline:16px;text-align:center;white-space:nowrap}
 .loaded-lap-label,.loaded-reference-label{display:block;margin-top:3px;font-weight:650;white-space:nowrap}
 .lap-list-table td .loaded-lap-label{color:var(--accent)}
@@ -1337,7 +1360,7 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .setup-card{padding:10px 14px;border:1px solid var(--rule);border-radius:8px;background:var(--panel);min-width:0}
 .setup-card h2{margin-bottom:6px}
 .setup-card table{width:100%;border-collapse:collapse;table-layout:fixed;line-height:1.25}
-.setup-card :is(th,td){border-top:1px solid var(--rule);padding:6px 4px;overflow-wrap:anywhere}
+.setup-card :is(th,td){border-top:1px solid var(--rule);border-bottom:0;padding:6px 4px;overflow-wrap:anywhere}
 .setup-card th{font-weight:550;text-align:left}
 .setup-card td,.setup-card thead th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
 .setup-card thead th{color:var(--muted);font-size:.85em}
@@ -1383,7 +1406,8 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .results-session-header .actions{flex-wrap:wrap;gap:6px}
 .results-session-identity{min-width:0}
 #event-results-title{margin:0 0 5px;font-size:calc(26px * var(--text-scale));line-height:1.15}
-#event-results-badges{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px}
+.results-session-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px}
+#event-results-badges{display:contents}
 #event-results-badges time{color:var(--muted)}
 #event-classification{flex:1;min-height:0}
 #event-classification .session-row:focus-visible{outline-offset:-2px}
@@ -1400,8 +1424,8 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .classification-player{background:color-mix(in srgb,var(--panel),var(--selected,#60a37b) 15%)}
 .classification-number{display:inline-block;padding:1px 5px;border-radius:4px;background:var(--raised)}
 .classification-number{margin-right:6px;color:var(--muted)}
-.classification-fastest{color:var(--fastest-lap,#c084fc);font-weight:700}
-.classification-lap-gap{font-size:.85em}
+.classification-fastest,.record-fastest{color:var(--fastest-lap,#c084fc);font-weight:700}
+.classification-lap-gap,.record-time-gap{font-size:.85em}
 #event-classification .classification-fastest svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 #event-classification td svg{width:1em;height:1em;vertical-align:-.15em;margin-right:4px}
 #event-results-page:has(#event-race-summary[hidden]):has(#event-classification:not([hidden])){grid-template-rows:minmax(0,1fr)}
