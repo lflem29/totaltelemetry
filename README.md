@@ -24,8 +24,8 @@ Under the LMU installation, the app normally reads these folders:
 
 - **My Recent Sessions** combines available recordings and results. Filter by session type, track, layout, class or car, sort the list, and use the star to mark favourites. **Ignore Sessions with 0 Laps** is on by default. Open **Imported Laps** for saved reference-lap ZIPs and community imports.
 - Use the **ⓘ Session Data** button at the right of a row to check whether its telemetry, results, and official timing are available. It explains missing matches, recordings with no timed laps, and the Community Server’s minimum game version when applicable. The current session stays loaded while you inspect the panel.
-- **Automatically Load New Telemetry** checks for recordings while the app is in use and on refocus. It loads the newest recording with available laps and keeps your current tab open. Change this under **Settings → LMU & Driver → Session Behaviour**.
-- **Open Session Rows In** under **Settings → Display** controls where a click on the row takes you. The blue and green shortcuts let you choose for an individual session. **Open Results** and **Open Telemetry** switch views for the same loaded session. **Clear Loaded Session** clears the session from both views. Use **Clear Reference Lap** to remove the comparison lap separately.
+- **Automatically Load New Telemetry** checks for recordings while the app is in use and on refocus. It loads the newest recording with available laps and switches to the Telemetry tab. Change this under **Settings → General → Session Behaviour**.
+- **When Clicking a Session Row** under **Settings → General → Session Behaviour** lets you load in place or open Telemetry or Results. If rows open Telemetry, the blue button loads the session in place so you can pick a reference. Otherwise, the blue button opens Telemetry. The green button opens Results. **Open Results** and **Open Telemetry** switch views for the same loaded session. **Clear Loaded Session** clears the session from both views. Use **Clear Reference Lap** to remove the comparison lap separately.
 - **Results** shows the classification, finishing positions and places gained or lost, class, driver, car, laps completed or led, total time or gap, best lap, and top speed where recorded. Filter the classification by car class. The fastest lap is purple and other drivers’ best laps show their gap to it. Click a driver row to see lap times and choose the driver or co-driver when the recording provides that detail.
 - In race results, use **Position History**, **Race Gaps**, and **Stint Summary** where available. Qualifying, grid and finishing information depends on what LMU recorded. A result XML can be opened on its own. The matching telemetry recording enables the **Open Telemetry** shortcut.
 - The Sessions view also shows driving totals and favourite cars and tracks when enough results are available.
@@ -63,7 +63,7 @@ Open either visualiser from the Telemetry toolbar after loading a lap. The pop-o
 1. In **Setups**, filter by Class, Car, and **Track Variant**, then select a local setup. Total Telemetry reads the game folders directly and refreshes the library on refocus.
 2. Browse **Basic, Powertrain, Wheels & Brakes, Suspension, Dampers,** and **Chassis & Aero**. Saved notes appear under **Gearing** in Powertrain when the file includes them. The viewer is read-only. Make setup changes in LMU.
 3. Use **Compare With** to select a local setup for the same car, class and track variant. The loaded value is on top, the comparison below, and the difference on the right. The comparison colour follows the Telemetry reference colour.
-4. To share the selected setup, connect to a compatible Community Server and choose **Upload Setup**. The original file, including any notes stored in it, is available to members. Choose **Community Setups** to browse and search by track variant, class, car, and uploader. **Preview** shows values and saved notes before you save the file. **Compare With Local Setup** lets you compare against a matching local file.
+4. To share the selected setup, connect to a compatible Community Server and choose **Upload Setup**. The original file, including any notes stored in it, is available to members. Choose **Community Setups Browser** to browse and search by track variant, class, car, and uploader. **Preview** shows values and saved notes before you save the file. **Compare With Local Setup** lets you compare against a matching local file.
 5. Choose **Download** from the browser or the preview. Total Telemetry saves the original `.svm` directly in LMU’s exact track-variant folder, creates the variant folder if needed, and selects the new local file. An existing filename receives a numbered copy. If the LMU Setups library cannot be found, check the installation location in Settings. Open a compatible open-setup session in LMU and load the file from that variant’s setup list.
 
 Track layouts stay separate in the local and community selectors. For example, Fuji Classic has its own folder. The sampled LMU DuckDB recordings include a car settings snapshot with no source `.svm` filename. Share the saved `.svm` itself if you want to identify or distribute the exact file.
@@ -75,7 +75,7 @@ Track layouts stay separate in the local and community selectors. For example, F
 3. To open a ZIP from disk, go to **Sessions → Imported Laps → Import a Locally Saved Lap File**. For shared laps, use **Browse the Community Server for Laps to Import**. Filter by track, layout, driver or game version and choose **Import Lap**.
 4. In Imported Laps, select a saved lap or use **Use as Reference** with a compatible loaded session.
 
-To share notes, select **Include Lap Notes** or **Include Session Notes** in the export dialog. Point, zone, and whole-lap notes belong to the exported lap. The recipient can open that lap and read the notes in **Telemetry → Notes**. Both options start off for each export. To update an existing Community Laps upload, choose **Replace Shared Lap**, select the upload, and confirm with the notes you want to share checked. The button appears only when Total Telemetry verifies that you uploaded a matching lap. Only uploads with a recorded uploader can be replaced. If you already imported a lap that was replaced, use **Update Imported Lap** in Community Laps to refresh your copy.
+To share notes, select **Include Lap Notes** or **Include Session Notes** in the export dialog. Point, zone, and whole-lap notes belong to the exported lap. The recipient can open that lap and read the notes in **Telemetry → Notes**. Both options start off for each export. To update an existing Community Laps upload, choose **Replace Shared Lap**, select the upload, and confirm with the notes you want to share checked. The button appears only when Total Telemetry verifies that you uploaded a matching lap. Only uploads with a recorded uploader can be replaced. If you already imported a lap that was replaced, use **Update Imported Lap** in the Community Laps Browser to refresh your copy.
 
 With a timed lap loaded, **My Recent Sessions → Loaded Reference** shows the fastest downloadable community lap for the same track variant and class. Choose **Download & Use as Reference** or **Use as Reference** if you already imported it.
 
@@ -101,10 +101,11 @@ A Community Server is optional for local telemetry, results, Training, and local
 
 | Setting | What to use it for |
 | --- | --- |
+| **General** | Session row actions and automatic telemetry loading |
 | **Display** | Main graphs, telemetry channels, session summary, pop-outs, interface themes, text scale, unit presets, per-measurement units, and display settings import or export |
 | **Telemetry → Channels** | Channel display names and decimal precision |
 | **Telemetry → Temperature Warning Thresholds** | Per-class tyre, brake, oil and water highlights, with import and export |
-| **LMU & Driver** | Folder selection and Explorer shortcuts, driver names, automatic telemetry loading, and file maintenance |
+| **LMU & Driver** | Folder selection and Explorer shortcuts, driver names, and file maintenance |
 | **Sharing** | Community endpoint and credentials, record sharing, owner tools, and desktop Discord webhook |
 | **System** | Performance, notification sound, updates where available, and settings reset |
 

@@ -808,12 +808,11 @@ function settingsFields() {
   $('graph-background-colour').value = backgroundColour(settings.graphBackgroundColour, defaultGraphBackgroundColour);
   $('text-scale').value = settings.textScalePercent ?? 100;
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
-  $('session-row-action').value = settings.sessionRowAction === 'results' ? 'results' : 'telemetry';
+  $('session-row-action').value = settings.sessionRowAction ?? 'telemetry';
   $('allow-background-activity').checked = settings.allowBackgroundActivity === true;
   $('analyse-training-in-background').checked = settings.analyseTrainingInBackground !== false;
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
   $('lock-window-1080p').checked = settings.lockWindow1080p === true;
-  $('setups').classList.toggle('setup-layout-1080p', settings.lockWindow1080p === true);
   $('racing-line-spread').value = racingLineSpread();
   $('settings-channels').disabled = !ready;
   $('settings-channel-note').hidden = ready;
@@ -1421,10 +1420,17 @@ function communitySetupError(error) {
   return error.message.replace(/^Error invoking remote method 'community-setup': (Error: )?/, '');
 }
 
+function showSetupConfirmation(title,message) {
+  $('setup-confirmation-title').textContent = title;
+  $('setup-confirmation-message').textContent = message;
+  $('setup-confirmation').showModal();
+}
+
 $('upload-community-setup').onclick = async () => {
   if (!loadedSetup || setupBusy || setupUploading) return;
   const {id,filename} = loadedSetup;
   const status = $('setup-status');
+  let uploaded = false;
   setupUploading = true;
   $('upload-community-setup').disabled = true;
   setStatus(status,'Uploading ' + filename + '…',{temporary:false});
@@ -1434,12 +1440,20 @@ $('upload-community-setup').onclick = async () => {
       forgetLocalSetup(id);
       renderSetupLibrary();
       setStatus(status,'This setup was removed from the LMU folder.',{temporary:false});
-    } else if (result) setStatus(status,result.alreadyShared ? 'This setup is already shared.' : 'Setup shared with the community server.',{temporary:false});
+    } else if (result?.alreadyShared) {
+      setStatus(status,'This setup is already shared.',{temporary:false});
+    } else if (result) {
+      setStatus(status,'');
+      uploaded = true;
+    }
   } catch (error) {
     setStatus(status,communitySetupError(error),{error:true,temporary:false});
   } finally {
     setupUploading = false;
     $('upload-community-setup').disabled = setupBusy || !loadedSetup;
+  }
+  if (uploaded) {
+    showSetupConfirmation('Setup Uploaded',`${filename} was uploaded to the community server.`);
   }
 };
 
@@ -1644,6 +1658,7 @@ async function loadCommunitySetups(page = 1, criteria = communitySetupCriteria, 
 
 async function communitySetupAction(action,entry,page,criteria,quiet = false) {
   if (communitySetupBusy) return;
+  let downloadMessage;
   const table = $('community-setups-table');
   const scroll = action === 'list' && !quiet ? 0 : table.scrollTop;
   const focused = document.activeElement;
@@ -1663,7 +1678,8 @@ async function communitySetupAction(action,entry,page,criteria,quiet = false) {
       const result = await lmu.communitySetup(action,entry.id);
       if (!result) setStatus(communitySetupStatus,'');
       else if (action === 'download' && !result.unavailable) {
-        setStatus(communitySetupStatus,`Saved ${result.filename} to the LMU folder for ${result.track}.`,{temporary:false});
+        setStatus(communitySetupStatus,'');
+        downloadMessage = `Saved ${result.filename} to the LMU folder for ${result.track}.`;
         void setupFileAction('library',result.localSetupId);
       } else {
         communitySetupCatalog = {...communitySetupCatalog,
@@ -1694,6 +1710,7 @@ async function communitySetupAction(action,entry,page,criteria,quiet = false) {
       if (communitySetupsDialog.open && view === 'setups' && windowFocus === 'main') refreshCommunitySetups(true);
     }
   }
+  if (downloadMessage) showSetupConfirmation('Setup Downloaded',downloadMessage);
 }
 
 function refreshCommunitySetups(quiet = false) {
@@ -1761,7 +1778,7 @@ let compatibleReferencesOnly = false;
 const noCompatibleReferences = 'No compatible references match your filters. Uncheck Show Compatible References Only to include other results.';
 function syncCompatibleReferenceFilters() {
   for (const input of document.querySelectorAll('.compatible-reference-filter input')) {
-    input.checked = compatibleReferencesOnly;
+    input.checked = compatibleReferencesOnly && !input.disabled;
     input.parentElement.hidden = !selected;
   }
 }
@@ -1990,12 +2007,12 @@ function refreshFastestSharedLap(retry = false) {
   }
   const context = selected;
   const connection = friendConnectionGeneration;
-  const key = JSON.stringify([connection,track,layout,recordClassLabel(context)]);
+  const minimum = communityMinimumGameVersion;
+  const key = JSON.stringify([connection,track,layout,recordClassLabel(context),minimum]);
   const previous = fastestSharedLookup;
   const sameLap = previous?.lap === lap && previous?.sessionPath === selected.path;
-  if (!retry && previous?.key === key &&
-      (previous.loading || previous.transferring ||
-        ((previous.candidate || sameLap) && Date.now() - previous.finishedAt < 60_000))) {
+  if (!retry && previous?.key === key && sameLap &&
+      (previous.loading || previous.transferring || Date.now() - previous.finishedAt < 60_000)) {
     renderFastestSharedLap(previous);
     return;
   }
@@ -2008,6 +2025,11 @@ function refreshFastestSharedLap(retry = false) {
         const result = await lmu.listCommunityLaps({track,layout,sort:'fastest',background:true,page});
         if (fastestSharedLookup !== lookup || connection !== friendConnectionGeneration) return;
         lookup.candidate = result.laps.find(item =>
+          recordMeetsMinimum(item,minimum) &&
+          communityLapSource(item.id) !== context.path &&
+          !(normaliseDriverName(item.driver) === normaliseDriverName(context.driver) &&
+            normaliseDriverName(item.car) === normaliseDriverName(context.model || context.car) &&
+            Math.round(item.time * 1000) === Math.round(lookup.lap.time * 1000)) &&
           (item.carClass !== 'LMP2' || ['WEC','ELMS'].includes(item.lmp2Variant)) &&
           compatibleReferenceSessions(context,{...item,trackLayout:item.layout}));
         if (lookup.candidate || result.page !== page || page >= result.pageCount) break;
@@ -3942,20 +3964,28 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   refreshRecordsFromScan();
   renderResultsDistance();
   renderComparisonLaps();
+  const favouritesOnly = showFavouriteSessions();
+  const compatibleOnly = !favouritesOnly && compatibleReferencesOnly;
   const recentEntries = [...sessions];
-  if (!compatibleReferencesOnly) {
+  if (!compatibleOnly) {
     recentEntries.push(...resultEvents.filter(event => !event.telemetryPath));
     recentEntries.sort((a,b) => (recordingDate(b.recorded) - recordingDate(a.recorded)) || 0);
   }
   const sessionType = $('recent-session-type').value;
-  const ignoreZeroLapSessions = settings.ignoreZeroLapSessions !== false;
-  $('ignore-zero-lap-sessions').checked = ignoreZeroLapSessions;
-  const favouriteKeys = showFavouriteSessions() ? new Set(settings.favouriteSessions ?? []) : null;
+  const ignoreZeroLapSessions = !favouritesOnly && settings.ignoreZeroLapSessions !== false;
+  const ignoreZeroLaps = $('ignore-zero-lap-sessions');
+  ignoreZeroLaps.checked = ignoreZeroLapSessions;
+  ignoreZeroLaps.disabled = favouritesOnly;
+  const compatibleFilter = $('recent-session-filters').querySelector('.compatible-reference-filter input');
+  compatibleFilter.checked = compatibleOnly;
+  compatibleFilter.disabled = favouritesOnly;
+  $('reset-library-filters').disabled = favouritesOnly;
+  const favouriteKeys = favouritesOnly ? new Set(settings.favouriteSessions ?? []) : null;
   const matches = filterLibraryEntries('recent-session-filters', recentEntries).filter(session =>
     (!ignoreZeroLapSessions || session.timed !== 0) &&
     (!favouriteKeys || favouriteKeys.has(favouriteSessionKey(session))) &&
     (!sessionType || session.session?.trim().toLowerCase().startsWith(sessionType)) &&
-    (!compatibleReferencesOnly || session.path === selected.path || matchesReferenceSession(session)));
+    (!compatibleOnly || session.path === selected.path || matchesReferenceSession(session)));
   const previousScroll = resetRecentSessions ? 0 : recentSessionTable.scrollTop;
   const rowCount = resetRecentSessions ? recentSessionBatchSize :
     Math.max(recentSessionBatchSize, recentSessionRows.rows.length);
@@ -3964,7 +3994,7 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   const noMatches = $('recent-sessions-no-matches');
   noMatches.hidden = libraryLoading || !recentEntries.length || !!matches.length;
   noMatches.textContent = favouriteKeys && !favouriteKeys.size ? 'No favourite sessions yet.' :
-    compatibleReferencesOnly ? noCompatibleReferences : 'No recent sessions match these filters.';
+    compatibleOnly ? noCompatibleReferences : 'No recent sessions match these filters.';
   positionListActions('recent',!noMatches.hidden);
   $('empty').hidden = libraryLoading || recentEntries.length > 0;
   const telemetryPaths = [settings.telemetry,settings.secondaryTelemetry].filter(Boolean);
@@ -3972,6 +4002,7 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   recentSessionTable.hidden = !matches.length;
   $('recent-row-action-guide').textContent = settings.sessionRowAction === 'results'
     ? 'Click a session to open its results when available.'
+    : settings.sessionRowAction === 'load' ? 'Click a session to load it and stay in My Recent Sessions.'
     : 'Click a session to open its telemetry when available.';
   $('recent-load-guide').hidden = !matches.length;
   $('empty-title').textContent = telemetryPaths.length ? 'Waiting for telemetry recordings' : 'Choose your telemetry folder';
@@ -4130,8 +4161,13 @@ function recentSessionRow(session) {
   const event = resultForSession(session);
   const openResults = () => openRecentSession(session,'event-results');
   const openTelemetry = () => openRecentSession(session,'viewer');
+  const loadHere = () => openRecentSession(session,'library');
+  const rowAction = settings.sessionRowAction ?? 'telemetry';
+  const telemetryLoadsHere = rowAction === 'telemetry';
   const hasTelemetry = !session.resultsOnly && session.laps.length > 0;
-  if (event && (!hasTelemetry || settings.sessionRowAction === 'results')) {
+  if (rowAction === 'load' && (hasTelemetry || event)) {
+    bindOpenableRow(row,loadHere,'Load Session');
+  } else if (event && (!hasTelemetry || rowAction === 'results')) {
     bindOpenableRow(row,openResults,'Show Detailed Results');
   } else if (hasTelemetry) bindOpenableRow(row,openTelemetry);
   const details = node('small');
@@ -4161,9 +4197,9 @@ function recentSessionRow(session) {
     addButtonIcon(telemetry,'wave');
     telemetry.type = 'button';
     telemetry.disabled = !hasTelemetry;
-    telemetry.title = hasTelemetry ? 'Open Telemetry' : 'No Telemetry Laps Available';
+    telemetry.title = !hasTelemetry ? 'No Telemetry Laps Available' : telemetryLoadsHere ? 'Load Session' : 'Open Telemetry';
     telemetry.setAttribute('aria-label',telemetry.title);
-    telemetry.onclick = openTelemetry;
+    telemetry.onclick = telemetryLoadsHere ? loadHere : openTelemetry;
     actions.append(telemetry);
   }
   if (event) {
@@ -4308,6 +4344,7 @@ async function autoLoadNewTelemetry(recordings, folder) {
   selectSummaryCategory('vehicle');
   try {
     await openSession(latest,undefined,undefined,undefined,{initialView:view,automatic:true});
+    if (ready && selected === latest && view !== 'viewer') setView('viewer');
   } finally {
     if (pendingTelemetry.get(latest.path) === attempt) {
       if (ready || selected?.path !== latest.path) pendingTelemetry.delete(latest.path);
@@ -11340,7 +11377,7 @@ async function promptForWelcomeV13() {
   const dialog = $('welcome-v13');
   const sessionView = dialog.querySelector('form').elements.namedItem('sessionView');
   const background = $('welcome-background-activity');
-  sessionView.value = settings.sessionRowAction === 'results' ? 'results' : 'telemetry';
+  sessionView.value = settings.sessionRowAction ?? 'telemetry';
   background.checked = settings.allowBackgroundActivity === true;
   dialog.returnValue = '';
   await new Promise(resolve => {
@@ -11721,7 +11758,13 @@ function initHeaderCarAnimation() {
 const headerCarAnimation = initHeaderCarAnimation();
 
 favouriteSessionsFilter.onclick = () => {
-  favouriteSessionsFilter.setAttribute('aria-pressed',String(!showFavouriteSessions()));
+  const enabled = !showFavouriteSessions();
+  favouriteSessionsFilter.setAttribute('aria-pressed',String(enabled));
+  if (enabled) setCompatibleReferencesOnly(false);
+  for (const select of $('recent-session-filters').querySelectorAll('select')) {
+    if (enabled) select.value = '';
+    select.disabled = enabled;
+  }
   renderLibrary({resetRecentSessions:true});
 };
 $('recent-session-filters').addEventListener('change', event => {
@@ -11816,7 +11859,6 @@ $('analyse-training-in-background').onchange = event => {
 $('keep-popouts-above-main').onchange = event => save({keepPopoutsAboveMain:event.target.checked});
 $('lock-window-1080p').onchange = ({target}) => {
   save({lockWindow1080p:target.checked});
-  $('setups').classList.toggle('setup-layout-1080p', target.checked);
 };
 $('racing-line-spread').onchange = event => {
   save({racingLineSpread:Number(event.target.value)});

@@ -373,7 +373,7 @@
       </section>
     </div>
   </section>
-  <section id="setups" aria-labelledby="setup-title" hidden>
+  <section id="setups" class="setup-compact-comparison" aria-labelledby="setup-title" hidden>
     <header class="setup-heading">
       <div>
         <h1 id="setup-title">Setups</h1>
@@ -382,7 +382,7 @@
       <p id="setup-comparison-legend" hidden>Loaded value on top · Comparison below · Difference on the right</p>
       <div class="actions setup-sharing-actions">
         <button id="upload-community-setup" class="button-secondary" type="button" disabled>Upload Setup</button>
-        <button id="browse-community-setups" data-ui-icon="globe" type="button">Community Setups</button>
+        <button id="browse-community-setups" data-ui-icon="globe" type="button">Community Setups Browser</button>
       </div>
     </header>
     <div id="setup-browser" role="group" aria-label="Local Setups Library">
@@ -810,17 +810,18 @@
   <p id="welcome-v13-note">The new Results tab shows session standings, driver lap times, position history and race gaps.</p>
   <form method="dialog">
     <fieldset aria-describedby="welcome-session-shortcuts">
-      <legend>Open Session Rows In</legend>
-      <p id="welcome-session-shortcuts">In My Sessions, the blue Telemetry and green Results buttons choose which tab opens first.</p>
+      <legend>When Clicking a Session Row</legend>
+      <p id="welcome-session-shortcuts">The blue button loads in place when rows open Telemetry. Otherwise, it opens Telemetry. The green button opens Results.</p>
       <div class="welcome-session-choices">
         <label><input type="radio" name="sessionView" value="telemetry" checked autofocus>
           <span class="welcome-session-action session-open-telemetry" data-ui-icon="wave" aria-hidden="true"></span>
-          Telemetry
+          Load and Open Telemetry
         </label>
         <label><input type="radio" name="sessionView" value="results">
           <span class="welcome-session-action session-open-results" data-ui-icon="summary" aria-hidden="true"></span>
-          Results
+          Load and Open Results
         </label>
+        <label><input type="radio" name="sessionView" value="load"> Load Session Only</label>
       </div>
     </fieldset>
     <div class="welcome-background">
@@ -876,6 +877,7 @@
   <div class="settings-header">
     <form method="dialog"><div class="dialog-title"><h2 id="settings-title">Settings</h2><button class="button-secondary" value="close" aria-label="Close" data-ui-icon="close">Close</button></div></form>
     <div id="settings-tabs" role="tablist" aria-label="Settings Sections">
+      <button id="settings-tab-general" type="button" role="tab" aria-controls="settings-panel-general" aria-selected="false" tabindex="-1">General</button>
       <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
       <button id="settings-tab-telemetry" type="button" role="tab" aria-controls="settings-panel-telemetry" aria-selected="false" tabindex="-1">Telemetry</button>
       <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU &amp; Driver</button>
@@ -884,6 +886,22 @@
     </div>
   </div>
   <div id="settings-panels">
+    <div id="settings-panel-general" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-general" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-session-behaviour-title">
+        <h3 id="settings-session-behaviour-title">Session Behaviour</h3>
+        <div class="appearance-settings">
+          <label>When Clicking a Session Row
+            <select id="session-row-action">
+              <option value="load">Load Session Only</option>
+              <option value="telemetry">Load and Open Telemetry</option>
+              <option value="results">Load and Open Results</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input id="auto-load-telemetry" type="checkbox" aria-describedby="auto-load-telemetry-description" checked> Automatically Load New Telemetry</label>
+        <p id="auto-load-telemetry-description">Checks for new recordings while the app is in use and when you return to it. Loads the newest recording with available laps and switches to the Telemetry tab.</p>
+      </section>
+    </div>
     <div id="settings-panel-display" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-display" tabindex="0">
       <section class="settings-section" aria-labelledby="appearance-title">
         <h3 id="appearance-title">Appearance</h3>
@@ -1042,19 +1060,6 @@
         </div>
         <p id="folder-selection-status" role="status"></p>
       </section>
-      <section class="settings-section" aria-labelledby="settings-session-behaviour-title">
-        <h3 id="settings-session-behaviour-title">Session Behaviour</h3>
-        <div class="appearance-settings">
-          <label>Open Session Rows In
-            <select id="session-row-action">
-              <option value="telemetry">Telemetry</option>
-              <option value="results">Results</option>
-            </select>
-          </label>
-        </div>
-        <label class="check"><input id="auto-load-telemetry" type="checkbox" aria-describedby="auto-load-telemetry-description" checked> Automatically Load New Telemetry</label>
-        <p id="auto-load-telemetry-description">Checks for new recordings while the app is in use and when you return to it. Loads the newest recording with available laps and keeps your current tab open.</p>
-      </section>
       <section class="settings-section" aria-labelledby="telemetry-maintenance-title">
         <h3 id="telemetry-maintenance-title">Maintenance</h3>
         <p>Move recordings from the main telemetry folder to the secondary folder. Close Le Mans Ultimate before moving files.</p>
@@ -1133,7 +1138,7 @@
   </div>
 </dialog>
 <dialog id="community-laps-dialog" aria-labelledby="community-laps-title">
-  <div class="community-dialog-header"><h2 id="community-laps-title">Community Laps</h2><form method="dialog" class="actions"><button id="close-community-laps" class="button-secondary" data-ui-icon="close">Close</button></form></div>
+  <div class="community-dialog-header"><h2 id="community-laps-title">Community Laps Browser</h2><form method="dialog" class="actions"><button id="close-community-laps" class="button-secondary" data-ui-icon="close">Close</button></form></div>
   <form id="community-filter-form" class="filter-bar community-filters">
     <label>Track<select name="track" aria-label="Track"><option value="">All</option></select></label>
     <label>Layout<select name="layout" aria-label="Layout"><option value="">All</option></select></label>
@@ -1153,9 +1158,14 @@
   </div>
   <p class="community-page" id="community-page" aria-live="polite"></p>
 </dialog>
+<dialog id="setup-confirmation" aria-labelledby="setup-confirmation-title" aria-describedby="setup-confirmation-message">
+  <h2 id="setup-confirmation-title">Setup Uploaded</h2>
+  <p id="setup-confirmation-message"></p>
+  <form method="dialog" class="actions"><button autofocus>OK</button></form>
+</dialog>
 <dialog id="community-setups-dialog" aria-labelledby="community-setups-title">
   <div class="dialog-title">
-    <h2 id="community-setups-title">Community Setups</h2>
+    <h2 id="community-setups-title">Community Setups Browser</h2>
     <div class="actions">
       <button id="refresh-community-setups" class="button-secondary" type="button">Refresh</button>
       <form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form>
@@ -1185,7 +1195,7 @@
     <button id="community-setup-next" class="button-secondary" type="button" disabled>Next</button>
   </div>
 </dialog>
-<dialog id="community-setup-preview" class="setup-layout-1080p" aria-labelledby="community-setup-preview-title">
+<dialog id="community-setup-preview" class="setup-compact-comparison" aria-labelledby="community-setup-preview-title">
   <div class="dialog-title">
     <h2 id="community-setup-preview-title"></h2>
     <div class="actions">
