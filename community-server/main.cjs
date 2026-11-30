@@ -7,13 +7,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {createCommunityServer, sharedLapSummary, trophyEventTypes, trophyEvents} = require('./server.cjs');
-const {createReleasePuller, repository} = require('./github-updates.cjs');
-const {communityDefaults} = require('./package.json');
+const {createReleasePuller} = require('./github-updates.cjs');
+const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json');
 
 let window, server, pending = false;
 let settings, proxy;
 let githubConfig = {}, githubPuller, githubCheck;
-let githubStatus = '', appQuitting = false, serverRelease;
+let githubStatus = '', appQuitting = false, serverRelease, serverDownloadStatus = '';
+let closeApproved = false, closePromptOpen = false;
 let trophyDiscord = {}, trophyDiscordStatus = '', trophyPosts = Promise.resolve();
 const trophyDiscordPath = () => path.join(app.getPath('userData'),'trophy-discord.json');
 
@@ -28,20 +29,47 @@ function discordWebhook(value) {
   return url;
 }
 
+function bundledTrophyWebhook() {
+  if (!app.isPackaged || app.getName() !== 'Total Telemetry Community Server TPR Edition' || !defaultTrophyDiscordWebhook) return;
+  try {
+    return discordWebhook(defaultTrophyDiscordWebhook);
+  } catch {
+    return undefined;
+  }
+}
+
+function loadTrophyDiscord() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(trophyDiscordPath(),'utf8'));
+    if (!Array.isArray(saved?.events)) return {};
+    const protectedWebhook = typeof saved.protectedWebhook === 'string' && saved.protectedWebhook || undefined;
+    return {protectedWebhook,useBundledWebhook:!protectedWebhook && saved.useBundledWebhook === true && Boolean(bundledTrophyWebhook()),
+      events:saved.events.filter(type => Object.hasOwn(trophyEventTypes,type))};
+  } catch (error) {
+    if (error.code === 'ENOENT' && bundledTrophyWebhook()) {
+      return {useBundledWebhook:true,events:['earned','platinumAward']};
+    }
+    return {};
+  }
+}
+
 function trophyDiscordState() {
-  return {configured:Boolean(trophyDiscord.protectedWebhook),events:trophyDiscord.events ?? [],
+  const bundled = trophyDiscord.useBundledWebhook === true;
+  return {configured:Boolean(trophyDiscord.protectedWebhook || bundled),bundled,events:trophyDiscord.events ?? [],
     eventTypes:trophyEventTypes,status:trophyDiscordStatus};
 }
 
 function queueTrophyPosts(previous, current, minimumGameVersion) {
   const config = trophyDiscord;
-  if (!config.protectedWebhook || !config.events?.length) return;
+  if (!(config.protectedWebhook || config.useBundledWebhook) || !config.events?.length) return;
   const events = trophyEvents(previous,current,minimumGameVersion)
     .filter(event => config.events.includes(event.type) || event.platinumAward && config.events.includes('platinumAward'));
   if (!events.length) return;
   trophyPosts = trophyPosts.then(async () => {
     if (trophyDiscord !== config) return;
-    const url = discordWebhook(safeStorage.decryptString(Buffer.from(config.protectedWebhook,'base64')));
+    const url = config.useBundledWebhook ? bundledTrophyWebhook() :
+      discordWebhook(safeStorage.decryptString(Buffer.from(config.protectedWebhook,'base64')));
+    if (!url) return;
     for (let offset = 0; offset < events.length && trophyDiscord === config; offset += 8) {
       const embeds = events.slice(offset,offset + 8).map(({title,description,color}) => ({title,description,color}));
       const response = await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15_000),
@@ -56,7 +84,7 @@ function queueTrophyPosts(previous, current, minimumGameVersion) {
 }
 
 const githubConfigPath = () => path.join(app.getPath('userData'),'github-updates.json');
-const tprHostname = '';
+const tprHostname = 'TorrensPlaceRacing.asuscomm.com';
 const caddyPath = () => path.join(process.resourcesPath,'caddy','caddy.exe');
 const hasCaddy = () => app.isPackaged && process.platform === 'win32' && fs.existsSync(caddyPath());
 
@@ -131,7 +159,7 @@ function protectKey(key) {
 
 function githubUpdateState() {
   return {enabled:Boolean(githubConfig.enabled), configured:Boolean(githubConfig.protectedToken),
-    busy:Boolean(githubCheck), status:githubStatus, serverRelease};
+    busy:Boolean(githubCheck), status:githubStatus, serverRelease, serverDownloadStatus};
 }
 
 function reportGithubUpdate(status) {
@@ -139,11 +167,16 @@ function reportGithubUpdate(status) {
   if (window && !window.isDestroyed()) window.webContents.send('community-host-github-status',githubUpdateState());
 }
 
-async function checkGithubUpdates() {
+async function checkGithubUpdates(serverDownload) {
   if (!githubPuller || !githubConfig.protectedToken || githubCheck || pending) return;
   const check = new AbortController();
   githubCheck = check;
-  reportGithubUpdate('Checking GitHub for TPR releases…');
+  const report = serverDownload ? status => {
+    serverDownloadStatus = status;
+    reportGithubUpdate(githubStatus);
+  } : reportGithubUpdate;
+  report(serverDownload?.extractRoot ? 'Preparing server installation…' :
+    serverDownload ? 'Preparing server download…' : 'Checking GitHub for TPR releases…');
   let status;
   try {
     let token;
@@ -152,8 +185,9 @@ async function checkGithubUpdates() {
     } catch {
       throw new Error('Saved GitHub access could not be read. Enter a new token.');
     }
-    status = await githubPuller(token,check.signal,reportGithubUpdate,{
-      autoDownload:githubConfig.enabled,
+    status = await githubPuller(token,check.signal,report,{
+      autoDownload:!serverDownload && githubConfig.enabled,
+      serverDownload,
       onServerRelease:version => {
         serverRelease = version && version.localeCompare(app.getVersion(),'en',{numeric:true}) > 0 ? version : undefined;
         reportGithubUpdate(githubStatus);
@@ -163,7 +197,7 @@ async function checkGithubUpdates() {
     status = error.message;
   } finally {
     githubCheck = undefined;
-    reportGithubUpdate(check.signal.aborted ? githubStatus : status);
+    report(check.signal.aborted ? (serverDownload ? '' : githubStatus) : status);
     if (check.signal.aborted && githubConfig.protectedToken && !appQuitting) void checkGithubUpdates();
   }
 }
@@ -208,6 +242,13 @@ function listen(listener, port, host) {
   });
 }
 
+function serverWindowLimits({workArea,scaleFactor}) {
+  return {
+    maxWidth:Math.min(workArea.width,Math.floor(1920 / scaleFactor)),
+    maxHeight:Math.min(workArea.height,Math.floor(1080 / scaleFactor))
+  };
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => {
@@ -216,14 +257,9 @@ else {
   });
   app.whenReady().then(() => {
     settings = loadSettings();
-    try {
-      const saved = JSON.parse(fs.readFileSync(trophyDiscordPath(),'utf8'));
-      if (typeof saved.protectedWebhook === 'string' && Array.isArray(saved.events)) {
-        trophyDiscord = {protectedWebhook:saved.protectedWebhook,events:saved.events.filter(type => Object.hasOwn(trophyEventTypes,type))};
-      }
-    } catch {}
+    trophyDiscord = loadTrophyDiscord();
     if (updatesDirectory()) {
-      githubPuller = createReleasePuller(updatesDirectory());
+      githubPuller = createReleasePuller(updatesDirectory(),undefined,undefined,app.getVersion());
       try {
         const saved = JSON.parse(fs.readFileSync(githubConfigPath(),'utf8'));
         if (typeof saved.protectedToken === 'string') {
@@ -234,10 +270,48 @@ else {
       void checkGithubUpdates();
     }
     Menu.setApplicationMenu(null);
-    const workArea = screen.getPrimaryDisplay().workArea;
-    window = new BrowserWindow({width:Math.min(1100, workArea.width - 24), height:Math.min(640, workArea.height - 48), minWidth:Math.min(640, workArea.width - 24), useContentSize:true, show:false, backgroundColor:'#101513',
+    const {maxWidth,maxHeight} = serverWindowLimits(screen.getPrimaryDisplay());
+    window = new BrowserWindow({
+      width:Math.min(1480,maxWidth),height:Math.min(860,maxHeight),
+      minWidth:Math.min(640,maxWidth),minHeight:Math.min(420,maxHeight),maxWidth,maxHeight,
+      maximizable:false,fullscreenable:false,show:false,backgroundColor:'#101513',
       title:'Total Telemetry Community Server', webPreferences:{preload:path.join(__dirname, 'preload.cjs'),
         sandbox:true, contextIsolation:true, nodeIntegration:false}});
+    function fitDisplay() {
+      const bounds = window.getBounds();
+      const {maxWidth,maxHeight} = serverWindowLimits(screen.getDisplayMatching(bounds));
+      const [previousWidth,previousHeight] = window.getMaximumSize();
+      if (previousWidth === maxWidth && previousHeight === maxHeight) return;
+      window.setMinimumSize(Math.min(640,maxWidth),Math.min(420,maxHeight));
+      window.setMaximumSize(maxWidth,maxHeight);
+      if (bounds.width > maxWidth || bounds.height > maxHeight) {
+        window.setSize(Math.min(bounds.width,maxWidth),Math.min(bounds.height,maxHeight));
+      }
+    }
+    window.on(process.platform === 'linux' ? 'move' : 'moved',fitDisplay);
+    screen.on('display-metrics-changed',fitDisplay);
+    screen.on('display-removed',fitDisplay);
+    window.on('closed', () => {
+      screen.removeListener('display-metrics-changed',fitDisplay);
+      screen.removeListener('display-removed',fitDisplay);
+    });
+    window.on('close', event => {
+      if (closeApproved || (!server && !pending)) return;
+      event.preventDefault();
+      if (closePromptOpen) return;
+      closePromptOpen = true;
+      void dialog.showMessageBox(window,{
+        type:'warning',title:'Stop hosting and close?',
+        message:'The Community Server needs this app to stay running.',
+        detail:'Closing stops the server and disconnects your community. Keep it running to continue sharing laps, records and setups.',
+        buttons:['Keep Running','Stop Server and Close'],defaultId:0,cancelId:0,noLink:true
+      }).then(({response}) => {
+        if (response !== 1 || window.isDestroyed()) return;
+        closeApproved = true;
+        window.close();
+      }).catch(error => console.error('Could not show the server close warning:',error.message))
+        .finally(() => { closePromptOpen = false; });
+    });
     window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
     window.webContents.on('will-navigate', event => event.preventDefault());
 
@@ -254,13 +328,15 @@ else {
       if (typeof webhook !== 'string' || webhook.length > 512 || !Array.isArray(events) ||
           events.some(type => !Object.hasOwn(trophyEventTypes,type))) throw new Error('Invalid Discord settings.');
       let protectedWebhook = remove ? undefined : trophyDiscord.protectedWebhook;
+      let useBundledWebhook = !remove && trophyDiscord.useBundledWebhook === true;
       if (webhook && !remove) {
         discordWebhook(webhook);
         protectedWebhook = protectKey(webhook);
         if (!protectedWebhook) throw new Error('Encrypted credential storage is unavailable.');
+        useBundledWebhook = false;
       }
-      if (!protectedWebhook && events.length && !remove) throw new Error('Enter a Discord webhook URL before enabling events.');
-      const next = {protectedWebhook,events:remove ? [] : [...new Set(events)]};
+      if (!protectedWebhook && !useBundledWebhook && events.length && !remove) throw new Error('Enter a Discord webhook URL before enabling events.');
+      const next = {protectedWebhook,useBundledWebhook,events:remove ? [] : [...new Set(events)]};
       const destination = trophyDiscordPath();
       const temporary = destination + '.' + randomUUID();
       try {
@@ -275,10 +351,15 @@ else {
     });
     handle('community-host-state', snapshot);
     handle('community-host-github-state', githubUpdateState);
-    handle('community-host-github-check', checkGithubUpdates);
-    handle('community-host-open-server-download', () => {
+    handle('community-host-github-check', () => checkGithubUpdates());
+    handle('community-host-download-server', () => {
+      if (serverRelease) return checkGithubUpdates({version:serverRelease,directory:app.getPath('downloads')});
+    });
+    handle('community-host-install-server', () => {
       if (!serverRelease) return;
-      return shell.openExternal('https://github.com/' + repository + '/releases/tag/community-server-tpr-v' + serverRelease);
+      const downloads = app.getPath('downloads');
+      const extractRoot = process.platform === 'win32' ? 'C:\\' : downloads;
+      return checkGithubUpdates({version:serverRelease,directory:downloads,extractRoot});
     });
     handle('community-host-github-save', async ({enabled, token, remove}) => {
       if (!githubPuller) throw new Error('GitHub updates are available in the packaged TPR server.');
@@ -300,6 +381,7 @@ else {
         fs.rmSync(temporary,{force:true});
       }
       githubConfig = next;
+      serverDownloadStatus = '';
       serverRelease = undefined;
       githubCheck?.abort();
       reportGithubUpdate(next.enabled ? 'GitHub access saved.' : 'Automatic downloads are off.');
@@ -377,28 +459,17 @@ else {
         pending = false;
       }
     });
-    window.webContents.once('did-finish-load', async () => {
-      try {
-        const height = await window.webContents.executeJavaScript(
-          "initialRender.then(() => Math.ceil(document.querySelector('main').getBoundingClientRect().height))"
-        );
-        if (window.isDestroyed()) return;
-        const [width,contentHeight] = window.getContentSize();
-        const frameHeight = window.getSize()[1] - contentHeight;
-        const {workArea} = screen.getDisplayMatching(window.getBounds());
-        window.setContentSize(width,Math.min(height + 8,workArea.height - frameHeight));
-        window.center();
-      } catch (error) {
-        if (!window.isDestroyed()) console.error('Could not fit the server window:', error.message);
-      } finally {
-        if (!window.isDestroyed()) window.show();
-      }
-    });
+    window.once('ready-to-show',() => window.show());
     void window.loadFile(path.join(__dirname, 'index.html'));
   });
 }
 
-app.on('before-quit',() => {
+app.on('before-quit',event => {
+  if (window && !window.isDestroyed() && !closeApproved && (server || pending)) {
+    event.preventDefault();
+    window.close();
+    return;
+  }
   appQuitting = true;
   githubCheck?.abort();
   stopCaddy();

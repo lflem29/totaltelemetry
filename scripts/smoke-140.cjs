@@ -1,0 +1,87 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const { _electron: electron } = require('playwright');
+const { setTimeout: delay } = require('node:timers/promises');
+
+async function unusedPort() {
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const port = listener.address().port;
+  await new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function main() {
+  const exe = process.env.TT_RELEASE_EXE;
+  const server = process.env.APP_KIND === 'server';
+  const tpr = process.env.EDITION === 'tpr';
+  const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
+  const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
+  assert.equal(manifest.version, '1.4.0');
+  assert.equal(manifest.productName, path.basename(exe, '.exe'));
+  assert.equal(Boolean(manifest.communityDefaults?.key), tpr);
+  if (server) assert.equal(Boolean(manifest.defaultTrophyDiscordWebhook), tpr);
+
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'tt-release-140-'));
+  const port = await unusedPort();
+  let app;
+  try {
+    if (server) {
+      await fs.writeFile(path.join(profile, 'server-settings.json'), JSON.stringify({
+        port, scope: 'local', directory: path.join(profile, 'storage'), httpsEnabled: false,
+      }));
+    } else {
+      const telemetry = path.join(profile, 'Telemetry');
+      const results = path.join(profile, 'Results');
+      await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
+      await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
+        telemetry, results, telemetryReminderSeen: true, welcomeV13Seen: true,
+        colourSchemePromptVersion: '1.4.0', autoUploadFastestTelemetryPromptSeen: true,
+        shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
+        communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
+      }));
+    }
+    app = await electron.launch({
+      executablePath: exe, args: ['--disable-gpu', '--user-data-dir=' + profile],
+      timeout: 45_000,
+    });
+    assert.deepEqual(await app.evaluate(({app})=>[app.isPackaged, app.getVersion()]), [true, '1.4.0']);
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(20_000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    if (server) {
+      await page.locator('#start:enabled').waitFor();
+      assert.equal(await page.locator('#server-version').textContent(), 'v1.4.0');
+      const key = 'isolated-windows-smoke-access-key';
+      await page.locator('#key').fill(key);
+      await page.locator('#owner-password').fill('isolated-windows-smoke-owner-password');
+      await page.locator('#start').click();
+      await page.locator('#server-state.running').waitFor();
+      const catalog = await fetch('http://127.0.0.1:' + port + '/v1/setups', {
+        headers: {Authorization: 'Bearer ' + key}, signal: AbortSignal.timeout(10_000),
+      });
+      assert.equal(catalog.status, 200);
+      assert.equal((await catalog.json()).total, 0);
+      await page.locator('#stop').click();
+      await page.locator('#start:enabled').waitFor();
+      await assert.rejects(fetch('http://127.0.0.1:' + port + '/v1/setups'));
+    } else {
+      await page.locator('#app-version:not([hidden])').waitFor();
+      assert.equal(await page.locator('#app-version').textContent(), 'v1.4.0');
+      await page.locator('#setups-tab').waitFor();
+      await page.locator('#viewer-tab').waitFor();
+      await delay(400);
+    }
+    assert.deepEqual(errors, []);
+    console.log(manifest.productName + ' 1.4.0 passed its packaged Windows smoke test.');
+  } finally {
+    if (app) await app.close();
+    await fs.rm(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

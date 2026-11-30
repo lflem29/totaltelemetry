@@ -1,10 +1,20 @@
-TOTAL TELEMETRY
+TOTAL TELEMETRY FOR LE MANS ULTIMATE
 Windows 11 x64
 
-Open Total Telemetry from the Start menu. On first run it checks the default
-Steam installation for Le Mans Ultimate and opens a folder picker if needed.
-You can also select Telemetry and Session results separately in Settings.
+1. Install Total Telemetry and open it from the Start menu.
+2. In LMU Gameplay Settings, enable Automatically Record Telemetry and
+   drive a session with timed laps.
+3. If your sessions do not appear, open Settings > LMU & Driver and choose
+   your LMU installation or set Telemetry and Session Results separately.
+4. Go to Sessions > My Recent Sessions. The blue shortcut opens Telemetry,
+   and the green shortcut opens Results. Both use the same loaded session.
+5. In Telemetry, choose a lap and a compatible reference. Drag across a chart
+   to zoom and click to lock the cursor. Use Use as Reference in Sessions or
+   Imported Laps to load a comparison.
+6. Open Setups to view or compare LMU setups. In Telemetry, load a lap and
+   select Aero or Suspension to open the visualiser.
+7. For shared laps, track records, trophies and setups, connect to your
+   host under Settings > Sharing > Community Server.
 
-Drag across any chart to zoom all charts, click to pin the cursor, and drag
-the handle below a chart to set its height. Open Select Channels to
-browse all recorded channels. Tyre pressures are in psi.
+See the desktop README and the companion Community Server guide for full
+instructions, sharing options and troubleshooting.

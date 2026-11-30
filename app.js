@@ -41,6 +41,7 @@ const builtIn = {
 const defaultTelemetryGraphScrollPercent = 30;
 let settings = {};
 let sessions = [], resultEvents = [], resultGameVersions = [], resultRecords = [];
+let unreadableSessionFiles = {};
 let scanBusy = false, runningScanAgain = false, scanKey, scanRevision;
 let scanFailed = false;
 let selected, lap, reference, primary, secondary;
@@ -61,14 +62,14 @@ const listScrollContainers = {
   trophies:['trophy-standings','trophy-by-track-table']
 };
 let enabled = new Set(builtIn.Driving), chartRows = [], readoutRows = [];
-let range = [0, 1], cursor = 0, playTime = 0, pinned = false, playing = false, frame = 0;
+let range = [0, 1], cursor = 0, playTime = 0, pinned = false, playing = false, playbackUpdatedAt = 0;
 let graphAxis = 'distance';
 let selection = null;
 let pinnedGraph;
 let summaryCursorFlash, summaryCursorFlashTimer;
 const summaryCursorFlashDuration = 5000;
 const summaryCursorFlashInterval = 200;
-let renderRequested = false;
+let renderRequest;
 const maxChartOverlays = 3;
 let mergeChoices = new Set();
 let mergeChart;
@@ -254,6 +255,7 @@ const uiIconPaths = {
   request: 'M8 3v10m-4-4 4 4 4-4M3 15v5h8m11-4a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-5-3v3l2 1',
   close: 'M6 6l12 12M18 6 6 18',
   star: 'M12 3l2.8 5.7 6.3.9-4.6 4.4 1.1 6.3-5.6-3-5.6 3 1.1-6.3L3 9.6l6.3-.9L12 3Z',
+  edit: 'm15 5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z',
   trash: 'M3 6h18M9 6V4h6v2m4 0-1 14H6L5 6m5 4v6m4-6v6',
   update: 'M20 4v5h-5m5 0a8 8 0 1 0 .1 6',
   fitTrack: 'M7 3H3v4m14-4h4v4m0 10v4h-4M7 21H3v-4m4-2V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-2a2 2 0 0 0-2 2v1a2 2 0 0 1-4 0Z',
@@ -262,6 +264,7 @@ const uiIconPaths = {
   circuit: 'M4 15c0-2 2-3 3-5l2-4c1-2 4-2 5 0l1 3c.5 1 1 1 2 1h2a2 2 0 0 1 2 2v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-4Z',
   compare: 'M3 5h7v14H3zM14 5h7v14h-7zM6 9h1m-1 4h1m10-4h1m-1 4h1',
   summary: 'M9 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3M9 3h6v4H9Zm0 14v-3m3 3v-5m3 5v-7',
+  info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-8v.1',
   gauge: 'M4 18a9 9 0 1 1 16 0H4Zm8-3 4-5M6 13h1m5-6v1m5 5h1',
   save: 'M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v6h10V3M7 21v-7h10v7',
   zoomIn: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6M7 10h6m-3-3v6',
@@ -292,41 +295,48 @@ for (const button of document.querySelectorAll('[data-ui-icon]')) {
   addButtonIcon(button, button.dataset.uiIcon);
 }
 
-const headerLoads = new Map();
-const headerLoadingLights = $('header-loading-lights');
-const headerLoadingBulbs = [...headerLoadingLights.children];
-const syncGlyphs = ['111100111001111','101101010010010','101111111111101','111100100100111'];
-const syncWord = $('header-sync').querySelector('.sync-word');
-for (let row = 0; row < 5; row++) {
-  syncGlyphs.forEach((glyph,index) => {
-    for (const pixel of glyph.slice(row * 3,row * 3 + 3)) {
-      syncWord.append(node(pixel === '1' ? 'b' : 'span'));
-    }
-    if (index < syncGlyphs.length - 1) syncWord.append(node('span'));
-  });
-}
-
-function renderHeaderLoading() {
-  const loading = [...headerLoads.values()].findLast(entry => !entry.views.length || entry.views.includes(view));
-  headerLoadingLights.hidden = !loading;
-  headerLoadingLights.closest('.brand').toggleAttribute('data-loading',Boolean(loading));
-  headerLoadingLights.toggleAttribute('data-sweep',Boolean(loading && loading.progress == null));
-  const lit = loading?.progress == null ? 0 : Math.ceil(loading.progress * headerLoadingBulbs.length);
-  headerLoadingBulbs.forEach((bulb,index) => bulb.classList.toggle('is-lit',index < lit));
+const activeLoads = new Map();
+const screenLoadKeys = new Set(['startup','session-index','primary-lap',
+  'event-results','schedule','trophies','trainer-session']);
+const loadingScreen = $('loading-screen');
+const referenceTraceStatus = $('reference-trace-status');
+const referenceTraceAnnouncement = $('reference-trace-announcement');
+const loadingScreenLights = $('loading-screen-lights');
+const loadingScreenBulbs = [...loadingScreenLights.children];
+let loadingScreenTimer;
+function renderLoadingScreen() {
+  const visibleLoads = [...activeLoads].filter(([,entry]) => !entry.views.length || entry.views.includes(view));
+  const foreground = visibleLoads.findLast(([key]) => screenLoadKeys.has(key))?.[1];
   const status = $('header-loading-status');
-  const label = loading?.label ?? '';
+  const label = foreground?.label ?? visibleLoads.findLast(([key]) => key !== 'reference-lap')?.[1].label ?? '';
   if (status.textContent !== label) status.textContent = label;
+  if (!foreground) {
+    clearTimeout(loadingScreenTimer);
+    loadingScreenTimer = undefined;
+    loadingScreen.hidden = true;
+    return;
+  }
+  $('loading-screen-label').textContent = foreground.label;
+  loadingScreenLights.toggleAttribute('data-sweep',foreground.progress == null);
+  const lit = foreground.progress == null ? 0 : Math.ceil(foreground.progress * loadingScreenBulbs.length);
+  loadingScreenBulbs.forEach((bulb,index) => bulb.classList.toggle('is-lit',index < lit));
+  if (loadingScreen.hidden && loadingScreenTimer === undefined) {
+    loadingScreenTimer = setTimeout(() => {
+      loadingScreenTimer = undefined;
+      loadingScreen.hidden = false;
+    },150);
+  }
 }
-function beginHeaderLoad(key,label,...views) {
+function beginLoad(key,label,...views) {
   const entry = {label,views};
-  headerLoads.delete(key);
-  headerLoads.set(key,entry);
-  renderHeaderLoading();
+  activeLoads.delete(key);
+  activeLoads.set(key,entry);
+  renderLoadingScreen();
   return progress => {
-    if (headerLoads.get(key) !== entry) return;
-    if (progress == null) headerLoads.delete(key);
+    if (activeLoads.get(key) !== entry) return;
+    if (progress == null) activeLoads.delete(key);
     else entry.progress = progress;
-    renderHeaderLoading();
+    renderLoadingScreen();
   };
 }
 
@@ -477,7 +487,21 @@ function renderLoadedSessions() {
     const details = [session.driver, session.trackLayout !== session.track ? session.trackLayout : '',
       session.car, session.recorded && dateLabel(session.recorded),
       currentLap?.number != null ? 'Lap ' + currentLap.number : '', time];
-    output.replaceChildren(trackLabel('strong', session.track || session.filename,session.trackName), details.filter(Boolean).join(' · '));
+    const title = node('span',undefined,'loaded-session-track');
+    const track = session.track || session.filename;
+    const name = trackLabel('strong',track,session.trackName);
+    name.title = track;
+    title.append(name);
+    const badge = recordClassBadge(session);
+    if (badge) title.append(badge);
+    if (id === 'loaded-comparison') {
+      const description = [time,...details.slice(0,-1)].filter(Boolean).join(' · ');
+      const line = node('span',description,'loaded-reference-description');
+      line.title = description;
+      output.replaceChildren(title,line);
+    } else {
+      output.replaceChildren(title,details.filter(Boolean).join(' · '));
+    }
   };
   renderSessionDetailsMatchup(selected, lap, secondary ? reference : null);
   show('loaded-session', selected ?? eventRace.event, lap, 'No session loaded');
@@ -492,6 +516,7 @@ function renderLoadedSessions() {
     : pending?.lap ?? pending?.laps?.find(item => referenceSessionLapId == null
       ? item.time > 0 && item.time === pending.best : item.id === referenceSessionLapId);
   show('loaded-comparison', comparisonSession, comparisonLap, 'No reference lap loaded');
+  refreshFastestSharedLap();
   $('clear-loaded-reference').hidden = $('remove-reference-session').hidden = !(comparisonSession || referenceSessionPath);
   document.querySelectorAll('.loaded-reference-label').forEach(updateLoadedReferenceLabel);
   document.querySelectorAll('.loaded-lap-label').forEach(updateLoadedLapLabel);
@@ -499,25 +524,7 @@ function renderLoadedSessions() {
   if (!$('telemetry-bookmarks').hidden) renderTelemetryBookmarks();
   refreshSessionComparison();
 }
-const visualizerSettings = {aero:'aeroVisualizerEnabled', suspension:'suspensionVisualizerEnabled'};
-function syncVisualizerSettings() {
-  for (const [name, setting] of Object.entries(visualizerSettings)) {
-    const enabled = settings[setting] === true;
-    $('enable-' + name).checked = enabled;
-    $(name + '-tab').hidden = !enabled;
-    if (!enabled && popoutWindows.has(name)) closePanelPopout(name);
-  }
-}
-function syncSetupsSetting() {
-  const enabled = settings.setupsEnabled === true;
-  $('enable-setups').checked = enabled;
-  $('setups-tab').hidden = !enabled;
-  if (!enabled && view === 'setups') setView('library');
-}
-$('enable-setups').onchange = ({target}) => {
-  save({setupsEnabled:target.checked});
-  syncSetupsSetting();
-};
+const visualiserNames = ['aero','suspension'];
 $('setups-tab').onclick = () => setView('setups');
 let finishScheduleLoading;
 function syncScheduleView() {
@@ -535,7 +542,7 @@ function syncScheduleView() {
 function openSchedule() {
   $('schedule-status').textContent = '';
   $('schedule-retry').hidden = true;
-  if (lmu.showSchedule) finishScheduleLoading = beginHeaderLoad('schedule','Loading LMU Portal','schedule');
+  if (lmu.showSchedule) finishScheduleLoading = beginLoad('schedule','Loading LMU Portal','schedule');
   setView('schedule');
 }
 $('schedule-tab').onclick = $('schedule-retry').onclick = openSchedule;
@@ -546,12 +553,11 @@ if (lmu.showSchedule) {
   document.querySelectorAll('dialog').forEach(element =>
     scheduleOverlays.observe(element,{attributeFilter:['open']}));
 }
-for (const [name, setting] of Object.entries(visualizerSettings)) {
-  $('enable-' + name).onchange = event => {
-    save({[setting]:event.target.checked});
-    syncVisualizerSettings();
-  };
-  $(name + '-tab').onclick = () => openVisualiser(name);
+for (const name of visualiserNames) {
+  const button = $(name + '-tab');
+  const indicator = uiIcon('pop');
+  button.append(indicator);
+  button.onclick = () => toggleVisualiser(name,button,indicator);
 }
 const navigationViews = {
   'library-tab':'library',
@@ -582,7 +588,7 @@ function setView(name, recordScope) {
     $(id).classList.toggle('active',active);
     $(id).setAttribute('aria-pressed',String(active));
   }
-  renderHeaderLoading();
+  renderLoadingScreen();
   $('schedule').hidden = name !== 'schedule';
   syncScheduleView();
   $('trainer').hidden = name !== 'trainer';
@@ -615,6 +621,7 @@ function setView(name, recordScope) {
   if (name === 'library') { renderLibrary(); renderLoadedSessions(); }
   if (name === 'records') {
     renderRecords(recordScope);
+    if (changingView) refreshRecordShareCount();
     void refreshFriendRecords();
     if (changingView) {
       void refreshSharedRecordLaps();
@@ -748,6 +755,7 @@ function applyAppearance() {
   }
   root.style.setProperty('--button-ink', elementColour('button-ink',lightButton ? '#000' : '#fff'));
   palette[0] = elementColour('accent','#c6f36c');
+  root.style.setProperty('--checkbox-ink',isLightBackground(palette[0]) ? '#10160d' : '#fff');
   comparison[0] = elementColour('reference','#f0a479');
   root.style.setProperty('--button-shade', lightButton ? '#fff' : '#000');
   const background = backgroundColour(settings.interfaceBackgroundColour, defaultInterfaceBackgroundColour);
@@ -774,13 +782,14 @@ function applyAppearance() {
   scheduleRender();
 }
 function settingsFields() {
-  syncSetupsSetting();
   $('check-tpr-update').hidden = !settings.tprUpdatesSupported;
+  $('settings-updates').hidden = !settings.tprUpdatesSupported;
   $('settings-primary-driver').textContent = settings.primaryDriver || 'Awaiting Confirmation';
   $('settings-confirm-driver').hidden = !lmu.confirmPrimaryDriver || (!settings.primaryDriver && !primaryDriverChoices.length);
   $('settings-confirm-driver').textContent = settings.primaryDriver ? 'Change Primary Driver' : 'Confirm Your Driver';
   refreshPreviousStatsDriver();
   $('share-track-records').checked = settings.shareTrackRecords === true;
+  $('auto-upload-fastest-telemetry').checked = settings.autoUploadFastestTelemetry === true;
   $('notification-sound').checked = settings.notificationSound === true;
   $('manage-track-records').disabled = !settings.communityOwnerConfigured;
   if (!$('settings-panel-telemetry-data').hidden || $('telemetry-name-fields').childElementCount) renderTelemetryData();
@@ -804,6 +813,7 @@ function settingsFields() {
   $('analyse-training-in-background').checked = settings.analyseTrainingInBackground !== false;
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
   $('lock-window-1080p').checked = settings.lockWindow1080p === true;
+  $('setups').classList.toggle('setup-layout-1080p', settings.lockWindow1080p === true);
   $('racing-line-spread').value = racingLineSpread();
   $('settings-channels').disabled = !ready;
   $('settings-channel-note').hidden = ready;
@@ -904,7 +914,7 @@ function refreshResultsDistance() {
   const request = {key,revision:scanRevision};
   distanceRequest = request;
   const finishLoading = distanceReport?.key !== key
-    ? beginHeaderLoad('distance','Calculating distance from results','library') : undefined;
+    ? beginLoad('distance','Calculating distance from results','library') : undefined;
   if (distanceReport?.key !== key) renderResultsDistance();
   lmu.resultsDistance().then(data => {
     if (resultsDistanceKey() !== key || distanceRequest !== request) return;
@@ -1018,8 +1028,9 @@ function bindTabs(listId, onChange) {
   return tabs;
 }
 bindTabs('library-tabs', () => { $('library').scrollTop = 0; });
-bindTabs('settings-tabs');
-bindTabs('setup-tabs');
+const resetSettingsScroll = () => { $('settings-panels').scrollTop = 0; };
+bindTabs('settings-tabs',resetSettingsScroll);
+bindTabs('settings-telemetry-tabs',resetSettingsScroll);
 
 const setupEnergy = [
   ['Virtual Energy','GENERAL.VirtualEnergySetting'],
@@ -1045,12 +1056,12 @@ const setupDampers = [
   ['Slow Bump','SlowBump','SlowBump'],['Slow Rebound','SlowRebound','SlowRebound'],
   ['Fast Bump','FastBump','FastBump'],['Fast Rebound','FastRebound','FastRebound']
 ];
-let loadedSetup, setupBusy = false;
-let setupLibrary;
+let loadedSetup, comparisonSetup, setupBusy = false, setupUploading = false;
+let setupLibrary, setupRefreshPending;
 const setupFilters = [
   [$('setup-class-filter'),'All Classes',entry => recordClassLabel(setupVehicle(entry)) || 'Unknown Class'],
   [$('setup-car-filter'),'All Cars',entry => setupVehicle(entry).model],
-  [$('setup-track-filter'),'All Tracks',entry => entry.track ?? 'Unspecified Track']
+  [$('setup-track-filter'),'All Track Variants',entry => entry.track ?? 'Unspecified Track Variant']
 ];
 
 function setupVehicle(entry) {
@@ -1058,6 +1069,32 @@ function setupVehicle(entry) {
   const carClass = carClasses.find(value => classes.includes(value.toLowerCase())) ??
     (classes.includes('lmgt3') ? 'GT3' : classes.some(value => value === 'lmh' || value === 'lmdh') ? 'Hypercar' : undefined);
   return {model:entry.model.replaceAll('_',' '),carClass,lmp2Variant:classes.some(value => value.startsWith('elms')) ? 'ELMS' : 'WEC'};
+}
+
+function matchesSetupComparison(entry, baseline = loadedSetup) {
+  if (!baseline || entry.id === baseline.id || entry.track !== baseline.track) return false;
+  const vehicle = setupVehicle(entry);
+  const loaded = setupVehicle(baseline);
+  const classKey = (setup, car) => recordClassLabel(car) ?? setup.vehicleClass.toLowerCase();
+  return vehicle.model.toLowerCase() === loaded.model.toLowerCase() &&
+    classKey(entry,vehicle) === classKey(baseline,loaded);
+}
+
+function renderSetupPicker(picker,entries,selected,placeholder) {
+  const filenames = new Map();
+  for (const entry of entries) {
+    const name = entry.filename.toLowerCase();
+    filenames.set(name,(filenames.get(name) ?? 0) + 1);
+  }
+  picker.replaceChildren();
+  option(picker,placeholder,'');
+  for (const entry of entries.slice().sort((a,b) => a.filename.localeCompare(b.filename,undefined,{numeric:true}) || a.folder.localeCompare(b.folder))) {
+    const name = entry.filename.replace(/\.svm$/i,'');
+    const duplicate = filenames.get(entry.filename.toLowerCase()) > 1;
+    option(picker,duplicate ? `${name} · ${entry.folder || 'Setups Folder'}` : name,entry.id);
+  }
+  if (entries.some(entry => entry.id === selected?.id)) picker.value = selected.id;
+  picker.disabled = setupBusy || !entries.length;
 }
 
 function renderSetupLibrary() {
@@ -1075,25 +1112,16 @@ function renderSetupLibrary() {
     select.disabled = setupBusy || !choices.length;
   }
   $('setup-clear-filters').disabled = setupBusy || !setupFilters.some(([select]) => select.value);
-  const picker = $('setup-file-picker');
-  const filenames = new Map();
-  for (const entry of entries) {
-    const name = entry.filename.toLowerCase();
-    filenames.set(name,(filenames.get(name) ?? 0) + 1);
-  }
-  picker.replaceChildren();
-  option(picker,entries.length ? 'Choose a Setup' : 'No Setups Found','');
-  for (const entry of entries.slice().sort((a,b) => a.filename.localeCompare(b.filename,undefined,{numeric:true}) || a.folder.localeCompare(b.folder))) {
-    const name = entry.filename.replace(/\.svm$/i,'');
-    const duplicate = filenames.get(entry.filename.toLowerCase()) > 1;
-    option(picker,duplicate ? `${name} · ${entry.folder || 'Setups Folder'}` : name,entry.id);
-  }
-  if (entries.some(entry => entry.id === loadedSetup?.id)) picker.value = loadedSetup.id;
-  picker.disabled = setupBusy || !entries.length;
+  renderSetupPicker($('setup-file-picker'),entries,loadedSetup,entries.length ? 'Choose a Setup' : 'No Setups Found');
+  const matches = (setupLibrary?.entries ?? []).filter(entry => matchesSetupComparison(entry));
+  renderSetupPicker($('setup-comparison-picker'),matches,comparisonSetup,
+    loadedSetup && !matches.length ? 'No Matching Setups' : 'No Comparison');
+  $('upload-community-setup').disabled = setupBusy || setupUploading || !loadedSetup;
   $('setup-empty-description').textContent = setupLibrary?.unavailable
     ? 'Check the Le Mans Ultimate installation location in Settings.'
     : setupLibrary && !setupLibrary.entries.length ? 'Save a setup in LMU, then return to this tab.'
     : 'Choose a setup from the list to view it.';
+  renderCommunitySetupComparisonPicker();
 }
 
 for (const [select] of setupFilters) select.onchange = renderSetupLibrary;
@@ -1106,41 +1134,97 @@ $('setup-file-picker').onchange = ({target}) => {
   if (target.value && target.value !== loadedSetup?.id) void setupFileAction('load',target.value);
   else renderSetupLibrary();
 };
+$('setup-comparison-picker').onchange = ({target}) => {
+  if (target.value) {
+    void setupFileAction('compare',target.value);
+  } else {
+    comparisonSetup = undefined;
+    renderSetups();
+  }
+};
 
-function setupValue(id, compound) {
-  const field = loadedSetup.fields[id];
-  if (!field) return node('span','—','muted');
+function setupDisplayValue(setup,id,compound) {
+  const field = setup?.fields[id];
+  if (!field) return;
   if (compound) {
-    if (setupVehicle(loadedSetup).carClass === 'GT3') return node('output','Medium','setup-value');
-    const label = field.label.replace(/^\d+(?:[.,]\d+)?\s*%\s*/,'');
-    return node('output',label,field.locked ? 'setup-value muted' : 'setup-value');
+    return setupVehicle(setup).carClass === 'GT3' ? 'Medium' : field.label.replace(/^\d+(?:[.,]\d+)?\s*%\s*/,'');
   }
   const fuelNeedsCalculation = id === 'GENERAL.FuelCapacitySetting' && field.label.startsWith('Index ');
-  return node('output',fuelNeedsCalculation ? 'Calculated by LMU' : field.label,
-    field.locked ? 'setup-value muted' : 'setup-value');
+  return fuelNeedsCalculation ? 'Calculated by LMU' : field.label;
 }
 
-function setupCard(title, rows, headings) {
+function setupQuantity(label) {
+  const match = /^(Index |[BPR])?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[+-]?\.\d+)\s*(?:([a-z°%]+(?:\/[a-z]+)?)|(:)\s*\d+(?:\.\d+)?)?(?:\s*\([^()]+\))?$/i.exec(label);
+  if (!match) return;
+  const [,prefix,value,unit,ratio] = match;
+  const suffix = ratio || unit === '%' ? 'pp' : unit ?? (prefix ? 'step' : '');
+  return {value:Number(value.replaceAll(',','')),scale:((prefix ?? '') + (ratio || unit || '')).toLowerCase(),suffix};
+}
+
+function setupDifference(before,after) {
+  if (before === after) return '';
+  if (before === undefined || after === undefined) return 'Changed';
+  const a = setupQuantity(before), b = setupQuantity(after);
+  if (!a || !b || a.scale !== b.scale || !Number.isFinite(a.value) || !Number.isFinite(b.value)) return 'Changed';
+  const difference = Number((b.value-a.value).toFixed(6));
+  if (!difference) return 'Changed';
+  const suffix = a.suffix === 'step' && Math.abs(difference) !== 1 ? 'steps' : a.suffix;
+  return (difference > 0 ? '+' : '−') + Math.abs(difference) + (suffix ? ' ' + suffix : '');
+}
+
+function setupValue(loadedSetup, comparisonSetup, id, compound) {
+  const before = setupDisplayValue(loadedSetup,id,compound);
+  const after = setupDisplayValue(comparisonSetup,id,compound);
+  const output = (setup,value) => node('output',value ?? '—',
+    setup.fields[id]?.locked || value === undefined ? 'setup-value muted' : 'setup-value');
+  if (!comparisonSetup) return output(loadedSetup,before);
+  const pair = node('span',undefined,'setup-value-pair');
+  const loaded = output(loadedSetup,before);
+  loaded.setAttribute('aria-label','Loaded setup value');
+  const comparison = output(comparisonSetup,after);
+  comparison.setAttribute('aria-label','Comparison setup value');
+  pair.append(loaded,comparison);
+  const difference = setupDifference(before,after);
+  if (difference) {
+    const badge = node('span',difference === 'Changed' ? '≠' : difference,'setup-difference');
+    if (difference === 'Changed') {
+      badge.title = difference;
+      badge.setAttribute('role','img');
+      badge.setAttribute('aria-label',difference);
+    }
+    pair.append(badge);
+  }
+  return pair;
+}
+
+function setupCard(loadedSetup, comparisonSetup, title, rows, headings) {
   const card = node('section',undefined,'setup-card');
-  card.append(node('h2',title));
+  card.append(node('h3',title));
   const table = node('table');
   table.setAttribute('aria-label',title);
   if (headings) {
     const header = table.createTHead().insertRow();
-    for (const label of ['Setting',...headings]) {
-      const cell = node('th',label);
+    for (const [index,label] of ['Setting',...headings].entries()) {
+      const cell = node('th');
       cell.scope = 'col';
+      const text = node('span',label,'setup-column-label');
+      if (index === 0) cell.append(text);
+      else {
+        const heading = node('span',undefined,'setup-value-heading');
+        heading.append(text);
+        cell.append(heading);
+      }
       header.append(cell);
     }
   }
   const body = table.createTBody();
   for (const [label,...fields] of rows) {
-    if (!fields.some(id => loadedSetup.fields[id])) continue;
+    if (!fields.some(id => loadedSetup.fields[id] || comparisonSetup?.fields[id])) continue;
     const row = body.insertRow();
     const name = node('th',label);
     name.scope = 'row';
     row.append(name);
-    for (const id of fields) row.insertCell().append(setupValue(id,label === 'Compound'));
+    for (const id of fields) row.insertCell().append(setupValue(loadedSetup,comparisonSetup,id,label === 'Compound'));
   }
   if (!body.rows.length) return;
   card.append(table);
@@ -1149,15 +1233,28 @@ function setupCard(title, rows, headings) {
 
 function setupColumn(...cards) {
   const column = node('div',undefined,'setup-column');
-  column.append(...cards.filter(Boolean));
+  const visible = cards.filter(Boolean);
+  if (!visible.length) return;
+  column.append(...visible);
   return column;
 }
 
-function setupAxle(axle, title, rows, thirdSpring = false) {
+function setupNotesCard(loadedSetup, comparisonSetup, notesLabels) {
+  if (!loadedSetup.notes && !comparisonSetup?.notes) return;
+  const card = node('section',undefined,'setup-card setup-notes');
+  card.append(node('h3','Notes'));
+  if (comparisonSetup) card.append(node('h4',notesLabels[0]));
+  card.append(node('p',loadedSetup.notes || '—'));
+  if (comparisonSetup) card.append(node('h4',notesLabels[1],'setup-comparison-note'),
+    node('p',comparisonSetup.notes || '—','setup-comparison-note'));
+  return card;
+}
+
+function setupAxle(cardFor, axle, title, rows, thirdSpring = false) {
   const prefix = axle.toUpperCase();
   const fields = rows.map(([label,key,centre]) => [label,`${prefix}LEFT.${key}Setting`,
     ...(thirdSpring ? [centre && `SUSPENSION.${axle}3rd${centre}Setting`] : []),`${prefix}RIGHT.${key}Setting`]);
-  const card = setupCard(`${axle} ${title}`,fields,thirdSpring ? ['Left','Third Spring','Right'] : ['Left','Right']);
+  const card = cardFor(`${axle} ${title}`,fields,thirdSpring ? ['Left','Third Spring','Right'] : ['Left','Right']);
   card?.classList.add('setup-wide');
   return card;
 }
@@ -1166,54 +1263,87 @@ function renderSetups() {
   $('setup-empty').hidden = Boolean(loadedSetup);
   $('setup-workspace').hidden = !loadedSetup;
   $('setup-identity').hidden = !loadedSetup;
+  $('setup-comparison-legend').hidden = !comparisonSetup;
   $('setup-title').textContent = loadedSetup?.filename.replace(/\.svm$/i,'') ?? 'Setups';
   if (!loadedSetup) return;
   const vehicle = setupVehicle(loadedSetup);
   $('setup-identity').replaceChildren(...[loadedSetup.track && trackLabel('span',loadedSetup.track),
     carLabel('span',vehicle.model),recordClassBadge(vehicle)].filter(Boolean));
-  const energy = setupEnergy.filter(([label,id]) => loadedSetup.fields[id] && loadedSetup.fields[id].label !== 'N/A');
-  if (!loadedSetup.fields['GENERAL.VirtualEnergySetting']) energy[0] = ['Fuel Carried','GENERAL.FuelSetting'];
-  const energyTitle = loadedSetup.fields['GENERAL.VirtualEnergySetting'] ? 'Virtual Energy' : 'Fuel';
-  const render = (section,...cards) => $('setup-' + section).replaceChildren(...cards.filter(Boolean));
-  render('basic',setupColumn(setupCard(energyTitle,energy.filter(([label]) => label !== 'Fuel Ratio')),
-    setupCard('Aero',[setupRearWing])),setupCard('Electronics',[setupBrakeBias,setupAbs,...setupElectronics]));
-  render('powertrain',setupColumn(setupCard('Engine',[...energy,
+  renderSetupValues($('setup-workspace'),loadedSetup,comparisonSetup);
+}
+
+function renderSetupValues(workspace, loadedSetup, comparisonSetup, notesLabels = ['Loaded','Comparison']) {
+  workspace.classList.toggle('comparing-setups',Boolean(comparisonSetup));
+  const card = (...args) => setupCard(loadedSetup,comparisonSetup,...args);
+  const axle = (...args) => setupAxle(card,...args);
+  const setups = [loadedSetup,comparisonSetup];
+  const hasVirtualEnergy = setups.some(setup => setup?.fields['GENERAL.VirtualEnergySetting']);
+  const energy = hasVirtualEnergy ? setupEnergy.filter(([,id]) => setups.some(setup =>
+    setup?.fields[id] && setup.fields[id].label !== 'N/A')) : [['Fuel Carried','GENERAL.FuelSetting']];
+  const energyTitle = hasVirtualEnergy ? 'Virtual Energy' : 'Fuel';
+  const render = (section,...cards) => {
+    const content = workspace.querySelector('[data-setup-section=' + section + ']');
+    const visible = cards.filter(Boolean);
+    content.replaceChildren(...visible);
+    content.parentElement.hidden = !visible.length;
+  };
+  render('basic',setupColumn(card(energyTitle,energy.filter(([label]) => label !== 'Fuel Ratio')),
+    card('Aero',[setupRearWing])),card('Electronics',[setupBrakeBias,setupAbs,...setupElectronics]));
+  render('powertrain',setupColumn(card('Engine',[...energy,
     ['Rev Limiter','ENGINE.RevLimitSetting'],['Engine Mixture','ENGINE.EngineMixtureSetting'],
     ['Water Radiator Cover','BODYAERO.WaterRadiatorSetting'],['Oil Radiator Cover','BODYAERO.OilRadiatorSetting']]),
-  setupCard('Electronics',[...setupElectronics,['Regen Level','ENGINE.RegenerationMapSetting'],['Electric Motor Map','ENGINE.ElectricMotorMapSetting']])),
-  setupColumn(setupCard('Differential',[
+  card('Electronics',[...setupElectronics,['Regen Level','ENGINE.RegenerationMapSetting'],['Electric Motor Map','ENGINE.ElectricMotorMapSetting']])),
+  setupColumn(card('Differential',[
     ['Power','DRIVELINE.DiffPowerSetting'],['Coast','DRIVELINE.DiffCoastSetting'],['Preload','DRIVELINE.DiffPreloadSetting'],
     ['Front Power','DRIVELINE.FrontDiffPowerSetting'],['Front Coast','DRIVELINE.FrontDiffCoastSetting'],
-    ['Front Preload','DRIVELINE.FrontDiffPreloadSetting']]),setupCard('Gearing',[['Ratio Set','DRIVELINE.RatioSetSetting']])));
-  render('wheels',setupAxle('Front','Wheels',setupWheels),setupAxle('Rear','Wheels',setupWheels),
-    setupCard('Brakes',[setupBrakeBias,['Brake Migration','CONTROLS.BrakeMigrationSetting'],['Max Pedal Force','CONTROLS.BrakePressureSetting']]),
-    setupCard('Brake Cooling and ABS',[
+    ['Front Preload','DRIVELINE.FrontDiffPreloadSetting']]),card('Gearing',[['Ratio Set','DRIVELINE.RatioSetSetting']]),setupNotesCard(loadedSetup,comparisonSetup,notesLabels)));
+  render('wheels',axle('Front','Wheels',setupWheels),axle('Rear','Wheels',setupWheels),
+    card('Brakes',[setupBrakeBias,['Brake Migration','CONTROLS.BrakeMigrationSetting'],['Max Pedal Force','CONTROLS.BrakePressureSetting']]),
+    card('Brake Cooling and ABS',[
       ['Front Brake Duct Blanking','BODYAERO.BrakeDuctSetting'],['Rear Brake Duct Blanking','BODYAERO.BrakeDuctRearSetting'],setupAbs
     ]));
   for (const [section,rows] of [['suspension',setupSuspension],['dampers',setupDampers]]) {
-    render(section,setupAxle('Front','Suspension',rows,true),setupAxle('Rear','Suspension',rows,true));
+    render(section,axle('Front','Suspension',rows,true),axle('Rear','Suspension',rows,true));
   }
-  const caster = setupCard('Front Caster',[['Caster','SUSPENSION.LeftCasterSetting','SUSPENSION.RightCasterSetting']],['Left','Right']);
+  const caster = card('Front Caster',[['Caster','SUSPENSION.LeftCasterSetting','SUSPENSION.RightCasterSetting']],['Left','Right']);
   caster?.classList.add('setup-wide');
-  render('chassis',caster,setupColumn(setupCard('Front Chassis',[
+  render('chassis',caster,setupColumn(card('Front Chassis',[
     ['Toe-in','SUSPENSION.FrontToeInSetting'],['Anti-roll Bar','SUSPENSION.FrontAntiSwaySetting'],
     ['Front Wheel Track','SUSPENSION.FrontWheelTrackSetting'],['Wheel Range (Lock)','CONTROLS.SteerLockSetting'],
-    ['Front Diffuser','FRONTWING.FWSetting']]),setupCard('Rear Chassis',[
+    ['Front Diffuser','FRONTWING.FWSetting']]),card('Rear Chassis',[
     ['Toe-in','SUSPENSION.RearToeInSetting'],['Anti-roll Bar','SUSPENSION.RearAntiSwaySetting'],
     ['Rear Wheel Track','SUSPENSION.RearWheelTrackSetting'],setupRearWing])),
-  setupColumn(setupCard('Weight',[
+  setupColumn(card('Weight',[
     ['Vertical','GENERAL.CGHeightSetting'],['Lateral','GENERAL.CGRightSetting'],['Weight Distribution','GENERAL.CGRearSetting']]),
-  setupCard('Advanced Chassis',Array.from({length:4},(_,index) => [`Chassis Adjustment ${index}`,`SUSPENSION.ChassisAdj0${index}Setting`]))));
+  card('Advanced Chassis',Array.from({length:4},(_,index) => [`Chassis Adjustment ${index}`,`SUSPENSION.ChassisAdj0${index}Setting`]))));
+}
+
+function forgetLocalSetup(id) {
+  if (setupLibrary) setupLibrary.entries = setupLibrary.entries.filter(entry => entry.id !== id);
+  if (loadedSetup?.id === id) loadedSetup = comparisonSetup = undefined;
+  if (comparisonSetup?.id === id) comparisonSetup = undefined;
+  renderSetups();
+}
+
+function revealSetupInLibrary(entry) {
+  for (const [select,,fact] of setupFilters) {
+    if (select.value && select.value !== fact(entry)) select.value = '';
+  }
 }
 
 async function setupFileAction(action,id) {
-  if (setupBusy) return;
-  const loading = action === 'load';
+  if (setupBusy) {
+    if (action === 'library') setupRefreshPending = {id:id ?? setupRefreshPending?.id};
+    return;
+  }
+  const loading = action !== 'library';
   const focused = document.activeElement;
   setupBusy = true;
   $('setup-clear-filters').disabled = true;
   for (const [select] of setupFilters) select.disabled = true;
   $('setup-file-picker').disabled = true;
+  $('setup-comparison-picker').disabled = true;
+  $('upload-community-setup').disabled = true;
   $('setup-browser').setAttribute('aria-busy','true');
   $('setup-workspace').inert = true;
   const status = $('setup-status');
@@ -1221,26 +1351,54 @@ async function setupFileAction(action,id) {
   try {
     const result = await lmu.setupFile(loading ? 'load' : 'library',id);
     if (!result) return;
+    if (loading && result.unavailable) {
+      forgetLocalSetup(id);
+      setStatus(status,'This setup was removed from the LMU folder.',{temporary:false});
+      return;
+    }
     if (loading) {
-      loadedSetup = result.setup;
+      if (action === 'compare') {
+        if (!matchesSetupComparison(result.setup)) throw new Error('Choose a setup for the same car, class and track variant.');
+        comparisonSetup = result.setup;
+      } else {
+        loadedSetup = result.setup;
+        if (comparisonSetup && !matchesSetupComparison(comparisonSetup)) comparisonSetup = undefined;
+      }
       if (result.entry && setupLibrary) {
         const {entry} = result;
         setupLibrary.entries = [...setupLibrary.entries.filter(item => item.id !== entry.id),entry];
-        for (const [select,,fact] of setupFilters) {
-          if (select.value && select.value !== fact(entry)) select.value = '';
-        }
+        if (action === 'load') revealSetupInLibrary(entry);
       }
       renderSetups();
-      $('setup-tab-basic').click();
     } else {
       setupLibrary = result;
-      if (loadedSetup) {
-        const current = result.entries.some(entry => entry.id === loadedSetup.id)
-          ? await lmu.setupFile('load',loadedSetup.id) : undefined;
+      const previousId = loadedSetup?.id;
+      const downloaded = id && result.entries.find(entry => entry.id === id);
+      if (previousId || downloaded) {
+        let current = downloaded && await lmu.setupFile('load',downloaded.id);
+        if (current?.setup) revealSetupInLibrary(downloaded);
+        else {
+          if (current?.unavailable) forgetLocalSetup(downloaded.id);
+          current = result.entries.some(entry => entry.id === previousId)
+            ? await lmu.setupFile('load',previousId) : undefined;
+          if (current?.unavailable) forgetLocalSetup(previousId);
+        }
         loadedSetup = current?.setup;
+        const match = comparisonSetup && result.entries.find(entry => entry.id === comparisonSetup.id);
+        if (match && matchesSetupComparison(match)) {
+          try {
+            const result = await lmu.setupFile('load',match.id);
+            if (result?.unavailable) forgetLocalSetup(match.id);
+            const comparison = result?.setup;
+            comparisonSetup = comparison && matchesSetupComparison(comparison) ? comparison : undefined;
+          } catch {
+            comparisonSetup = undefined;
+          }
+        } else comparisonSetup = undefined;
         renderSetups();
       }
       setStatus(status,result.unavailable ? 'The LMU Setups folder is unavailable.' :
+        previousId && !loadedSetup ? 'The loaded setup was removed from the LMU folder.' :
         result.skipped ? `${result.skipped} ${result.skipped === 1 ? 'setup or folder could' : 'setups or folders could'} not be read.` : '',{temporary:false});
     }
   } catch (error) {
@@ -1252,8 +1410,324 @@ async function setupFileAction(action,id) {
     if (status.textContent === 'Reading Setups…') setStatus(status,'');
     renderSetupLibrary();
     if (view === 'setups' && focused?.closest('#setups') && !focused.disabled && document.activeElement === document.body) focused.focus();
+    if (setupRefreshPending) {
+      const {id} = setupRefreshPending;
+      setupRefreshPending = undefined;
+      if (view === 'setups' || id) void setupFileAction('library',id);
+    }
   }
 }
+function communitySetupError(error) {
+  return error.message.replace(/^Error invoking remote method 'community-setup': (Error: )?/, '');
+}
+
+$('upload-community-setup').onclick = async () => {
+  if (!loadedSetup || setupBusy || setupUploading) return;
+  const {id,filename} = loadedSetup;
+  const status = $('setup-status');
+  setupUploading = true;
+  $('upload-community-setup').disabled = true;
+  setStatus(status,'Uploading ' + filename + '…',{temporary:false});
+  try {
+    const result = await lmu.communitySetup('upload',id);
+    if (result?.unavailable) {
+      forgetLocalSetup(id);
+      renderSetupLibrary();
+      setStatus(status,'This setup was removed from the LMU folder.',{temporary:false});
+    } else if (result) setStatus(status,result.alreadyShared ? 'This setup is already shared.' : 'Setup shared with the community server.',{temporary:false});
+  } catch (error) {
+    setStatus(status,communitySetupError(error),{error:true,temporary:false});
+  } finally {
+    setupUploading = false;
+    $('upload-community-setup').disabled = setupBusy || !loadedSetup;
+  }
+};
+
+const communitySetupsDialog = $('community-setups-dialog');
+const communitySetupSearch = $('community-setup-search');
+const communitySetupQuery = communitySetupSearch.querySelector('input');
+const communitySetupStatus = $('community-setup-status');
+const communitySetupPreview = $('community-setup-preview');
+const communitySetupPreviewCompare = $('community-setup-preview-compare');
+const communitySetupPreviewStatus = $('community-setup-preview-status');
+const communitySetupPreviewValues = $('setup-workspace').cloneNode(true);
+communitySetupPreviewValues.id = 'community-setup-preview-values';
+for (const element of communitySetupPreviewValues.querySelectorAll('[id]')) element.id = 'preview-' + element.id;
+for (const section of communitySetupPreviewValues.querySelectorAll('[aria-labelledby]')) {
+  section.setAttribute('aria-labelledby','preview-' + section.getAttribute('aria-labelledby'));
+}
+communitySetupPreview.append(communitySetupPreviewValues);
+const communitySetupFilters = [
+  ['track','All Track Variants'],['class','All Classes'],['car','All Cars'],['driver','All Uploaders']
+].map(([key,label]) => ({key,label,select:communitySetupSearch.elements.namedItem(key)}));
+let communitySetupCatalog, communitySetupBusy = false, communitySetupCriteria = {};
+let communitySetupRefreshPending = false;
+let previewedSetup;
+
+function renderCommunitySetupComparisonPicker() {
+  if (!previewedSetup?.setup) return;
+  const {setup,comparison,comparing} = previewedSetup;
+  const matches = (setupLibrary?.entries ?? []).filter(entry => matchesSetupComparison(entry,setup));
+  renderSetupPicker(communitySetupPreviewCompare,matches,comparison,
+    matches.length ? 'No Comparison' : 'No Matching Local Setups');
+  communitySetupPreviewCompare.disabled ||= Boolean(comparing);
+}
+
+function renderCommunitySetupPreview() {
+  const {setup,comparison} = previewedSetup;
+  $('community-setup-preview-legend').hidden = !comparison;
+  renderSetupValues(communitySetupPreviewValues,setup,comparison,['Shared Setup','Local Setup']);
+  renderCommunitySetupComparisonPicker();
+}
+
+function communitySetupRowAction(entry,action) {
+  return $('community-setup-list').querySelector(`[data-setup-id="${entry.id}"] [data-setup-action="${action}"]`);
+}
+
+async function previewCommunitySetup(entry) {
+  const preview = previewedSetup = {entry};
+  $('community-setup-preview-title').textContent = entry.filename.replace(/\.svm$/i,'');
+  const vehicle = setupVehicle(entry);
+  $('community-setup-preview-details').textContent = [vehicle.model,recordClassLabel(vehicle),entry.track,
+    entry.driver && 'Uploaded by ' + entry.driver].filter(Boolean).join(' · ');
+  $('download-previewed-setup').disabled = true;
+  $('community-setup-preview-compare-label').hidden = true;
+  $('community-setup-preview-legend').hidden = true;
+  communitySetupPreviewValues.hidden = true;
+  setStatus(communitySetupPreviewStatus,'Loading Setup Preview…',{temporary:false});
+  communitySetupPreview.showModal();
+  try {
+    const result = await lmu.communitySetup('preview',entry.id);
+    if (previewedSetup !== preview || !communitySetupPreview.open) return;
+    if (!result?.setup) throw new Error('This setup is no longer available on the community server.');
+    preview.setup = result.setup;
+    renderCommunitySetupPreview();
+    $('download-previewed-setup').disabled = false;
+    $('community-setup-preview-compare-label').hidden = false;
+    communitySetupPreviewValues.hidden = false;
+    setStatus(communitySetupPreviewStatus,'');
+  } catch (error) {
+    if (previewedSetup === preview && communitySetupPreview.open) {
+      setStatus(communitySetupPreviewStatus,communitySetupError(error),{error:true,temporary:false});
+    }
+  }
+}
+
+communitySetupPreviewCompare.onchange = async ({target}) => {
+  const preview = previewedSetup;
+  if (!preview?.setup || preview.comparing || setupBusy) return;
+  const id = target.value;
+  preview.comparison = undefined;
+  setStatus(communitySetupPreviewStatus,'');
+  if (!id) {
+    renderCommunitySetupPreview();
+    return;
+  }
+  preview.comparing = true;
+  target.disabled = true;
+  try {
+    const local = await lmu.setupFile('load',id);
+    if (previewedSetup !== preview || !communitySetupPreview.open) return;
+    if (local?.unavailable) {
+      forgetLocalSetup(id);
+      throw new Error('This setup was removed from the LMU folder.');
+    }
+    if (!local?.setup || !matchesSetupComparison(local.setup,preview.setup)) {
+      throw new Error('Choose a local setup for the same car, class and track variant.');
+    }
+    preview.comparison = local.setup;
+  } catch (error) {
+    if (previewedSetup === preview && communitySetupPreview.open) {
+      setStatus(communitySetupPreviewStatus,error.message,{error:true,temporary:false});
+    }
+  } finally {
+    if (previewedSetup === preview && communitySetupPreview.open) {
+      preview.comparing = false;
+      renderCommunitySetupPreview();
+      if (!target.disabled && document.activeElement === document.body) target.focus();
+    }
+  }
+};
+
+communitySetupPreview.addEventListener('close', () => {
+  if (communitySetupPreview.open || !previewedSetup) return;
+  const {entry} = previewedSetup;
+  previewedSetup = undefined;
+  if (communitySetupsDialog.open && !communitySetupBusy) {
+    (communitySetupRowAction(entry,'preview') ?? communitySetupQuery).focus({preventScroll:true});
+  }
+});
+
+$('download-previewed-setup').onclick = () => {
+  if (!previewedSetup?.setup || communitySetupBusy) return;
+  const {entry} = previewedSetup;
+  previewedSetup = undefined;
+  communitySetupPreview.close();
+  (communitySetupRowAction(entry,'download') ?? communitySetupQuery).focus({preventScroll:true});
+  void communitySetupAction('download',entry);
+};
+
+function readCommunitySetupCriteria() {
+  return {query:communitySetupQuery.value.trim(),
+    ...Object.fromEntries(communitySetupFilters.map(({key,select}) => [key,select.value]))};
+}
+
+function renderCommunitySetups() {
+  const catalog = communitySetupCatalog;
+  const rows = (catalog?.setups ?? []).map(entry => {
+    const row = node('tr');
+    row.dataset.setupId = entry.id;
+    const vehicle = setupVehicle(entry);
+    for (const value of [entry.filename.replace(/\.svm$/i,''),vehicle.model,
+      recordClassLabel(vehicle) || 'Unknown',entry.track || '—',entry.driver || '—']) {
+      const cell = node('td',value);
+      cell.title = value;
+      row.append(cell);
+    }
+    const actions = node('div',undefined,'actions');
+    const preview = node('button','Preview','button-secondary');
+    preview.type = 'button';
+    preview.dataset.setupAction = 'preview';
+    preview.disabled = communitySetupBusy;
+    preview.setAttribute('aria-label','Preview ' + entry.filename);
+    preview.onclick = () => previewCommunitySetup(entry);
+    actions.append(preview);
+    const download = node('button','Download');
+    download.type = 'button';
+    download.dataset.setupAction = 'download';
+    download.disabled = communitySetupBusy;
+    download.setAttribute('aria-label','Download ' + entry.filename);
+    download.onclick = () => communitySetupAction('download',entry);
+    actions.append(download);
+    if (catalog.ownerActions) {
+      const remove = node('button','Remove','community-remove');
+      remove.type = 'button';
+      remove.dataset.setupAction = 'remove';
+      remove.disabled = communitySetupBusy;
+      remove.setAttribute('aria-label','Remove ' + entry.filename);
+      remove.onclick = () => communitySetupAction('remove',entry);
+      actions.append(remove);
+    }
+    row.insertCell().append(actions);
+    return row;
+  });
+  $('community-setup-list').replaceChildren(...rows);
+  $('community-setup-prev').disabled = communitySetupBusy || !catalog || catalog.page <= 1;
+  $('community-setup-next').disabled = communitySetupBusy || !catalog || catalog.page >= catalog.pageCount;
+  $('refresh-community-setups').disabled = communitySetupBusy;
+  $('community-setup-page').textContent = catalog?.total
+    ? `Page ${catalog.page} of ${catalog.pageCount} · ${catalog.total} ${catalog.total === 1 ? 'setup' : 'setups'}` : '';
+  for (const control of communitySetupSearch.elements) control.disabled = communitySetupBusy;
+  for (const {key,select} of communitySetupFilters) {
+    select.disabled = communitySetupBusy || (!catalog?.filterOptions?.[key]?.length && !select.value);
+  }
+  communitySetupsDialog.setAttribute('aria-busy',String(communitySetupBusy));
+}
+
+async function loadCommunitySetups(page = 1, criteria = communitySetupCriteria, quiet = false) {
+  communitySetupCatalog = await lmu.communitySetup('list',{page,...criteria});
+  communitySetupCriteria = criteria;
+  for (const {key,label,select} of communitySetupFilters) {
+    const choices = new Set(communitySetupCatalog?.filterOptions?.[key]);
+    if (criteria[key]) choices.add(criteria[key]);
+    select.replaceChildren();
+    option(select,label,'');
+    for (const choice of choices) option(select,choice,choice);
+    select.value = criteria[key] || '';
+  }
+  if (communitySetupCatalog && (!quiet || !communitySetupStatus.textContent || communitySetupStatus.dataset.catalogStatus === 'true')) {
+    communitySetupStatus.dataset.catalogStatus = 'true';
+    setStatus(communitySetupStatus,communitySetupCatalog.total ? '' :
+    Object.values(criteria).some(Boolean) ? 'No setups match these filters.' : 'No setups have been shared yet.',{temporary:false});
+  }
+}
+
+async function communitySetupAction(action,entry,page,criteria,quiet = false) {
+  if (communitySetupBusy) return;
+  const table = $('community-setups-table');
+  const scroll = action === 'list' && !quiet ? 0 : table.scrollTop;
+  const focused = document.activeElement;
+  const focusedSetup = focused.closest('[data-setup-id]')?.dataset.setupId;
+  const focusedAction = focused.dataset.setupAction;
+  communitySetupBusy = true;
+  renderCommunitySetups();
+  const stage = {list:'Loading Community Setups…',download:'Downloading Setup…',remove:'Removing Setup…'};
+  if (!quiet) {
+    delete communitySetupStatus.dataset.catalogStatus;
+    setStatus(communitySetupStatus,stage[action],{temporary:false});
+  }
+  try {
+    if (action === 'list') {
+      await loadCommunitySetups(page,criteria,quiet);
+    } else {
+      const result = await lmu.communitySetup(action,entry.id);
+      if (!result) setStatus(communitySetupStatus,'');
+      else if (action === 'download' && !result.unavailable) {
+        setStatus(communitySetupStatus,`Saved ${result.filename} to the LMU folder for ${result.track}.`,{temporary:false});
+        void setupFileAction('library',result.localSetupId);
+      } else {
+        communitySetupCatalog = {...communitySetupCatalog,
+          setups:communitySetupCatalog.setups.filter(item => item.id !== entry.id),
+          total:Math.max(0,communitySetupCatalog.total - 1)};
+        const message = result.unavailable ? 'This setup is no longer available on the community server.'
+          : 'Setup removed from the community server.';
+        setStatus(communitySetupStatus,message,{temporary:false});
+        await loadCommunitySetups(communitySetupCatalog.page,communitySetupCriteria,true);
+      }
+    }
+  } catch (error) {
+    if (action === 'list') communitySetupStatus.dataset.catalogStatus = 'true';
+    setStatus(communitySetupStatus,communitySetupError(error),{error:true,temporary:false});
+  } finally {
+    communitySetupBusy = false;
+    renderCommunitySetups();
+    table.scrollTop = scroll;
+    if (communitySetupsDialog.open && (focusedSetup || communitySetupsDialog.contains(focused)) &&
+        (document.activeElement === document.body || document.activeElement === communitySetupsDialog)) {
+      const control = focusedSetup
+        ? table.querySelector(`[data-setup-id="${focusedSetup}"] [data-setup-action="${focusedAction}"]`)
+        : focused;
+      (control && !control.disabled ? control : communitySetupQuery).focus({preventScroll:true});
+    }
+    if (communitySetupRefreshPending) {
+      communitySetupRefreshPending = false;
+      if (communitySetupsDialog.open && view === 'setups' && windowFocus === 'main') refreshCommunitySetups(true);
+    }
+  }
+}
+
+function refreshCommunitySetups(quiet = false) {
+  if (communitySetupBusy) {
+    communitySetupRefreshPending = true;
+    return;
+  }
+  void communitySetupAction('list',undefined,communitySetupCatalog?.page ?? 1,communitySetupCriteria,quiet);
+}
+$('refresh-community-setups').onclick = () => refreshCommunitySetups();
+
+$('browse-community-setups').onclick = () => {
+  communitySetupsDialog.showModal();
+  if (!communitySetupBusy) {
+    communitySetupCatalog = undefined;
+    void communitySetupAction('list',undefined,1,readCommunitySetupCriteria());
+  }
+};
+communitySetupSearch.onsubmit = event => {
+  event.preventDefault();
+  void communitySetupAction('list',undefined,1,readCommunitySetupCriteria());
+};
+for (const {select} of communitySetupFilters) {
+  select.onchange = () => communitySetupAction('list',undefined,1,readCommunitySetupCriteria());
+}
+$('clear-community-setup-search').onclick = () => {
+  communitySetupQuery.value = '';
+  for (const {select} of communitySetupFilters) select.value = '';
+  void communitySetupAction('list',undefined,1,{});
+};
+$('community-setup-prev').onclick = () => communitySetupAction('list',undefined,communitySetupCatalog.page - 1);
+$('community-setup-next').onclick = () => communitySetupAction('list',undefined,communitySetupCatalog.page + 1);
+
+
 function filterLibraryEntries(id, entries) {
   const controls = $(id);
   const fields = id === 'imported-lap-filters'
@@ -1459,25 +1933,163 @@ function communityLapSource(id) {
   return server ? new URL('/v1/laps/' + id,
     (server.https ? 'https://' : 'http://') + server.host + ':' + server.port).href : undefined;
 }
+const fastestSharedPanel = $('fastest-shared-lap');
+const fastestSharedDetails = $('fastest-shared-lap-details');
+const fastestSharedButton = $('use-fastest-shared-lap');
+let fastestSharedLookup;
+
+function renderFastestSharedLap(lookup) {
+  fastestSharedPanel.hidden = !lookup;
+  if (!lookup) return;
+  const {candidate,loading,lookupError,transferError,transferring} = lookup;
+  const source = candidate && communityLapSource(candidate.id);
+  const imported = candidate && settings.comparisonLaps?.find(item => item.path === source &&
+    (item.communityRevision ?? candidate.id) === (candidate.revision ?? candidate.id));
+  const active = imported && secondary && reference?.session.path === source &&
+    (reference.session.communityRevision ?? candidate.id) === (candidate.revision ?? candidate.id);
+  const buttonLabel = loading ? '' : lookupError ? 'Retry Lookup' : transferring ? transferring :
+    !candidate ? 'Check Again' : transferError ? 'Retry' : active ? 'Reference Loaded' :
+    imported ? 'Use as Reference' : 'Download & Use as Reference';
+  fastestSharedButton.hidden = !buttonLabel;
+  fastestSharedButton.disabled = Boolean(active || transferring || !ready);
+  fastestSharedButton.textContent = buttonLabel;
+  fastestSharedButton.title = buttonLabel;
+  if (!candidate || lookupError || transferError) {
+    const status = lookupError || transferError ||
+      (loading ? 'Looking for a shared lap…' : 'No matching shared telemetry');
+    if (fastestSharedDetails.textContent !== status) fastestSharedDetails.textContent = status;
+    fastestSharedDetails.title = status;
+    return;
+  }
+  const gap = Math.round(candidate.time * 1000) - Math.round(lap.time * 1000);
+  const delta = (gap < 0 ? '−' : gap > 0 ? '+' : '') + (Math.abs(gap) / 1000).toFixed(3) + ' s';
+  const details = [candidate.driver,candidate.car].filter(Boolean).join(' · ');
+  const label = lapTime(candidate.time);
+  const title = [label,delta,details].filter(Boolean).join(' · ');
+  if (fastestSharedDetails.title !== title) {
+    const difference = node('span',delta,'fastest-shared-lap-delta');
+    difference.dataset.faster = String(gap < 0);
+    fastestSharedDetails.replaceChildren(node('strong',label),difference,node('span',details,'fastest-shared-lap-driver'));
+    fastestSharedDetails.title = title;
+  }
+}
+
+function refreshFastestSharedLap(retry = false) {
+  if (!selected || lap?.kind !== 'complete' || !Number.isFinite(lap.time) || lap.time <= 0 ||
+      !selected.carClass || !settings.communityConfigured || !lmu.listCommunityLaps) {
+    fastestSharedLookup = undefined;
+    renderFastestSharedLap();
+    return;
+  }
+  const track = selected.trackName || selected.track;
+  const layout = selected.trackLayout || selected.track;
+  if (!track || !layout) {
+    fastestSharedLookup = undefined;
+    renderFastestSharedLap();
+    return;
+  }
+  const context = selected;
+  const connection = friendConnectionGeneration;
+  const key = JSON.stringify([connection,track,layout,recordClassLabel(context)]);
+  const previous = fastestSharedLookup;
+  const sameLap = previous?.lap === lap && previous?.sessionPath === selected.path;
+  if (!retry && previous?.key === key &&
+      (previous.loading || previous.transferring ||
+        ((previous.candidate || sameLap) && Date.now() - previous.finishedAt < 60_000))) {
+    renderFastestSharedLap(previous);
+    return;
+  }
+  const lookup = {key,lap,sessionPath:selected.path,loading:true};
+  fastestSharedLookup = lookup;
+  renderFastestSharedLap(lookup);
+  void (async () => {
+    try {
+      for (let page = 1; ; page++) {
+        const result = await lmu.listCommunityLaps({track,layout,sort:'fastest',background:true,page});
+        if (fastestSharedLookup !== lookup || connection !== friendConnectionGeneration) return;
+        lookup.candidate = result.laps.find(item =>
+          (item.carClass !== 'LMP2' || ['WEC','ELMS'].includes(item.lmp2Variant)) &&
+          compatibleReferenceSessions(context,{...item,trackLayout:item.layout}));
+        if (lookup.candidate || result.page !== page || page >= result.pageCount) break;
+      }
+    } catch (error) {
+      lookup.lookupError = requestErrorText(error);
+    } finally {
+      lookup.loading = false;
+      lookup.finishedAt = Date.now();
+      if (fastestSharedLookup === lookup && connection === friendConnectionGeneration) renderFastestSharedLap(lookup);
+    }
+  })();
+}
+
+fastestSharedButton.onclick = async () => {
+  const lookup = fastestSharedLookup;
+  if (!lookup || lookup.transferring || !ready) return;
+  if (lookup.lookupError || !lookup.candidate) return refreshFastestSharedLap(true);
+  const {candidate} = lookup;
+  const path = communityLapSource(candidate.id);
+  if (!path) return;
+  const connection = friendConnectionGeneration;
+  const generation = loadGeneration;
+  const stillCurrent = () => fastestSharedLookup === lookup && connection === friendConnectionGeneration &&
+    generation === loadGeneration && view === 'library' && $('recent-sessions-title').getAttribute('aria-selected') === 'true';
+  try {
+    lookup.transferError = '';
+    let imported = settings.comparisonLaps?.find(item => item.path === path &&
+      (item.communityRevision ?? candidate.id) === (candidate.revision ?? candidate.id));
+    if (!imported) {
+      lookup.transferring = 'Downloading…';
+      renderFastestSharedLap(lookup);
+      const laps = await lmu.importCommunityLap(candidate.id,candidate.revision);
+      if (connection !== friendConnectionGeneration) return;
+      settings.comparisonLaps = laps;
+      renderLibrary();
+      imported = laps.find(item => item.path === path);
+    }
+    if (!stillCurrent()) return;
+    if (!imported || !compatibleReferenceSessions(selected,imported)) throw new Error('The downloaded lap is incompatible.');
+    lookup.transferring = 'Loading Reference…';
+    renderFastestSharedLap(lookup);
+    const channels = await lmu.comparisonLap(path);
+    if (!stillCurrent()) return;
+    const telemetry = prepare(imported.lap,channels);
+    selectReferenceSession(path,imported.lap.id,telemetry);
+  } catch (error) {
+    if (stillCurrent()) {
+      const message = requestErrorText(error);
+      if (message.includes('no longer available')) lookup.lookupError = message;
+      else lookup.transferError = message;
+    }
+  } finally {
+    lookup.transferring = '';
+    if (fastestSharedLookup === lookup && connection === friendConnectionGeneration) renderFastestSharedLap(lookup);
+  }
+};
+
 function communityLapRow(lap, ownerActions) {
   const row = node('tr');
   const action = node('td');
   const source = communityLapSource(lap.id);
-  const imported = (settings.comparisonLaps ?? []).some(entry => entry.path === source);
-  if (imported) {
+  const imported = (settings.comparisonLaps ?? []).find(entry => entry.path === source);
+  const updateAvailable = imported && (imported.communityRevision ?? lap.id) !== (lap.revision ?? lap.id);
+  if (imported && !updateAvailable) {
     action.append(node('span', 'Imported', 'telemetry-status'));
   } else {
-    const add = node('button', 'Import Lap');
+    const add = node('button', updateAvailable ? 'Update Imported Lap' : 'Import Lap');
     addButtonIcon(add, 'importLap');
     add.type = 'button';
     add.onclick = async () => {
       if (communityOperation) return;
       beginCommunityOperation('download');
       try {
-        settings.comparisonLaps = await lmu.importCommunityLap(lap.id);
+        settings.comparisonLaps = await lmu.importCommunityLap(lap.id,lap.revision);
+        if (updateAvailable && selected?.imported && selected.path === source) {
+          selected.notes = settings.comparisonLaps.find(entry => entry.path === source)?.notes;
+          renderTelemetryBookmarks();
+        }
         renderLibrary();
         add.replaceWith(node('span', 'Imported', 'telemetry-status'));
-        communityStatus.textContent = 'Lap saved to Imported Laps.';
+        communityStatus.textContent = updateAvailable ? 'Imported lap updated.' : 'Lap saved to Imported Laps.';
       } catch (error) {
         communityStatus.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
       } finally {
@@ -1543,7 +2155,7 @@ async function loadCommunityPage(page, message = '', append = false) {
     communityPager.textContent = '';
   }
   beginCommunityOperation('list');
-  const request = {finishLoading:beginHeaderLoad('community-laps','Loading Community Laps')};
+  const request = {finishLoading:beginLoad('community-laps','Loading Community Laps')};
   communityListRequest = request;
   const isCurrent = () => communityListRequest === request && communityDialog.open;
   let reset = false;
@@ -1640,6 +2252,8 @@ $('community-server-form').onsubmit = async event => {
     });
     Object.assign(settings, updated);
     friendConnectionGeneration++;
+    refreshFastestSharedLap();
+    refreshRecordShareCount();
     friendSyncAfter = 0;
     friendRecords = [];
     sharedRecordLaps = new Set();
@@ -1807,21 +2421,21 @@ function renderServerStatus() {
   const syncActive = operations.some(action => backgroundSyncActions.has(action));
   const remaining = serverSyncUntil - performance.now();
   const showSync = syncActive || (remaining > 0 && serverConnectionState === 'connected');
-  const action = foreground;
-  $('header-sync').hidden = !showSync;
   if (!syncActive && showSync) serverStatusTimer = setTimeout(renderServerStatus,remaining);
-  const state = action ? 'busy' : serverConnectionState;
+  const connecting = serverConnectionState === 'disconnected' && syncActive;
+  const state = foreground || connecting ? 'busy' : serverConnectionState;
   const connection = $('server-connection');
   connection.dataset.state = state;
-  connection.dataset.protocol = settings.communityServer?.https ? 'https' : 'http';
+  connection.toggleAttribute('data-syncing',Boolean(foreground || showSync));
   const shortStatus = {
     'Downloading Requested Lap':'Downloading Lap','Uploading Requested Lap':'Uploading Lap'
   };
-  const label = shortStatus[action] || action || (state === 'connected' ? 'Connected' : 'Disconnected');
+  const label = shortStatus[foreground] || foreground ||
+    (connecting ? 'Connecting' : state === 'connected' ? 'Connected' : 'Disconnected');
   $('server-connection-label').textContent = label;
-  connection.title = state !== 'disconnected'
-    ? label + (connection.dataset.protocol === 'https' ? ' via HTTPS (encrypted)' : ' via HTTP (unencrypted)')
-    : action || label;
+  const protocol = settings.communityServer?.https ? 'HTTPS (encrypted)' : 'HTTP (unencrypted)';
+  connection.title = state === 'disconnected' ? label : label + ' via ' + protocol;
+  if (showSync && !foreground && !connecting) connection.title += ' · Syncing with Community Server';
   connection.setAttribute('aria-label',connection.title);
 }
 lmu.onCommunityActivity?.(({id,action,state,status,message,transferStep}) => {
@@ -1830,7 +2444,7 @@ lmu.onCommunityActivity?.(({id,action,state,status,message,transferStep}) => {
     if (backgroundSyncActions.has(action)) serverSyncUntil = performance.now() + 900;
   } else {
     serverOperations.delete(id);
-    serverConnectionState = state === 'connected' ? 'connected' :
+    serverConnectionState = state === 'connected' || (status >= 200 && status < 300) ? 'connected' :
       message?.startsWith('Could not reach') || message?.includes('rejected the access key') ? 'disconnected' : serverConnectionState;
   }
   if (!transferStep) {
@@ -1873,7 +2487,7 @@ async function renderOwnerRecords(action,id) {
   const status = $('owner-records-status');
   for (const button of list.querySelectorAll('button')) button.disabled = true;
   status.textContent = '';
-  const finishLoading = beginHeaderLoad('owner-records','Loading shared Track Records');
+  const finishLoading = beginLoad('owner-records','Loading shared Track Records');
   try {
     const {records,requests} = await lmu.manageTrackRecords(action,id);
     const rows = [];
@@ -2343,7 +2957,8 @@ async function refreshFriendRecords(changed = false) {
     if (availabilityChanged || policyChanged || JSON.stringify(records) !== JSON.stringify(friendRecords)) {
       if (!policyChanged) notifyBeatenRecords(records);
       friendRecords = records;
-      refreshRecordsFromScan();
+      if (policyChanged && view === 'library') renderLibrary();
+      else refreshRecordsFromScan();
     }
     rememberFriendRecordTimes(records);
     if ((view === 'records' || view === 'trophies') && windowFocus !== 'background') {
@@ -2387,12 +3002,23 @@ $('share-track-records').onchange = event => {
   const {checked} = event.target;
   void lmu.save({shareTrackRecords:checked}).then(() => {
     settings.shareTrackRecords = checked;
-    renderRecords();
+    renderLibrary();
     if (checked) void refreshFriendRecords(true);
   }).catch(error => {
     event.target.checked = settings.shareTrackRecords === true;
     setStatus($('community-settings-status'),error.message,{error:true});
   });
+};
+$('auto-upload-fastest-telemetry').onchange = async ({target}) => {
+  target.disabled = true;
+  try {
+    await setAutomaticRecordShare(target.checked);
+  } catch (error) {
+    setStatus($('community-settings-status'),error.message,{error:true});
+  } finally {
+    target.checked = settings.autoUploadFastestTelemetry === true;
+    target.disabled = false;
+  }
 };
 $('hide-friend-records').onchange = () => {
   notifiedRecord = undefined;
@@ -2727,7 +3353,7 @@ async function loadTrophyStandings() {
   const connection = friendConnectionGeneration;
   $('trophy-status').hidden = true;
   const hasSnapshot = trophySnapshot?.generation === connection;
-  const finishLoading = hasSnapshot ? undefined : beginHeaderLoad('trophies','Loading shared Track Records','trophies');
+  const finishLoading = hasSnapshot ? undefined : beginLoad('trophies','Loading shared Track Records','trophies');
   if (hasSnapshot) showTrophyStandings(trophySnapshot);
   else {
     $('trophy-content').hidden = true;
@@ -3253,7 +3879,7 @@ function renderRecords(lastSession) {
   setListCount('records-list-count',records.length,unfilteredRecords.size,'Record');
   $('records-load-guide').hidden = !rows.some(row => row.classList.contains('session-row'));
   positionListActions('records',!records.length);
-  $('records-status').textContent = locked && communityMinimumGameVersion === null ? 'Waiting for the Community Server Game Version.'
+  $('records-status').textContent = locked && communityMinimumGameVersion === null ? 'Waiting for the Community Server minimum game version.'
     : notifiedRecord && !notifiedRow ? 'That record is currently unavailable.'
     : records.length ? ''
     : compatibleReferencesOnly ? noCompatibleReferences : 'No matching records.';
@@ -3312,6 +3938,7 @@ function favouriteSessionKey(session) {
 }
 
 function renderLibrary({resetRecentSessions = false} = {}) {
+  if (fastestSharedLookup) refreshFastestSharedLap();
   refreshRecordsFromScan();
   renderResultsDistance();
   renderComparisonLaps();
@@ -3355,6 +3982,10 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   appendRecentSessionRows(rowCount);
   recentSessionTable.scrollTop = previousScroll;
   restoreFocus();
+  if (sessionDataDialog.open) {
+    sessionDataSession = recentEntries.find(session => recentSessionKey(session) === sessionDataRowKey);
+    renderSessionData();
+  }
 }
 function resultForSession(session,events = resultEvents) {
   if (session.resultsOnly) return session;
@@ -3366,9 +3997,109 @@ function resultForSession(session,events = resultEvents) {
 function updateViewerResultsShortcut() {
   $('viewer-open-results').hidden = !selected || !resultForSession(selected);
 }
+
+const sessionDataDialog = $('session-data-dialog');
+let sessionDataSession, sessionDataRowKey;
+function recentSessionKey(session) {
+  return JSON.stringify([session.path,session.resultsOnly ? session.session : null]);
+}
+
+function sessionDataChecks(session, event) {
+  const found = (title,status,detail) => ({title,status,detail,available:true});
+  const missing = (title,status,detail) => ({title,status,detail,available:false});
+  const unreadable = (type,label) => unreadableSessionFiles[type]
+    ? ` ${unreadableSessionFiles[type]} ${label} ${unreadableSessionFiles[type] === 1 ? 'file was' : 'files were'} unreadable during the last scan. A match could not be verified.` : '';
+  const telemetry = session.resultsOnly
+    ? missing('Telemetry',settings.telemetry || settings.secondaryTelemetry ? 'No match found' : 'Folder not set',
+      (settings.telemetry || settings.secondaryTelemetry
+        ? 'No matching DuckDB recording was found in the configured telemetry folders.'
+        : 'Choose the LMU Telemetry folder in Settings → LMU Folders.') + unreadable('telemetry','telemetry'))
+    : session.timed > 0
+      ? found('Telemetry','Available',`${session.timed} timed ${session.timed === 1 ? 'lap' : 'laps'} in the DuckDB recording.`)
+      : missing('Telemetry','No timed laps',session.laps.length
+        ? 'The recording can be opened in Telemetry. It has no timed laps.' : 'The recording contains no laps to open in Telemetry.');
+  const results = event
+    ? found('Results','Available','The LMU result file provides session classification and driver lap times.')
+    : missing('Results',settings.results ? 'No match found' : 'Folder not set', (settings.results
+      ? 'No matching XML result was found in the configured Session Results folder.'
+      : 'Choose the LMU Session Results folder in Settings → LMU Folders.') + unreadable('results','result'));
+  const official = session.resultsOnly ? session.hasOfficialTimedLap :
+    session.laps.some(item => item.kind === 'complete' && item.validity === 'official' && item.time > 0);
+  const minimum = settings.shareTrackRecords === true && settings.communityConfigured && communityMinimumGameVersion;
+  const gameVersion = recordedGameVersion(session.gameVersion || event?.gameVersion);
+  let records;
+  if (!official) {
+    records = missing('Track Records','No official timed lap',session.timed > 0
+      ? 'The session has timed laps, but the results did not confirm an official lap for this recording.'
+      : 'This session has no official timed laps to contribute to Track Records.');
+  } else if (minimum && !gameVersion) {
+    records = missing('Track Records','Game version unknown',`The Community Server requires game version ${minimum} or newer.`);
+  } else if (minimum && !recordMeetsMinimum({gameVersion},minimum)) {
+    records = missing('Track Records','Below server minimum',`Recorded in ${gameVersion}. The Community Server requires ${minimum} or newer.`);
+  } else {
+    records = found('Track Records','Official timing available',session.resultsOnly
+      ? 'An eligible lap can appear as a timing record. A telemetry trace requires a matching recording.'
+      : 'The recording has an official timed lap. Track Records shows the best qualifying lap for each group.');
+  }
+  return [telemetry,results,records];
+}
+
+function renderSessionData() {
+  const session = sessionDataSession;
+  const event = session && resultForSession(session);
+  const checks = session ? sessionDataChecks(session,event) : [];
+  $('session-data-details').textContent = session
+    ? [...new Set([session.trackName || session.track,session.trackLayout || session.track])].filter(Boolean)
+      .concat([session.session,session.driver,dateLabel(session.recorded)].filter(Boolean)).join(' · ')
+    : 'This session is no longer in My Recent Sessions.';
+  $('session-data-summary').replaceChildren(...checks.map(({title,status,detail,available}) => {
+    const section = node('div',undefined,'session-data-check');
+    const badge = node('strong',status,'session-data-badge');
+    badge.dataset.available = String(available);
+    const explanation = node('dd');
+    explanation.append(badge,node('p',detail));
+    section.append(node('dt',title),explanation);
+    return section;
+  }));
+  $('session-data-open-results').hidden = !event;
+  $('session-data-open-telemetry').hidden = !session || session.resultsOnly || !session.laps.length;
+  $('session-data-open-folder').hidden = !session?.resultsOnly || !settings.telemetry || !lmu.openLmuFolder;
+  $('session-data-add-note').hidden = !session;
+  const notes = session ? telemetryNotesFor(session).filter(note => note.scope === 'session') : [];
+  $('session-data-notes').hidden = !notes.length;
+  $('session-data-note-list').replaceChildren(...notes.map(note => {
+    const item = node('li',undefined,'telemetry-note-editable');
+    item.append(node('span',note.note),telemetryNoteActions(note,undefined,true));
+    return item;
+  }));
+}
+
+for (const [button,view] of [['session-data-open-results','event-results'],['session-data-open-telemetry','viewer']]) {
+  $(button).onclick = () => {
+    const session = sessionDataSession;
+    if (!session) return;
+    sessionDataDialog.close();
+    void openRecentSession(session,view);
+  };
+}
+$('session-data-open-folder').onclick = async () => {
+  setStatus($('session-data-status'),'');
+  try {
+    await lmu.openLmuFolder('telemetry');
+  } catch (error) {
+    setStatus($('session-data-status'),error.message.replace(/^Error invoking remote method 'open-lmu-folder': (Error: )?/, ''),
+      {error:true,temporary:false});
+  }
+};
+sessionDataDialog.addEventListener('close',() => {
+  if (view !== 'library' || sessionDataDialog.open) return;
+  const replacement = [...recentSessionRows.rows].find(row => row.dataset.focusKey === sessionDataRowKey);
+  (replacement?.querySelector('.session-data-button') ?? $('library-tab')).focus({preventScroll:true});
+});
+
 function recentSessionRow(session) {
   const row = node('tr');
-  row.dataset.focusKey = JSON.stringify([session.path,session.resultsOnly ? session.session : null]);
+  row.dataset.focusKey = recentSessionKey(session);
   const timestamp = node('td', undefined, 'session-date');
   const date = recordingDate(session.recorded);
   if (Number.isNaN(+date)) {
@@ -3475,6 +4206,22 @@ function recentSessionRow(session) {
     } else updateFavourite(keys.has(favouriteKey));
   };
   actions.append(favourite);
+  const info = node('button',undefined,'button-secondary session-data-button');
+  addButtonIcon(info,'info');
+  info.type = 'button';
+  info.setAttribute('aria-label','Session Data for ' + trackTitle + ' · ' + dateLabel(session.recorded));
+  info.setAttribute('aria-haspopup','dialog');
+  const checks = sessionDataChecks(session,event);
+  info.title = checks.map(({title,status}) => title + ': ' + status).join(' · ');
+  info.dataset.attention = String(checks.some(check => !check.available));
+  info.onclick = () => {
+    sessionDataSession = session;
+    sessionDataRowKey = row.dataset.focusKey;
+    setStatus($('session-data-status'),'');
+    renderSessionData();
+    sessionDataDialog.showModal();
+  };
+  actions.append(info);
   row.append(
     timestamp,
     track,
@@ -3581,7 +4328,7 @@ async function scan() {
   const resultsFolder = settings.results;
   if (initialScan) showLibraryLoading(true);
   updateRecordsLoading();
-  const finishLoading = initialScan ? beginHeaderLoad('session-index','Loading session recordings','library','records') : undefined;
+  const finishLoading = initialScan ? beginLoad('session-index','Loading session recordings','library','records') : undefined;
   try {
     const response = await lmu.scan(scanFailed ? undefined : scanRevision);
     if (windowFocus === 'background') return;
@@ -3610,6 +4357,8 @@ async function scan() {
     }
     scanKey = nextKey;
     sessions = response.sessions;
+    refreshRecordShareCount();
+    unreadableSessionFiles = response.unreadable ?? {};
     const missingTelemetry = new Set(response.missingTelemetryPaths ?? []);
     primaryDriverChoices = response.recordedDrivers ?? [];
     const driverDialog = $('confirm-primary-driver');
@@ -3809,7 +4558,7 @@ function referenceKey(value) { return value ? JSON.stringify([value.session.path
 function savedReferenceLapKey() {
   return referenceSessionLapId == null ? undefined : JSON.stringify([referenceSessionPath, referenceSessionLapId]);
 }
-function selectReferenceSession(path, lapId) {
+function selectReferenceSession(path, lapId, prepared) {
   referenceSessionPath = path;
   referenceSessionLapId = lapId;
   manualReference = path ? savedReferenceLapKey() : '';
@@ -3820,7 +4569,11 @@ function selectReferenceSession(path, lapId) {
   }
   fillReferences();
   if (path && reference) setView('viewer');
-  void readReference();
+  if (prepared && reference?.session.path === path && reference.lap.id === lapId) {
+    ++loadGeneration;
+    if (activeLoads.delete('reference-lap')) renderLoadingScreen();
+    applyReferenceTelemetry(prepared);
+  } else void readReference();
 }
 function fillReferences() {
   const carSelect = $('car-select'), refSelect = $('reference-select');
@@ -3893,7 +4646,7 @@ function openRecentSession(session, initialView) {
     resetLoadedTelemetry();
     if (!sameEventRevision(eventRace.event,event) || eventRace.failed) void loadEventResults(event);
     $('event-open-telemetry').hidden = true;
-  } else if (selected?.path !== session.path || (!ready && !headerLoads.has('primary-lap'))) {
+  } else if (selected?.path !== session.path || (!ready && !activeLoads.has('primary-lap'))) {
     return openSession(session,undefined,undefined,undefined,{initialView});
   } else {
     cancelPendingTelemetryRetries();
@@ -3941,11 +4694,18 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
 function resetLoadedTelemetry() {
   pendingSessionResults = false;
   ++loadGeneration;
-  headerLoads.delete('primary-lap');
-  headerLoads.delete('reference-lap');
+  activeLoads.delete('primary-lap');
+  activeLoads.delete('reference-lap');
+  renderLoadingScreen();
   compatibleReferencesOnly = false;
   ready = referenceLoading = pinned = false;
+  renderReferenceLoading();
   selected = lap = reference = primary = secondary = undefined;
+  readoutRows = [];
+  $('channel-list').replaceChildren(node('p','No lap loaded.'));
+  if (channelDialog.open) showChannelMode(!$('channel-order-pane').hidden);
+  renderTelemetryBookmarks();
+  updatePin();
   if (graphsFullscreen.open) graphsFullscreen.close();
   refreshSessionComparison();
   if (popoutWindows.has('graphs')) closePanelPopout('graphs');
@@ -4014,6 +4774,160 @@ $('discord-webhook-form').onsubmit = event => {
 removeDiscordWebhook.onclick = () => changeDiscordWebhook(null);
 $('folders').addEventListener('close', () => { discordWebhookInput.value = ''; });
 
+const recordShareButton = $('share-record-laps');
+const recordShareDialog = $('record-share-dialog');
+const recordShareSummary = $('record-share-summary');
+const recordShareTransfer = $('record-share-transfer');
+const recordShareTransferStatus = $('record-share-transfer-status');
+let recordShareBatch, recordShareReviewing = false;
+
+function showRecordShareMode() {
+  const automatic = settings.autoUploadFastestTelemetry === true;
+  recordShareButton.hidden = automatic;
+  $('automatic-record-share-note').hidden = !automatic;
+}
+
+async function setAutomaticRecordShare(enabled) {
+  const updated = await lmu.save({autoUploadFastestTelemetry:enabled});
+  settings.autoUploadFastestTelemetry = updated.autoUploadFastestTelemetry === true;
+  showRecordShareMode();
+  refreshRecordShareCount();
+}
+
+async function askForAutomaticRecordShare() {
+  const dialog = $('automatic-record-share-prompt');
+  dialog.returnValue = '';
+  await new Promise(resolve => {
+    dialog.addEventListener('close',resolve,{once:true});
+    dialog.showModal();
+  });
+  return dialog.returnValue;
+}
+
+async function promptForAutomaticRecordShare() {
+  if (typeof settings.autoUploadFastestTelemetry === 'boolean') return;
+  try {
+    await setAutomaticRecordShare(await askForAutomaticRecordShare() === 'automatic');
+  } catch (error) {
+    notifySystem(error.message,{error:true});
+  }
+}
+
+function renderRecordShare() {
+  const batch = recordShareBatch;
+  const rows = batch?.rows ?? [];
+  const counts = state => rows.filter(lap => lap.state === state).length;
+  const queued = counts('queued'), failed = counts('failed'), uploaded = counts('uploaded');
+  const buttonLabel = recordShareReviewing ? 'Checking Fastest Laps…' : batch?.running || failed ? 'Record Lap Uploads' :
+    queued ? `Upload the Telemetry for my ${queued} Fastest ${queued === 1 ? 'Lap' : 'Laps'} to the Community Server` :
+    batch ? 'No Fastest Laps to Upload' : 'Upload the Telemetry for my Fastest Laps to the Community Server';
+  recordShareButton.querySelector('.icon-button-label').textContent = buttonLabel;
+  recordShareButton.disabled = Boolean(batch && !batch.running && !queued && !failed);
+  const versionExcluded = (batch?.versionExcluded ?? 0) + counts('version');
+  const parts = [queued && queued + ' ready',uploaded && uploaded + ' uploaded',
+    counts('faster') && counts('faster') + ' skipped · equal or faster telemetry on server',
+    versionExcluded && versionExcluded + ' groups below the minimum game version',failed && failed + ' failed'].filter(Boolean);
+  const progress = batch?.running ? (batch.stopping ? 'Stopping after the current lap…' :
+    batch.index ? 'Uploading ' + batch.index + ' of ' + batch.total + ' laps…' : 'Preparing record laps…') : '';
+  $('record-share-progress').textContent = progress;
+  recordShareSummary.textContent = recordShareReviewing ? 'Checking your record laps…' :
+    [progress,...parts].filter(Boolean).join(' · ') || 'No eligible laps with telemetry to share.';
+  $('record-share-policy').textContent = batch ? 'Minimum game version: ' + (batch.minimumGameVersion || 'Any version') : '';
+  $('record-share-rows').replaceChildren(...rows.map(lap => {
+    const row = node('li');
+    const name = [lap.track,lap.layout !== lap.track && lap.layout,recordClassLabel(lap),lapTime(lap.time)].filter(Boolean).join(' · ');
+    const state = {queued:'Ready',uploaded:'Uploaded',uploading:'Uploading…',faster:'Skipped',version:'Skipped',failed:'Failed'}[lap.state];
+    row.append(node('span',name),node('small',state,'record-share-row-state'));
+    if (lap.error) row.append(node('small',requestErrorText({message:lap.error})));
+    return row;
+  }));
+  $('record-share-notes').hidden = !queued && !failed;
+  $('record-share-lap-notes').disabled = $('record-share-session-notes').disabled = Boolean(batch?.running);
+  $('record-share-start').hidden = !queued || batch.running;
+  $('record-share-retry').hidden = !failed || batch.running;
+  $('record-share-stop').hidden = !batch?.running;
+  $('record-share-stop').disabled = Boolean(batch?.stopping);
+  $('record-share-review').hidden = recordShareReviewing || Boolean(batch?.running);
+  if (!batch?.running) {
+    recordShareTransfer.hidden = true;
+    recordShareTransferStatus.textContent = '';
+  }
+}
+
+function refreshRecordShareCount() {
+  const unfinishedBatch = recordShareBatch?.total && recordShareBatch.rows.some(lap => lap.state === 'queued' || lap.state === 'failed');
+  if (view === 'records' && settings.autoUploadFastestTelemetry !== true && settings.communityConfigured && settings.primaryDriver &&
+      !recordShareDialog.open && !recordShareBatch?.running && !unfinishedBatch) {
+    void reviewRecordShare();
+  }
+}
+
+async function reviewRecordShare() {
+  if (recordShareReviewing || recordShareBatch?.running) return;
+  recordShareReviewing = true;
+  recordShareBatch = undefined;
+  $('record-share-lap-notes').checked = $('record-share-session-notes').checked = false;
+  renderRecordShare();
+  try {
+    recordShareBatch = await lmu.reviewRecordShare();
+    recordShareReviewing = false;
+    renderRecordShare();
+  } catch (error) {
+    recordShareReviewing = false;
+    renderRecordShare();
+    recordShareSummary.textContent = requestErrorText(error);
+  }
+}
+
+recordShareButton.onclick = async () => {
+  if (recordShareBatch && !recordShareBatch.running &&
+      recordShareBatch.rows.some(lap => lap.state === 'queued') &&
+      !recordShareBatch.rows.some(lap => lap.state === 'failed')) {
+    const choice = await askForAutomaticRecordShare();
+    if (!choice) return;
+    if (choice === 'automatic') {
+      try {
+        await setAutomaticRecordShare(true);
+        return;
+      } catch (error) {
+        notifySystem(error.message,{error:true});
+      }
+    }
+  }
+  recordShareDialog.showModal();
+  if (!recordShareBatch) void reviewRecordShare();
+  else renderRecordShare();
+};
+$('record-share-review').onclick = reviewRecordShare;
+async function sendRecordShare(retry) {
+  if (!recordShareBatch || recordShareBatch.running) return;
+  try {
+    recordShareBatch = await lmu.uploadRecordShare(recordShareBatch.id,{
+      retry,includeLapNotes:$('record-share-lap-notes').checked,includeSessionNotes:$('record-share-session-notes').checked
+    });
+    renderRecordShare();
+    if (view === 'records') void refreshSharedRecordLaps(true);
+  } catch (error) {
+    recordShareSummary.textContent = requestErrorText(error);
+  }
+}
+$('record-share-start').onclick = () => void sendRecordShare(false);
+$('record-share-retry').onclick = () => void sendRecordShare(true);
+$('record-share-stop').onclick = () => void lmu.stopRecordShare(recordShareBatch.id);
+lmu.onRecordShareStatus?.(state => {
+  recordShareBatch = state;
+  renderRecordShare();
+});
+lmu.onAutomaticRecordShareComplete?.(() => {
+  refreshRecordShareCount();
+  if (view === 'records') void refreshSharedRecordLaps(true);
+});
+lmu.onCommunityProgress?.(({operation,stage,received,total}) => {
+  if (operation === 'record-share' && recordShareBatch?.running) {
+    showLapTransfer(recordShareTransfer,recordShareTransferStatus,stage,received,total);
+  }
+});
+
 const bestLapExportDialog = $('best-lap-export-dialog');
 const bestLapExportStatus = $('best-lap-export-status');
 const bestLapExportProgress = $('best-lap-export-progress');
@@ -4021,21 +4935,47 @@ const bestLapExportLocal = $('best-lap-export-local');
 const bestLapExportDiscord = $('best-lap-export-discord');
 const bestLapExportCommunity = $('best-lap-export-community');
 const bestLapExportCancel = $('best-lap-export-cancel');
-let exportSessionPath, exportRecordLapId;
+const bestLapReplace = $('best-lap-replace');
+const bestLapReplacement = $('best-lap-replacement');
+const bestLapReplacementLabel = $('best-lap-replacement-label');
+const exportLapNotes = $('export-lap-notes');
+const exportSessionNotes = $('export-session-notes');
+let exportSessionPath, exportRecordLapId, replacementLookup;
+let sharedLapReplacements = [];
+let choosingLapReplacement = false;
+function resetBestLapReplacement() {
+  replacementLookup = undefined;
+  sharedLapReplacements = [];
+  choosingLapReplacement = false;
+  bestLapReplacement.replaceChildren();
+  bestLapReplacementLabel.hidden = true;
+  bestLapReplace.textContent = 'Replace Shared Lap';
+  bestLapReplace.classList.add('button-secondary');
+}
 function updateBestLapShareActions(session) {
   const primary = normaliseDriverName(settings.primaryDriver);
   const canShare = Boolean(primary && primary === normaliseDriverName(session?.driver));
+  bestLapExportLocal.hidden = bestLapExportDiscord.hidden = exportRecordLapId !== undefined || choosingLapReplacement;
+  bestLapExportCommunity.hidden = choosingLapReplacement;
   bestLapExportDiscord.disabled = !canShare || !settings.discordWebhookConfigured;
   bestLapExportCommunity.disabled = !canShare || !settings.communityConfigured;
+  bestLapReplace.hidden = !canShare || !settings.communityConfigured || !sharedLapReplacements.length;
+  bestLapReplace.disabled = exportingBestLap || Boolean(replacementLookup) ||
+    (choosingLapReplacement && !bestLapReplacement.value);
   return canShare;
 }
 function openBestLapExport(session, recordLap) {
   if (exportingBestLap) return;
+  resetBestLapReplacement();
   exportSessionPath = session.path;
   exportRecordLapId = recordLap?.id;
   bestLapExportCancel.textContent = 'Cancel';
-  bestLapExportLocal.hidden = bestLapExportDiscord.hidden = Boolean(recordLap);
   $('best-lap-export-lap').textContent = [session.driver, session.track, lapTime(recordLap?.time ?? session.best)].filter(Boolean).join(' · ');
+  const exportLap = recordLap ?? session.laps.find(item => item.time > 0 && item.time === session.best);
+  const notes = telemetryNotesFor(session);
+  $('export-lap-notes-label').hidden = !exportLap || !notes.some(note => note.scope !== 'session' && note.lapId === exportLap.id);
+  $('export-session-notes-label').hidden = !notes.some(note => note.scope === 'session');
+  exportLapNotes.checked = exportSessionNotes.checked = false;
   const canShare = updateBestLapShareActions(session);
   setStatus(bestLapExportStatus,
     !settings.primaryDriver ? 'Confirm your primary driver to share telemetry.' :
@@ -4044,49 +4984,96 @@ function openBestLapExport(session, recordLap) {
       settings.discordWebhookConfigured ? '' : 'Add a Discord webhook in Settings to export to Discord.',
     {temporary:false});
   bestLapExportDialog.showModal();
+  if (canShare && settings.communityConfigured) void refreshBestLapReplacements(session);
 }
 exportBestLapButton.onclick = () => {
   if (!exportBestLapButton.disabled) openBestLapExport(selected);
 };
 bestLapExportCancel.onclick = () => bestLapExportDialog.close();
 bestLapExportDialog.oncancel = event => {
-  if (bestLapExportLocal.disabled) event.preventDefault();
+  if (exportingBestLap) event.preventDefault();
 };
-async function exportBestLap(target) {
+async function exportBestLap(target,replacement) {
   exportingBestLap = true;
   updateBestLapExport();
   bestLapExportLocal.disabled = bestLapExportDiscord.disabled = bestLapExportCommunity.disabled = bestLapExportCancel.disabled = true;
+  bestLapReplace.disabled = bestLapReplacement.disabled = exportLapNotes.disabled = exportSessionNotes.disabled = true;
   bestLapExportCancel.textContent = 'Cancel';
   setStatus(bestLapExportStatus, '', {temporary:false});
   if (target !== 'local') showLapTransfer(bestLapExportProgress, bestLapExportStatus,
-    target === 'community' ? 'Preparing best lap…' : 'Uploading best lap…');
+    replacement ? 'Preparing replacement…' : target === 'community' ? 'Preparing best lap…' : 'Uploading best lap…');
   const connection = friendConnectionGeneration;
   const session = sessions.find(entry => entry.path === exportSessionPath);
   const exportedLap = session?.laps.find(lap => exportRecordLapId === undefined
     ? lap.time > 0 && lap.time === session.best : lap.id === exportRecordLapId);
   try {
-    const filename = await lmu.exportBestLap(exportSessionPath, target, exportRecordLapId);
+    const filename = await lmu.exportBestLap(exportSessionPath,target,exportRecordLapId,{
+      includeLapNotes:exportLapNotes.checked,includeSessionNotes:exportSessionNotes.checked,replacement
+    });
     if (!filename) return;
     if (target === 'community' && connection === friendConnectionGeneration && session && exportedLap) {
       rememberSharedRecordLap(session,exportedLap);
     }
-    setStatus(bestLapExportStatus,(target === 'discord' ? 'Sent to Discord · ' : target === 'community' ?
+    if (replacement) resetBestLapReplacement();
+    setStatus(bestLapExportStatus,(replacement ? 'Shared lap replaced · ' : target === 'discord' ? 'Sent to Discord · ' : target === 'community' ?
       'Uploaded to Community Server · ' : 'Exported ') + filename,{temporary:false});
     bestLapExportCancel.textContent = 'Close';
   } catch (error) {
+    if (replacement) resetBestLapReplacement();
     setStatus(bestLapExportStatus, error.message, {error:true});
   } finally {
     bestLapExportProgress.hidden = true;
     exportingBestLap = false;
     updateBestLapExport();
     bestLapExportLocal.disabled = bestLapExportCancel.disabled = false;
+    bestLapReplacement.disabled = exportLapNotes.disabled = exportSessionNotes.disabled = false;
     updateBestLapShareActions(session);
     if (bestLapExportCancel.textContent === 'Close') bestLapExportCancel.focus();
+    if (target === 'community' && connection === friendConnectionGeneration) void refreshBestLapReplacements(session);
   }
 }
 bestLapExportLocal.onclick = () => exportBestLap('local');
 bestLapExportDiscord.onclick = () => exportBestLap('discord');
 bestLapExportCommunity.onclick = () => exportBestLap('community');
+bestLapReplacement.onchange = () => updateBestLapShareActions(sessions.find(entry => entry.path === exportSessionPath));
+async function refreshBestLapReplacements(session) {
+  const lookup = {};
+  replacementLookup = lookup;
+  updateBestLapShareActions(session);
+  const connection = friendConnectionGeneration;
+  let matches;
+  try {
+    matches = await lmu.findSharedLapReplacements(exportSessionPath,exportRecordLapId);
+  } catch {
+    // Export destinations remain usable when lookup is unavailable.
+    matches = [];
+  }
+  if (replacementLookup !== lookup || connection !== friendConnectionGeneration || !bestLapExportDialog.open) return;
+  replacementLookup = undefined;
+  sharedLapReplacements = matches;
+  if (!exportingBestLap) updateBestLapShareActions(session);
+}
+
+bestLapReplace.onclick = () => {
+  if (exportingBestLap || bestLapReplace.hidden) return;
+  if (choosingLapReplacement) {
+    const replacement = sharedLapReplacements.find(lap => lap.id === bestLapReplacement.value);
+    if (replacement) void exportBestLap('community',replacement);
+    return;
+  }
+  choosingLapReplacement = true;
+  bestLapReplacement.replaceChildren();
+  if (sharedLapReplacements.length > 1) option(bestLapReplacement,'Choose a shared upload','');
+  sharedLapReplacements.forEach(({id,uploadedAt},index) =>
+    option(bestLapReplacement,'Shared ' + dateLabel(uploadedAt) +
+      (sharedLapReplacements.length > 1 ? ' · Upload ' + (index + 1) : ''),id));
+  bestLapReplacementLabel.hidden = false;
+  bestLapReplace.textContent = 'Confirm Replacement';
+  bestLapReplace.classList.remove('button-secondary');
+  setStatus(bestLapExportStatus,'Only the notes checked above will be included in the replacement.',{temporary:false});
+  updateBestLapShareActions(sessions.find(entry => entry.path === exportSessionPath));
+  bestLapReplacement.focus();
+};
 
 function readLapTelemetry(session, lap, imported = session.imported) {
   return imported ? lmu.comparisonLap(session.path) : lmu.lap(session.path, lap.id);
@@ -4121,8 +5108,8 @@ async function readPrimary() {
     map?.ctx.clearRect(0, 0, map.width, map.height);
   }
   message();
-  headerLoads.delete('reference-lap');
-  const finishLoading = beginHeaderLoad('primary-lap','Loading lap telemetry','viewer');
+  activeLoads.delete('reference-lap');
+  const finishLoading = beginLoad('primary-lap','Loading lap telemetry','viewer');
   try {
     const reading = readLapTelemetry(selected, currentLap);
     const preloaded = reference && {chosen:reference, reading:readReferenceTelemetry(reference)};
@@ -4134,9 +5121,11 @@ async function readPrimary() {
     playTime = currentLap.start;
     cursor = graphPosition(primary, playTime);
     ready = true;
+    updatePin();
     if (pendingSessionResults) loadResultsForOpenedSession();
     resetZoom();
     const readingReference = readReference(preloaded);
+    finishLoading();
     const referenceGeneration = loadGeneration;
     await readingReference;
     return ready && loadGeneration === referenceGeneration;
@@ -4155,8 +5144,8 @@ async function readReference(preloaded) {
   const token = ++loadGeneration;
   const chosen = reference;
   const reading = chosen && (preloaded?.chosen === chosen ? preloaded.reading : readReferenceTelemetry(chosen));
-  const finishLoading = reading ? beginHeaderLoad('reference-lap','Loading reference telemetry','viewer') : undefined;
-  if (!reading && headerLoads.delete('reference-lap')) renderHeaderLoading();
+  const finishLoading = reading ? beginLoad('reference-lap','Loading reference telemetry','viewer') : undefined;
+  if (!reading && activeLoads.delete('reference-lap')) renderLoadingScreen();
   const redrawPrimary = Boolean(secondary) || !$('charts').childElementCount;
   referenceLoading = Boolean(chosen);
   secondary = null;
@@ -4174,13 +5163,7 @@ async function readReference(preloaded) {
     const {channels, error} = await reading;
     if (token !== loadGeneration) return;
     if (error) throw error;
-    const prepared = prepare(chosen.lap, channels);
-    secondary = prepared;
-    referenceLoading = false;
-    renderLoadedSessions();
-    buildCharts();
-    buildChannels();
-    message(referenceAlignmentMessage());
+    applyReferenceTelemetry(prepare(chosen.lap, channels));
   } catch (error) {
     if (token === loadGeneration) message(error.message);
   } finally {
@@ -4190,6 +5173,15 @@ async function readReference(preloaded) {
       updateActiveLapComparison();
     }
   }
+}
+
+function applyReferenceTelemetry(prepared) {
+  secondary = prepared;
+  referenceLoading = false;
+  renderLoadedSessions();
+  buildCharts();
+  buildChannels();
+  message(referenceAlignmentMessage());
 }
 
 function lowerBound(values, x) {
@@ -5397,7 +6389,7 @@ function clearEventResults() {
   $('driver-lap-times-rows').replaceChildren();
   eventRace.observer?.disconnect();
   eventRace.chart = eventRace.request = undefined;
-  if (headerLoads.delete('event-results')) renderHeaderLoading();
+  if (activeLoads.delete('event-results')) renderLoadingScreen();
   eventRace.failed = false;
   eventRace.playerClass = eventRace.selectedDriver = eventRace.render = undefined;
   const mode = $('event-race-chart-mode');
@@ -5453,7 +6445,7 @@ async function loadEventResults(event,{refresh = false} = {}) {
   }
   const request = {};
   eventRace.request = request;
-  const finishLoading = beginHeaderLoad('event-results','Loading session results','event-results');
+  const finishLoading = refresh ? undefined : beginLoad('event-results','Loading session results','event-results');
   try {
     const {entries,raceGaps} = await lmu.eventResultsDetails(event.path,event.session);
     if (eventRace.request !== request) return;
@@ -5494,7 +6486,7 @@ async function loadEventResults(event,{refresh = false} = {}) {
       $('event-race-summary').hidden = true;
     }
   } finally {
-    finishLoading();
+    finishLoading?.();
   }
 }
 $('event-open-telemetry').onclick = () => {
@@ -6005,7 +6997,7 @@ async function updatePracticeReview() {
   $('practice-filters').hidden = true;
   clearPracticePanels();
   status.textContent = '';
-  const finishLoading = beginHeaderLoad('driver-feedback','Checking lap times and tyre temperatures','viewer');
+  const finishLoading = beginLoad('driver-feedback','Checking lap times and tyre temperatures','viewer');
   const anchor = laps.reduce((best, lap) => lap.time < best.time ? lap : best);
   try {
     let geometry;
@@ -7516,7 +8508,13 @@ function viewerLapDetails(labels, session, currentLap) {
   const dateAndLap = [dateLabel(session.recorded), lapLabel(currentLap)].filter(Boolean).join(' · ');
   return driverAndCar + '\n' + dateAndLap;
 }
+function renderReferenceLoading() {
+  referenceTraceStatus.hidden = !referenceLoading;
+  const label = referenceLoading ? 'Loading reference telemetry' : '';
+  if (referenceTraceAnnouncement.textContent !== label) referenceTraceAnnouncement.textContent = label;
+}
 function updateActiveLapComparison() {
+  renderReferenceLoading();
   updateGraphAxisButtons();
   const [loadedLabel, referenceLabel] = chartDriverLabels();
   $('track-selected-key').textContent = loadedLabel;
@@ -7546,7 +8544,7 @@ const suspensionCorners = ['Front Left', 'Front Right', 'Rear Left', 'Rear Right
 const suspensionColours = ['var(--accent)', '#75dfc2', '#7baeff', '#eaa8ed'];
 
 // Atlas order follows the 2026, 2023 and 2024 Le Mans and 2025 Road to Le Mans profiles in style.css.
-const suspensionProfileModels = [
+const carProfileModels = [
   /^(astonmartin)?valkyrie/, /^(toyota)?tr010/, /^(cadillac)?vseriesr/,
   /^(bmw)?mhybridv8/, /^(genesis)?gmr001/, /^(alpine)?a424/, /^(ferrari)?499p/,
   /^(peugeot)?9x8.*(evo|202[4-9])/, /^(porsche)?963/, /^(toyota)?gr010/,
@@ -7560,25 +8558,36 @@ const suspensionProfileModels = [
   /^(lamborghini)?hurac[a]?n/, /^(astonmartin)?(v8)?vantage.*gte/,
   /^(chevrolet)?(corvette)?c8r/, /^(ferrari)?488/, /^(porsche)?911.*rsr/
 ];
-function suspensionProfileRow(session) {
+function carProfileRow(session) {
   const names = [session?.model,session?.car].map(carNameKey);
   const category = carNameKey(session?.carClass);
   if ((category === 'gte' || category === 'lmgte') && names.some(name => /^(astonmartin)?(v8)?vantage/.test(name)))
     return 30;
   for (const name of names) {
-    const index = suspensionProfileModels.findIndex(pattern => pattern.test(name));
+    const index = carProfileModels.findIndex(pattern => pattern.test(name));
     if (index !== -1) return index;
   }
   if (names.some(name => /^(astonmartin)?(v8)?vantage/.test(name))) return 23;
   if (category.startsWith('lmp2')) return 15;
-  return suspensionProfileModels.length + (/^(hypercar|lmh|lmdh|lmp)/.test(category) ? 1 : 0);
+  return carProfileModels.length + (/^(hypercar|lmh|lmdh|lmp)/.test(category) ? 1 : 0);
+}
+
+const carProfileSessions = new WeakMap();
+function setVisualiserCarProfile(profile,session) {
+  if (carProfileSessions.has(profile) && carProfileSessions.get(profile) === session) return;
+  carProfileSessions.set(profile,session);
+  const row = carProfileRow(session);
+  const label = session?.model || session?.car || 'Unknown car';
+  profile.setAttribute('aria-label',row >= carProfileModels.length
+    ? label + ' · generic car silhouette' : label + ' · pixel-art profile');
+  profile.style.setProperty('--car-profile-row', (row / (carProfileModels.length + 1)) * 100 + '%');
 }
 
 const suspensionProfileCards = ['Loaded','Reference'].map((label,index) => {
   const card = node('div',undefined,'suspension-profile-card');
   card.classList.add(index ? 'reference-color' : 'selected-color');
   card.hidden = true;
-  const profile = node('div',undefined,'suspension-car-profile');
+  const profile = node('div',undefined,'visualiser-car-profile');
   profile.setAttribute('role','img');
   const caption = node('span',label,'suspension-profile-label');
   const readings = [];
@@ -7601,37 +8610,104 @@ const suspensionProfileCards = ['Loaded','Reference'].map((label,index) => {
   art.append(profile,caption);
   card.append(rear,art,front);
   $('suspension-profiles').append(card);
-  return {card,profile,readings,session:undefined};
+  return {card,profile,readings};
 });
 
-function updateSuspensionProfiles(comparison) {
+function suspensionAtCursor(data) {
+  const channel = data?.channels['Susp Pos'];
+  const scale = suspensionUnitScale(channel);
+  if (!scale || !inGraphExtent(data,cursor)) return [];
+  const time = graphTime(data,cursor);
+  if (time < channel.times[0] || time > channel.times.at(-1)) return [];
+  return sample(channel,time)?.slice(0,4).map(value => Number.isFinite(value) ? value*scale : NaN) ?? [];
+}
+
+function updateSuspensionProfiles(comparison,baselines) {
   $('suspension-profiles').hidden = !primary;
-  if (!primary) return;
+  if (!primary) {
+    $('suspension-set-zero').disabled = true;
+    return;
+  }
   for (const [index,data] of [primary,comparison].entries()) {
-    const profileCard = suspensionProfileCards[index];
-    const {card,profile,readings} = profileCard;
+    const {card,profile,readings} = suspensionProfileCards[index];
     card.hidden = !data;
     if (!data) continue;
-    const session = index ? reference?.session : selected;
-    if (session !== profileCard.session || !profile.hasAttribute('aria-label')) {
-      profileCard.session = session;
-      const row = suspensionProfileRow(session);
-      const label = session?.model || session?.car || 'Unknown car';
-      profile.setAttribute('aria-label',row >= suspensionProfileModels.length
-        ? label + ' · generic car silhouette' : label + ' · pixel-art profile');
-      profile.style.backgroundPositionY = (row / (suspensionProfileModels.length + 1)) * 100 + '%';
-    }
-    const channel = data.channels['Susp Pos'];
-    const scale = suspensionUnitScale(channel);
-    const time = inGraphExtent(data,cursor) ? graphTime(data,cursor) : NaN;
-    const values = scale && time >= channel.times[0] && time <= channel.times.at(-1)
-      ? sample(channel,time) : null;
+    setVisualiserCarProfile(profile,index ? reference?.session : selected);
+    const values = suspensionAtCursor(data);
+    if (!index) $('suspension-set-zero').disabled = !values.some(Number.isFinite);
     for (const [corner,reading] of readings.entries()) {
-      const value = values?.[corner];
-      const text = Number.isFinite(value) ? (value*scale).toFixed(1) : '—';
+      const value = values[corner] - (baselines ? baselines[index]?.values[corner] : 0);
+      const rounded = Math.round(value*10)/10;
+      const text = Number.isFinite(value)
+        ? (baselines ? (rounded > 0 ? '+' : '') + rounded.toFixed(1) : value.toFixed(1)) : '—';
       if (reading.textContent !== text) reading.textContent = text;
     }
   }
+}
+
+const automaticSuspensionZero = new WeakMap();
+const cursorSuspensionZero = new WeakMap();
+function suspensionBaseline(data) {
+  if (!data) return;
+  if (cursorSuspensionZero.has(data)) return cursorSuspensionZero.get(data);
+  if (automaticSuspensionZero.has(data)) return automaticSuspensionZero.get(data);
+
+  const channel = data.channels['Susp Pos'];
+  const speed = data.channels['Ground Speed'];
+  const scale = suspensionUnitScale(channel);
+  const speedScale = {'km/h':1,'kph':1,'m/s':3.6,'mph':1.609344}[speed?.unit?.trim().toLowerCase()];
+  const first = Array(4).fill(NaN);
+  let stationary;
+  let baseline;
+  if (scale) {
+    for (let i=lowerBound(channel.times,data.lap.start); i<channel.times.length && channel.times[i]<data.lap.end; i++) {
+      const time = channel.times[i];
+      const values = suspensionCorners.map((_,corner) => {
+        const value = channel.rows[i][corner + (channel.rate ? 0 : 1)];
+        return Number.isFinite(value) ? value*scale : NaN;
+      });
+      values.forEach((value,corner) => {
+        if (!Number.isFinite(first[corner])) first[corner] = value;
+      });
+      const kph = speedScale && time >= speed.times[0] && time <= speed.times.at(-1)
+        ? Math.abs(sample(speed,time)?.[0])*speedScale : NaN;
+      if (!(kph <= 1) || !values.every(Number.isFinite)) {
+        stationary = undefined;
+        if (!speedScale && first.every(Number.isFinite)) break;
+        continue;
+      }
+      if (!stationary || time-stationary.last > .12 ||
+          values.some((value,corner) => Math.abs(value-stationary.values[corner]) > 1)) {
+        stationary = {start:time,last:time,values};
+      } else {
+        stationary.last = time;
+        if (time-stationary.start >= .5) {
+          baseline = {values:stationary.values,label:'Stationary Sample'};
+          break;
+        }
+      }
+    }
+  }
+  baseline ??= {values:first,label:first.some(Number.isFinite) ? 'First Recorded Position' : 'Unavailable'};
+  automaticSuspensionZero.set(data,baseline);
+  return baseline;
+}
+
+function updateSuspensionZeroControls(comparison,baselines) {
+  const relative = Boolean(baselines);
+  $('suspension-reference-zero-control').hidden = !relative || !comparison;
+  $('suspension-set-zero').hidden = !relative;
+  const reset = $('suspension-reset-zero');
+  reset.hidden = !relative;
+  reset.disabled = !baselines?.some(baseline => baseline?.label === 'Cursor');
+  const status = $('suspension-zero-status');
+  status.hidden = !relative;
+  const text = !relative || !primary ? '' : comparison
+    ? 'Loaded zero: ' + baselines[0].label + ' · Reference zero: ' + (baselines[1] === baselines[0] ? 'Same as Loaded' : baselines[1].label)
+    : 'Zero: ' + baselines[0].label;
+  if (status.textContent !== text) status.textContent = text;
+  const title = relative ? 'Relative Travel at Cursor (mm)' : 'Suspension Travel at Cursor (mm)';
+  if ($('suspension-profile-title').textContent !== title) $('suspension-profile-title').textContent = title;
 }
 
 function suspensionUnitScale(channel) {
@@ -7690,9 +8766,12 @@ function suspensionEvents(points, limit, floor) {
       run = undefined;
     }
     if (hit) {
-      run ??= {first:point,last:point,value};
+      run ??= {first:point,last:point,peak:point,value};
       run.last = point;
-      run.value = floor ? Math.min(run.value,value) : Math.max(run.value,value);
+      if (floor ? value < run.value : value > run.value) {
+        run.value = value;
+        run.peak = point;
+      }
     }
   }
   if (run && run.last[2] - run.first[2] >= (limit == null ? .035 : .015)) runs.push(run);
@@ -7706,7 +8785,7 @@ function suspensionSvg(parent, tag, attrs = {}, text) {
   parent.append(element);
   return element;
 }
-function suspensionPlot(parent, title, width, height, axis, domain, bounds, formatTick = Math.round) {
+function suspensionPlot(parent, title, width, height, axis, domain, bounds, {formatTick = Math.round, centerAxis = false} = {}) {
   const graph = node('section', undefined, 'suspension-plot');
   graph.append(node('h3',title));
   parent.append(graph);
@@ -7722,10 +8801,11 @@ function suspensionPlot(parent, title, width, height, axis, domain, bounds, form
     suspensionSvg(svg,'text',{x:left-6,y:y(value)+4,'text-anchor':'end'},Number(value.toFixed(1)));
     suspensionSvg(svg,'text',{x:px,y:bottom+15,'text-anchor':'middle'},formatTick(domain[0]+(domain[1]-domain[0])*i/4));
   }
-  suspensionSvg(svg,'text',{x:right,y:height-1,'text-anchor':'end'},axis);
-  return {svg,x,y,left,right,top,bottom,width};
+  suspensionSvg(svg,'text',{x:centerAxis ? (left+right)/2 : right,y:height-1,
+    'text-anchor':centerAxis ? 'middle' : 'end'},axis);
+  return {svg,x,y,left,right,top,bottom};
 }
-function suspensionAlignedPlot(parent, title, sources, events, domain) {
+function suspensionAlignedPlot(parent, title, sources, events, domain, showZero = false) {
   const bounds = sources.reduce(([min,max], source) => source.points.reduce(([low,high],[position,value]) =>
     position >= domain[0] && position <= domain[1] && Number.isFinite(value)
       ? [Math.min(low,value),Math.max(high,value)] : [low,high], [min,max]), [Infinity,-Infinity]);
@@ -7733,18 +8813,46 @@ function suspensionAlignedPlot(parent, title, sources, events, domain) {
     parent.append(node('p', title + ' is unavailable in this section of the recording.'));
     return;
   }
+  if (showZero) {
+    bounds[0] = Math.min(0,bounds[0]);
+    bounds[1] = Math.max(0,bounds[1]);
+  }
   const pad = Math.max(1,(bounds[1]-bounds[0])*.08);
   const distanceAxis = usesDistanceAxis();
   const formatTick = distanceAxis ? Math.round : value => lapTime(Math.max(0,value),domain[1]-domain[0] < 4 ? 2 : 1);
   const plot = suspensionPlot(parent,title,560,155,distanceAxis ? 'Distance (m)' : 'Elapsed Time',
-    domain,[bounds[0]-pad,bounds[1]+pad],formatTick);
-  const {svg,x,y,left,right,top,bottom,width} = plot;
+    domain,[bounds[0]-pad,bounds[1]+pad],{formatTick});
+  const {svg,x,y,left,right,top,bottom} = plot;
+  if (showZero) suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(0),y2:y(0),class:'suspension-zero-line'});
   for (const event of events) {
     if (event.last[0] < domain[0] || event.first[0] > domain[1]) continue;
     const start = Math.max(left, Math.min(right-3,x(event.first[0])));
+    const [primaryStart,primaryEnd] = graphExtent(primary);
+    const visibleStart = Math.max(domain[0],event.first[0],primaryStart);
+    const visibleEnd = Math.min(domain[1],event.last[0],primaryEnd);
     const band = suspensionSvg(svg,'rect',{x:start,y:top,width:Math.max(3,Math.min(right,x(event.last[0]))-start),
-      height:bottom-top, class:event.floor ? 'suspension-floor' : 'suspension-bottoming',tabindex:0,'aria-label':event.label});
+      height:bottom-top,class:event.floor ? 'suspension-floor' : 'suspension-bottoming'});
     suspensionSvg(band,'title',{},event.label);
+    if (visibleStart > visibleEnd) continue;
+    const position = Math.max(visibleStart,Math.min(visibleEnd,event.peak[0]));
+    svg.setAttribute('role','group');
+    band.setAttribute('role','button');
+    band.setAttribute('tabindex','0');
+    band.setAttribute('aria-label','Jump to ' + event.label);
+    const jumpToEvent = () => {
+      if (!primary) return;
+      stop();
+      seek(position,false);
+      pinned = true;
+      pinnedGraph = undefined;
+      updatePin();
+    };
+    band.addEventListener('click',jumpToEvent);
+    band.addEventListener('keydown',key => {
+      if (key.key !== 'Enter' && key.key !== ' ') return;
+      key.preventDefault();
+      if (!key.repeat) jumpToEvent();
+    });
   }
   for (const {points,colour,reference} of sources) {
     let path = '', connected = false;
@@ -7758,46 +8866,95 @@ function suspensionAlignedPlot(parent, title, sources, events, domain) {
   suspensionSvg(svg,'line',{y1:top,y2:bottom,class:'suspension-cursor','data-left':left,'data-right':right});
   svg.addEventListener('pointermove',event => {
     if (pinned) return;
-    const rect = svg.getBoundingClientRect();
-    const fraction = ((event.clientX-rect.left)/rect.width*width-left)/(right-left);
+    const transform = svg.getScreenCTM();
+    if (!transform) return;
+    // The viewBox may be letterboxed inside the SVG after resizing.
+    const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(transform.inverse());
+    const fraction = (point.x-left)/(right-left);
     if (fraction >= 0 && fraction <= 1) seek(domain[0]+fraction*(domain[1]-domain[0]),false);
   });
 }
+const suspensionHistogramLimits = [50,100,200,400,800,1600];
+let suspensionHistogramRange = 'auto';
 function suspensionHistograms(parent, sources, domain) {
   const histograms = node('section',undefined,'suspension-histograms');
-  histograms.append(node('h3','Calculated Suspension Velocity Histograms (% of time)'));
+  const header = node('div',undefined,'suspension-histogram-header');
+  const control = node('label','Velocity Range');
+  const rangeSelect = node('select');
+  rangeSelect.title = 'Auto Fit covers at least 95% of measured time per trace. Full Range shows every sample. Percent of time always uses the full selected lap section.';
+  option(rangeSelect,'Auto Fit','auto');
+  option(rangeSelect,'Full Range','full');
+  for (const limit of suspensionHistogramLimits) option(rangeSelect,'±' + limit + ' mm/s',String(limit));
+  rangeSelect.value = suspensionHistogramRange;
+  control.append(rangeSelect);
+  header.append(node('h3','Calculated Suspension Velocity Histograms (% of time)'),control);
   const grid = node('div',undefined,'suspension-histogram-grid');
-  histograms.append(grid);
+  histograms.append(header,grid);
   parent.append(histograms);
-  const visible = sources.map(({points,...source}) => ({...source,points:points.filter(([x]) => x >= domain[0] && x <= domain[1])}));
-  const extent = visible.reduce((max,source) => source.points.reduce((peak,[,v]) =>
-    Number.isFinite(v) ? Math.max(peak,Math.abs(v)) : peak,max), 0);
-  const step = Math.max(10,Math.ceil(extent/160)*10);
-  const limit = 16*step;
-  const series = visible.map(source => {
-    const bins = Array(32).fill(0);
+  const visible = sources.map(({points,...source}) => {
+    const samples = [];
     let total = 0;
-    for (let i=0;i<source.points.length-1;i++) {
-      const [,value,time] = source.points[i];
-      const duration = source.points[i+1][2]-time;
-      if (!Number.isFinite(value) || duration <= 0 || duration > .08) continue;
-      bins[Math.min(31,Math.max(0,Math.floor((value+limit)/step)))] += duration;
+    for (let i=0;i<points.length-1;i++) {
+      const [position,value,time] = points[i];
+      const [nextPosition,,nextTime] = points[i+1];
+      const duration = nextTime-time;
+      if (!(position >= domain[0] && nextPosition <= domain[1]) ||
+          !Number.isFinite(value) || duration <= 0 || duration > .08) continue;
+      samples.push({value,duration});
       total += duration;
     }
-    return {...source,bins:bins.map(value => total ? 100*value/total : 0)};
+    return {...source,samples,total};
   });
-  const peak = Math.max(4,...series.flatMap(source => source.bins));
-  for (const [corner,name] of suspensionCorners.entries()) {
-    const {svg,x,y} = suspensionPlot(grid,name,220,130,'Rebound ← mm/s → Bump',[-limit,limit],[0,Math.ceil(peak/4)*4]);
-    for (const {bins,colour,reference} of series.filter(source => source.index === corner)) {
-      bins.forEach((value,index) => {
-        if (!value) return;
-        suspensionSvg(svg,'rect',{x:x(index*step-limit),y:y(value),width:x(step)-x(0),height:y(0)-y(value),
-          fill:reference ? 'none' : colour,stroke:colour,'stroke-dasharray':reference ? '3 2' : 'none',opacity:reference ? 1 : .55});
-      });
+  const roundedLimit = extent => 16*Math.max(10,Math.ceil(extent/160)*10);
+  let autoLimit;
+  const draw = () => {
+    grid.replaceChildren();
+    let limit = Number(suspensionHistogramRange);
+    if (suspensionHistogramRange === 'auto') {
+      autoLimit ??= suspensionHistogramAutoLimit(visible,roundedLimit);
+      limit = autoLimit;
+    } else if (suspensionHistogramRange === 'full') {
+      const extent = visible.reduce((max,{samples}) =>
+        samples.reduce((peak,{value}) => Math.max(peak,Math.abs(value)),max),0);
+      limit = roundedLimit(extent);
     }
-  }
+    const step = limit/16;
+    const series = visible.map(({samples,total,...source}) => {
+      const bins = Array(32).fill(0);
+      for (const {value,duration} of samples) {
+        if (Math.abs(value) <= limit) bins[Math.min(31,Math.floor((value+limit)/step))] += duration;
+      }
+      return {...source,bins:bins.map(value => total ? 100*value/total : 0)};
+    });
+    const peak = Math.max(4,...series.flatMap(source => source.bins));
+    for (const [corner,name] of suspensionCorners.entries()) {
+      const {svg,x,y} = suspensionPlot(grid,name,220,130,'Rebound ← mm/s → Bump',
+        [-limit,limit],[0,Math.ceil(peak/4)*4],{centerAxis:true});
+      for (const {bins,colour,reference} of series.filter(source => source.index === corner)) {
+        bins.forEach((value,index) => {
+          if (!value) return;
+          suspensionSvg(svg,'rect',{x:x(index*step-limit),y:y(value),width:x(step)-x(0),height:y(0)-y(value),
+            fill:reference ? 'none' : colour,stroke:colour,'stroke-dasharray':reference ? '3 2' : 'none',opacity:reference ? 1 : .55});
+        });
+      }
+    }
+  };
+  rangeSelect.onchange = () => {
+    suspensionHistogramRange = rangeSelect.value;
+    draw();
+  };
+  draw();
 }
+function suspensionHistogramAutoLimit(series,roundedLimit) {
+  const extent = series.reduce((max,{samples,total}) => {
+    const ordered = samples.map(({value,duration}) => ({speed:Math.abs(value),duration})).sort((a,b) => a.speed-b.speed);
+    let duration = 0;
+    const percentile = ordered.find(sample => (duration += sample.duration) >= total*.95);
+    return Math.max(max,percentile?.speed ?? 0);
+  },0);
+  return suspensionHistogramLimits.find(limit => limit >= extent) ?? roundedLimit(extent);
+}
+
 const aeroCache = new WeakMap();
 let aeroRenderKey = [];
 
@@ -7859,7 +9016,7 @@ function renderAeroVisualiser() {
         const threshold = Object.hasOwn(limits ?? {},car) ? limits[car][axle+4] : null;
         return suspensionEvents(points,threshold,true).map(run => ({...run,floor:true,
           label:[drivers[index],'Possible Floor Contact',axle ? 'Rear' : 'Front',
-            run.first[0].toFixed(1)+(distanceAxis ? ' m' : ' s'),run.value.toFixed(2)+' mm'].join(' · ')}));
+            run.peak[0].toFixed(1)+(distanceAxis ? ' m' : ' s'),run.value.toFixed(2)+' mm'].join(' · ')}));
       });
       const speedUnit = displayUnit('Ground Speed', 'km/h');
       suspensionAlignedPlot(charts,'Front and Rear Ride Height (mm)',heights,events,range);
@@ -7896,44 +9053,54 @@ function renderAeroVisualiser() {
     }
   }
   paintVisualiserCursor(charts);
-  const diagram = $('aero-platform');
-  const carClass = selected?.carClass?.toLowerCase().trim();
-  const model = selected?.model || selected?.car || '';
-  const profile = /lexus.*rc[ -]?f/i.test(model) ? 'lexus' : carClass === 'lmgt3' ? 'gt3'
-    : ['gt3','gte','lmp3','lmp2','hypercar'].includes(carClass) ? carClass : 'generic';
-  if (diagram.dataset.profile !== profile) {
-    diagram.dataset.profile = profile;
-    diagram.setAttribute('viewBox', profile === 'lexus' ? '-29 -76 540 201' : '0 -32 460 157');
-    diagram.querySelectorAll('use').forEach(outline => outline.setAttribute('href','#aero-outline-' + profile));
-  }
+  updateAeroPlatform(comparison);
+}
+
+const aeroPlatformLaps = [...$('aero-platform').children].map((lane,index) => {
+  const output = $(index ? 'aero-reference-reading' : 'aero-loaded-reading');
+  return {
+    lane,profile:lane.querySelector('.aero-platform-car'),body:lane.querySelector('.aero-car-body'),
+    output,readings:[...output.querySelectorAll('.fixed-reading')]
+  };
+});
+
+function updateAeroPlatform(comparison) {
+  const visualHeight = value => Math.max(-10,Math.min(140,value));
   for (const [index,data] of [primary,comparison].entries()) {
-    const group = diagram.querySelector(index ? '.aero-reference-platform' : '.aero-loaded-platform');
-    const output = $(index ? 'aero-reference-reading' : 'aero-loaded-reading');
-    const heights = data && inGraphExtent(data,cursor)
-      ? ['FrontRideHeight','RearRideHeight'].map(name => aeroRideHeight(data,name,graphTime(data,cursor))) : [];
-    const [front,rear] = heights;
+    const state = aeroPlatformLaps[index];
+    const {lane,profile,body,output,readings} = state;
+    lane.hidden = !data;
+    output.hidden = index === 1 && !data;
+    if (data) setVisualiserCarProfile(profile,index ? reference?.session : selected);
+    const time = data && inGraphExtent(data,cursor) ? graphTime(data,cursor) : NaN;
+    const front = Number.isFinite(time) ? aeroRideHeight(data,'FrontRideHeight',time) : NaN;
+    const rear = Number.isFinite(time) ? aeroRideHeight(data,'RearRideHeight',time) : NaN;
     const valid = Number.isFinite(front) && Number.isFinite(rear);
-    group.style.visibility = valid ? 'visible' : 'hidden';
-    output.hidden = index === 1 && !comparison;
     output.title = valid ? '' : 'Ride height unavailable at cursor';
-    const values = [front, rear, rear-front];
-    output.querySelectorAll('.fixed-reading').forEach((reading, i) => {
-      const value = values[i];
-      reading.textContent = Number.isFinite(value) ? value.toFixed(1) : '—';
-    });
-    if (valid) {
-      const height = value => 98 - Math.max(-10,Math.min(140,value))*(profile === 'lexus' ? .22 : .44);
-      const start = height(front), end = height(rear);
-      group.setAttribute('transform',`matrix(1 ${(end-start)/300} 0 1 0 ${start-80*(end-start)/300})`);
+    for (const [i,value] of [front,rear,rear-front].entries()) {
+      const text = Number.isFinite(value) ? value.toFixed(1) : '—';
+      if (readings[i].textContent !== text) readings[i].textContent = text;
+    }
+    // At 55 mm the body sits at the sprite's original position. Offsets are schematic.
+    const frontOffset = valid ? (55-visualHeight(front)) * .12 : 0;
+    const rearOffset = valid ? (55-visualHeight(rear)) * .12 : 0;
+    const lift = (frontOffset+rearOffset)/2;
+    // The nose is on the right. A lower front offset rotates it upward.
+    const pitch = Math.atan2((frontOffset-rearOffset)*.42,65) * 180/Math.PI;
+    const transform = `translateY(${lift.toFixed(2)}%) rotate(${pitch.toFixed(2)}deg)`;
+    if (state.transform !== transform) {
+      state.transform = transform;
+      body.style.transform = transform;
     }
   }
 }
+
 $('aero-show-reference').onchange = $('aero-phase').onchange = renderAeroVisualiser;
 
 function renderVisualiserLaps() {
   if (!popoutWindows.has('aero') && !popoutWindows.has('suspension')) return;
   const drivers = chartDriverLabels();
-  for (const name of Object.keys(visualizerSettings)) {
+  for (const name of visualiserNames) {
     if (!popoutWindows.has(name)) continue;
     const loadedLabel = selected && lap ? viewerLapDetails([drivers[0]],selected,lap) : 'No lap loaded';
     const referenceLabel = secondary && reference
@@ -7955,11 +9122,17 @@ function renderVisualiserLaps() {
     $('suspension-limits').querySelectorAll('input').forEach((input,index) => { input.value = carLimits?.[index] ?? ''; });
   }
   const useReference = checkbox.checked ? visibleReferenceLap() : null;
-  updateSuspensionProfiles(useReference);
+  const relative = $('suspension-travel-display').value === 'relative';
+  const separate = $('suspension-reference-zero').value === 'separate';
+  const loadedZero = relative ? suspensionBaseline(primary) : undefined;
+  const referenceZero = relative && separate ? suspensionBaseline(useReference) : loadedZero;
+  const baselines = relative ? [loadedZero,referenceZero] : undefined;
+  updateSuspensionZeroControls(useReference,baselines);
+  updateSuspensionProfiles(useReference,baselines);
   const distanceAxis = usesDistanceAxis();
   const referenceCar = reference?.session.model || reference?.session.car;
   const referenceLimits = Object.hasOwn(limits,referenceCar) ? limits[referenceCar] : undefined;
-  const key = [primary,useReference,range[0],range[1],distanceAxis,car,carLimits,referenceLimits,...drivers];
+  const key = [primary,useReference,range[0],range[1],distanceAxis,car,carLimits,referenceLimits,relative,loadedZero,referenceZero,...drivers];
   if (key.some((value,index) => value !== suspensionRenderKey[index])) {
     suspensionRenderKey = key;
     const content = $('suspension-plots');
@@ -7979,10 +9152,18 @@ function renderVisualiserLaps() {
         return suspensionEvents(points,limit,floor).map(run => ({...run,floor,
           label:[drivers[lapIndex], floor ? 'Possible Floor Contact' : limit == null ? 'Possible Bottoming' : 'Suspension Travel Limit',
             floor ? ['Front','Rear'][index] : suspensionCorners[index],
-            run.first[0].toFixed(1) + (distanceAxis ? ' m' : ' s'), run.value.toFixed(2)+' mm'].join(' · ')}));
+            run.peak[0].toFixed(1) + (distanceAxis ? ' m' : ' s'), run.value.toFixed(2) + (relative && !floor ? ' mm recorded' : ' mm')].join(' · ')}));
       });
     });
-    suspensionAlignedPlot(content,'Suspension Travel (mm)',sources('travel'),events(false),range);
+    const travel = sources('travel');
+    if (relative) {
+      for (const source of travel) {
+        const zero = baselines[Number(source.reference)]?.values[source.index];
+        source.points = source.points.map(([position,value,time]) => [position,value-zero,time]);
+      }
+    }
+    suspensionAlignedPlot(content,relative ? 'Relative Suspension Travel (mm)' : 'Suspension Travel (mm)',
+      travel,events(false),range,relative);
     const velocity = sources('velocity');
     if (velocity.some(source => source.points.some(([,value]) => Number.isFinite(value)))) suspensionHistograms(content,velocity,range);
     suspensionAlignedPlot(content,'Calculated Suspension Velocity (mm/s)',velocity,[],range);
@@ -8018,7 +9199,23 @@ suspensionLimits.forEach((label,index) => {
   field.append(input);
   suspensionLimitPanel.append(field);
 });
-$('suspension-show-reference').onchange = renderVisualiserLaps;
+$('suspension-show-reference').onchange = $('suspension-travel-display').onchange =
+  $('suspension-reference-zero').onchange = renderVisualiserLaps;
+$('suspension-set-zero').onclick = () => {
+  const comparison = $('suspension-show-reference').checked && $('suspension-reference-zero').value === 'separate'
+    ? visibleReferenceLap() : null;
+  for (const data of [primary,comparison]) {
+    const values = suspensionAtCursor(data);
+    if (values.some(Number.isFinite)) cursorSuspensionZero.set(data,{values,label:'Cursor'});
+  }
+  renderVisualiserLaps();
+};
+$('suspension-reset-zero').onclick = () => {
+  cursorSuspensionZero.delete(primary);
+  if ($('suspension-show-reference').checked && $('suspension-reference-zero').value === 'separate')
+    cursorSuspensionZero.delete(visibleReferenceLap());
+  renderVisualiserLaps();
+};
 
 const chartHiddenWheels = new Map();
 let smoothTyrePressure = true;
@@ -8143,7 +9340,7 @@ function buildCharts() {
   const widestDelta = usesDistanceAxis() ? Math.max(lap.end - lap.start, secondary ? secondary.lap.end - secondary.lap.start : 0)
     : convert('', Math.max(primary.extent[1], secondary?.extent[1] ?? 0), 'm');
   const deltaWidth = graphDeltaLabel(widestDelta).length;
-  const fragments = specs.map(([label, key]) => {
+  const fragments = specs.map(([label, key], index) => {
     const title = key === 'delta' ? label : telemetryGraphName(key, label);
     const chart = node('section', undefined, 'chart');
     const head = node('div', undefined, 'card-head');
@@ -8358,7 +9555,10 @@ function buildCharts() {
     });
     chart.append(head);
     if (group) chart.append(legend);
-    chart.append(canvas,resizer);
+    const plot = node('div',undefined,'chart-plot');
+    plot.append(canvas);
+    if (index === 0) plot.append(referenceTraceStatus);
+    chart.append(plot,resizer);
     if (cornerAnalysis) {
       const cornerBar = node('div', undefined, 'corner-toggle-bar');
       cornerBar.append(cornerAnalysis.toggle, cornerAnalysis.sortControl);
@@ -9094,47 +10294,104 @@ function inspectTrackLocation(x, y) {
   seek(graphPosition(data, time), false);
   return true;
 }
-const trackViewButton = $('show-track-view');
-const telemetryChannelsButton = $('show-telemetry-channels');
-const telemetryBookmarksButton = $('show-telemetry-bookmarks');
+const telemetrySidebarViews = {
+  track:{button:$('show-track-view'), panel:trackPanel, title:'Track View'},
+  channels:{button:$('show-telemetry-channels'), panel:$('telemetry-channels-panel'), title:'Telemetry Channels'},
+  bookmarks:{button:$('show-telemetry-bookmarks'), panel:$('telemetry-bookmarks'), title:'Notes'}
+};
 function showTelemetrySidebar(panel) {
-  const showTrack = panel === 'track';
-  const showChannels = panel === 'channels';
-  const showBookmarks = panel === 'bookmarks';
-  trackViewButton.setAttribute('aria-pressed', String(showTrack));
-  telemetryChannelsButton.setAttribute('aria-pressed', String(showChannels));
-  telemetryBookmarksButton.setAttribute('aria-pressed', String(showBookmarks));
-  trackPanel.hidden = !showTrack && !popoutWindows.has('track');
-  const link = $('track-popout-link');
-  if (link) link.hidden = !showTrack;
-  $('channel-list').hidden = !showChannels;
-  $('telemetry-channel-actions').hidden = !showChannels;
-  $('choose-channels').disabled = !showChannels;
-  $('telemetry-bookmarks').hidden = !showBookmarks;
-  if (showBookmarks) renderTelemetryBookmarks();
+  for (const [key, item] of Object.entries(telemetrySidebarViews)) {
+    const active = key === panel;
+    item.button.setAttribute('aria-pressed',String(active));
+    item.panel.hidden = !active && !popoutWindows.has(key);
+    const link = $(key + '-popout-link');
+    if (link) link.hidden = !active;
+  }
+  if (!telemetrySidebarViews.bookmarks.panel.hidden) renderTelemetryBookmarks();
   scheduleRender();
 }
-trackViewButton.onclick = () => showTelemetrySidebar('track');
-telemetryChannelsButton.onclick = () => showTelemetrySidebar('channels');
-telemetryBookmarksButton.onclick = () => showTelemetrySidebar('bookmarks');
+for (const [key, {button,panel,title}] of Object.entries(telemetrySidebarViews)) {
+  button.onclick = () => showTelemetrySidebar(key);
+  $('pop-out-' + key).onclick = () => togglePanelPopout(key,panel,title);
+}
+
+function telemetryNotesFor(session) {
+  if (!session) return [];
+  const event = resultForSession(session);
+  return (settings.telemetryBookmarks ?? []).filter(entry => entry.scope === 'session' && entry.resultStage !== undefined
+    ? entry.path === event?.path && entry.resultStage === event?.session
+    : entry.path === session.path);
+}
 
 function bookmarkPosition(bookmark, savedLap) {
+  if (bookmark.scope === 'session') return 'Whole Session';
   const label = savedLap?.number == null ? 'Recording' : 'Lap ' + savedLap.number;
-  return label + ' · ' + lapTime(bookmark.elapsed);
+  if (bookmark.scope === 'zone') return label + ' · ' + lapTime(bookmark.from) + ' – ' + lapTime(bookmark.to);
+  return bookmark.scope === 'lap' ? label + ' · Whole Lap' : label + ' · ' + lapTime(bookmark.elapsed);
+}
+
+function telemetryNoteActions(bookmark, savedLap, fromSessions = false) {
+  const position = bookmarkPosition(bookmark,savedLap);
+  const button = node('button',undefined,'button-secondary telemetry-note-edit');
+  button.type = 'button';
+  button.title = 'Edit note';
+  button.setAttribute('aria-label','Edit note · ' + position);
+  addButtonIcon(button,'edit');
+  button.onclick = () => {
+    if (bookmarkDialog.open) return;
+    bookmarkDraft = {editing:bookmark,editButton:button,currentLap:savedLap,fromSessions};
+    openTelemetryNoteEditor(bookmark.note,button.ownerDocument);
+  };
+
+  const remove = node('button',undefined,'button-secondary telemetry-note-delete');
+  remove.type = 'button';
+  remove.title = 'Delete note';
+  remove.setAttribute('aria-label','Delete note · ' + position);
+  addButtonIcon(remove,'trash');
+  remove.onclick = () => {
+    if (!remove.ownerDocument.defaultView.confirm('Delete this telemetry note?')) return;
+    const bookmarks = settings.telemetryBookmarks ?? [];
+    if (!bookmarks.includes(bookmark)) return;
+    const list = remove.closest('ul');
+    const index = [...list.querySelectorAll('.telemetry-note-delete')].indexOf(remove);
+    save({telemetryBookmarks:bookmarks.filter(entry => entry !== bookmark)});
+    if (fromSessions) renderSessionData();
+    else renderTelemetryBookmarks();
+    const remaining = list.querySelectorAll('.telemetry-note-delete');
+    (remaining[Math.min(index,remaining.length - 1)] ??
+      $(fromSessions ? 'session-data-add-note' : 'add-telemetry-bookmark')).focus();
+  };
+
+  const actions = node('div',undefined,'telemetry-note-actions');
+  actions.append(button,remove);
+  return actions;
 }
 
 function renderTelemetryBookmarks() {
-  const bookmarks = (settings.telemetryBookmarks ?? []).filter(bookmark => bookmark.path === selected?.path);
-  $('telemetry-bookmarks-empty').hidden = bookmarks.length > 0;
-  $('telemetry-bookmark-list').replaceChildren(...bookmarks.map(bookmark => {
+  const personal = telemetryNotesFor(selected);
+  const shared = (selected?.notes ?? []).map(note => ({...note,path:selected.path,lapId:selected.laps[0]?.id,shared:true}));
+  $('telemetry-bookmarks-empty').hidden = personal.length + shared.length > 0;
+  $('telemetry-bookmark-list').replaceChildren(...[...personal,...shared].map(bookmark => {
     const item = node('li');
     const savedLap = selected.laps.find(entry => entry.id === bookmark.lapId);
-    const button = node('button',undefined,'button-secondary');
-    button.type = 'button';
-    button.disabled = !savedLap;
-    button.append(node('strong',bookmarkPosition(bookmark,savedLap)),node('span',bookmark.note));
-    button.onclick = () => void openTelemetryBookmark(bookmark);
-    item.append(button);
+    const caption = (bookmark.shared ? 'Shared · ' : '') + bookmarkPosition(bookmark,savedLap);
+    const body = node('span',bookmark.note);
+    if (bookmark.scope === 'session' || (bookmark.scope === 'lap' && bookmark.shared)) {
+      const card = node('div',undefined,'telemetry-note-card');
+      card.append(node('strong',caption),body);
+      item.append(card);
+    } else {
+      const button = node('button',undefined,'button-secondary telemetry-note-open');
+      button.type = 'button';
+      button.disabled = !savedLap;
+      button.append(node('strong',caption),body);
+      button.onclick = () => void openTelemetryBookmark(bookmark);
+      item.append(button);
+    }
+    if (!bookmark.shared) {
+      item.classList.add('telemetry-note-editable');
+      item.append(telemetryNoteActions(bookmark,savedLap));
+    }
     return item;
   }));
 }
@@ -9143,11 +10400,21 @@ async function openTelemetryBookmark(bookmark) {
   if (selected?.path !== bookmark.path) return;
   const savedLap = selected.laps.find(item => item.id === bookmark.lapId);
   if (!savedLap || !await openSession(selected,savedLap,undefined,bookmark.reference)) return;
-  setGraphAxis(bookmark.axis);
+  if (bookmark.scope === 'lap') return;
+  if (bookmark.scope === 'zone') {
+    const start = Math.min(lap.end,lap.start + bookmark.from);
+    const end = Math.min(lap.end,lap.start + bookmark.to);
+    const left = graphPosition(primary,start), right = graphPosition(primary,end);
+    if (right > left) setTelemetryZoom([left,right]);
+    setTime(start);
+    return;
+  }
+  if (bookmark.axis) setGraphAxis(bookmark.axis);
   const time = Math.min(lap.end,lap.start + bookmark.elapsed);
   const position = graphPosition(primary,time);
   const [from,to] = graphExtent(primary);
-  const [left,right] = [Math.max(from,bookmark.range[0]),Math.min(to,bookmark.range[1])];
+  const [left,right] = bookmark.range
+    ? [Math.max(from,bookmark.range[0]),Math.min(to,bookmark.range[1])] : [from,to];
   if (bookmark.axis === (usesDistanceAxis() ? 'distance' : 'time') && right - left > .01 &&
       position >= left && position <= right) setTelemetryZoom([left,right]);
   else resetZoom();
@@ -9162,32 +10429,92 @@ async function openTelemetryBookmark(bookmark) {
 
 const bookmarkDialog = $('telemetry-bookmark-dialog');
 const bookmarkNote = $('telemetry-bookmark-note');
+const noteScope = $('telemetry-note-scope');
 let bookmarkDraft;
-$('add-telemetry-bookmark').onclick = () => {
-  if (!ready || !pinned || bookmarkDialog.open) return;
+
+function showTelemetryNoteDialog(session, currentLap, point, zone, owner = document) {
+  if (bookmarkDialog.open) return;
+  const fromSessions = !currentLap;
+  const path = session.path;
+  const sessionNote = session.resultsOnly ? {scope:'session',path,resultStage:session.session} : {scope:'session',path};
   bookmarkDraft = {
-    path:selected.path,lapId:lap.id,elapsed:Math.max(0,playTime - lap.start),
+    session:session.imported ? undefined : sessionNote,
+    lap:currentLap && {scope:'lap',path,lapId:currentLap.id},
+    point:point && {scope:'point',path,lapId:currentLap.id,...point},
+    zone:zone && {scope:'zone',path,lapId:currentLap.id,...zone},
+    currentLap,fromSessions
+  };
+  for (const option of noteScope.options) option.disabled = !bookmarkDraft[option.value];
+  noteScope.value = point ? 'point' : zone ? 'zone' : currentLap ? 'lap' : 'session';
+  openTelemetryNoteEditor('',owner);
+}
+
+function openTelemetryNoteEditor(text,owner) {
+  const {editing,fromSessions} = bookmarkDraft;
+  $('telemetry-note-scope-label').hidden = Boolean(editing || fromSessions);
+  $('telemetry-bookmark-title').textContent = editing ? 'Edit Telemetry Note' : 'Add Telemetry Note';
+  updateTelemetryNotePosition();
+  bookmarkNote.value = text;
+  bookmarkNote.setCustomValidity('');
+  if (bookmarkDialog.ownerDocument !== owner) owner.body.append(bookmarkDialog);
+  bookmarkDialog.showModal();
+}
+
+function updateTelemetryNotePosition() {
+  const note = bookmarkDraft?.editing ?? bookmarkDraft?.[noteScope.value];
+  if (note) $('telemetry-bookmark-position').textContent = bookmarkPosition(note,bookmarkDraft.currentLap);
+}
+noteScope.onchange = updateTelemetryNotePosition;
+$('session-data-add-note').onclick = () => {
+  if (sessionDataSession) showTelemetryNoteDialog(sessionDataSession);
+};
+$('add-telemetry-bookmark').onclick = ({currentTarget}) => {
+  if (!ready || !selected || !lap || bookmarkDialog.open) return;
+  const point = pinned ? {
+    elapsed:Math.max(0,playTime - lap.start),
     axis:usesDistanceAxis() ? 'distance' : 'time',range:[...range],graph:pinnedGraph,
     reference:reference ? {path:reference.session.path,lapId:reference.lap.id} : null
-  };
-  $('telemetry-bookmark-position').textContent = bookmarkPosition(bookmarkDraft,lap);
-  bookmarkNote.value = '';
-  bookmarkNote.setCustomValidity('');
-  if ($('add-telemetry-bookmark').ownerDocument !== document) focusPanelPopout('main',window);
-  bookmarkDialog.showModal();
+  } : undefined;
+  let zone;
+  if (!isWholeLapRange(range)) {
+    const elapsed = position => graphTime(primary,position) - lap.start;
+    const from = Math.max(0,elapsed(range[0]));
+    const to = Math.min(lap.end - lap.start,elapsed(range[1]));
+    if (to > from) zone = {from,to};
+  }
+  showTelemetryNoteDialog(selected,lap,point,zone,currentTarget.ownerDocument);
 };
 bookmarkNote.oninput = () => bookmarkNote.setCustomValidity('');
 $('telemetry-bookmark-form').onsubmit = event => {
-  if (event.submitter?.value !== 'save' || !bookmarkDraft) return;
+  const editing = bookmarkDraft?.editing;
+  const entry = editing ?? bookmarkDraft?.[noteScope.value];
+  if (event.submitter?.value !== 'save' || !entry) return;
   const note = bookmarkNote.value.trim();
   if (!note) {
     event.preventDefault();
-    bookmarkNote.setCustomValidity('Enter a note for this bookmark.');
+    bookmarkNote.setCustomValidity('Enter a note.');
     bookmarkNote.reportValidity();
     return;
   }
-  save({telemetryBookmarks:[{...bookmarkDraft,note},...(settings.telemetryBookmarks ?? [])]});
-  showTelemetrySidebar('bookmarks');
+  const bookmarks = settings.telemetryBookmarks ?? [];
+  if (editing && !bookmarks.includes(editing)) {
+    event.preventDefault();
+    bookmarkNote.setCustomValidity('This note has changed. Close the editor and reopen it.');
+    bookmarkNote.reportValidity();
+    return;
+  }
+  const updated = {...entry,note};
+  save({telemetryBookmarks:editing
+    ? bookmarks.map(bookmark => bookmark === editing ? updated : bookmark)
+    : [updated,...bookmarks]});
+  if (editing) {
+    const list = bookmarkDraft.editButton.closest('ul');
+    const index = [...(list?.querySelectorAll('.telemetry-note-edit') ?? [])].indexOf(bookmarkDraft.editButton);
+    bookmarkDialog.addEventListener('close',() => list?.querySelectorAll('.telemetry-note-edit')[index]?.focus(),{once:true});
+  }
+  if (bookmarkDraft.fromSessions) renderSessionData();
+  else if (bookmarkDialog.ownerDocument !== document) renderTelemetryBookmarks();
+  else showTelemetrySidebar('bookmarks');
 };
 bookmarkDialog.addEventListener('close',() => { bookmarkDraft = undefined; });
 function resetTrackView() {
@@ -9737,12 +11064,29 @@ function renderPlaybackPosition() {
   sectionLength.textContent = measurement(Math.abs(end - start), 'm', 0);
   $('position-section').hidden = false;
 }
-function scheduleRender(){
-  if(renderRequested || windowFocus === 'background')return;
-  renderRequested=true;
-  requestAnimationFrame(()=>{
-    renderRequested=false;
+function telemetryAnimationWindow() {
+  if (windowFocus === 'main' && document.hasFocus()) return window;
+  let visiblePopup;
+  for (const popup of popoutWindows.values()) {
+    if (popup.closed || popup.document.hidden) continue;
+    if (popup.document.hasFocus()) return popup;
+    visiblePopup ??= popup;
+  }
+  return (windowFocus === 'popout' || document.hidden) && visiblePopup ? visiblePopup : window;
+}
+
+function scheduleRender() {
+  const owner = telemetryAnimationWindow();
+  if (renderRequest && (renderRequest.owner !== owner || windowFocus === 'background')) {
+    // The opener may stop receiving frames when a pop-out covers it.
+    renderRequest.owner.cancelAnimationFrame(renderRequest.id);
+    renderRequest = undefined;
+  }
+  if (renderRequest || windowFocus === 'background') return;
+  const id = owner.requestAnimationFrame(() => {
+    renderRequest = undefined;
     if (windowFocus === 'background') return;
+    if (playing) advancePlayback();
     renderVisualiserLaps();
     if (!ready) return;
     if (view === 'viewer' || popoutWindows.has('graphs')) {
@@ -9758,6 +11102,7 @@ function scheduleRender(){
     renderPlaybackPosition();
     $('scrub').value=Math.round(1000*(playTime-lap.start)/Math.max(.01,lap.end-lap.start));
   });
+  renderRequest = {owner,id};
 }
 function seek(x, clampRange) {
   if(!primary)return;
@@ -9795,8 +11140,7 @@ function updatePin(){
   }
   $('unpin').disabled = !pinned;
   const addBookmark = $('add-telemetry-bookmark');
-  addBookmark.disabled = !ready || !pinned;
-  addBookmark.title = addBookmark.disabled ? 'Lock the cursor to add a bookmark' : 'Add a bookmark at the locked cursor';
+  addBookmark.disabled = !ready;
   scheduleRender();
 }
 function updatePlaybackButton(playing) {
@@ -9806,8 +11150,16 @@ function updatePlaybackButton(playing) {
 }
 function stop() {
   playing=false;
-  cancelAnimationFrame(frame);
   updatePlaybackButton(false);
+}
+function advancePlayback() {
+  const now = performance.now();
+  const time = Math.min(lap.end,playTime + (now - playbackUpdatedAt) / 1000 * Number($('play-rate').value));
+  playbackUpdatedAt = now;
+  playTime = time;
+  cursor = graphPosition(primary,time);
+  if (time >= lap.end) stop();
+  else scheduleRender();
 }
 function play() {
   if(!ready || windowFocus === 'background')return;
@@ -9816,14 +11168,8 @@ function play() {
   if(playTime>=lap.end-.01)setTime(lap.start);
   playing=true;
   updatePlaybackButton(true);
-  let last=performance.now();
-  function step(now){
-    if(!playing)return;
-    setTime(Math.min(lap.end,playTime+(now-last)/1000*Number($('play-rate').value)));
-    last=now;
-    if(playTime>=lap.end)stop();else frame=requestAnimationFrame(step);
-  }
-  frame=requestAnimationFrame(step);
+  playbackUpdatedAt = performance.now();
+  scheduleRender();
 }
 const builtInGraphPresets = {
   'Lap Comparison': {
@@ -10099,9 +11445,13 @@ $('preset-form').addEventListener('submit',e=>{
   populatePresets(presetTarget, 'saved:'+name);
   $('preset-dialog').close();
 });
-function openChannelPicker() {
+const channelDialog = $('channel-dialog');
+function openChannelPicker({currentTarget}) {
+  if (channelDialog.open) return;
+  const owner = currentTarget.ownerDocument;
+  if (channelDialog.ownerDocument !== owner) owner.body.append(channelDialog);
   $('channel-search').value='';
-  $('channel-dialog').showModal();
+  channelDialog.showModal();
   showChannelMode(false);
   $('channel-search').focus();
 }
@@ -10464,7 +11814,10 @@ $('analyse-training-in-background').onchange = event => {
   if (event.target.checked) loadDriverTrainer();
 };
 $('keep-popouts-above-main').onchange = event => save({keepPopoutsAboveMain:event.target.checked});
-$('lock-window-1080p').onchange = event => save({lockWindow1080p:event.target.checked});
+$('lock-window-1080p').onchange = ({target}) => {
+  save({lockWindow1080p:target.checked});
+  $('setups').classList.toggle('setup-layout-1080p', target.checked);
+};
 $('racing-line-spread').onchange = event => {
   save({racingLineSpread:Number(event.target.value)});
   scheduleRender();
@@ -10516,7 +11869,7 @@ for (const button of settingsFileButtons) {
           if (Number.isFinite(settings.summaryHeight)) setSummaryHeight(settings.summaryHeight);
           else {
             summaryHeight = null;
-            telemetryPanels.style.removeProperty('--summary-height');
+            telemetryPanels.style.removeProperty('--summary-panel-flex');
           }
           applySidebarWidth(settings.telemetrySidebarWidth);
           applyAppearance();
@@ -10559,7 +11912,7 @@ async function checkTprUpdate(interactive = false) {
   if (!settings.tprUpdatesSupported || updateInProgress || (!interactive && (updateDialog.open || !automaticBackgroundWorkAllowed()))) return;
   updateInProgress = true;
   installUpdateButton.hidden = true;
-  const finishLoading = interactive ? beginHeaderLoad('check-update','Checking for updates') : undefined;
+  const finishLoading = interactive ? beginLoad('check-update','Checking for updates') : undefined;
   if (interactive) {
     updateStatus.textContent = '';
     if (!updateDialog.open) updateDialog.showModal();
@@ -10578,7 +11931,7 @@ async function checkTprUpdate(interactive = false) {
   } catch (error) {
     availableUpdate = undefined;
     $('tpr-update-available').hidden = true;
-    if (interactive) updateStatus.textContent = error.message;
+    if (interactive) updateStatus.textContent = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
   } finally {
     updateInProgress = false;
     finishLoading?.();
@@ -10600,8 +11953,12 @@ installUpdateButton.onclick = async () => {
       installUpdateButton.textContent = 'Retry Download';
     }
   } catch (error) {
-    updateStatus.textContent = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
-    installUpdateButton.textContent = 'Retry Download';
+    const message = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
+    updateStatus.textContent = message;
+    if (message.startsWith('Update the Community Server')) {
+      availableUpdate = undefined;
+      $('tpr-update-available').hidden = installUpdateButton.hidden = true;
+    } else installUpdateButton.textContent = 'Retry Download';
   } finally {
     updateInProgress = false;
     installUpdateButton.disabled = false;
@@ -10771,6 +12128,7 @@ for (const id of ['settings-button','empty-folders']) $(id).onclick = () => {
   if (!telemetryNameFields.childElementCount) renderTelemetryData();
   if (id === 'empty-folders') $('settings-tab-folders').click();
   $('folders').showModal();
+  resetSettingsScroll();
 };
 for (const button of document.querySelectorAll('[data-folder]')) button.onclick = async () => {
   if (choosingLmuFolder || movingTelemetry) return;
@@ -10792,6 +12150,16 @@ for (const button of document.querySelectorAll('[data-folder]')) button.onclick 
     if (!settingsDialog.open) settingsDialog.showModal();
     if (button.hidden) document.querySelector('[data-folder="secondaryTelemetry"]').focus();
     else button.focus();
+  }
+};
+for (const button of document.querySelectorAll('[data-open-lmu-folder]')) button.onclick = async () => {
+  const status = $('folder-selection-status');
+  setStatus(status,'');
+  try {
+    await lmu.openLmuFolder(button.dataset.openLmuFolder);
+  } catch (error) {
+    setStatus(status,error.message.replace(/^Error invoking remote method 'open-lmu-folder': (Error: )?/, ''),
+      {error:true,temporary:false});
   }
 };
 const telemetryWorkbench = $('telemetry-workbench');
@@ -10825,7 +12193,7 @@ const telemetryPanels = $('telemetry-panels');
 let summaryHeight;
 function setSummaryHeight(percent) {
   summaryHeight = Math.max(20, Math.min(80, percent));
-  telemetryPanels.style.setProperty('--summary-height', summaryHeight + '%');
+  telemetryPanels.style.setProperty('--summary-panel-flex', '0 0 ' + summaryHeight + '%');
 }
 attachChartResize($('telemetry-divider'),
   () => -summaryPanel.getBoundingClientRect().height,
@@ -10835,7 +12203,7 @@ attachChartResize($('telemetry-divider'),
   () => save({summaryHeight}),
   () => {
     summaryHeight = null;
-    telemetryPanels.style.removeProperty('--summary-height');
+    telemetryPanels.style.removeProperty('--summary-panel-flex');
     save({summaryHeight});
   });
 const graphsFullscreen = $('graphs-fullscreen');
@@ -10955,7 +12323,7 @@ function showScrollThumbs(scroller) {
   }
 }
 
-const stickyTableSelector = '.lap-list-table,.trophy-table,#trophy-by-track-table,#event-classification,#driver-lap-times-table,#community-laps-table';
+const stickyTableSelector = '.lap-list-table,.trophy-table,#trophy-by-track-table,#event-classification,#driver-lap-times-table,#community-laps-table,#community-setups-table';
 const stickyTables = new Set(document.querySelectorAll(stickyTableSelector));
 
 function syncTableScrollFade(scroller) {
@@ -11117,6 +12485,8 @@ function openPanelWindow(key,title) {
   doc.documentElement.lang = 'en-AU';
   doc.documentElement.style.cssText = document.documentElement.style.cssText;
   doc.body.className = 'panel-popout';
+  popup.addEventListener('focus', scheduleRender);
+  doc.addEventListener('visibilitychange', scheduleRender);
   doc.addEventListener('scroll', showScrollbar, true);
   const source = document.querySelector('link[rel="stylesheet"]');
   try {
@@ -11132,27 +12502,35 @@ function openPanelWindow(key,title) {
   }
   return popup;
 }
-function openVisualiser(name) {
+function toggleVisualiser(name,button,indicator) {
   const existing = popoutWindows.get(name);
-  if (existing && !existing.closed) { focusPanelPopout(name, existing); return; }
-  if (settings[visualizerSettings[name]] !== true || !lap) return;
+  if (existing && !existing.closed) {
+    closePanelPopout(name);
+    return;
+  }
+  if (!lap) return;
   const panel = $(name);
-  const popup = openPanelWindow(name,$(name + '-title').textContent);
+  const title = $(name + '-title').textContent;
+  const popup = openPanelWindow(name,title);
   if (!popup) return;
   const home = panel.parentElement;
   popoutWindows.set(name,popup);
   popup.document.body.append(panel);
   panel.hidden = false;
+  setWindowButton(button,'dock','Dock ' + title,indicator);
   popup.addEventListener('beforeunload',() => {
     panel.hidden = true;
     home.append(panel);
     popoutWindows.delete(name);
+    setWindowButton(button,'pop','Pop out ' + title,indicator);
+    scheduleRender();
   },{once:true});
   renderVisualiserLaps();
 }
-function setWindowButton(button, icon, label) {
+function setWindowButton(button, icon, label, indicator) {
   button.classList.add('icon-button');
-  button.replaceChildren(uiIcon(icon));
+  if (indicator) indicator.querySelector('path').setAttribute('d',uiIconPaths[icon]);
+  else button.replaceChildren(uiIcon(icon));
   button.title = label;
   button.setAttribute('aria-label',label);
 }
@@ -11210,7 +12588,7 @@ function togglePanelPopout(key, panel, title) {
     scheduleRender();
   });
   popup.addEventListener('beforeunload', () => {
-    for (const dialog of [graphDialog,mergeDialog,presetDialog]) {
+    for (const dialog of [graphDialog,mergeDialog,presetDialog,channelDialog,bookmarkDialog]) {
       if (dialog.ownerDocument !== doc) continue;
       dialog.close();
       document.body.append(dialog);
@@ -11227,15 +12605,14 @@ function togglePanelPopout(key, panel, title) {
     } else if (key === 'graphs') {
       graphsFullscreenButton.disabled = false;
       updateActiveLapComparison();
-    } else {
-      panel.hidden = trackViewButton.getAttribute('aria-pressed') !== 'true';
+    } else if (Object.hasOwn(telemetrySidebarViews,key)) {
+      panel.hidden = telemetrySidebarViews[key].button.getAttribute('aria-pressed') !== 'true';
     }
     scheduleRender();
   }, {once:true});
   scheduleRender();
 }
 $('pop-out-graphs').onclick = () => togglePanelPopout('graphs', $('telemetry-graphs-panel'), 'Telemetry Graphs');
-$('pop-out-track').onclick = () => togglePanelPopout('track', trackPanel, 'Track View');
 $('pop-out-summary').onclick = () => {
   if (!summaryDialog.open) togglePanelPopout('summary', summaryPanel, 'Session Summary');
 };
@@ -11286,14 +12663,17 @@ function updateWindowFocus(focus) {
   const wasInBackground = windowFocus === 'background';
   windowFocus = focus;
   document.documentElement.dataset.windowFocus = focus;
-  if (focus === 'main' && view === 'setups') void setupFileAction('library');
+  if (focus === 'main' && view === 'setups') {
+    void setupFileAction('library');
+    if (communitySetupsDialog.open) refreshCommunitySetups(true);
+  }
   headerCarAnimation.reset();
   if (focus !== 'main') notificationArrival?.cancel();
   if (focus === 'background' && playing) stop();
+  scheduleRender();
   if (wasInBackground) {
     resumeTrainerAnalysis?.();
     resumeTrainerAnalysis = undefined;
-    scheduleRender();
   }
   if (!workTimersStarted || (!wasInBackground && focus !== 'background')) return;
   scheduleWorkTimers();
@@ -11310,16 +12690,22 @@ function updateWindowFocus(focus) {
   loadDriverTrainer();
 }
 lmu.onWindowFocus?.(updateWindowFocus);
+window.addEventListener('focus', scheduleRender);
+document.addEventListener('visibilitychange', scheduleRender);
 
 (async()=>{
-  settings=await lmu.settings();
+  const finishStartup = beginLoad('startup','Starting Total Telemetry');
+  try {
+    settings=await lmu.settings();
+    showRecordShareMode();
+  } finally {
+    finishStartup();
+  }
   refreshTrainerColdThreshold();
   cornerTimeLossOpen = settings.cornerTimeLossOpen !== false;
   applySessionDetailsPin(settings.sessionDetailsPinned === true);
   loadRecordNotifications();
   communityMinimumGameVersion = settings.communityMinimumGameVersion ?? null;
-  syncVisualizerSettings();
-  syncSetupsSetting();
   if (settings.appVersion) {
     $('app-version').textContent = 'v' + settings.appVersion;
     $('app-version').hidden = false;
@@ -11356,6 +12742,7 @@ lmu.onWindowFocus?.(updateWindowFocus);
     }
   }
   await promptForColourScheme();
+  await promptForAutomaticRecordShare();
   renderLibrary({resetRecentSessions:true});
   headerCarAnimation.start();
   void scan();
@@ -11426,7 +12813,7 @@ async function waitForTrainerForeground() {
   while (true) {
     if (windowFocus === 'background') {
       await new Promise(resolve => { resumeTrainerAnalysis = resolve; });
-    } else if (['session-index','primary-lap','reference-lap','event-results','driver-feedback'].some(key => headerLoads.has(key))) {
+    } else if (['session-index','primary-lap','reference-lap','event-results','driver-feedback'].some(key => activeLoads.has(key))) {
       await new Promise(resolve => setTimeout(resolve,100));
     } else return;
   }
@@ -11643,7 +13030,7 @@ async function analyseDriverTrainer() {
       const isSelected = () => trainerRequest.some(item => item.session.path === path && item.key === key);
       const stillNeeded = () => trainingAnalysisAllowed() && (isSelected() ||
         (!selection && !pendingSelection() && trainerAchievementSource === sessions));
-      const finishLoading = selection ? beginHeaderLoad('trainer-session','Loading Training telemetry','trainer') : undefined;
+      const finishLoading = selection ? beginLoad('trainer-session','Loading Training telemetry','trainer') : undefined;
       try {
         if (!selection) await new Promise(resolve => setTimeout(resolve,0));
         if (!stillNeeded()) continue;
@@ -11777,7 +13164,7 @@ let trainerComparisonTrace;
 async function loadTrainerTraces(stint, laps, isCurrent, key) {
   const results = [];
   if (!laps.length) return results;
-  const setLoading = beginHeaderLoad(key,'Loading corner traces','trainer');
+  const setLoading = beginLoad(key,'Loading corner traces','trainer');
   setLoading(0);
   try {
     for (let offset = 0; offset < laps.length && isCurrent(); offset += 3) {

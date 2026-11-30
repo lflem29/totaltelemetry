@@ -12,9 +12,7 @@
 <header class="masthead">
   <div class="brand">
     <img class="brand-icon" src="total-telemetry-icon.png" alt="" width="44" height="44">
-    <span id="header-loading-lights" class="loading-lights" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i></span>
-    <span class="header-loading-caption" aria-hidden="true">LOADING</span>
-    <div>Total Telemetry <span id="app-version" hidden></span><small><span class="brand-subtitle">LE MANS ULTIMATE<span id="header-sync" hidden><span class="sync-word" aria-hidden="true"></span><span class="loading-lights" data-sweep aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="header-activity-status">Syncing Community Server</span></span></span></small></div>
+    <div>Total Telemetry <span id="app-version" hidden></span><small><span class="brand-subtitle">LE MANS ULTIMATE</span></small></div>
     <span id="header-loading-status" class="header-activity-status" role="status"></span>
   </div>
   <div class="masthead-actions">
@@ -25,11 +23,11 @@
       <button id="trainer-tab" aria-pressed="false" data-ui-icon="wheel" type="button">Training</button>
       <button id="records-tab" aria-pressed="false" data-ui-icon="watch" type="button">Records</button>
       <button id="open-trophy-standings" class="icon-button" type="button" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
+      <button id="setups-tab" data-ui-icon="sliders" type="button" aria-controls="setups" aria-pressed="false">Setups</button>
       <button id="schedule-tab" data-ui-icon="calendar" type="button" aria-controls="schedule" aria-pressed="false">Schedule</button>
-      <button id="setups-tab" data-ui-icon="sliders" type="button" aria-controls="setups" aria-pressed="false" hidden>Setups</button>
     </nav>
   </div>
-  <div class="head-right"><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span id="server-connection-label">Disconnected</span><svg class="server-lock" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path class="server-lock-closed" d="M7 9V6a3 3 0 0 1 6 0v3"/><path class="server-lock-open" d="M7 9V6a3 3 0 0 1 6 0"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
+  <div class="head-right"><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span id="server-connection-label">Disconnected</span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
   <span id="header-car-lane" aria-hidden="true">
     <span id="header-race-car"></span>
     <span id="header-race-lights"><i></i><i></i><i></i><i></i><i></i></span>
@@ -134,7 +132,7 @@
       <span>Solid · Loaded / Dashed or hollow · Reference</span>
     </div>
     <div class="aero-controls">
-      <div class="aero-key"><span>Front</span> · <span>Rear</span> · <span>Possible Floor Contact</span></div>
+      <div class="aero-key"><span>Front</span> · <span>Rear</span> · <span title="Ride height reached the clearance limit set in Suspension Visualiser.">Possible Floor Contact</span></div>
       <label class="aero-phase">Ride height vs speed samples
         <select id="aero-phase">
           <option value="all">All driving phases</option>
@@ -147,39 +145,27 @@
     <div id="aero-layout">
       <section class="suspension-plot aero-platform-card">
         <h3>Ride Height at Cursor</h3>
-        <svg id="aero-platform" viewBox="0 -32 460 157" role="img" aria-label="Side-on schematic with exaggerated ride height">
-          <defs>
-            <g id="aero-outline-gt3">
-              <path d="M31-4 32-12Q33-17 44-18L60-20Q68-25 80-25Q92-25 102-21L137-24Q160-29 178-47Q188-55 205-55H247Q268-54 282-43L312-24L352-22Q366-28 380-27Q394-26 402-19L416-18Q425-17 426-10L423-2H405C403-28 357-28 355 0H105C103-28 57-28 55 0H37Z"/>
-              <path d="M346-24 359-41 410-43 423-40 421-36 361-37 355-23Z"/>
-            </g>
-            <g id="aero-outline-lexus">
-              <path d="M-18 0H-4L-6-7-7-35Q-5-48 13-58Q29-67 43-73Q60-81 105-81L148-87Q170-101 196-113Q221-127 258-127Q307-127 349-111L401-94Q419-89 440-88L454-91L466-84L470-62Q484-56 477-27L472-17L482-7L425-5C425-83 335-83 335-3H125C125-82 35-82 35 0H-18Z"/>
-              <path d="M419-89 421-113Q422-121 431-123L484-126 501-126 494-115 470-108 446-107 440-113 436-89Z"/>
-            </g>
-            <path id="aero-outline-gte" d="M30-3 35-15 61-20Q80-34 107-22L147-24 187-53Q202-60 239-58L263-53 308-29 350-24Q380-35 402-23L421-25V-40H387V-45H428V-41L425-20 431-13 428-2H405C402-27 358-27 355 0H105C102-27 58-27 55 0H34Z"/>
-            <path id="aero-outline-lmp3" d="M27-2 30-12 55-15Q68-34 92-31L111-20 145-20 168-33 190-45 229-45 244-33 300-24 328-22 347-27Q379-45 406-29L416-22 419-40H435V-34H425L429-2H405C402-27 358-27 355 0H105C102-27 58-27 55 0Z"/>
-            <path id="aero-outline-lmp2" d="M23-2 24-12 52-15Q76-38 102-28L118-17H152L173-39 193-51H226L248-30 319-21 347-26Q381-47 406-30L414-23 414-39H439V-33H425L432-2H405C402-27 358-27 355 0H105C102-27 58-27 55 0Z"/>
-            <path id="aero-outline-hypercar" d="M21-2 25-12 48-15Q72-40 100-31L126-21 150-19 168-35 190-52 226-54 249-33 296-38 322-23 344-27Q377-46 407-29L414-24 411-40H437V-34H423L433-15 432-2H405C402-27 358-27 355 0H105C102-27 58-27 55 0Z"/>
-            <path id="aero-outline-generic" d="M28-2 32-16 107-26 149-29 182-48Q213-57 250-51L296-28 403-22 427-14 430-2H405C402-27 358-27 355 0H105C102-27 58-27 55 0Z"/>
-          </defs>
-          <path d="M30 100H430" class="suspension-grid"/>
-          <g class="aero-wheel">
-            <circle cx="80" cy="86" r="14"/><circle cx="380" cy="86" r="14"/>
-            <circle class="aero-wheel-hub" cx="80" cy="86" r="7"/><circle class="aero-wheel-hub" cx="380" cy="86" r="7"/>
-          </g>
-          <g class="aero-wheel aero-lexus-wheels">
-            <circle cx="80" cy="63" r="37"/><circle cx="380" cy="63" r="37"/>
-            <circle class="aero-wheel-hub" cx="80" cy="63" r="24"/><circle class="aero-wheel-hub" cx="380" cy="63" r="24"/>
-          </g>
-          <g class="aero-loaded-platform">
-            <use href="#aero-outline-gt3"/>
-            <path class="aero-body-detail aero-lexus-detail" d="M169-87Q196-107 220-114Q254-125 285-116Q321-111 366-96Q353-91 322-88L169-87ZM294-115 289-89M168-79Q167-69 166-51L170-26Q228-20 311-27L325-79M252-73H270M4-35Q15-47 35-50M444-80 465-77M131-9H330"/>
-            <path class="aero-body-detail aero-gt3-detail" d="M150-24 182-47Q191-51 204-51H244Q259-51 272-43L291-28ZM209-51 215-27M147-20 150-6H301L311-21M115-5H143M311-5H347M35-12 51-13M410-13 422-12"/>
-          </g>
-          <g class="aero-reference-platform"><use href="#aero-outline-gt3"/></g>
-          <text x="80" y="117" text-anchor="middle">Front</text><text x="380" y="117" text-anchor="middle">Rear</text>
-        </svg>
+        <div class="aero-axles"><span>Rear</span><span>Front</span></div>
+        <div id="aero-platform">
+          <div class="aero-platform-lap selected-color" hidden>
+            <span>Loaded</span>
+            <div class="aero-platform-track">
+              <div class="aero-platform-car" role="img">
+                <div class="visualiser-car-profile aero-car-wheels"></div>
+                <div class="visualiser-car-profile aero-car-body"></div>
+              </div>
+            </div>
+          </div>
+          <div class="aero-platform-lap reference-color" hidden>
+            <span>Reference</span>
+            <div class="aero-platform-track">
+              <div class="aero-platform-car" role="img">
+                <div class="visualiser-car-profile aero-car-wheels"></div>
+                <div class="visualiser-car-profile aero-car-body"></div>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="aero-readings">
           <output id="aero-loaded-reading" class="selected-color">
             <span>Front <span class="fixed-reading">—</span> mm</span> ·
@@ -192,7 +178,7 @@
             <span>Rake <span class="fixed-reading">—</span> mm</span>
           </output>
         </div>
-        <small>Schematic · ride height exaggerated</small>
+        <small>Body movement exaggerated</small>
       </section>
       <div id="aero-plots"></div>
     </div>
@@ -202,16 +188,33 @@
     <div class="visualiser-laps"><p id="suspension-loaded" class="selected-color"></p><p id="suspension-reference" class="reference-color"></p></div>
     <div class="suspension-controls">
       <label><input id="suspension-show-reference" type="checkbox" checked> Show Reference in Suspension</label>
+      <div class="suspension-controls suspension-zero-controls">
+        <label>Travel Display
+          <select id="suspension-travel-display">
+            <option value="recorded">Recorded Position</option>
+            <option value="relative">Relative Travel</option>
+          </select>
+        </label>
+        <label id="suspension-reference-zero-control" hidden>Reference Zero
+          <select id="suspension-reference-zero">
+            <option value="shared">Same as Loaded</option>
+            <option value="separate">Zero Each Lap Separately</option>
+          </select>
+        </label>
+        <button id="suspension-set-zero" class="button-secondary" type="button" hidden>Set Zero at Cursor</button>
+        <button id="suspension-reset-zero" class="button-secondary" type="button" hidden>Reset Zero</button>
+        <span id="suspension-zero-status" hidden></span>
+      </div>
       <span>Solid · Loaded / Dashed · Reference</span>
     </div>
     <div class="suspension-key">
       <span class="selected-color">Front Left / Front</span><span>Front Right</span>
       <span>Rear Left / Rear</span><span>Rear Right</span>
-      <span>■ Travel Limit / Possible Bottoming</span><span>■ Possible Floor Contact</span>
+      <span>■ Travel Limit / Possible Bottoming</span><span title="Ride height reached the configured clearance limit.">■ Possible Floor Contact</span>
     </div>
     <details>
       <summary>Bottoming and Floor Contact Limits</summary>
-      <p>Enter known compression and floor clearance limits for this car. Blank compression limits use repeated clipping as a possible bottoming indicator. Floor contact markers require a clearance limit.</p>
+      <p>Enter compression limits in recorded suspension position and floor clearance limits in ride height for this car. Blank compression limits use repeated clipping as a possible bottoming indicator. Floor contact markers require a clearance limit.</p>
       <div id="suspension-limits"></div>
     </details>
     <section id="suspension-profiles" aria-labelledby="suspension-profile-title" hidden>
@@ -268,7 +271,16 @@
       <div class="library-sessions">
         <dl class="loaded-sessions" aria-label="Loaded Sessions">
           <div><dt>Loaded Session</dt><dd class="loaded-session-actions"><button id="clear-loaded-session" data-ui-icon="close" type="button" class="button-secondary" hidden>Clear Loaded Session</button></dd><dd id="loaded-session">No session loaded</dd></div>
-          <div><dt>Loaded Reference</dt><dd class="loaded-session-actions"><button id="clear-loaded-reference" data-ui-icon="close" type="button" class="button-secondary" hidden>Clear Reference Lap</button></dd><dd id="loaded-comparison">No reference lap loaded</dd></div>
+          <div class="loaded-reference-card">
+            <dt>Loaded Reference</dt>
+            <dd class="loaded-session-actions"><button id="clear-loaded-reference" data-ui-icon="close" class="button-secondary" type="button" hidden>Clear Reference Lap</button></dd>
+            <dd id="loaded-comparison">No reference lap loaded</dd>
+            <dd id="fastest-shared-lap" hidden>
+              <span id="fastest-shared-lap-label">Fastest Shared Lap</span>
+              <button id="use-fastest-shared-lap" type="button" hidden>Download &amp; Use as Reference</button>
+              <div id="fastest-shared-lap-details" role="status"></div>
+            </dd>
+          </div>
         </dl>
         <div id="library-tabs" class="view-tabs" role="tablist" aria-label="Session Library Views">
           <button id="recent-sessions-title" type="button" role="tab" aria-selected="true" aria-controls="recent-sessions-panel">My Recent Sessions</button>
@@ -367,13 +379,19 @@
         <h1 id="setup-title">Setups</h1>
         <div id="setup-identity" hidden></div>
       </div>
+      <p id="setup-comparison-legend" hidden>Loaded value on top · Comparison below · Difference on the right</p>
+      <div class="actions setup-sharing-actions">
+        <button id="upload-community-setup" class="button-secondary" type="button" disabled>Upload Setup</button>
+        <button id="browse-community-setups" data-ui-icon="globe" type="button">Community Setups</button>
+      </div>
     </header>
     <div id="setup-browser" role="group" aria-label="Local Setups Library">
       <div class="setup-browser-filters">
         <label>Class <select id="setup-class-filter" disabled><option value="">All Classes</option></select></label>
         <label>Car <select id="setup-car-filter" disabled><option value="">All Cars</option></select></label>
-        <label>Track <select id="setup-track-filter" disabled><option value="">All Tracks</option></select></label>
+        <label>Track Variant <select id="setup-track-filter" disabled><option value="">All Track Variants</option></select></label>
         <label>Setup <select id="setup-file-picker" disabled><option value="">Choose a Setup</option></select></label>
+        <label>Compare With <select id="setup-comparison-picker" disabled><option value="">No Comparison</option></select></label>
       </div>
       <button id="setup-clear-filters" class="button-secondary" type="button" disabled>Clear Filters</button>
     </div>
@@ -384,21 +402,31 @@
         <p id="setup-empty-description">Choose a setup from the list to view it.</p>
       </div>
     </div>
-    <div id="setup-workspace" hidden>
-      <div id="setup-tabs" class="view-tabs" role="tablist" aria-label="Setup Sections">
-        <button id="setup-tab-basic" type="button" role="tab" aria-controls="setup-basic" aria-selected="true">Basic</button>
-        <button id="setup-tab-powertrain" type="button" role="tab" aria-controls="setup-powertrain" aria-selected="false" tabindex="-1">Powertrain</button>
-        <button id="setup-tab-wheels" type="button" role="tab" aria-controls="setup-wheels" aria-selected="false" tabindex="-1">Wheels &amp; Brakes</button>
-        <button id="setup-tab-suspension" type="button" role="tab" aria-controls="setup-suspension" aria-selected="false" tabindex="-1">Suspension</button>
-        <button id="setup-tab-dampers" type="button" role="tab" aria-controls="setup-dampers" aria-selected="false" tabindex="-1">Dampers</button>
-        <button id="setup-tab-chassis" type="button" role="tab" aria-controls="setup-chassis" aria-selected="false" tabindex="-1">Chassis &amp; Aero</button>
+    <div id="setup-workspace" class="setup-workspace" aria-label="Setup Values" hidden>
+      <div class="setup-sheet-column">
+        <section class="setup-group" aria-labelledby="setup-basic-title">
+          <h2 id="setup-basic-title">Basic</h2><div id="setup-basic" class="setup-section" data-setup-section="basic"></div>
+        </section>
+        <section class="setup-group" aria-labelledby="setup-powertrain-title">
+          <h2 id="setup-powertrain-title">Powertrain</h2><div id="setup-powertrain" class="setup-section" data-setup-section="powertrain"></div>
+        </section>
       </div>
-      <div id="setup-basic" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-basic" tabindex="0"></div>
-      <div id="setup-powertrain" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-powertrain" tabindex="0" hidden></div>
-      <div id="setup-wheels" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-wheels" tabindex="0" hidden></div>
-      <div id="setup-suspension" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-suspension" tabindex="0" hidden></div>
-      <div id="setup-dampers" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-dampers" tabindex="0" hidden></div>
-      <div id="setup-chassis" class="setup-section" role="tabpanel" aria-labelledby="setup-tab-chassis" tabindex="0" hidden></div>
+      <div class="setup-sheet-column">
+        <section class="setup-group" aria-labelledby="setup-wheels-title">
+          <h2 id="setup-wheels-title">Wheels &amp; Brakes</h2><div id="setup-wheels" class="setup-section" data-setup-section="wheels"></div>
+        </section>
+        <section class="setup-group" aria-labelledby="setup-suspension-title">
+          <h2 id="setup-suspension-title">Suspension</h2><div id="setup-suspension" class="setup-section" data-setup-section="suspension"></div>
+        </section>
+      </div>
+      <div class="setup-sheet-column">
+        <section class="setup-group" aria-labelledby="setup-dampers-title">
+          <h2 id="setup-dampers-title">Dampers</h2><div id="setup-dampers" class="setup-section" data-setup-section="dampers"></div>
+        </section>
+        <section class="setup-group" aria-labelledby="setup-chassis-title">
+          <h2 id="setup-chassis-title">Chassis &amp; Aero</h2><div id="setup-chassis" class="setup-section" data-setup-section="chassis"></div>
+        </section>
+      </div>
     </div>
   </section>
   <section id="event-results-empty" class="viewer-empty" aria-labelledby="event-results-empty-title" hidden>
@@ -465,6 +493,11 @@
     <div class="records-heading">
       <div class="actions records-heading-actions">
         <button id="record-last-session" type="button">Filter by Last Session</button>
+        <div class="records-upload">
+          <button id="share-record-laps" data-ui-icon="share" type="button">Upload the Telemetry for my Fastest Laps to the Community Server</button>
+          <p id="automatic-record-share-note" hidden>Telemetry for your fastest laps is automatically uploaded to the Community Server.</p>
+          <span id="record-share-progress" role="status"></span>
+        </div>
         <div class="records-ranking">
           <div id="record-medals" role="group" aria-label="Your Track Record Medals" hidden>
             <span class="record-platinum">Platinum <strong id="record-platinum">0</strong></span>
@@ -483,7 +516,7 @@
       <label>Car <select id="record-car"></select></label>
       <label>Driver <select id="record-driver"></select></label>
       <div class="record-version-filter">
-        <label for="record-version">Game Version</label>
+        <label for="record-version">Minimum Game Version</label>
         <div class="record-version-controls">
           <select id="record-version" aria-describedby="record-version-lock"><option value="">All Versions</option></select>
           <span id="record-version-lock" hidden>Set by Community Server</span>
@@ -548,8 +581,8 @@
       </div>
       <button id="export-best-lap" class="viewer-toolbar-action" data-ui-icon="share" type="button" hidden disabled>Share Your Best Lap from This Session</button>
       <div class="viewer-toolbar-actions">
-        <button id="aero-tab" data-ui-icon="aero" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop out Aero Visualiser" hidden title="Pop out Aero Visualiser">Aero</button>
-        <button id="suspension-tab" data-ui-icon="suspension" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop out Suspension Visualiser" hidden title="Pop out Suspension Visualiser">Suspension</button>
+        <button id="aero-tab" data-ui-icon="aero" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop out Aero Visualiser" title="Pop out Aero Visualiser">Aero</button>
+        <button id="suspension-tab" data-ui-icon="suspension" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop out Suspension Visualiser" title="Pop out Suspension Visualiser">Suspension</button>
         <button id="viewer-open-results" class="viewer-toolbar-action" data-ui-icon="summary" type="button" hidden>Open Results</button>
       </div>
     </div>
@@ -599,6 +632,10 @@
             </div>
           </section>
           <section id="telemetry-graphs-panel" aria-label="Telemetry Graphs">
+            <div id="reference-trace-status" class="telemetry-load-lights" data-sweep hidden>
+              <i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i>
+              <span id="reference-trace-announcement" class="header-activity-status" role="status"></span>
+            </div>
             <div id="charts"></div>
           </section>
         </div>
@@ -628,21 +665,27 @@
         <div class="telemetry-head">
           <div class="telemetry-tabs" role="group" aria-label="Sidebar controls">
             <button id="show-track-view" data-ui-icon="circuit" type="button" aria-controls="track-location" aria-pressed="true">Track View</button>
-            <button id="show-telemetry-channels" data-ui-icon="wave" type="button" aria-controls="channel-list" aria-pressed="false">Telemetry Channels</button>
-            <button id="show-telemetry-bookmarks" data-ui-icon="bookmark" type="button" aria-controls="telemetry-bookmarks" aria-pressed="false">Bookmarks</button>
-          </div>
-          <div id="telemetry-channel-actions" class="actions" hidden>
-            <select id="preset" aria-label="Telemetry preset"></select>
-            <button id="save-preset" data-ui-icon="save" type="button" aria-label="Save Preset for Telemetry Channels">Save Preset</button>
-            <button id="remove-preset" class="button-secondary" type="button" disabled>Remove Preset</button>
-            <button id="choose-channels" data-ui-icon="sliders" type="button" disabled>Select Telemetry Channels</button>
+            <button id="show-telemetry-channels" data-ui-icon="wave" type="button" aria-controls="telemetry-channels-panel" aria-pressed="false">Telemetry Channels</button>
+            <button id="show-telemetry-bookmarks" data-ui-icon="bookmark" type="button" aria-controls="telemetry-bookmarks" aria-pressed="false">Notes</button>
           </div>
         </div>
         <div id="telemetry-panels">
-          <div id="channel-list"></div>
-          <section id="telemetry-bookmarks" aria-label="Session Bookmarks" hidden>
-            <button id="add-telemetry-bookmark" data-ui-icon="bookmark" class="button-secondary" type="button" title="Lock the cursor to add a bookmark" disabled>Add Bookmark</button>
-            <p id="telemetry-bookmarks-empty">Lock the cursor on a graph, then choose Add Bookmark.</p>
+          <section id="telemetry-channels-panel" aria-label="Telemetry Channels" hidden>
+            <div id="telemetry-channel-actions" class="actions telemetry-panel-actions">
+              <select id="preset" aria-label="Telemetry preset"></select>
+              <button id="save-preset" data-ui-icon="save" type="button" title="Save Channel Preset" aria-label="Save Preset for Telemetry Channels"></button>
+              <button id="remove-preset" data-ui-icon="trash" class="button-secondary" type="button" title="Remove Channel Preset" aria-label="Remove Preset for Telemetry Channels" disabled></button>
+              <button id="choose-channels" data-ui-icon="sliders" type="button" aria-label="Select Telemetry Channels" title="Select Telemetry Channels">Select Channels</button>
+              <button id="pop-out-channels" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Telemetry Channels" title="Pop Out Telemetry Channels"></button>
+            </div>
+            <div id="channel-list"></div>
+          </section>
+          <section id="telemetry-bookmarks" aria-label="Telemetry Notes" hidden>
+            <div class="actions telemetry-panel-actions">
+              <button id="add-telemetry-bookmark" data-ui-icon="bookmark" class="button-secondary" type="button" disabled>Add Note</button>
+              <button id="pop-out-bookmarks" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Notes" title="Pop Out Notes"></button>
+            </div>
+            <p id="telemetry-bookmarks-empty">Add a note for this lap or session. Lock the cursor for a point or zoom in for a zone.</p>
             <ul id="telemetry-bookmark-list"></ul>
           </section>
           <section id="track-location" aria-label="Track View" hidden>
@@ -656,7 +699,7 @@
                   <option value="corner">Corner View</option>
                   <option value="section" selected>Selected Section</option>
                 </select>
-                <label><input id="track-pedals" type="checkbox" checked> Brake and Throttle</label>
+                <label class="track-pedals-control" title="Show brake and throttle on the racing line"><input id="track-pedals" type="checkbox" checked> Pedals</label>
                 <span id="track-activations" class="actions" role="group" aria-label="Track driving aids"></span>
                 <button id="pop-out-track" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Track View" title="Pop Out Track View"></button>
               </div>
@@ -740,6 +783,12 @@
     </div>
   </section>
 </main>
+<div id="loading-screen" aria-hidden="true">
+  <div class="loading-screen-card">
+    <div id="loading-screen-lights" class="telemetry-load-lights" data-sweep><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <p id="loading-screen-label">Starting Total Telemetry</p>
+  </div>
+</div>
 <dialog id="driver-lap-times" aria-labelledby="driver-lap-times-title">
   <div id="driver-lap-times-content">
     <div class="dialog-title">
@@ -793,6 +842,14 @@
     </div>
   </form>
 </dialog>
+<dialog id="automatic-record-share-prompt" aria-labelledby="automatic-record-share-title" aria-describedby="automatic-record-share-help">
+  <h2 id="automatic-record-share-title">Automatically Upload Your Fastest Laps?</h2>
+  <p id="automatic-record-share-help">Share telemetry with the Community Server when it has no equal or faster telemetry for your track layout and class. Your notes stay private. You can change this anytime in Settings → Sharing.</p>
+  <form method="dialog" class="actions">
+    <button class="button-secondary" value="manual" autofocus>Keep Manual Uploads</button>
+    <button value="automatic">Enable Automatic Uploads</button>
+  </form>
+</dialog>
 <dialog id="first-run-telemetry" aria-label="Telemetry recording reminder" aria-describedby="first-run-telemetry-message">
   <div class="telemetry-recording-guide">
     <img src="record-telemetry.png" alt="LMU gameplay setting showing Automatically Record Telemetry switched On">
@@ -815,54 +872,19 @@
     <form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form>
   </div>
 </dialog>
-<dialog id="folders">
-  <form method="dialog"><div class="dialog-title"><h2>Settings</h2><button class="button-secondary" value="close" aria-label="Close" data-ui-icon="close">Close</button></div></form>
-  <div id="settings-tabs" role="tablist" aria-label="Settings Sections">
-    <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
-    <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
-    <button id="settings-tab-telemetry-data" type="button" role="tab" aria-controls="settings-panel-telemetry-data" aria-selected="false" tabindex="-1">Telemetry Data</button>
-    <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU Folders</button>
-    <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
-    <button id="settings-tab-temperatures" type="button" role="tab" aria-controls="settings-panel-temperatures" aria-selected="false" tabindex="-1">Temperatures</button>
-    <button id="settings-tab-beta" type="button" role="tab" aria-controls="settings-panel-beta" aria-selected="false" tabindex="-1">Beta</button>
+<dialog id="folders" aria-labelledby="settings-title">
+  <div class="settings-header">
+    <form method="dialog"><div class="dialog-title"><h2 id="settings-title">Settings</h2><button class="button-secondary" value="close" aria-label="Close" data-ui-icon="close">Close</button></div></form>
+    <div id="settings-tabs" role="tablist" aria-label="Settings Sections">
+      <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
+      <button id="settings-tab-telemetry" type="button" role="tab" aria-controls="settings-panel-telemetry" aria-selected="false" tabindex="-1">Telemetry</button>
+      <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU &amp; Driver</button>
+      <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
+      <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
+    </div>
   </div>
   <div id="settings-panels">
-  <div id="settings-panel-display" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-display" tabindex="0">
-      <section aria-labelledby="viewer-display-title">
-        <h3 class="settings-heading" id="viewer-display-title">Viewer display</h3>
-        <div class="viewer-settings-actions">
-          <button id="settings-graphs">Main graphs</button>
-          <button id="settings-channels" aria-describedby="settings-channel-note">Telemetry channels</button>
-          <button id="settings-summary">Session summary</button>
-        </div>
-        <p id="settings-channel-note" hidden>Open a recording to choose its telemetry channels.</p>
-        <label class="check"><input type="checkbox" id="keep-popouts-above-main" checked> Keep Pop-Out Windows Above the Main Window</label>
-        <div class="appearance-settings">
-          <label>Open Session Rows In
-            <select id="session-row-action">
-              <option value="telemetry">Telemetry</option>
-              <option value="results">Results</option>
-            </select>
-          </label>
-          <label>Telemetry Graph Scroll Speed
-            <select id="telemetry-graph-scroll-speed">
-              <option value="10">10%</option><option value="20">20%</option><option value="30" selected>30%</option>
-              <option value="40">40%</option><option value="50">50%</option><option value="60">60%</option>
-              <option value="70">70%</option><option value="80">80%</option><option value="90">90%</option>
-              <option value="100">100%</option><option value="125">125%</option><option value="150">150%</option>
-              <option value="175">175%</option><option value="200">200%</option>
-            </select>
-          </label>
-          <label>Racing Line Spread
-            <select id="racing-line-spread" aria-describedby="racing-line-spread-note">
-              <option value="1">1×</option>
-              <option value="2" selected>2×</option>
-              <option value="3">3×</option>
-            </select>
-          </label>
-        </div>
-        <p id="racing-line-spread-note">Use 2× or 3× to exaggerate side-to-side differences and make racing lines easier to compare. 1× shows the recorded lines.</p>
-      </section>
+    <div id="settings-panel-display" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-display" tabindex="0">
       <section class="settings-section" aria-labelledby="appearance-title">
         <h3 id="appearance-title">Appearance</h3>
         <div class="actions colour-preset-actions">
@@ -886,6 +908,7 @@
             <label>Graph background colour<input type="color" id="graph-background-colour" value="#171e1a"></label>
           </div>
           <div id="element-colours" class="appearance-settings"></div>
+          <button id="reset-interface-colours" class="button-secondary" type="button">Reset All Interface Colours</button>
         </details>
         <div class="appearance-settings">
           <div class="text-scale-setting">
@@ -893,55 +916,145 @@
             <input type="range" id="text-scale" min="75" max="150" step="5" value="100">
           </div>
         </div>
-        <button id="reset-interface-colours" class="button-secondary" type="button">Reset All Interface Colours</button>
       </section>
-    <section class="settings-section" aria-labelledby="measurement-units-title">
-      <h3 id="measurement-units-title">Measurement Units</h3>
-      <div class="appearance-settings">
-        <label>Unit Preset<select id="unit-preset"><option value="metricPsi">Metric with PSI</option><option value="metric">Metric</option><option value="imperial">Imperial</option><option value="custom" disabled>Custom</option></select></label>
-        <label>Speed<select data-measurement-unit="speed"><option value="metric">km/h</option><option value="imperial">mph</option></select></label>
-        <label>Distance<select data-measurement-unit="distance"><option value="metric">m / km</option><option value="imperial">ft / mi</option></select></label>
-        <label>Temperature<select data-measurement-unit="temperature"><option value="metric">°C</option><option value="imperial">°F</option></select></label>
-        <label>Pressure<select data-measurement-unit="pressure"><option value="metric">kPa</option><option value="imperial">psi</option></select></label>
-        <label>Fuel Volume<select data-measurement-unit="fuel"><option value="metric">L</option><option value="imperial">US gal</option></select></label>
-        <label>Turbo Boost Pressure<select id="turbo-pressure-reference" aria-describedby="turbo-pressure-note"><option value="absolute">Absolute Pressure</option><option value="gauge" selected>Gauge Pressure</option></select></label>
+      <section class="settings-section" aria-labelledby="settings-windows-title">
+        <h3 id="settings-windows-title">Windows</h3>
+        <label class="check"><input type="checkbox" id="keep-popouts-above-main" checked> Keep Pop-Out Windows Above the Main Window</label>
+        <label class="check"><input id="lock-window-1080p" type="checkbox" aria-describedby="lock-window-1080p-help"><span>Lock Windows to 1920 × 1080 Layout</span></label>
+        <p id="lock-window-1080p-help" class="muted">Fits the main window and limits pop-out sizes to 1920 × 1080 or the available desktop space. Turn off to restore previous window sizes.</p>
+      </section>
+      <section class="settings-section" aria-labelledby="viewer-display-title">
+        <h3 id="viewer-display-title">Telemetry Viewer</h3>
+        <div class="viewer-settings-actions">
+          <button id="settings-graphs">Main graphs</button>
+          <button id="settings-channels" aria-describedby="settings-channel-note">Telemetry channels</button>
+          <button id="settings-summary">Session summary</button>
+        </div>
+        <p id="settings-channel-note" hidden>Open a recording to choose its telemetry channels.</p>
+        <div class="appearance-settings">
+          <label>Telemetry Graph Scroll Speed
+            <select id="telemetry-graph-scroll-speed">
+              <option value="10">10%</option><option value="20">20%</option><option value="30" selected>30%</option>
+              <option value="40">40%</option><option value="50">50%</option><option value="60">60%</option>
+              <option value="70">70%</option><option value="80">80%</option><option value="90">90%</option>
+              <option value="100">100%</option><option value="125">125%</option><option value="150">150%</option>
+              <option value="175">175%</option><option value="200">200%</option>
+            </select>
+          </label>
+          <label>Racing Line Spread
+            <select id="racing-line-spread" aria-describedby="racing-line-spread-note">
+              <option value="1">1×</option>
+              <option value="2" selected>2×</option>
+              <option value="3">3×</option>
+            </select>
+          </label>
+        </div>
+        <p id="racing-line-spread-note">Use 2× or 3× to exaggerate side-to-side differences and make racing lines easier to compare. 1× shows the recorded lines.</p>
+      </section>
+      <section class="settings-section" aria-labelledby="measurement-units-title">
+        <h3 id="measurement-units-title">Measurement Units</h3>
+        <div class="appearance-settings">
+          <label>Unit Preset<select id="unit-preset"><option value="metricPsi">Metric with PSI</option><option value="metric">Metric</option><option value="imperial">Imperial</option><option value="custom" disabled>Custom</option></select></label>
+          <label>Speed<select data-measurement-unit="speed"><option value="metric">km/h</option><option value="imperial">mph</option></select></label>
+          <label>Distance<select data-measurement-unit="distance"><option value="metric">m / km</option><option value="imperial">ft / mi</option></select></label>
+          <label>Temperature<select data-measurement-unit="temperature"><option value="metric">°C</option><option value="imperial">°F</option></select></label>
+          <label>Pressure<select data-measurement-unit="pressure"><option value="metric">kPa</option><option value="imperial">psi</option></select></label>
+          <label>Fuel Volume<select data-measurement-unit="fuel"><option value="metric">L</option><option value="imperial">US gal</option></select></label>
+          <label>Turbo Boost Pressure<select id="turbo-pressure-reference" aria-describedby="turbo-pressure-note"><option value="absolute">Absolute Pressure</option><option value="gauge" selected>Gauge Pressure</option></select></label>
+        </div>
+        <p id="turbo-pressure-note">Gauge pressure subtracts standard atmospheric pressure (101.325 kPa).</p>
+      </section>
+      <div class="settings-file-actions actions">
+        <button type="button" class="button-secondary" data-settings-file="import" data-settings-category="display">Import Display Settings</button>
+        <button type="button" class="button-secondary" data-settings-file="export" data-settings-category="display">Export Display Settings</button>
       </div>
-      <p id="turbo-pressure-note">Gauge pressure subtracts standard atmospheric pressure (101.325 kPa).</p>
-    </section>
-    <div class="settings-file-actions actions">
-      <button type="button" class="button-secondary" data-settings-file="import" data-settings-category="display">Import Display Settings</button>
-      <button type="button" class="button-secondary" data-settings-file="export" data-settings-category="display">Export Display Settings</button>
+      <p id="display-settings-file-status" role="status"></p>
     </div>
-    <p id="display-settings-file-status" role="status"></p>
-  </div>
-  <div id="settings-panel-telemetry-data" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-telemetry-data" tabindex="0" hidden>
-    <form id="telemetry-names-form">
-      <input id="telemetry-names-search" type="search" placeholder="Find a channel" aria-label="Find a telemetry channel">
-      <div class="telemetry-data-grid telemetry-data-headings" aria-hidden="true"><div class="telemetry-display-row"><strong>Channel</strong><strong>Display Name</strong><strong>Decimal Places</strong></div><div class="telemetry-display-row"><strong>Channel</strong><strong>Display Name</strong><strong>Decimal Places</strong></div></div>
-      <div id="telemetry-name-fields" class="telemetry-data-grid"></div>
-      <div class="actions"><button id="cancel-telemetry-names" class="button-secondary" type="button">Discard Changes</button><button type="submit">Apply</button><span id="telemetry-data-status" role="status"></span></div>
-    </form>
-  </div>
-  <div id="settings-panel-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-folders" tabindex="0" hidden>
-      <h3 class="settings-heading">LMU Folders</h3>
-      <p>Primary Driver <strong id="settings-primary-driver">Awaiting Confirmation</strong></p>
-      <button id="settings-confirm-driver" type="button" hidden>Confirm Your Driver</button>
-      <label>Previous Driver Name <select id="previous-stats-driver" aria-describedby="previous-stats-driver-note"></select></label>
-      <p id="previous-stats-driver-note">Includes this name in your local driving stats. Sharing uses your primary driver.</p>
-      <p id="previous-stats-driver-status" role="status"></p>
-      <p>Choose the game installation to fill both paths, or select each folder separately.</p>
-      <button type="button" data-folder="installation">Choose LMU installation</button>
-      <div class="folder-item"><div><strong>Telemetry</strong><p id="telemetry-path"></p></div><button type="button" data-folder="telemetry">Choose Folder</button></div>
-      <div class="folder-item">
-        <div><strong>Secondary Telemetry (Optional)</strong><p id="secondaryTelemetry-path"></p>
-          <p>Store additional recordings on another drive and see them in My Recent Sessions.</p></div>
-        <div class="actions"><button type="button" data-folder="secondaryTelemetry" aria-label="Choose Secondary Telemetry Folder">Choose Folder</button>
-          <button type="button" id="remove-secondary-telemetry" class="button-secondary" data-folder="remove-secondary-telemetry" hidden>Remove</button></div>
+    <div id="settings-panel-telemetry" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-telemetry" tabindex="0" hidden>
+      <div id="settings-telemetry-tabs" role="tablist" aria-label="Telemetry Settings">
+        <button id="settings-tab-telemetry-data" type="button" role="tab" aria-controls="settings-panel-telemetry-data" aria-selected="true">Channels</button>
+        <button id="settings-tab-temperatures" type="button" role="tab" aria-controls="settings-panel-temperatures" aria-selected="false" tabindex="-1">Temperature Warning Thresholds</button>
       </div>
-      <label class="telemetry-auto-load"><input id="auto-load-telemetry" type="checkbox" aria-describedby="auto-load-telemetry-description" checked> Automatically Load New Telemetry</label>
-      <p id="auto-load-telemetry-description">Checks for new recordings while the app is in use and when you return to it. Loads the newest recording with available laps and keeps your current tab open.</p>
-      <div class="folder-item"><div><strong>Session Results</strong><p id="results-path"></p></div><button type="button" data-folder="results">Choose Folder</button></div>
-      <p id="folder-selection-status" role="status"></p>
+      <div id="settings-panel-telemetry-data" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-telemetry-data" tabindex="0">
+        <form id="telemetry-names-form">
+          <input id="telemetry-names-search" type="search" placeholder="Find a channel" aria-label="Find a telemetry channel">
+          <div class="telemetry-data-grid telemetry-data-headings" aria-hidden="true"><div class="telemetry-display-row"><strong>Channel</strong><strong>Display Name</strong><strong>Decimal Places</strong></div><div class="telemetry-display-row"><strong>Channel</strong><strong>Display Name</strong><strong>Decimal Places</strong></div></div>
+          <div id="telemetry-name-fields" class="telemetry-data-grid"></div>
+          <div class="actions"><button id="cancel-telemetry-names" class="button-secondary" type="button">Discard Changes</button><button type="submit">Apply</button><span id="telemetry-data-status" role="status"></span></div>
+        </form>
+      </div>
+      <div id="settings-panel-temperatures" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-temperatures" tabindex="0" hidden>
+        <section class="settings-section" aria-labelledby="hot-temperatures-title">
+          <h3 id="hot-temperatures-title">Warning Thresholds by Car Class</h3>
+          <p>Leave a threshold blank to turn off that highlight.</p>
+          <div class="temperature-table-scroll">
+            <table class="temperature-inputs" aria-labelledby="hot-temperatures-title">
+              <thead><tr><th scope="col">Car class</th><th scope="col">Tyres (<span data-temperature-unit>°C</span>)</th><th scope="col">Brakes (<span data-temperature-unit>°C</span>)</th><th scope="col">Engine oil (<span data-temperature-unit>°C</span>)</th><th scope="col">Engine water (<span data-temperature-unit>°C</span>)</th></tr></thead>
+              <tbody id="class-temperature-thresholds"></tbody>
+            </table>
+          </div>
+        </section>
+        <div class="settings-file-actions actions">
+          <button type="button" class="button-secondary" data-settings-file="import" data-settings-category="temperatures">Import Temperature Settings</button>
+          <button type="button" class="button-secondary" data-settings-file="export" data-settings-category="temperatures">Export Temperature Settings</button>
+        </div>
+        <p id="temperatures-settings-file-status" role="status"></p>
+      </div>
+    </div>
+    <div id="settings-panel-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-folders" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-driver-title">
+        <h3 id="settings-driver-title">Driver</h3>
+        <div class="actions">
+          <p>Primary Driver <strong id="settings-primary-driver">Awaiting Confirmation</strong></p>
+          <button id="settings-confirm-driver" type="button" hidden>Confirm Your Driver</button>
+        </div>
+        <label>Previous Driver Name <select id="previous-stats-driver" aria-describedby="previous-stats-driver-note"></select></label>
+        <p id="previous-stats-driver-note">Includes this name in your local driving stats. Sharing uses your primary driver.</p>
+        <p id="previous-stats-driver-status" role="status"></p>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-folders-title">
+        <h3 id="settings-folders-title">Game Folders</h3>
+        <p>Choose the game installation to fill both paths, or select each folder separately.</p>
+        <button type="button" data-folder="installation">Choose LMU installation</button>
+        <div class="folder-item">
+          <div><strong>Telemetry</strong><p id="telemetry-path"></p></div>
+          <div class="actions">
+            <button type="button" data-folder="telemetry">Choose Folder</button>
+            <button type="button" class="button-secondary" data-open-lmu-folder="telemetry" aria-label="Open Telemetry Folder">Open Folder</button>
+          </div>
+        </div>
+        <div class="folder-item">
+          <div><strong>Secondary Telemetry (Optional)</strong><p id="secondaryTelemetry-path"></p>
+            <p>Store additional recordings on another drive and see them in My Recent Sessions.</p></div>
+          <div class="actions"><button type="button" data-folder="secondaryTelemetry" aria-label="Choose Secondary Telemetry Folder">Choose Folder</button>
+            <button type="button" id="remove-secondary-telemetry" class="button-secondary" data-folder="remove-secondary-telemetry" hidden>Remove</button></div>
+        </div>
+        <div class="folder-item">
+          <div><strong>Session Results</strong><p id="results-path"></p></div>
+          <div class="actions">
+            <button type="button" data-folder="results">Choose Folder</button>
+            <button type="button" class="button-secondary" data-open-lmu-folder="results" aria-label="Open Results Folder">Open Folder</button>
+          </div>
+        </div>
+        <div class="folder-item">
+          <strong>Setups</strong>
+          <button type="button" class="button-secondary" data-open-lmu-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
+        </div>
+        <p id="folder-selection-status" role="status"></p>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-session-behaviour-title">
+        <h3 id="settings-session-behaviour-title">Session Behaviour</h3>
+        <div class="appearance-settings">
+          <label>Open Session Rows In
+            <select id="session-row-action">
+              <option value="telemetry">Telemetry</option>
+              <option value="results">Results</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input id="auto-load-telemetry" type="checkbox" aria-describedby="auto-load-telemetry-description" checked> Automatically Load New Telemetry</label>
+        <p id="auto-load-telemetry-description">Checks for new recordings while the app is in use and when you return to it. Loads the newest recording with available laps and keeps your current tab open.</p>
+      </section>
       <section class="settings-section" aria-labelledby="telemetry-maintenance-title">
         <h3 id="telemetry-maintenance-title">Maintenance</h3>
         <p>Move recordings from the main telemetry folder to the secondary folder. Close Le Mans Ultimate before moving files.</p>
@@ -952,70 +1065,71 @@
         <button type="button" class="button-secondary" id="maintenance-trash-failed-imports" disabled>Clean Up Files That Did Not Import</button>
         <p id="maintenance-trash-failed-imports-status" role="status"></p>
       </section>
-  </div>
-  <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
-      <section class="settings-section" aria-labelledby="community-settings-title">
-        <h3 id="community-settings-title">Community Server</h3>
-        <form id="community-server-form">
-          <label>IP Address or Hostname<input id="community-host" required placeholder="192.168.1.20" spellcheck="false"></label>
-          <label>Port<input id="community-port" required type="number" min="1" max="65535" value="8787"></label>
-          <label class="check"><input id="community-https" type="checkbox"> Use HTTPS</label>
-          <label>Shared Access Key<input id="community-key" type="password" minlength="24" maxlength="256" autocomplete="off" spellcheck="false"></label>
-          <label>Owner Password <input id="community-owner-password" type="password" minlength="12" maxlength="256" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
-          <div class="actions"><button type="submit">Save Community Server</button></div>
-          <p id="community-settings-status" role="status"></p>
-        </form>
-        <div class="track-record-sharing">
+    </div>
+    <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-sharing-title">
+        <h3 id="settings-sharing-title">Community Sharing</h3>
+        <div class="settings-option">
           <label class="check"><input id="share-track-records" type="checkbox" aria-describedby="share-records-note"> Share Track Records With Community Server</label>
           <p id="share-records-note">Shares your driver name, best lap and sector timings, date, game version, track/layout and car/class details. Turning sharing off stops new uploads. Existing records stay on the server until removed.</p>
-          <button id="manage-track-records" class="button-secondary" type="button" disabled>Manage Shared Records and Lap Access</button>
+        </div>
+        <div class="settings-option">
+          <label class="check"><input id="auto-upload-fastest-telemetry" type="checkbox" aria-describedby="auto-upload-fastest-telemetry-note"> Automatically Upload Telemetry for My Fastest Laps</label>
+          <p id="auto-upload-fastest-telemetry-note">Uploads your fastest eligible lap for each track layout and class when the Community Server has no equal or faster telemetry. Lap and session notes stay private.</p>
+        </div>
+        <button id="manage-track-records" class="button-secondary" type="button" disabled>Manage Shared Records and Lap Access</button>
+      </section>
+      <div class="settings-column">
+        <section class="settings-section" aria-labelledby="community-settings-title">
+          <h3 id="community-settings-title">Community Server Connection</h3>
+          <form id="community-server-form">
+            <div class="settings-server-address">
+              <label>IP Address or Hostname<input id="community-host" required placeholder="192.168.1.20" spellcheck="false"></label>
+              <label>Port<input id="community-port" required type="number" min="1" max="65535" value="8787"></label>
+            </div>
+            <label class="check"><input id="community-https" type="checkbox"> Use HTTPS</label>
+            <label>Shared Access Key<input id="community-key" type="password" minlength="24" maxlength="256" autocomplete="off" spellcheck="false"></label>
+            <label>Owner Password <input id="community-owner-password" type="password" minlength="12" maxlength="256" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
+            <div class="actions"><button type="submit">Save Community Server</button></div>
+            <p id="community-settings-status" role="status"></p>
+          </form>
+        </section>
+        <section class="settings-section" aria-labelledby="discord-settings-title">
+          <h3 id="discord-settings-title">Discord Export</h3>
+          <form id="discord-webhook-form">
+            <label>Discord Webhook URL<input id="discord-webhook" type="password" required autocomplete="off" spellcheck="false"></label>
+            <div class="actions"><button id="save-discord-webhook" type="submit">Save Webhook</button><button id="remove-discord-webhook" type="button" disabled>Remove Webhook</button></div>
+            <p id="discord-webhook-status" role="status"></p>
+          </form>
+        </section>
+      </div>
+    </div>
+    <div id="settings-panel-system" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-system" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-performance-title">
+        <h3 id="settings-performance-title">Performance</h3>
+        <div class="settings-option">
+          <label class="check"><input id="allow-background-activity" type="checkbox" aria-describedby="background-activity-help"> Allow Background Activity</label>
+          <p id="background-activity-help">Allow automatic Community Server sync and update checks while the app is unfocused. Turn this off to resume those checks when you return. Manual actions still work.</p>
+        </div>
+        <div class="settings-option">
+          <label class="check"><input id="analyse-training-in-background" type="checkbox" aria-describedby="background-training-help" checked> Analyse Training in Background</label>
+          <p id="background-training-help">Analyse sessions and save Training data while you use other tabs. Training waits for Telemetry and Results to load and pauses when the app loses focus. Turn this off to limit analysis and cache writes to the Training tab.</p>
         </div>
       </section>
-      <section class="settings-section" aria-labelledby="discord-settings-title">
-        <h3 id="discord-settings-title">Discord Export</h3>
-        <form id="discord-webhook-form">
-          <label>Discord Webhook URL<input id="discord-webhook" type="password" required autocomplete="off" spellcheck="false"></label>
-          <div class="actions"><button id="save-discord-webhook" type="submit">Save Webhook</button><button id="remove-discord-webhook" type="button" disabled>Remove Webhook</button></div>
-          <p id="discord-webhook-status" role="status"></p>
-        </form>
+      <section class="settings-section" aria-labelledby="settings-notifications-title">
+        <h3 id="settings-notifications-title">Notifications</h3>
+        <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help"> Play a Notification Chime</label>
+        <p id="notification-sound-help">Play a sound for new lap requests, record alerts, and system notices.</p>
       </section>
-  </div>
-  <div id="settings-panel-beta" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-beta" tabindex="0" hidden>
-    <label class="trainer-setting"><input id="enable-setups" type="checkbox"><span>Enable Setups (Beta)</span></label>
-    <label class="trainer-setting"><input id="enable-aero" type="checkbox"><span>Enable Aero Visualiser (beta)</span></label>
-    <label class="trainer-setting"><input id="enable-suspension" type="checkbox"><span>Enable Suspension Visualiser (beta)</span></label>
-    <label class="trainer-setting"><input id="lock-window-1080p" type="checkbox" aria-describedby="lock-window-1080p-help"><span>Lock Main Window to 1920 × 1080 Layout</span></label>
-    <p id="lock-window-1080p-help" class="muted">Fits the main window within the display’s available desktop space, accounting for the taskbar and display scaling. Turn off to restore your previous window size.</p>
-  </div>
-  <div id="settings-panel-temperatures" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-temperatures" tabindex="0" hidden>
-    <section class="settings-section" aria-labelledby="hot-temperatures-title">
-      <h3 id="hot-temperatures-title">Hot temperature thresholds</h3>
-      <p>Leave blank to turn off the highlight.</p>
-      <div class="temperature-table-scroll">
-      <table class="temperature-inputs" aria-labelledby="hot-temperatures-title">
-        <thead><tr><th scope="col">Car class</th><th scope="col">Tyres (<span data-temperature-unit>°C</span>)</th><th scope="col">Brakes (<span data-temperature-unit>°C</span>)</th><th scope="col">Engine oil (<span data-temperature-unit>°C</span>)</th><th scope="col">Engine water (<span data-temperature-unit>°C</span>)</th></tr></thead>
-        <tbody id="class-temperature-thresholds"></tbody>
-      </table>
-      </div>
-    </section>
-    <div class="settings-file-actions actions">
-      <button type="button" class="button-secondary" data-settings-file="import" data-settings-category="temperatures">Import Temperature Settings</button>
-      <button type="button" class="button-secondary" data-settings-file="export" data-settings-category="temperatures">Export Temperature Settings</button>
+      <section class="settings-section" aria-labelledby="settings-updates-title" id="settings-updates" hidden>
+        <h3 id="settings-updates-title">Updates</h3>
+        <button id="check-tpr-update" data-ui-icon="update" type="button" hidden>Check for Total Telemetry Updates</button>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-reset-title">
+        <h3 id="settings-reset-title">Reset</h3>
+        <button id="reset-settings" class="button-secondary" type="button">Reset All Settings</button>
+      </section>
     </div>
-    <p id="temperatures-settings-file-status" role="status"></p>
-  </div>
-  <div id="settings-panel-system" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-system" tabindex="0" hidden>
-    <label class="check"><input id="allow-background-activity" type="checkbox" aria-describedby="background-activity-help"> Allow Background Activity</label>
-    <p id="background-activity-help">Allow automatic Community Server sync and update checks while the app is unfocused. Turn this off to resume those checks when you return. Manual actions still work.</p>
-    <label class="check"><input id="analyse-training-in-background" type="checkbox" aria-describedby="background-training-help" checked> Analyse Training in Background</label>
-    <p id="background-training-help">Analyse sessions and save Training data while you use other tabs. Training waits for Telemetry and Results to load and pauses when the app loses focus. Turn this off to limit analysis and cache writes to the Training tab.</p>
-    <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help"> Play a Notification Chime</label>
-    <p id="notification-sound-help">Play a sound for new lap requests, record alerts, and system notices.</p>
-  </div>
-  </div>
-  <div class="settings-footer">
-    <button id="reset-settings" class="button-secondary" type="button">Reset All Settings</button>
-    <button id="check-tpr-update" data-ui-icon="update" type="button" hidden>Check for Total Telemetry Updates</button>
   </div>
 </dialog>
 <dialog id="community-laps-dialog" aria-labelledby="community-laps-title">
@@ -1039,15 +1153,91 @@
   </div>
   <p class="community-page" id="community-page" aria-live="polite"></p>
 </dialog>
+<dialog id="community-setups-dialog" aria-labelledby="community-setups-title">
+  <div class="dialog-title">
+    <h2 id="community-setups-title">Community Setups</h2>
+    <div class="actions">
+      <button id="refresh-community-setups" class="button-secondary" type="button">Refresh</button>
+      <form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form>
+    </div>
+  </div>
+  <form id="community-setup-search" class="filter-bar community-filters">
+    <label>Track Variant<select name="track"><option value="">All Track Variants</option></select></label>
+    <label>Class<select name="class"><option value="">All Classes</option></select></label>
+    <label>Car<select name="car"><option value="">All Cars</option></select></label>
+    <label>Uploaded By<select name="driver"><option value="">All Uploaders</option></select></label>
+    <label>Search<input name="query" type="search" maxlength="160" aria-label="Search community setups" placeholder="Setup, car, class, track or driver"></label>
+    <div class="filter-actions">
+      <button type="submit">Search</button>
+      <button id="clear-community-setup-search" class="button-secondary" type="button">Reset Filters</button>
+    </div>
+  </form>
+  <p id="community-setup-status" role="status"></p>
+  <div id="community-setups-table" class="table-wrap" role="region" aria-label="Shared setups" tabindex="0">
+    <table>
+      <thead><tr><th>Setup</th><th>Car</th><th>Class</th><th>Track</th><th>Uploaded By</th><th>Actions</th></tr></thead>
+      <tbody id="community-setup-list"></tbody>
+    </table>
+  </div>
+  <div class="actions community-setup-pagination">
+    <p id="community-setup-page" aria-live="polite"></p>
+    <button id="community-setup-prev" class="button-secondary" type="button" disabled>Previous</button>
+    <button id="community-setup-next" class="button-secondary" type="button" disabled>Next</button>
+  </div>
+</dialog>
+<dialog id="community-setup-preview" class="setup-layout-1080p" aria-labelledby="community-setup-preview-title">
+  <div class="dialog-title">
+    <h2 id="community-setup-preview-title"></h2>
+    <div class="actions">
+      <button id="download-previewed-setup" type="button" disabled>Download</button>
+      <form method="dialog"><button class="button-secondary" data-ui-icon="close" autofocus>Back to Community Setups</button></form>
+    </div>
+  </div>
+  <p id="community-setup-preview-details"></p>
+  <label id="community-setup-preview-compare-label" hidden>Compare With Local Setup
+    <select id="community-setup-preview-compare"></select>
+  </label>
+  <p id="community-setup-preview-legend" hidden>Shared value on top · Local value below · Difference on the right</p>
+  <p id="community-setup-preview-status" role="status"></p>
+</dialog>
+<dialog id="record-share-dialog" aria-labelledby="record-share-title">
+  <div class="dialog-title">
+    <h2 id="record-share-title">Upload My Fastest Laps</h2>
+    <form method="dialog"><button class="button-secondary" type="submit">Close</button></form>
+  </div>
+  <p id="record-share-summary" role="status"></p>
+  <p id="record-share-policy"></p>
+  <ul id="record-share-rows" aria-label="Record lap upload status"></ul>
+  <div id="record-share-notes" class="actions">
+    <label class="check"><input id="record-share-lap-notes" type="checkbox"> Include Lap Notes</label>
+    <label class="check"><input id="record-share-session-notes" type="checkbox"> Include Session Notes</label>
+  </div>
+  <progress id="record-share-transfer" class="lap-transfer-progress" aria-label="Current lap upload" hidden></progress>
+  <p id="record-share-transfer-status" role="status"></p>
+  <div class="actions">
+    <button type="button" id="record-share-start" hidden>Upload Record Laps</button>
+    <button type="button" id="record-share-retry" class="button-secondary" hidden>Retry Failed Laps</button>
+    <button type="button" id="record-share-stop" class="button-secondary" hidden>Stop After Current Lap</button>
+    <button type="button" id="record-share-review" class="button-secondary" hidden>Check Again</button>
+  </div>
+</dialog>
 <dialog id="best-lap-export-dialog" aria-labelledby="best-lap-export-title">
   <h2 id="best-lap-export-title">Export Best Lap</h2>
   <p id="best-lap-export-lap"></p>
+  <div id="best-lap-export-notes">
+    <label id="export-lap-notes-label" class="check" hidden><input id="export-lap-notes" type="checkbox"> Include Lap Notes</label>
+    <label id="export-session-notes-label" class="check" hidden><input id="export-session-notes" type="checkbox"> Include Session Notes</label>
+  </div>
+  <label id="best-lap-replacement-label" hidden>Shared Lap to Replace
+    <select id="best-lap-replacement"></select>
+  </label>
   <p id="best-lap-export-status" role="status"></p>
   <progress class="lap-transfer-progress" id="best-lap-export-progress" aria-label="Lap upload progress" hidden></progress>
   <div class="actions">
     <button id="best-lap-export-local" type="button">Export Locally</button>
     <button id="best-lap-export-discord" type="button">Export to Discord</button>
     <button id="best-lap-export-community" type="button">Upload to Community Server</button>
+    <button class="button-secondary" id="best-lap-replace" type="button" hidden>Replace Shared Lap</button>
     <button class="button-secondary" id="best-lap-export-cancel" type="button">Cancel</button>
   </div>
 </dialog>
@@ -1099,16 +1289,43 @@
 </dialog>
 <dialog id="preset-dialog"><form id="preset-form" method="dialog"><h2 id="preset-dialog-title">Save Telemetry Preset</h2><label>Preset name<input id="preset-name" required maxlength="60"></label><div class="actions"><button class="button-secondary" type="button" id="cancel-preset">Cancel</button><button>Save</button></div></form></dialog>
 <dialog id="telemetry-bookmark-dialog" aria-labelledby="telemetry-bookmark-title">
-  <h2 id="telemetry-bookmark-title">Add Telemetry Bookmark</h2>
+  <h2 id="telemetry-bookmark-title">Add Telemetry Note</h2>
   <p id="telemetry-bookmark-position"></p>
   <form id="telemetry-bookmark-form" method="dialog">
+    <label id="telemetry-note-scope-label">Apply to
+      <select id="telemetry-note-scope">
+        <option value="point">Locked Point</option>
+        <option value="zone">Selected Zone</option>
+        <option value="lap">Selected Lap</option>
+        <option value="session">Whole Session</option>
+      </select>
+    </label>
     <label for="telemetry-bookmark-note">Note</label>
     <textarea id="telemetry-bookmark-note" rows="3" maxlength="500" required autofocus></textarea>
     <div class="actions">
       <button type="submit" class="button-secondary" value="cancel" formnovalidate>Cancel</button>
-      <button type="submit" value="save">Save Bookmark</button>
+      <button type="submit" value="save">Save Note</button>
     </div>
   </form>
+</dialog>
+<dialog id="session-data-dialog" aria-labelledby="session-data-title" aria-describedby="session-data-details">
+  <div class="dialog-title">
+    <h2 id="session-data-title">Session Data</h2>
+    <form method="dialog"><button class="button-secondary" data-ui-icon="close" autofocus>Close</button></form>
+  </div>
+  <p id="session-data-details"></p>
+  <dl id="session-data-summary"></dl>
+  <section id="session-data-notes" aria-labelledby="session-data-notes-title" hidden>
+    <h3 id="session-data-notes-title">Session Notes</h3>
+    <ul id="session-data-note-list"></ul>
+  </section>
+  <div class="actions session-data-actions">
+    <button id="session-data-open-results" type="button" data-ui-icon="summary" hidden>Open Results</button>
+    <button id="session-data-open-telemetry" type="button" data-ui-icon="wave" hidden>Open Telemetry</button>
+    <button id="session-data-open-folder" class="button-secondary" type="button" data-ui-icon="folder" hidden>Open Telemetry Folder</button>
+    <button id="session-data-add-note" class="button-secondary" type="button" data-ui-icon="bookmark" hidden>Add Session Note</button>
+  </div>
+  <p id="session-data-status" role="status"></p>
 </dialog>
 <dialog id="delete-session-dialog" aria-labelledby="delete-session-title" aria-describedby="delete-session-details delete-session-description">
   <h2 id="delete-session-title">Delete Session Telemetry?</h2>

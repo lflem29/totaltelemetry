@@ -1,7 +1,7 @@
 {
   "name": "total-telemetry-community-server",
   "productName": "Total Telemetry Community Server",
-  "version": "1.1.25",
+  "version": "1.4.0",
   "private": true,
   "main": "main.cjs",
   "scripts": {
@@ -11,7 +11,7 @@
     "electron": "42.0.0"
   },
   "communityDefaults": {
-    "host": "",
+    "host": "127.0.0.1",
     "port": 8787,
     "https": false,
     "key": ""

@@ -35,7 +35,70 @@ function metadata(header) {
   return {...result, ...(lmp2 && ['WEC','ELMS'].includes(variant) ? {lmp2Variant:variant} : {}), time:value.time};
 }
 
-async function upload(request, response, root) {
+async function readLapDetails(root, id) {
+  try {
+    return JSON.parse(await files.readFile(path.join(root, id, 'details.json'), 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+function lapForListing(lap, revisions) {
+  const {uploaderHash, revision, ...details} = lap;
+  return revisions ? {...details, revision:revision ?? lap.id} : {...details, id:revision ?? lap.id};
+}
+
+function canReplaceLap(request, lap) {
+  return ownsRecordIdentity(lap.uploaderHash && {hash:lap.uploaderHash}, request.headers['x-tt-lap-proof']);
+}
+
+function matchesLapDetails(lap, incoming) {
+  return lap.time === incoming.time && ['driver','track','layout','car','gameVersion','carClass','lmp2Variant']
+    .every(key => (lap[key] ?? '').toLowerCase() === (incoming[key] ?? '').toLowerCase());
+}
+
+async function completeLapZip(archive,size) {
+  const trailerSize = Math.min(size,22 + 0xffff);
+  const trailer = Buffer.alloc(trailerSize);
+  const file = await files.open(archive,'r');
+  try {
+    await file.read(trailer,0,trailerSize,size - trailerSize);
+    for (let offset = trailerSize - 22; offset >= 0; offset--) {
+      if (trailer.readUInt32LE(offset) !== 0x06054b50 || offset + 22 + trailer.readUInt16LE(offset + 20) !== trailerSize) continue;
+      const start = trailer.readUInt32LE(offset + 16);
+      const length = trailer.readUInt32LE(offset + 12);
+      return trailer.readUInt32LE(offset + 4) === 0 && trailer.readUInt16LE(offset + 10) > 0 &&
+        start > 0 && length > 0 && start + length === size - trailerSize + offset;
+    }
+    return false;
+  } finally {
+    await file.close();
+  }
+}
+
+function recordShareGroup({track,layout,carClass,lmp2Variant}) {
+  if (!track || !layout || !carClass || (carClass === 'LMP2' && !['WEC','ELMS'].includes(lmp2Variant))) return;
+  return JSON.stringify([track,layout,carClass,...(carClass === 'LMP2' ? [lmp2Variant] : [])]
+    .map(value => value.trim().toLowerCase()));
+}
+
+async function downloadableRecordShares(root,minimumGameVersion,group) {
+  const laps = await listLaps(root,new URLSearchParams(),{unpaged:true,select:lap => {
+    const key = recordShareGroup(lap);
+    return key && (!group || group === key) && meetsMinimumGameVersion(lap.gameVersion,minimumGameVersion);
+  }});
+  const best = Object.create(null);
+  for (const lap of laps.sort((a,b) => a.time - b.time)) {
+    const key = recordShareGroup(lap);
+    if (!(key in best) && (await files.stat(lapArchive(root,lap)).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    }))?.isFile()) best[key] = lap.time;
+  }
+  return best;
+}
+
+async function upload(request, response, root, replacement, publish, recordShare) {
   const size = Number(request.headers['content-length']);
   if (!Number.isInteger(size) || size < 4 || size > maxBytes) {
     reply(response, 413, {error:'Lap ZIPs must be under 32 MiB.'});
@@ -64,25 +127,111 @@ async function upload(request, response, root) {
       }
     });
     await pipeline(request, collect, fs.createWriteStream(archive, {flags:'wx'}));
-    if (total !== size || signature.toString('hex') !== '504b0304') {
+    if (total !== size || signature.toString('hex') !== '504b0304' ||
+        ((replacement || recordShare) && !await completeLapZip(archive,size))) {
       reply(response, 400, {error:'Choose a Total Telemetry lap ZIP.'});
       return;
     }
     const id = hash.digest('hex');
-    await files.writeFile(path.join(temporary, 'details.json'), JSON.stringify({...details, id, uploadedAt:new Date().toISOString()}));
-    try {
-      await files.rename(temporary, path.join(root, id));
-    } catch (error) {
-      if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error.code) ||
-          !(await files.stat(path.join(root, id, 'details.json')).catch(() => null))?.isFile()) throw error;
-    }
-    reply(response, 201, {id});
+    if (replacement) return await commitLapReplacement(response, root, temporary, archive, id, replacement);
+    return await publish(async () => {
+      if (recordShare) {
+        const {minimumGameVersion} = recordShare;
+        const group = recordShareGroup(details);
+        if (!group || !meetsMinimumGameVersion(details.gameVersion,minimumGameVersion)) {
+          return reply(response,200,{skipped:'version'});
+        }
+        const best = await downloadableRecordShares(root,minimumGameVersion,group);
+        if (Math.round(best[group] * 1000) <= Math.round(details.time * 1000)) return reply(response,200,{skipped:'faster'});
+      }
+      const uploaderHash = clientSecretHash(request.headers['x-tt-lap-proof']);
+      await files.writeFile(path.join(temporary, 'details.json'), JSON.stringify({
+        ...details, id, uploadedAt:new Date().toISOString(), ...(uploaderHash && {uploaderHash})
+      }));
+      try {
+        await files.rename(temporary, path.join(root, id));
+      } catch (error) {
+        if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error.code) ||
+            !(await files.stat(path.join(root, id, 'details.json')).catch(() => null))?.isFile()) throw error;
+        if (recordShare) {
+          const existing = await readLapDetails(root,id);
+          if (!existing) throw error;
+          const target = lapArchive(root,existing);
+          if (!(await files.stat(target).catch(error => {
+            if (error.code !== 'ENOENT') throw error;
+          }))?.isFile()) {
+            if (existing.revision) return reply(response,409,{error:'The replacement archive for this lap is missing.'});
+            await files.rename(archive,target);
+          }
+        }
+      }
+      reply(response, 201, {id});
+    });
   } finally {
     await files.rm(temporary, {recursive:true, force:true});
   }
 }
 
-async function listLaps(root, params, {unpaged = false} = {}) {
+function lapArchive(root, lap) {
+  return path.join(root, lap.id, lap.revision ? 'lap-' + lap.revision + '.zip' : 'lap.zip');
+}
+
+async function commitLapReplacement(response, root, temporary, archive, revision, previous) {
+  const current = await readLapDetails(root, previous.id);
+  if (!current) return reply(response,404,{error:'This lap is no longer available.'});
+  if ((current.revision ?? current.id) !== (previous.revision ?? previous.id)) {
+    return reply(response,409,{error:'This lap changed. Look up the shared lap again.'});
+  }
+  if (revision === (current.revision ?? current.id)) return reply(response,200,{id:current.id,revision});
+  const updated = {...current, revision};
+  const pendingDetails = path.join(temporary,'details.json');
+  await files.writeFile(pendingDetails,JSON.stringify(updated));
+  await files.rename(archive,lapArchive(root,updated));
+  try {
+    await files.rename(pendingDetails,path.join(root,current.id,'details.json'));
+  } catch (error) {
+    await files.rm(lapArchive(root,updated),{force:true}).catch(() => {});
+    throw error;
+  }
+  await files.rm(lapArchive(root,current),{force:true}).catch(() => {});
+  return reply(response,200,{id:current.id,revision});
+}
+
+async function findLapRevision(root,id) {
+  const direct = await readLapDetails(root,id);
+  if (direct) return direct;
+  return (await listLaps(root,new URLSearchParams(),{unpaged:true, select:lap => lap.revision === id}))[0];
+}
+
+async function downloadLap(response,root,lap) {
+  if (lap) {
+    let archive = await files.open(lapArchive(root,lap),'r').catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (!archive) {
+      // A replacement may have retired the archive between reading metadata and opening it.
+      lap = await readLapDetails(root,lap.id);
+      if (lap) archive = await files.open(lapArchive(root,lap),'r').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+    }
+    if (archive) {
+      try {
+        const stats = await archive.stat();
+        response.writeHead(200,{'Content-Type':'application/zip','Content-Length':stats.size,
+          'Cache-Control':'no-store','X-TT-Archive-SHA256':lap.revision ?? lap.id});
+        return await pipeline(archive.createReadStream({autoClose:false}),response);
+      } finally {
+        await archive.close();
+      }
+    }
+  }
+  return reply(response,404,{error:'Lap is unavailable.'});
+}
+
+async function listLaps(root, params, {unpaged = false, select = () => true} = {}) {
   const ids = (await files.readdir(root)).filter(id => validId.test(id));
   const fields = ['track','layout','driver','gameVersion'];
   const choices = Object.fromEntries(fields.map(field => [field, new Set()]));
@@ -93,13 +242,9 @@ async function listLaps(root, params, {unpaged = false} = {}) {
   const trackFilter = filters.find(matchesTrack)?.[1];
   const laps = [];
   for (let offset = 0; offset < ids.length; offset += 32) {
-    const batch = await Promise.all(ids.slice(offset, offset + 32).map(async id =>
-      JSON.parse(await files.readFile(path.join(root, id, 'details.json'), 'utf8').catch(error => {
-        if (error.code === 'ENOENT') return 'null';
-        throw error;
-      }))));
+    const batch = await Promise.all(ids.slice(offset, offset + 32).map(id => readLapDetails(root,id)));
     for (const lap of batch) {
-      if (!lap) continue;
+      if (!lap || !select(lap)) continue;
       const track = lap.track?.toLowerCase() || '';
       const matchingTrack = !trackFilter || (exact ? track === trackFilter : track.includes(trackFilter));
       for (const field of fields) {
@@ -112,16 +257,185 @@ async function listLaps(root, params, {unpaged = false} = {}) {
     }
   }
   if (unpaged) return laps;
+  const revisions = params.get('revisions') === '1';
   const fastest = params.get('sort') === 'fastest';
   laps.sort((a, b) => (fastest ? a.time - b.time : 0) || b.uploadedAt.localeCompare(a.uploadedAt) || a.id.localeCompare(b.id));
   // Keep the original response for desktop builds that predate pagination.
-  if (!params.has('page')) return laps.slice(0, 1000);
+  if (!params.has('page')) return laps.slice(0, 1000).map(lap => lapForListing(lap,revisions));
   const pageSize = 25;
   const pageCount = Math.max(1, Math.ceil(laps.length / pageSize));
   const page = Math.max(1, Math.min(pageCount, Math.trunc(Number(params.get('page'))) || 1));
   const filterOptions = Object.fromEntries(fields.map(field => [field,
     [...choices[field]].sort((a, b) => a.localeCompare(b, undefined, {numeric:true}))]));
-  return {laps:laps.slice((page - 1) * pageSize, page * pageSize), page, pageCount, total:laps.length, filterOptions, layoutOptionsScoped:true};
+  return {laps:laps.slice((page - 1) * pageSize, page * pageSize).map(lap => lapForListing(lap,revisions)), page, pageCount, total:laps.length, filterOptions, layoutOptionsScoped:true};
+}
+
+const maxSetupBytes = 512 * 1024;
+const setupFields = ['filename','track','driver','model','vehicleClass'];
+const setupFilterFields = ['track','class','car','driver'];
+function setupFilterValues(entry) {
+  const classes = entry.vehicleClass.toLowerCase().split(/\s+/);
+  const known = ['GTE','GT3','LMP3','LMP2','Hypercar'].find(label => classes.includes(label.toLowerCase()));
+  const carClass = known ?? (classes.includes('lmgt3') ? 'GT3' :
+    classes.includes('lmh') || classes.includes('lmdh') ? 'Hypercar' : 'Unknown');
+  return {track:entry.track,car:entry.model.replaceAll('_',' '),driver:entry.driver,
+    class:carClass === 'LMP2' ? (classes.some(label => label.startsWith('elms')) ? 'LMP2 ELMS' : 'LMP2 WEC') : carClass};
+}
+
+async function setupMetadata(root,id) {
+  try {
+    const entry = JSON.parse(await files.readFile(path.join(root,id,'details.json'),'utf8'));
+    if (entry?.id !== id || typeof entry.uploadedAt !== 'string' ||
+        !setupFields.every(key => typeof entry[key] === 'string')) throw new Error('Invalid setup metadata.');
+    return entry;
+  }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  }
+}
+
+async function storedSetup(root,id,onError) {
+  try {
+    const entry = await setupMetadata(root,id);
+    if (!entry) {
+      const directory = await files.stat(path.join(root,id)).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (!directory) return null;
+      throw new Error('Setup metadata is missing.');
+    }
+    const file = await files.stat(path.join(root,id,'setup.svm'));
+    if (!file.isFile() || !file.size || file.size > maxSetupBytes) throw new Error('Invalid setup file.');
+    return entry;
+  } catch (error) {
+    onError(`Setup ${id}: ${error.code === 'ENOENT' ? 'Setup file is missing.' : error.message}`);
+    return null;
+  }
+}
+
+async function* storedSetups(root,onError) {
+  const ids = (await files.readdir(root,{withFileTypes:true})).filter(entry => entry.isDirectory() && validId.test(entry.name));
+  for (let offset = 0; offset < ids.length; offset += 32) {
+    const entries = await Promise.all(ids.slice(offset,offset+32).map(entry => storedSetup(root,entry.name,onError)));
+    for (const entry of entries) if (entry) yield entry;
+  }
+}
+
+async function listSetups(root,params,onError) {
+  const terms = (params.get('q') ?? '').trim().toLowerCase().slice(0,160).replaceAll('_',' ').split(/\s+/).filter(Boolean);
+  const filters = setupFilterFields.map(key => [key,(params.get(key) ?? '').trim().slice(0,160)]);
+  const options = Object.fromEntries(setupFilterFields.map(key => [key,new Set()]));
+  const setups = [];
+  for await (const entry of storedSetups(root,onError)) {
+    const values = setupFilterValues(entry);
+    for (const key of setupFilterFields) {
+      if (values[key]) options[key].add(values[key]);
+    }
+    const text = setupFields.map(key => entry[key]).join(' ').toLowerCase().replaceAll('_',' ');
+    if (filters.every(([key,value]) => !value || value === values[key]) && terms.every(term => text.includes(term))) setups.push(entry);
+  }
+  setups.sort((a,b) => b.uploadedAt.localeCompare(a.uploadedAt) || a.id.localeCompare(b.id));
+  const pageSize = 25;
+  const pageCount = Math.max(1,Math.ceil(setups.length/pageSize));
+  const page = Math.min(pageCount,Math.max(1,Math.trunc(Number(params.get('page'))) || 1));
+  const filterOptions = Object.fromEntries(setupFilterFields.map(key =>
+    [key,[...options[key]].sort((a,b) => a.localeCompare(b,undefined,{numeric:true}))]));
+  return {setups:setups.slice((page-1)*pageSize,page*pageSize),page,pageCount,total:setups.length,filterOptions};
+}
+
+function setupUploadMetadata(header, bytes) {
+  if (typeof header !== 'string' || header.length > 4096 || bytes.includes(0)) throw new Error('Invalid setup.');
+  const {filename,track,driver} = JSON.parse(Buffer.from(header,'base64url').toString('utf8'));
+  if (typeof filename !== 'string' || filename.length > 200 ||
+      !/^[^<>:"/\\|?*\x00-\x1f]+\.svm$/i.test(filename) || filename === '..svm') throw new Error('Invalid setup filename.');
+  let text;
+  try { text = new TextDecoder('utf-8',{fatal:true}).decode(bytes); }
+  catch { text = new TextDecoder('windows-1252').decode(bytes); }
+  const clean = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,160) : '';
+  const vehicleClass = clean(/^[ \t]*VehicleClassSetting\s*=\s*"([^"\r\n]+)"/im.exec(text)?.[1]);
+  const fields = new Set();
+  let section = '';
+  for (const line of text.split(/\r\n|\n|\r/)) {
+    const heading = /^\s*\[(\w+)\]\s*(?:\/\/.*)?$/i.exec(line);
+    if (heading) {
+      section = heading[1].toUpperCase();
+      continue;
+    }
+    const setting = /^[ \t]*(\w+Setting)\s*=\s*-?\d+[ \t]*(?:\/\/.*)?$/i.exec(line);
+    if (!section || !setting) continue;
+    const key = section + '.' + setting[1];
+    if (fields.has(key)) throw new Error('Duplicate setup setting.');
+    fields.add(key);
+  }
+  if (!vehicleClass || !fields.size) throw new Error('Invalid setup content.');
+  const vehicle = /^\/\/VEH=(.+)$/im.exec(text)?.[1].trim().split(/[/\\]/);
+  const model = clean(vehicleClass.split(/\s+/).find(value => value.includes('_')) ?? vehicle?.at(-3) ?? vehicleClass);
+  return {filename,track:clean(track),driver:clean(driver),model,vehicleClass};
+}
+
+async function uploadSetup(request,response,root,onError) {
+  const size = Number(request.headers['content-length']);
+  if (!Number.isInteger(size) || size < 1 || size > maxSetupBytes) {
+    return reply(response,413,{error:'Setup files must be 512 KiB or smaller.'});
+  }
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    total += chunk.length;
+    if (total > size) return reply(response,400,{error:'Invalid upload size.'});
+    chunks.push(chunk);
+  }
+  if (total !== size) return reply(response,400,{error:'Incomplete setup upload.'});
+  const bytes = Buffer.concat(chunks,total);
+  let details;
+  try { details = setupUploadMetadata(request.headers['x-tt-setup'],bytes); }
+  catch { return reply(response,400,{error:'Choose a valid Le Mans Ultimate .svm setup.'}); }
+  const id = createHash('sha256').update(details.track.toLowerCase()).update('\0').update(bytes).digest('hex');
+  const temporary = await files.mkdtemp(path.join(root,'.upload-'));
+  try {
+    await files.writeFile(path.join(temporary,'setup.svm'),bytes);
+    await files.writeFile(path.join(temporary,'details.json'),JSON.stringify({...details,id,uploadedAt:new Date().toISOString()}));
+    try { await files.rename(temporary,path.join(root,id)); }
+    catch (error) {
+      if (!['EEXIST','ENOTEMPTY','EPERM'].includes(error.code) || !await storedSetup(root,id,onError)) throw error;
+      return reply(response,200,{id,alreadyShared:true});
+    }
+    return reply(response,201,{id,alreadyShared:false});
+  } finally { await files.rm(temporary,{recursive:true,force:true}); }
+}
+
+async function removeCommunityItem(response,root,id,kind) {
+  const removed = path.join(root,'.removed-' + randomUUID());
+  try { await files.rename(path.join(root,id),removed); }
+  catch (error) {
+    if (error.code === 'ENOENT') return reply(response,404,{error:kind + ' is already unavailable.'});
+    throw error;
+  }
+  await files.rm(removed,{recursive:true,force:true});
+  return reply(response,200,{removed:true});
+}
+
+function ownerCanRemove(request,response,owner) {
+  const password = Buffer.from(request.headers['x-tt-owner-password'] || '');
+  if (!owner) reply(response,403,{error:'Owner access is not configured.'});
+  else if (password.length !== owner.length || !timingSafeEqual(password,owner)) reply(response,403,{error:'Incorrect owner password.'});
+  else return true;
+  return false;
+}
+
+async function downloadSetup(response,root,id,onError) {
+  const details = await storedSetup(root,id,onError);
+  if (!details) return reply(response,404,{error:'Setup is unavailable.'});
+  let bytes;
+  try { bytes = await files.readFile(path.join(root,id,'setup.svm')); }
+  catch (error) {
+    if (error.code === 'ENOENT') return reply(response,404,{error:'Setup is unavailable.'});
+    throw error;
+  }
+  response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':bytes.length,'Cache-Control':'no-store',
+    'X-TT-Setup':Buffer.from(JSON.stringify(details)).toString('base64url')});
+  response.end(bytes);
 }
 
 function timingRecord(raw) {
@@ -521,38 +835,49 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
   };
 }
 
-const installerPattern = /^Total-Telemetry-TPR-Edition-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
+const releaseVersionPattern = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
+const installerPattern = /^Total-Telemetry-TPR-Edition-(\d{1,9}\.\d{1,9}\.\d{1,9})-Requires-Server-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
+const installerRequestPattern = /^Total-Telemetry-TPR-Edition-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
 const maxInstallerBytes = 1024 * 1024 * 1024;
+const compareReleaseVersions = (a,b) => a.localeCompare(b,'en',{numeric:true});
+const supportsDesktopUpdate = (serverVersion,minimum) =>
+  typeof serverVersion === 'string' && releaseVersionPattern.test(serverVersion) &&
+  compareReleaseVersions(serverVersion,minimum) >= 0;
 
-function tprUpdates(directory) {
+function tprUpdates(directory,serverVersion) {
   let cached;
   return async (response, filename) => {
-    if (filename) {
-      if (!installerPattern.test(filename)) return reply(response,404,{error:'Update unavailable.'});
-      const source = path.join(directory,filename);
-      const stat = await files.lstat(source).catch(error => {
-        if (error.code !== 'ENOENT') throw error;
-        return null;
-      });
-      if (!stat?.isFile() || !stat.size || stat.size > maxInstallerBytes) {
-        return reply(response,404,{error:'Update unavailable.'});
-      }
-      response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':stat.size,'Cache-Control':'no-store'});
-      return pipeline(fs.createReadStream(source),response);
-    }
-
+    const requestedVersion = filename && installerRequestPattern.exec(filename)?.[1];
+    if (filename && !requestedVersion) return reply(response,404,{error:'Update unavailable.'});
     const entries = await files.readdir(directory,{withFileTypes:true});
     const releases = entries.flatMap(entry => {
       const match = installerPattern.exec(entry.name);
-      return match && entry.isFile() ? [{filename:entry.name,version:match[1]}] : [];
+      if (!match || !entry.isFile() || (requestedVersion && match[1] !== requestedVersion)) return [];
+      const [,version,minimumServerVersion] = match;
+      return [{sourceName:entry.name,version,minimumServerVersion}];
     });
-    releases.sort((a,b) => b.version.localeCompare(a.version,'en',{numeric:true}));
+    releases.sort((a,b) => compareReleaseVersions(b.version,a.version) ||
+      compareReleaseVersions(b.minimumServerVersion,a.minimumServerVersion));
     const latest = releases[0];
-    if (!latest) return reply(response,200,{update:null});
-    const source = path.join(directory,latest.filename);
-    const stat = await files.lstat(source);
-    if (!stat.isFile() || !stat.size || stat.size > maxInstallerBytes) return reply(response,200,{update:null});
-    const key = JSON.stringify([latest.filename,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs]);
+    if (!latest) return filename ? reply(response,404,{error:'Update unavailable.'}) : reply(response,200,{update:null,serverVersion});
+    const {sourceName,version,minimumServerVersion} = latest;
+    if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
+      const blocked = {version,minimumServerVersion};
+      return filename ? reply(response,409,{blocked,serverVersion}) : reply(response,200,{update:null,blocked,serverVersion});
+    }
+    const source = path.join(directory,sourceName);
+    const stat = await files.lstat(source).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (!stat?.isFile() || !stat.size || stat.size > maxInstallerBytes) {
+      return filename ? reply(response,404,{error:'Update unavailable.'}) : reply(response,200,{update:null,serverVersion});
+    }
+    if (filename) {
+      response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':stat.size,'Cache-Control':'no-store',
+        'X-TT-Server-Version':serverVersion,'X-TT-Minimum-Server-Version':minimumServerVersion});
+      return pipeline(fs.createReadStream(source),response);
+    }
+    const key = JSON.stringify([sourceName,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs]);
     if (cached?.key !== key) {
       const digest = (async () => {
         const hash = createHash('sha256');
@@ -567,11 +892,14 @@ function tprUpdates(directory) {
       cached = entry;
       void digest.catch(() => { if (cached === entry) cached = undefined; });
     }
-    return reply(response,200,{update:{...latest,size:stat.size,sha256:await cached.digest}});
+    return reply(response,200,{serverVersion,update:{
+      version,minimumServerVersion,filename:'Total-Telemetry-TPR-Edition-' + version + '-Setup.exe',
+      size:stat.size,sha256:await cached.digest
+    }});
   };
 }
 
-async function serve(request, response, {root, expected, owner, syncTrackRecords, serveUpdates, serverVersion}) {
+async function serve(request, response, {root, setupRoot, expected, owner, replacingLaps, publish, minimumGameVersion, syncTrackRecords, serveUpdates, serverVersion, onError}) {
   const supplied = Buffer.from(request.headers.authorization || '');
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
     reply(response, 401, {error:'Incorrect community access key.'});
@@ -597,39 +925,63 @@ async function serve(request, response, {root, expected, owner, syncTrackRecords
   const recordRequest = /^\/v1\/track-records\/requests\/(request|accept|deny|upload|download)\/([a-f0-9-]{36}|[a-f0-9]{64})$/.exec(url.pathname);
   if (recordRequest && request.method === (recordRequest[1] === 'download' ? 'GET' : 'POST'))
     return syncTrackRecords(request,response,recordRequest.slice(1));
+  if (url.pathname === '/v1/setups') {
+    if (request.method === 'POST' && !url.search) return uploadSetup(request,response,setupRoot,onError);
+    if (request.method === 'GET') return reply(response,200,{...await listSetups(setupRoot,url.searchParams,onError),ownerActions:Boolean(owner)});
+  }
+  const setupId = /^\/v1\/setups\/([a-f0-9]{64})$/.exec(url.pathname)?.[1];
+  if (setupId && request.method === 'GET') return downloadSetup(response,setupRoot,setupId,onError);
+  if (setupId && request.method === 'DELETE') {
+    if (ownerCanRemove(request,response,owner)) return removeCommunityItem(response,setupRoot,setupId,'Setup');
+    return;
+  }
   if (url.pathname === '/v1/laps') {
-    if (request.method === 'POST' && !url.search) return upload(request, response, root);
+    if (request.method === 'POST' && !url.search) return upload(request,response,root,undefined,publish);
     if (request.method === 'GET') {
       const result = await listLaps(root, url.searchParams);
       return reply(response, 200, Array.isArray(result) ? result : {...result, ownerActions:Boolean(owner)});
     }
   }
-  const id = request.url?.match(/^\/v1\/laps\/([a-f0-9]{64})$/)?.[1];
+  if (url.pathname === '/v1/laps/record-share') {
+    if (request.method === 'GET') {
+      const best = await downloadableRecordShares(root,minimumGameVersion);
+      return reply(response,200,{minimumGameVersion,best});
+    }
+    if (request.method === 'POST') return upload(request,response,root,undefined,publish,{minimumGameVersion});
+  }
+  if (url.pathname === '/v1/laps/replace' && request.method === 'GET') {
+    if (!validId.test(request.headers['x-tt-lap-proof'] ?? '')) return reply(response,200,{laps:[]});
+    let incoming;
+    try { incoming = metadata(request.headers['x-tt-lap']); }
+    catch { return reply(response,400,{error:'Invalid lap details.'}); }
+    const laps = await listLaps(root,new URLSearchParams(),{unpaged:true,
+      select: lap => matchesLapDetails(lap,incoming) && canReplaceLap(request,lap)});
+    laps.sort((a,b) => b.uploadedAt.localeCompare(a.uploadedAt) || a.id.localeCompare(b.id));
+    return reply(response,200,{laps:laps.map(lap => lapForListing(lap,true))});
+  }
+  const id = /^\/v1\/laps\/([a-f0-9]{64})$/.exec(url.pathname)?.[1];
+  if (id && request.method === 'PUT') {
+    const lap = await readLapDetails(root,id);
+    if (!lap) return reply(response,404,{error:'This lap is no longer available.'});
+    if (!canReplaceLap(request,lap)) return reply(response,403,{error:'Only the original uploader can replace this lap.'});
+    let incoming;
+    try { incoming = metadata(request.headers['x-tt-lap']); }
+    catch { return reply(response,400,{error:'Invalid lap details.'}); }
+    if (!matchesLapDetails(lap,incoming)) return reply(response,409,{error:'This upload does not match the selected shared lap.'});
+    if (replacingLaps.has(id) || request.headers['if-match'] !== '"' + (lap.revision ?? id) + '"') {
+      return reply(response,409,{error:'This lap changed or is already being replaced.'});
+    }
+    replacingLaps.add(id);
+    try { return await upload(request,response,root,lap,publish); }
+    finally { replacingLaps.delete(id); }
+  }
   if (id && request.method === 'DELETE') {
-    if (!owner) return reply(response, 403, {error:'Owner access is not configured.'});
-    const password = Buffer.from(request.headers['x-tt-owner-password'] || '');
-    if (password.length !== owner.length || !timingSafeEqual(password, owner)) {
-      return reply(response, 403, {error:'Incorrect owner password.'});
-    }
-    const removed = path.join(root, '.removed-' + randomUUID());
-    try {
-      await files.rename(path.join(root, id), removed);
-    } catch (error) {
-      if (error.code === 'ENOENT') return reply(response, 404, {error:'Lap is already unavailable.'});
-      throw error;
-    }
-    await files.rm(removed, {recursive:true, force:true});
-    return reply(response, 200, {removed:true});
+    if (!ownerCanRemove(request,response,owner)) return;
+    const lap = await findLapRevision(root,id);
+    if (lap && replacingLaps.has(lap.id)) return reply(response,409,{error:'This lap is being replaced.'});
+    return removeCommunityItem(response,root,lap?.id ?? id,'Lap');
   }
-  if (id && request.method === 'GET') {
-    const archive = path.join(root, id, 'lap.zip');
-    const stats = await files.stat(archive).catch(() => null);
-    if (stats?.isFile()) {
-      response.writeHead(200, {'Content-Type':'application/zip', 'Content-Length':stats.size, 'Cache-Control':'no-store'});
-      await pipeline(fs.createReadStream(archive), response);
-      return;
-    }
-  }
+  if (id && request.method === 'GET') return downloadLap(response,root,await findLapRevision(root,id));
   reply(response, 404, {error:'Lap or route is unavailable.'});
 }
 
@@ -642,10 +994,17 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
     throw new Error('Enter a minimum game version such as 1.1.2 or leave it blank.');
   }
   const root = path.resolve(directory);
-  fs.mkdirSync(root, {recursive:true});
+  const setupRoot = path.join(root,'.setups');
+  fs.mkdirSync(setupRoot,{recursive:true});
   if (updatesDirectory) fs.mkdirSync(updatesDirectory,{recursive:true});
-  const serveUpdates = updatesDirectory ? tprUpdates(updatesDirectory) : null;
-  const options = {root,serveUpdates,serverVersion,syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
+  const serveUpdates = updatesDirectory ? tprUpdates(updatesDirectory,serverVersion) : null;
+  let publication = Promise.resolve();
+  const publish = operation => {
+    const result = publication.then(operation);
+    publication = result.catch(() => {});
+    return result;
+  };
+  const options = {root,setupRoot,serveUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
     expected:Buffer.from('Bearer ' + key),owner:ownerPassword ? Buffer.from(ownerPassword) : null};
   return http.createServer({requestTimeout:120_000}, (request, response) => {
     serve(request, response, options).catch(error => {
@@ -657,7 +1016,7 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
   });
 }
 
-async function sharedLapSummary(directory) {
+async function sharedLapSummary(directory,onError = console.error) {
   const stored = await files.readFile(path.join(directory,'track-records.json'),'utf8')
     .then(JSON.parse,error => {
       if (error.code === 'ENOENT') return {records:{}};
@@ -675,18 +1034,27 @@ async function sharedLapSummary(directory) {
   function countDriver(rawName, field) {
     const name = rawName?.trim() || 'Unknown Driver';
     const key = name.toLowerCase();
-    const driver = drivers.get(key) ?? {name,records:0,telemetry:0};
+    const driver = drivers.get(key) ?? {name,records:0,telemetry:0,setups:0};
     driver[field]++;
     drivers.set(key,driver);
   }
   for (const {record} of records) countDriver(record.driver,'records');
   for (const lap of shared) countDriver(lap.driver,'telemetry');
   for (const {record} of requested) countDriver(record.driver,'telemetry');
-  return {records:records.length,telemetry:shared.length + requested.length,
+  let setups = 0;
+  try {
+    for await (const setup of storedSetups(path.join(directory,'.setups'),onError)) {
+      countDriver(setup.driver,'setups');
+      setups++;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return {records:records.length,telemetry:shared.length + requested.length,setups,
     drivers:[...drivers.values()].sort((a,b) => a.name.localeCompare(b.name))};
 }
 
-module.exports = {trophyEventTypes,trophyEvents,createCommunityServer,sharedLapSummary,installerPattern,maxInstallerBytes};
+module.exports = {trophyEventTypes,trophyEvents,createCommunityServer,sharedLapSummary,installerPattern,maxInstallerBytes,supportsDesktopUpdate};
 
 if (require.main === module) {
   const host = process.env.TT_COMMUNITY_BIND || '127.0.0.1';

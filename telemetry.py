@@ -694,11 +694,14 @@ def event_history(results, recordings, matches, primary_driver, previous_driver)
             category = car_class(driver['carClass'])
             event = dict(
                 path=result['path'], filename=Path(result['path']).name, session=stage,
-                recorded=result['recorded'], track=result['track'], trackName=result['venue'] or result['track'],
+                recorded=result['recorded'], gameVersion=result['gameVersion'],
+                track=result['track'], trackName=result['venue'] or result['track'],
                 trackLayout=result['track'], driver=recording['driver'] if recording else driver['driver'],
                 resultsDriver=driver['driver'], car=driver['car'], model=driver['model'],
                 carClass=category, lmp2Variant=(lmp2_variant(driver['carClass']) or 'WEC') if category == 'LMP2' else '',
                 best=race.get('best') or min(times, default=None), timed=len(times),
+                hasOfficialTimedLap=any(lap['number'] > 0 and not lap['pit'] and lap['time'] and 0 < lap['time'] <= 86400
+                                        for lap in driver['laps']),
                 completedLaps=race.get('laps') if race.get('laps') is not None else len({lap['number'] for lap in driver['laps'] if lap['number'] > 0}),
                 qualifyingPosition=driver['qualifyingPosition'],
                 race=bool(race), classFinish=race.get('classPosition'),
@@ -813,6 +816,7 @@ def index(payload):
     cached = {}
     errors = []
     failed_imports = []
+    unreadable = dict(telemetry=0, results=0)
 
     def load(path, parser):
         key = str(path)
@@ -838,6 +842,7 @@ def index(payload):
             return {**entry['data'], 'resultsRevision': ':'.join(map(str, stamp))}
         except (OSError, ValueError, duckdb.Error, ET.ParseError) as exc:
             errors.append(f'{path.name}: {exc}')
+            unreadable['telemetry' if parser is inspect else 'results'] += 1
             if stats is not None and not isinstance(exc, OSError):
                 failed_imports.append(dict(path=key, size=str(stats.st_size), modified=str(stats.st_mtime_ns)))
             return None
@@ -903,6 +908,7 @@ def index(payload):
         temporary.write_text(json.dumps(cached, allow_nan=False), encoding='utf8')
         os.replace(temporary, cache_path)
     return dict(sessions=sorted(items, key=lambda x: x['recorded'], reverse=True), errors=errors, failedImports=failed_imports,
+                unreadable=unreadable,
                 resultEvents=event_history(results, items, matches, payload.get('primaryDriver'), payload.get('previousStatsDriver')),
                 resultRecords=results_track_records(results, items, payload.get('primaryDriver')),
                 resultGameVersions=sorted({result['gameVersion'] for result in results if result['gameVersion']}))
@@ -1328,12 +1334,44 @@ def comparison_sectors(values, duration):
     return [value if type(value) in (int, float) and 0 < value < duration else None for value in values]
 
 
+LAP_NOTES_MEMBER = 'lap-notes.json'
+MAX_LAP_NOTES_BYTES = 1024 * 1024
+
+
+def portable_lap_notes(entries, end):
+    if not isinstance(entries, list):
+        return []
+    notes = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        scope, note = entry.get('scope'), entry.get('note')
+        if scope not in ('point', 'zone', 'lap', 'session') or not isinstance(note, str) or not note.strip() or len(note) > 500:
+            continue
+        if scope == 'point':
+            elapsed = entry.get('elapsed')
+            if type(elapsed) not in (int, float) or not 0 <= elapsed <= end + .1:
+                continue
+            notes.append(dict(scope=scope, note=note, elapsed=min(elapsed, end)))
+        elif scope == 'zone':
+            start, finish = entry.get('from'), entry.get('to')
+            if type(start) in (int, float) and type(finish) in (int, float) and 0 <= start < end and start < finish <= end + .1:
+                notes.append({'scope': scope, 'note': note, 'from': start, 'to': min(finish, end)})
+        else:
+            notes.append(dict(scope=scope, note=note))
+    return notes
+
+
 def export_lap(payload):
     destination = Path(payload['destination'])
     if destination.suffix.lower() != '.zip':
         raise ValueError('Choose a .zip filename for the export.')
     channels = load_lap(payload)
     start, finish = payload['start'], payload['end']
+    notes = portable_lap_notes(payload.get('notes'), finish - start)
+    note_bytes = json.dumps({'version': 1, 'notes': notes}).encode('utf-8') if notes else b''
+    if len(note_bytes) > MAX_LAP_NOTES_BYTES:
+        raise ValueError('The selected notes exceed the lap archive limit.')
 
     def csv_cell(value):
         # Prevent recorded text from being interpreted as a spreadsheet formula.
@@ -1372,6 +1410,9 @@ def export_lap(payload):
                 # Community Laps uses the ZIP hash so retrying the same request must reuse the same entry timestamp.
                 metadata_entry = zipfile.ZipInfo(metadata_name) if payload.get('stableArchive') else metadata_name
                 archive.writestr(metadata_entry, json.dumps({'sectors': sectors}), compress_type=zipfile.ZIP_DEFLATED)
+            if note_bytes:
+                notes_entry = zipfile.ZipInfo(LAP_NOTES_MEMBER) if payload.get('stableArchive') else LAP_NOTES_MEMBER
+                archive.writestr(notes_entry, note_bytes, compress_type=zipfile.ZIP_DEFLATED)
         os.replace(temporary, destination)
     finally:
         if temporary is not None:
@@ -1391,6 +1432,18 @@ def read_comparison_sectors(archive):
     return None
 
 
+def read_lap_notes(archive):
+    try:
+        entry = archive.getinfo(LAP_NOTES_MEMBER)
+        if entry.file_size <= MAX_LAP_NOTES_BYTES:
+            data = json.loads(archive.read(entry))
+            if isinstance(data, dict) and data.get('version') == 1:
+                return data.get('notes')
+    except (KeyError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile):
+        pass
+    return None
+
+
 @contextmanager
 def open_comparison_lap(path):
     if path.stat().st_size > 200_000_000:
@@ -1398,7 +1451,7 @@ def open_comparison_lap(path):
     if path.suffix.lower() == '.csv':
         # Earlier app versions stored imported laps as plain CSV in app data.
         with path.open(encoding='utf-8-sig', newline='') as file:
-            yield file, None
+            yield file, None, None
         return
     if path.suffix.lower() != '.zip':
         raise ValueError('Choose a Total Telemetry ZIP.')
@@ -1412,7 +1465,7 @@ def open_comparison_lap(path):
                 raise ValueError('The lap CSV exceeds 512 MiB when expanded from the ZIP.')
             sectors = read_comparison_sectors(archive)
             with archive.open(members[0]) as member, io.TextIOWrapper(member, encoding='utf-8-sig', newline='') as file:
-                yield file, sectors
+                yield file, sectors, read_lap_notes(archive)
     except zipfile.BadZipFile as error:
         raise ValueError('This is not a readable Total Telemetry ZIP.') from error
 
@@ -1431,7 +1484,7 @@ def import_comparison_lap(payload):
     last_samples = {}
     fields = ('track', 'car', 'lap', 'lap_time_s', 'validity')
     required = {*fields, 'elapsed_s', 'channel', 'unit', 'component', 'value'}
-    with open_comparison_lap(path) as (file, sectors):
+    with open_comparison_lap(path) as (file, sectors, notes):
         reader = csv.reader(file)
         columns = next(reader, [])
         index = {name: position for position, name in enumerate(columns)}
@@ -1508,6 +1561,9 @@ def import_comparison_lap(payload):
               'gameVersion':first_metadata.get('game_version') or '',
               'lap':{'id':0, 'number':number, 'time':duration, 'validity':validity,
                      'start':0, 'end':end, 'kind':'complete', 'sectors':comparison_sectors(sectors, duration)}}
+    shared_notes = portable_lap_notes(notes, end)
+    if shared_notes:
+        result['notes'] = shared_notes
     if channels is not None:
         result['channels'] = channels
     return result

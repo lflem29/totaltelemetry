@@ -18,15 +18,21 @@ function render() {
   renderServerRelease();
   $('start').disabled = busy || !state || running;
   $('stop').disabled = busy || !running;
-  for (const id of ['address','copy-address','copy-key','copy-owner']) $(id).disabled = !running;
+  for (const id of ['address','address-text','copy-address','copy-key','copy-owner']) $(id).disabled = !running;
   const address = $('address');
+  const addressText = $('address-text');
   const current = address.value;
   const https = state?.httpsEnabled && state?.caddyAvailable;
   const port = https ? 443 : state?.port;
-  const hosts = https ? [state.httpsHostname] : state?.scope === 'network'
-    ? [...new Set([state.advertisedAddress, ...state.addresses])] : ['127.0.0.1'];
+  const hosts = !state ? [] : https ? [state.httpsHostname] : state.scope === 'network'
+    ? [...new Set([state.advertisedAddress, ...state.addresses].filter(Boolean))] : ['127.0.0.1'];
   address.replaceChildren(...hosts.map(host => new Option(host + ':' + port, host)));
   if (hosts.includes(current)) address.value = current;
+  const hasChoices = hosts.length > 1;
+  address.hidden = !hasChoices;
+  addressText.hidden = hasChoices;
+  addressText.value = address.selectedOptions[0]?.text ?? '';
+  $('address-label').htmlFor = hasChoices ? address.id : addressText.id;
 }
 
 function loadSettings() {
@@ -80,7 +86,7 @@ $('server-form').onsubmit = event => {
   event.preventDefault();
   const options = {port:$('port').valueAsNumber, scope:$('scope').value, directory:$('directory').value, key:$('key').value, ownerPassword:$('owner-password').value, minimumGameVersion:$('minimum-game-version').value,
     httpsEnabled:$('enable-https').checked, httpsHostname:$('https-hostname').value};
-  void changeServer(() => communityHost.start(options), 'Ready to share laps.');
+  void changeServer(() => communityHost.start(options), 'Community connections are ready.');
 };
 $('open-tpr-updates').onclick = async () => {
   try {
@@ -91,9 +97,10 @@ $('open-tpr-updates').onclick = async () => {
 };
 function renderServerRelease() {
   const version = githubUpdate?.serverRelease;
-  $('open-server-download').disabled = !version;
-  $('server-release-status').textContent = version ? 'Server ' + version + ' is available as a ZIP download.' :
-    'No server update available.';
+  const disabled = !version || githubUpdate.busy;
+  $('open-server-download').disabled = $('install-server-update').disabled = disabled;
+  $('server-release-status').textContent = githubUpdate?.serverDownloadStatus ||
+    (version ? 'Server ' + version + ' is available as a ZIP download.' : 'No server update available.');
 }
 
 function renderGithubUpdates(update, refreshSettings = false) {
@@ -132,13 +139,15 @@ $('github-updates-form').onsubmit = event => {
 };
 $('remove-github-token').onclick = () => saveGithubUpdates(true);
 $('check-github-updates').onclick = () => communityHost.checkGithubUpdates();
-$('open-server-download').onclick = async () => {
-  try {
-    await communityHost.openServerDownload();
-  } catch (error) {
-    showMessage(error.message,true);
-  }
-};
+for (const [id,action] of [['open-server-download','downloadServer'],['install-server-update','installServer']]) {
+  $(id).onclick = async () => {
+    try {
+      await communityHost[action]();
+    } catch (error) {
+      showMessage(error.message,true);
+    }
+  };
+}
 $('stop').onclick = () => changeServer(() => communityHost.stop(), 'Server stopped.');
 $('choose').onclick = async () => {
   try {
@@ -166,7 +175,7 @@ $('use-bundled-key').onclick = async () => {
 };
 $('copy-address').onclick = async () => {
   await communityHost.copy($('address').value);
-  showMessage(state.httpsEnabled ? 'Address copied. Use HTTPS on port 443.' : 'Address copied. Use port ' + state.port + '.');
+  showMessage(state.httpsEnabled ? 'Host copied. Use HTTPS on port 443.' : 'Host copied. Use port ' + state.port + '.');
 };
 $('copy-key').onclick = async () => {
   await communityHost.copy(state.key);
@@ -179,19 +188,20 @@ $('copy-owner').onclick = async () => {
 let lastSummary;
 async function refreshRecordSummary() {
   try {
-    const {records,telemetry,drivers} = await communityHost.recordSummary();
-    const current = JSON.stringify([records,telemetry,drivers]);
+    const {records,telemetry,setups,drivers} = await communityHost.recordSummary();
+    const current = JSON.stringify([records,telemetry,setups,drivers]);
     if (lastSummary === current) return;
     lastSummary = current;
     $('shared-record-count').textContent = records.toLocaleString();
     $('shared-telemetry-count').textContent = telemetry.toLocaleString();
-    $('shared-drivers').replaceChildren(...(drivers.length ? drivers : [{name:'No drivers yet'}]).map(({name,records,telemetry}) => {
+    $('shared-setup-count').textContent = setups.toLocaleString();
+    $('shared-drivers').replaceChildren(...(drivers.length ? drivers : [{name:'No shares yet'}]).map(({name,records,telemetry,setups}) => {
       const item = document.createElement('li');
       const driver = document.createElement('span');
       driver.textContent = name;
       driver.title = name;
       item.append(driver);
-      for (const [count,label] of [[telemetry,'telemetry files'],[records,'records']]) {
+      for (const [count,label] of [[telemetry,'telemetry files'],[records,'records'],[setups,'setups']]) {
         if (!Number.isFinite(count)) continue;
         const total = document.createElement('strong');
         total.textContent = count.toLocaleString();
@@ -204,8 +214,9 @@ async function refreshRecordSummary() {
     lastSummary = undefined;
     $('shared-record-count').textContent = '—';
     $('shared-telemetry-count').textContent = '—';
+    $('shared-setup-count').textContent = '—';
     const item = document.createElement('li');
-    item.textContent = 'Could not read shared records';
+    item.textContent = 'Could not read shared activity';
     $('shared-drivers').replaceChildren(item);
   }
 }
@@ -228,9 +239,9 @@ const trophyDiscordOptions = $('trophy-discord-options');
 const trophyDiscordWebhook = $('trophy-discord-webhook');
 const trophyDiscordStatus = $('trophy-discord-status');
 
-function renderTrophyDiscord({configured,events,eventTypes,status}) {
+function renderTrophyDiscord({configured,bundled,events,eventTypes,status}) {
   trophyDiscordWebhook.value = '';
-  trophyDiscordWebhook.placeholder = configured ? 'Webhook saved' : 'No webhook saved';
+  trophyDiscordWebhook.placeholder = bundled ? 'TPR preset webhook in use' : configured ? 'Webhook saved' : 'No webhook saved';
   $('remove-trophy-discord').disabled = !configured;
   for (const label of trophyDiscordOptions.querySelectorAll('label')) label.remove();
   for (const [type,title] of Object.entries(eventTypes)) {

@@ -1,62 +1,117 @@
 # Total Telemetry Community Server
 
-The server stores shared best-lap ZIPs and lets friends browse and import them from Total Telemetry. It runs separately from the telemetry app.
+Community Server is a separate app that hosts shared lap ZIPs, track records, private lap requests, trophies, and LMU setup files for Total Telemetry. The server must be running for community features. Members can review their local sessions and previously downloaded files in the desktop app at any time.
 
-## Start the Windows app
+## Start the Windows server
 
-1. Extract the Windows x64 ZIP to a folder and open **Total Telemetry Community Server.exe**. Keep the files from the archive together.
-2. Choose a port, listening mode and lap storage folder. The friend builds come with the same shared key and default connection at 122.199.1.176:8787. On an existing host, choose **Use Bundled Key** and start the server to adopt that key. The app generates a separate owner password on first launch.
-3. Click **Start Server**. Use **Copy Address** and **Copy Key** to give your friends the address, port and key privately. The shared key and separate owner password are saved using Windows secure storage. Give friends only the shared key.
-4. Leave the app open while friends use the server. **Stop Server** stops incoming connections. Closing the window exits the app.
+1. Download the Community Server Windows x64 ZIP for your edition. Extract it into its own folder, keep the extracted files together, and run **Total Telemetry Community Server.exe** or **Total Telemetry Community Server TPR Edition.exe**. [Public releases](https://github.com/lflem29/totaltelemetry/releases)
+2. Choose a **Community Storage Folder** and a **Port**. Keep the same storage folder when replacing the server app. Use the listening mode that matches your network.
+3. Set the **Shared Access Key**, or use **Generate**. **Use Bundled Key** restores the key provided with the build where applicable. The app also provides a separate **Owner Password** for administration. Give ordinary members only the shared access key.
+4. Set **Minimum Game Version for Track Records** if your community uses a common cutoff. Enter a dotted game version, such as `1.4`, or leave it blank to accept any game version.
+5. Choose **Start Server**. Check **Server Status** for **Running**. Leave the app open while hosting. **Stop Server** stops incoming connections and unlocks server settings. Closing a running server prompts for confirmation.
 
-Use **Local Network** for LAN or private VPN access. Allow inbound TCP on the chosen port on the Windows firewall for that network. For an HTTPS reverse proxy on the same PC, choose **This PC Only**, point the proxy at the listener and give friends the proxy hostname and HTTPS port. Keep the built-in HTTP listener on a trusted network.
+**Shared Activity** shows totals and per-driver counts for shared telemetry, records, and setups. It updates while the app is open, so counts may take a short time to reflect a new upload or removal.
 
-## Run from source
+## Connect desktop clients
 
-Install Node.js and run `npm install` followed by `npm start` in this folder to open the desktop UI. Headless hosting is also available with `node server.cjs` and the `TT_COMMUNITY_KEY`, `TT_COMMUNITY_PORT`, `TT_COMMUNITY_BIND`, and `TT_COMMUNITY_DATA` environment variables.
+Under **Desktop App Connection**, select an address if several are listed. **Copy Host** copies the hostname or IP address. Send members that host, the displayed port, the shared key from **Copy Key**, and whether they should use HTTPS.
 
-## Remove a shared lap
+Members enter those values in **Total Telemetry → Settings → Sharing → Community Server Connection**. Enter the host and port in their separate fields, enable **Use HTTPS** when applicable, and choose **Save Community Server**. The desktop connection indicator opens the server communication history if troubleshooting is needed.
 
-In your own copy of Total Telemetry, enter the **Owner Password** in **Settings → Sharing → Community Server**. Open **Browse Community Laps for Import** and use **Remove from Server** on the lap you want to delete. The server requires both the shared key and the owner password for removal. Copies already imported into local libraries remain available.
+For administrative access, also save the **Owner Password** in your own Total Telemetry client. Keep the shared key and owner password private. The server uses Windows secure storage for saved credentials.
 
-## Connect Total Telemetry
+## Choose a network mode
 
-1. Open **Settings → Sharing → Community Server** to view or change the prefilled address, port and shared key. Reset All Settings keeps the current community address, port and shared key. Enable **Use HTTPS** for an HTTPS endpoint.
-2. Open a session and choose **Upload to Community Server** in its best-lap export dialog.
-3. In **Session Library → Imported Laps**, choose **Browse Community Laps for Import**. Choose a track, layout, driver or game version from the filter dropdowns, then select **Import Lap** beside the lap you want, then **Use as Reference** in the local Imported Laps list.
-4. Use **Import Local Lap Files** there to add ZIP files from disk.
+| Use case | Configuration |
+| --- | --- |
+| Desktop and server on the same PC | **This PC Only**. Connect to the loopback address with the selected backend port. |
+| LAN or a private VPN | **Local Network**. Give members the reachable LAN or VPN address. Allow inbound TCP on the chosen port for the appropriate Windows Firewall network profile. |
+| Built-in HTTPS on a packaged Windows server | Enable **Enable HTTPS With Caddy** when available. Set a public hostname and keep the backend port separate from ports 80 and 443. |
+| Your own reverse proxy | Choose **This PC Only** for a proxy on the same machine. Point the proxy to the backend port and give members the HTTPS hostname and port. |
 
-The Windows app stores uploads in the Lap Storage Folder shown in its settings. The headless server defaults to `data` beside `server.cjs`. Back up that folder to keep shared laps. Members with the shared key can upload and download laps. Uploads are capped at 32 MiB per lap. The server stores ZIPs as files and Total Telemetry validates them before adding them to the local reference library.
+Plain HTTP sends credentials and data without encryption. Keep the HTTP listener on a trusted network. Use HTTPS or a private VPN for remote connections.
 
-## Set a minimum game version for Track Records
+### Built-in HTTPS with Caddy
 
-Stop the server, enter **Minimum Game Version for Track Records**, then start it again. Use a dotted version such as `1.1.2`. Leave the field blank to allow any version. For headless hosting, set `TT_COMMUNITY_MINIMUM_GAME_VERSION` before starting the server.
+For Windows packages that include Caddy, enable **Enable HTTPS With Caddy** and set **Public Hostname**. The hostname must resolve to the public address of the server. Reserve the server PC’s LAN IP, forward TCP ports **80** and **443** to it, and allow those ports through Windows Firewall. Caddy obtains and renews the certificate and redirects HTTP requests. The backend listens locally on the configured backend port. Clients connect to the public hostname on **443** with **Use HTTPS** enabled.
 
-The server accepts official records from the configured version or newer. Each driver has one shared record per track, layout and car class. Total Telemetry locks the Track Records game version filter to the server setting while record sharing is enabled. Existing telemetry files and laps in the Community Laps browser are unaffected.
+Check DNS and firewall rules if the first certificate is slow to issue. A TPR installation may prefill host and HTTPS settings. Confirm they match your own deployment.
 
-## Upgrade private Track Records sharing
+## Shared laps, records, and trophies
 
-Upgrade the Community Server first, then each Total Telemetry installation. Existing timing records stay visible for older clients. To publish new records or request private telemetry, use the upgraded desktop app and confirm the driver name after its local telemetry scan. The app stores a private installation credential using the operating system's secure storage. Existing records become requestable when their owner republishes the lap from the upgraded app. Earlier open requests cannot be claimed by the new installation identity.
+### Best-lap ZIPs
 
-Track Records and shared telemetry work over HTTP or HTTPS according to the **Use HTTPS** checkbox in Total Telemetry. HTTP sends credentials, records and lap files without encryption. For HTTPS, run the Community Server in **This PC Only** mode behind an HTTPS reverse proxy on the same host and allow remote traffic through the proxy. A full app reset asks you to confirm the driver again. Confirming the same name reuses the private Track Records identity and restores access to pending requests. Confirming a different name creates a fresh identity. Downloaded laps stay on disk.
+In Total Telemetry, open a recorded session and choose **Share Your Best Lap from This Session → Upload to Community Server**. Members browse the ZIPs under **Sessions → Imported Laps → Browse the Community Server for Laps to Import**. After importing, they can use a compatible lap as a reference. Community lap ZIPs are limited to 32 MiB.
 
-## Offer one-click TPR desktop updates
+The original uploader can use **Replace Shared Lap** from the export dialog to update the shared notes. The server verifies the uploader using the credential recorded when the lap was uploaded. Uploads without a recorded uploader are ineligible for replacement.
 
-In the packaged TPR Community Server, choose **Open TPR Updates Folder**. This opens the **TPR Updates** folder beside the server executable. Download the single desktop installer from the private TPR GitHub release and copy it into the folder with its original name, for example `Total-Telemetry-TPR-Edition-1.1.0-Setup.exe`. If copying directly to a running server, give the file a temporary extension during the copy and rename it to `.exe` once complete. The server offers the highest version in the folder, so staging a newer installer does not require a server restart. Keep this folder writable only by the server operator.
+For removal, use your owner password in the desktop client, open the Community Laps browser, and choose **Remove from Server** on the relevant lap. Previously imported copies remain on members’ computers.
 
-Install an update-capable TPR desktop build manually once. It checks the configured Community Server on startup. You can also use **Settings → Check for TPR Updates**. When an update is offered, **Install and Restart** downloads it, verifies its size and SHA-256 digest against the server response, and relaunches after installation. The client trusts the configured server to supply genuine TPR installers. Remote updates use HTTPS and the community access key. For a local headless deployment, opt in with `TT_TPR_UPDATES_DIRECTORY`.
+### Track records and requested telemetry
 
-## Built-in HTTPS for the TPR editions
+Drivers confirm their primary driver in the desktop app, then enable **Share Track Records With Community Server**. The server keeps a driver’s best eligible record per track, layout, and class. Separate LMP2 variants are supported with current clients. The minimum game version applies to eligible track records and trophy standings. Open **Records** and **Trophies** in the desktop app to view them. Changing the minimum leaves shared best-lap ZIPs and shared setups available.
 
-The TPR desktop defaults to `TorrensPlaceRacing.asuscomm.com`, port **443**, with **Use HTTPS** enabled. An existing saved custom endpoint can be changed under **Settings → Sharing → Community Server**.
+Results-only records can contribute timing when supported by the client and server. A requestable record needs an eligible telemetry recording and the driver installation identity. Timing metadata and a track-record telemetry request are separate from publishing a ZIP to the browsable lap library.
 
-For the packaged Windows TPR server, leave **Enable HTTPS With Caddy** on and click **Start Server**. The server uses the same hostname and Caddy obtains and renews its TLS certificate. The hostname must resolve to your public IP. Reserve the server PC’s LAN IP, forward TCP **80** and **443** to the same ports on that PC, and allow both ports through Windows Firewall. Caddy uses port 80 for certificate validation and HTTP redirects. The backend port is bound to localhost when Caddy is enabled. Keep the server open and allow time for the first certificate to be issued.
+Use **Settings → Sharing → Manage Shared Records and Lap Access** in the desktop client with the owner password to administer records and lap access. For a server that predates private lap requests, upgrade the server first, then the desktop clients. A driver may need to republish an older lap from the updated client to make its telemetry requestable. An installation uses its own private record-sharing credential. After a settings reset, confirming the same driver restores that identity when its stored credential is available.
 
-To package a Windows server with HTTPS support, run `python community-server/bundle-caddy.py PATH_TO_UNPACKED_SERVER` after staging the server application and before zipping the release. The script verifies the pinned official Windows x64 archive and bundles Caddy with its license under `resources/caddy`.
-## Automatic TPR Desktop Downloads
+### Trophy Activity to Discord
 
-In the packaged TPR server, create a GitHub fine-grained personal access token for the private `lflem29/totaltelemetrytpr` repository with **Contents: Read-only** access. Paste it into **Read-Only GitHub Token**, select **Automatically Download TPR Desktop Releases**, and click **Save GitHub Settings**. The server stores the token using Windows credential encryption.
+On the server dashboard, open **Trophy Activity to Discord**. Enter the Discord channel’s webhook URL, select which trophy events to post, and choose **Save Settings**. Supported events include unlocks, earned or changed trophies, lost trophies, and platinum activity. Keep the server running to post new activity. Use **Remove Webhook** to turn off the integration and clear the stored webhook.
 
-The server app checks at startup, every five minutes while it is open, and when you click **Check for Updates**. It downloads published TPR desktop installers, verifies their size and SHA-256 checksum, and places them in **TPR Updates** for connected clients. Drafts, prereleases, and Community Server releases are excluded. Manual placement in the same folder is still supported.
+On a fresh private TPR server profile, the bundled preset posts earned trophies and platinum awards. The operator can change the selected events, replace the webhook, or remove it. Saved settings take precedence over the preset after an upgrade.
 
-With a token saved, Check for Updates also looks for newer TPR Community Server releases, even if desktop downloads are disabled. Click **Open Server Download** to open the release and download its Windows ZIP. Stop and close the running server, extract the ZIP into a new folder, then launch the server from that folder. Keep your existing lap storage folder.
+When preparing the private TPR server package, run `node community-server/stage-tpr-preset.cjs <staged-package.json>`. The preset uses the existing TPR Discord export destination unless the staged manifest already specifies a trophy webhook or the build supplies `TPR_TROPHY_DISCORD_WEBHOOK`. Keep this manifest in the private TPR package.
+
+This server integration is separate from the desktop’s **Export to Discord** action for best-lap ZIPs.
+
+## Share and manage setups
+
+1. Update both apps to versions that support setup sharing. In Total Telemetry, turn on **Settings → Beta → Enable Setups (Beta)**.
+2. Select a local setup under **Setups**, then choose **Upload Setup**. The server keeps the original `.svm`. Each file is limited to **512 KiB**.
+3. Open **Community Setups** to filter by exact **Track Variant**, **Class**, **Car**, and **Uploaded By**. Use **Preview** to review the values and notes and compare against a compatible local setup.
+4. **Download** writes the original `.svm` straight into the LMU folder for that variant and selects it in Total Telemetry. It creates a missing variant folder inside the configured LMU Setups library. If a name already exists, the desktop writes a numbered copy. If the library itself is missing, check the LMU installation location in the desktop client.
+5. Choose **Refresh** to pick up new shares or removals. An open browser also refreshes on refocus and preserves the active filters.
+
+With the owner password saved in your desktop client, use **Remove** on a setup in Community Setups. Members retain the copies they already downloaded. The server keeps setups in the `.setups` subfolder of **Community Storage Folder**.
+
+## Back up or upgrade the server
+
+- Back up the entire **Community Storage Folder**, including hidden subfolders such as `.setups`. It holds shared data and the server-side metadata used for records and lap access. The dashboard shows the active path.
+- Stop the server before taking a backup that you want to restore as a consistent snapshot. Record the port, listening mode and hostname, and keep credentials in a secure place. Windows-encrypted settings can depend on the original user and machine.
+- To upgrade, stop and close the old app, extract the new ZIP into a new folder, launch the new app, and confirm it still uses the existing storage folder. Keep the old ZIP or executable until you have verified that clients can connect and browse their existing data.
+
+## TPR desktop and server updates
+
+The packaged TPR server can offer one-click desktop updates from **TPR Updates**, a folder beside the server executable. Open it with **Open TPR Updates Folder**. Publish or place each desktop installer there as `Total-Telemetry-TPR-Edition-<desktop-version>-Requires-Server-<minimum-server-version>-Setup.exe`. For example, an installer named `Total-Telemetry-TPR-Edition-1.3.19-Requires-Server-1.3.0-Setup.exe` requires Community Server 1.3.0 or later. Set the minimum to the oldest server release that supports the desktop features in that installer.
+
+Upgrade the Community Server before staging the first dependent desktop release. Use the versioned filename on GitHub as well as in the updates folder. Previous server builds only recognise the old filename and will ignore the compatibility-qualified asset. Installers with the older filename stay available for manual installation. When copying a large installer to a running server, give it a temporary extension first and rename it to `.exe` after the copy finishes.
+
+For automatic staging, create a fine-grained GitHub token with **Contents: Read-only** access to the private TPR repository. Enter it in **Read-Only GitHub Token**, select **Automatically Download TPR Desktop Releases**, and choose **Save GitHub Settings**. The server checks at startup, periodically while running, and through **Check for Updates**. It accepts published desktop installers and verifies the download size and SHA-256 checksum. Keep the updates folder writable only by the server operator. [TPR releases for authorised members](https://github.com/lflem29/totaltelemetrytpr/releases)
+
+Update-capable TPR desktop clients can use **Settings → System → Check for Total Telemetry Updates** and **Install and Restart**. Remote update downloads use HTTPS and the shared key. The server checks compatibility when advertising and serving the installer, and the desktop checks again before accepting the download. If the running server is below the minimum, upgrade it and check again.
+
+With a GitHub token saved, **Check for Updates** can also discover newer Community Server releases. **Download Server ZIP** saves the verified archive in Downloads. **Install to C:\** verifies the local archive and extracts it to a versioned folder such as `C:\Total Telemetry Server 1.4.0`. The ZIP stays in Downloads. When you are ready to upgrade, stop and close the running server and launch the newly extracted copy.
+
+## Run from source or host headlessly
+
+For the Electron server UI, install Node.js. From the `community-server` directory:
+
+```sh
+npm install
+npm start
+```
+
+For headless operation, run `node server.cjs` from the same directory. Set the relevant environment variables before starting.
+
+| Environment variable | Purpose |
+| --- | --- |
+| `TT_COMMUNITY_BIND` | Listener address. Defaults to `127.0.0.1`. |
+| `TT_COMMUNITY_PORT` | Backend port. Defaults to `8787`. |
+| `TT_COMMUNITY_DATA` | Data directory. Defaults to `data` beside `server.cjs`. |
+| `TT_COMMUNITY_KEY` | Shared access key. |
+| `TT_COMMUNITY_OWNER_PASSWORD` | Owner password for administrative actions. |
+| `TT_COMMUNITY_MINIMUM_GAME_VERSION` | Optional minimum version for shared track records. |
+| `TT_TPR_UPDATES_DIRECTORY` | Optional TPR installer directory. |
+
+When building a Windows server ZIP with HTTPS support, run `python community-server/bundle-caddy.py PATH_TO_UNPACKED_SERVER` after staging the Windows app and before creating the ZIP. The script verifies the pinned Windows x64 Caddy archive and stages the executable and license under `resources/caddy`.

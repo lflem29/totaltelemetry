@@ -1,7 +1,7 @@
 const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
-const {randomUUID, randomBytes, createHash} = require('node:crypto');
+const {randomUUID, randomBytes, createHash, createHmac} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -39,13 +39,45 @@ function discordWebhook(value) {
   return url;
 }
 
-async function exportLapZip(session, lap, destination, {stableArchive = false} = {}) {
+function validTelemetryNote(entry) {
+  if (typeof entry?.path !== 'string' || typeof entry.note !== 'string' ||
+      entry.note.length > 500 || !entry.note.trim()) return false;
+  if (entry.scope === 'session') return entry.resultStage === undefined || typeof entry.resultStage === 'string';
+  if (!Number.isInteger(entry.lapId)) return false;
+  if (entry.scope === 'lap') return true;
+  if (entry.scope === 'zone') {
+    return Number.isFinite(entry.from) && Number.isFinite(entry.to) && entry.from >= 0 && entry.from < entry.to;
+  }
+  return (entry.scope === undefined || entry.scope === 'point') && Number.isFinite(entry.elapsed) && entry.elapsed >= 0 &&
+    ['distance','time'].includes(entry.axis) && Array.isArray(entry.range) &&
+    entry.range.length === 2 && entry.range.every(Number.isFinite) &&
+    (entry.reference === null || (typeof entry.reference?.path === 'string' && Number.isInteger(entry.reference.lapId)));
+}
+
+function notesForLapExport(session, lap, options) {
+  const notes = [];
+  for (const entry of config.telemetryBookmarks ?? []) {
+    if (!validTelemetryNote(entry)) continue;
+    if (entry.scope === 'session') {
+      const matches = entry.resultStage === undefined ? entry.path === session.path :
+        entry.path === session.results && entry.resultStage === session.resultsStage;
+      if (options?.includeSessionNotes === true && matches) notes.push({scope:'session',note:entry.note});
+    } else if (options?.includeLapNotes === true && entry.path === session.path && entry.lapId === lap.id) {
+      if (entry.scope === 'lap') notes.push({scope:'lap',note:entry.note});
+      else if (entry.scope === 'zone') notes.push({scope:'zone',note:entry.note,from:entry.from,to:entry.to});
+      else notes.push({scope:'point',note:entry.note,elapsed:Math.min(entry.elapsed,lap.end - lap.start)});
+    }
+  }
+  return notes;
+}
+
+async function exportLapZip(session, lap, destination, {stableArchive = false, notes = []} = {}) {
   await backend('export-lap', {
     path:session.path, destination, start:lap.start, end:lap.end,
     track:session.track, car:session.model || session.car, carClass:session.carClass,
     lmp2Variant:session.lmp2Variant,
     trackName:session.trackName, trackLayout:session.trackLayout, gameVersion:session.gameVersion,
-    driver:session.driver, lap:lap.number, time:lap.time, validity:lap.validity, sectors:lap.sectors, stableArchive
+    driver:session.driver, lap:lap.number, time:lap.time, validity:lap.validity, sectors:lap.sectors, stableArchive, notes
   });
 }
 
@@ -110,7 +142,7 @@ function communityOrigin({host, port, https}) {
 }
 const {key:bundledCommunityKey, ...originalCommunityServer} = communityDefaults;
 const bundledCommunityServer = app.getName() === 'Total Telemetry TPR Edition'
-  ? {host:'127.0.0.1',port:443,https:true} : originalCommunityServer;
+  ? {host:'TorrensPlaceRacing.asuscomm.com',port:443,https:true} : originalCommunityServer;
 
 function usesBundledCommunityKey(server) {
   return [bundledCommunityServer,originalCommunityServer].some(endpoint =>
@@ -129,12 +161,19 @@ function emitCommunityActivity(event) {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('community-activity',event);
 }
 
+const communitySetupEndpoint = '/v1/setups';
+const communityResponses = new WeakMap();
+const maxSetupBytes = 512 * 1024;
+
 async function communityFetch(server, route, options = {}, endpoint = '/v1/laps') {
+  const setup = endpoint === communitySetupEndpoint;
   const id = randomUUID();
-  const action = endpoint === '/v1/track-records' ? 'Syncing Track Records' :
+  const action = setup ? ({POST:'Uploading Setup',DELETE:'Removing Setup'})[options.method] ??
+    (route.startsWith('/') ? 'Downloading Setup' : 'Checking Community Setups') : endpoint === '/v1/track-records' ? 'Syncing Track Records' :
     endpoint.endsWith('/requests') && !route ? 'Checking Requests' :
     route.startsWith('/request/') ? 'Sending Request' :
     /^\/(accept|deny)\//.test(route) ? 'Sending Response' :
+    options.method === 'PUT' ? 'Replacing Shared Lap' :
     route.startsWith('/upload/') || options.method === 'POST' ? 'Uploading Lap' :
     /^\/(download\/)?[a-f0-9-]{36,64}$/.test(route) ? 'Downloading Lap' : 'Checking Community Laps';
   const transferStep = endpoint.endsWith('/requests') && /^\/(upload|download)\//.test(route);
@@ -144,17 +183,29 @@ async function communityFetch(server, route, options = {}, endpoint = '/v1/laps'
       ...options, headers:{...options.headers, Authorization:'Bearer ' + server.token},
       signal:AbortSignal.timeout(endpoint === '/v1/track-records' ? 10_000 : 120_000), redirect:'error'
     }).catch(() => { throw new Error('Could not reach the community server. Check its address, port and HTTPS setting.'); });
-    emitCommunityActivity({id,action,state:'connected',status:response.status,transferStep});
-    if (response.ok) return response;
+    const activity = {id,action,status:response.status,transferStep};
+    if (response.ok) {
+      if (response.body) communityResponses.set(response,activity);
+      else emitCommunityActivity({...activity,state:'connected'});
+      return response;
+    }
+    emitCommunityActivity({...activity,state:'connected'});
     await response.body?.cancel();
     if (response.status === 403 && options.method === 'DELETE') throw new Error('The server did not accept the owner password. Check Settings.');
+    if (endpoint === '/v1/laps' && options.method === 'PUT') {
+      if (response.status === 403) throw new Error('Only the original uploader can replace this lap.');
+      if (response.status === 409) throw new Error('The shared lap changed or no longer matches. Look it up again.');
+    }
     if (response.status === 401) throw new Error('The community server rejected the access key.');
     if (response.status === 404) {
-      const error = new Error('This community lap or server route is no longer available.');
+      const error = new Error(setup ? 'This setup is unavailable or the server needs an update to support Community Setups.' :
+        'This community lap or server route is no longer available.');
       error.code = 'COMMUNITY_NOT_FOUND';
       throw error;
     }
-    if (response.status === 413) throw new Error('This lap ZIP exceeds the community server’s 32 MiB limit.');
+    if (setup && response.status === 400) throw new Error('The server rejected this setup file.');
+    if (response.status === 413) throw new Error(setup ? 'Setup files must be 512 KiB or smaller.' :
+      'This lap ZIP exceeds the community server’s 32 MiB limit.');
     throw new Error('The community server could not complete the request (HTTP ' + response.status + ').');
   } catch (error) {
     emitCommunityActivity({id,action,state:'error',message:error.message,transferStep});
@@ -164,22 +215,45 @@ async function communityFetch(server, route, options = {}, endpoint = '/v1/laps'
 function communityProgress(sender, operation, stage, received, total) {
   if (!sender.isDestroyed()) sender.send('community-progress', {operation, stage, received, total});
 }
-async function readCommunityBody(response, limit, onProgress) {
-  const total = Number(response.headers.get('content-length')) || null;
-  if (total > limit) {
+function finishCommunityResponse(response,error) {
+  const activity = communityResponses.get(response);
+  if (!activity) return;
+  communityResponses.delete(response);
+  emitCommunityActivity(error ? {...activity,state:'error',message:error.message} : {...activity,state:'connected'});
+}
+
+async function discardCommunityBody(response) {
+  try {
     await response.body?.cancel();
-    throw new Error('The community server returned more data than expected.');
+    finishCommunityResponse(response);
+  } catch (error) {
+    finishCommunityResponse(response,error);
+    throw error;
   }
-  onProgress?.(0, total);
-  let length = 0;
-  const chunks = [];
-  for await (const part of response.body) {
-    length += part.length;
-    if (length > limit) throw new Error('The community server returned more data than expected.');
-    chunks.push(part);
-    onProgress?.(length, total);
+}
+
+async function readCommunityBody(response, limit, onProgress) {
+  try {
+    const total = Number(response.headers.get('content-length')) || null;
+    if (total > limit) {
+      await response.body?.cancel();
+      throw new Error('The community server returned more data than expected.');
+    }
+    onProgress?.(0, total);
+    let length = 0;
+    const chunks = [];
+    for await (const part of response.body) {
+      length += part.length;
+      if (length > limit) throw new Error('The community server returned more data than expected.');
+      chunks.push(part);
+      onProgress?.(length, total);
+    }
+    finishCommunityResponse(response);
+    return Buffer.concat(chunks, length);
+  } catch (error) {
+    finishCommunityResponse(response,error);
+    throw error;
   }
-  return Buffer.concat(chunks, length);
 }
 function shareTrackRecords() {
   return config.shareTrackRecords ?? (app.getName() === 'Total Telemetry TPR Edition');
@@ -282,6 +356,11 @@ function recordedTrackRecordDate(session) {
   return '';
 }
 
+function officialTimedLaps(session) {
+  return session.laps.filter(lap => lap.kind === 'complete' && Number.isFinite(lap.time) &&
+    lap.time > 0 && lap.time <= 86400 && lap.validity === 'official');
+}
+
 function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, supportsLmp2Variants) {
   const records = new Map();
   for (const session of supportsResultOnly ? [...sessionIndex,...resultRecordIndex] : sessionIndex) {
@@ -300,8 +379,7 @@ function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, 
       fields.lmp2Variant = 'ELMS';
     }
     if (!fields.driver || !fields.track || !fields.layout || !fields.car || !fields.recorded) continue;
-    const laps = session.laps.filter(lap => lap.kind === 'complete' && Number.isFinite(lap.time) &&
-      lap.time > 0 && lap.time <= 86400 && lap.validity === 'official');
+    const laps = officialTimedLaps(session);
     const lap = laps.reduce((best,entry) => !best || entry.time < best.time ? entry : best,null);
     if (!lap) continue;
     if (!meetsMinimumGameVersion(fields.gameVersion, minimumGameVersion)) {
@@ -444,36 +522,101 @@ async function refreshTrackRecords() {
   return {records:[...state.received.values()],minimumGameVersion:state.minimumGameVersion,privateRequestsAvailable,eligibility,serverVersion};
 }
 
-async function uploadCommunityLap(server, source, session, lap, sender) {
-  const archive = await fs.openAsBlob(source, {type:'application/zip'});
-  if (archive.size > communityMaxBytes) throw new Error('The lap ZIP exceeds 32 MiB.');
+function communityLapDetails(session,lap) {
   const details = {
     track:session.trackName || session.track, layout:session.trackLayout || session.track,
     driver:session.driver, car:session.model || session.car, gameVersion:session.gameVersion, time:lap.time,
     carClass:session.carClass, lmp2Variant:session.lmp2Variant
   };
   for (const key of ['track','layout','driver','car','gameVersion','carClass','lmp2Variant']) {
-    details[key] = String(details[key] ?? '').slice(0, 160);
+    details[key] = String(details[key] ?? '').slice(0,160);
+  }
+  return details;
+}
+
+function communityLapHeaders(session,lap) {
+  const details = communityLapDetails(session,lap);
+  const headers = {'x-tt-lap':Buffer.from(JSON.stringify(details)).toString('base64url')};
+  try {
+    const identity = trackRecordIdentity();
+    if (identity) headers['x-tt-lap-proof'] = createHmac('sha256',identity.secret)
+      .update('community-lap:' + recordLapKey(session,lap)).digest('hex');
+  } catch {
+    // Public upload remains available on systems without secure credential storage.
+  }
+  return headers;
+}
+
+async function uploadCommunityLap(server, source, session, lap, sender, replacement, recordShare = false) {
+  const operation = recordShare ? 'record-share' : 'upload';
+  const archive = await fs.openAsBlob(source, {type:'application/zip'});
+  if (archive.size > communityMaxBytes) throw new Error('The lap ZIP exceeds 32 MiB.');
+  const headers = communityLapHeaders(session,lap);
+  if (replacement) {
+    if (!headers['x-tt-lap-proof']) throw new Error('Only the original uploader can replace this lap.');
+    headers['If-Match'] = '"' + replacement.revision + '"';
   }
   let sent = 0;
   async function* transfer() {
     for await (const chunk of fs.createReadStream(source)) {
-      if (!sent) communityProgress(sender, 'upload', 'Uploading best lap…', 0, archive.size);
+      if (!sent) communityProgress(sender, operation, 'Uploading best lap…', 0, archive.size);
       yield chunk;
       sent += chunk.length;
       const stage = sent === archive.size ? 'Waiting for the server to save the lap…' : 'Uploading best lap…';
-      communityProgress(sender, 'upload', stage, sent, archive.size);
+      communityProgress(sender, operation, stage, sent, archive.size);
     }
   }
-  communityProgress(sender, 'upload', 'Connecting to the community server…');
-  const response = await communityFetch(server, '', {
-    method:'POST', duplex:'half', body:transfer(), headers:{
-      'Content-Type':'application/zip', 'Content-Length':String(archive.size),
-      'x-tt-lap':Buffer.from(JSON.stringify(details)).toString('base64url')
-    }
+  communityProgress(sender, operation, 'Connecting to the community server…');
+  const response = await communityFetch(server,recordShare ? '/record-share' : replacement ? '/' + replacement.id : '',{
+    method:replacement ? 'PUT' : 'POST', duplex:'half', body:transfer(),
+    headers:{...headers,'Content-Type':'application/zip','Content-Length':String(archive.size)}
   });
-  await response.body?.cancel();
-  return details;
+  if (recordShare) return JSON.parse((await readCommunityBody(response,8192)).toString('utf8'));
+  await discardCommunityBody(response);
+  return communityLapDetails(session,lap);
+}
+
+function recordShareGroup({track,layout,carClass,lmp2Variant}) {
+  if (!track || !layout || !carClass || (carClass === 'LMP2' && !['WEC','ELMS'].includes(lmp2Variant))) return;
+  return JSON.stringify([track,layout,carClass,...(carClass === 'LMP2' ? [lmp2Variant] : [])]
+    .map(value => value.trim().toLowerCase()));
+}
+
+async function planRecordShare(server,driver) {
+  let response;
+  try {
+    response = await communityFetch(server,'/record-share');
+  } catch (error) {
+    if (error.code === 'COMMUNITY_NOT_FOUND') throw new Error('Update the Community Server to share record laps in bulk.');
+    throw error;
+  }
+  const policy = JSON.parse((await readCommunityBody(response,2 * 1024 * 1024)).toString('utf8'));
+  const {minimumGameVersion,best} = policy;
+  if (typeof minimumGameVersion !== 'string' ||
+      (minimumGameVersion && !/^\d+(?:\.\d+)+$/.test(minimumGameVersion)) || !best || typeof best !== 'object' || Array.isArray(best)) {
+    throw new Error('The Community Server returned invalid record sharing rules.');
+  }
+  const groups = new Map();
+  const excluded = new Set();
+  for (const session of sessionIndex) {
+    if (session.resultOnly || driverIdentity(session.driver) !== driver) continue;
+    const lap = officialTimedLaps(session).reduce((fastest,item) => !fastest || item.time < fastest.time ? item : fastest,null);
+    if (!lap) continue;
+    const details = communityLapDetails(session,lap);
+    const group = recordShareGroup(details);
+    if (!group) continue;
+    if (!meetsMinimumGameVersion(details.gameVersion,minimumGameVersion)) {
+      excluded.add(group);
+      continue;
+    }
+    if (!groups.has(group) || groups.get(group).details.time > lap.time) {
+      groups.set(group,{sessionPath:session.path,lapId:lap.id,lapKey:recordLapKey(session,lap),details});
+    }
+  }
+  const rows = [...groups].map(([group,row]) => ({...row,state:Math.round(best[group] * 1000) <= Math.round(row.details.time * 1000) ? 'faster' : 'queued'}));
+  rows.sort((a,b) => a.details.track.localeCompare(b.details.track) || a.details.layout.localeCompare(b.details.layout) ||
+    a.details.carClass.localeCompare(b.details.carClass));
+  return {server,driver,minimumGameVersion,versionExcluded:[...excluded].filter(group=>!groups.has(group)).length,rows};
 }
 
 let config = {};
@@ -757,12 +900,34 @@ function publicSettings() {
     communityOwnerConfigured:Boolean(communityOwnerEncrypted), tprUpdatesSupported:tprUpdatesSupported()};
 }
 
+async function writeSetupCopy(filename,bytes) {
+  const temporary = path.join(path.dirname(filename),'.setup-' + randomUUID() + '.tmp');
+  try {
+    await fs.promises.writeFile(temporary,bytes,{flag:'wx'});
+    // Publish the complete file without replacing an existing name, even if it appeared during the save.
+    try { await fs.promises.link(temporary,filename); }
+    catch (error) {
+      if (!['ENOSYS','ENOTSUP','EOPNOTSUPP','EPERM'].includes(error.code)) throw error;
+      await fs.promises.copyFile(temporary,filename,fs.constants.COPYFILE_EXCL);
+    }
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error('A setup already uses that name. Choose a new filename.');
+    throw error;
+  } finally {
+    await fs.promises.unlink(temporary).catch(() => {});
+  }
+}
+
 async function readSetupFile(filename) {
   if (path.extname(filename).toLowerCase() !== '.svm') throw new Error('Choose a Le Mans Ultimate .svm setup.');
   const stat = await fs.promises.stat(filename);
-  if (!stat.isFile() || stat.size > 512 * 1024) throw new Error('This file is too large to be a Le Mans Ultimate setup.');
+  if (!stat.isFile() || stat.size > maxSetupBytes) throw new Error('This file is too large to be a Le Mans Ultimate setup.');
   // Read the bytes without normalizing the encoding, BOM, or line endings on a round trip.
-  const bytes = await fs.promises.readFile(filename);
+  return parseSetupBytes(filename,await fs.promises.readFile(filename));
+}
+
+function parseSetupBytes(filename,bytes) {
+  if (bytes.length > maxSetupBytes) throw new Error('Setup files must be 512 KiB or smaller.');
   if (bytes.includes(0)) throw new Error('This setup is not in the expected LMU text format.');
   const raw = bytes.toString('latin1');
   let encoding = 'utf-8';
@@ -772,10 +937,14 @@ async function readSetupFile(filename) {
   const decode = value => decoder.decode(Buffer.from(value,'latin1'));
   const lines = raw.split(/(\r\n|\n|\r)/);
   const fields = new Map();
-  let section = '';
+  let section = '', notes = '';
   for (let line = 0; line < lines.length; line += 2) {
     const header = /^\s*\[(\w+)\]\s*(?:\/\/.*)?$/i.exec(lines[line]);
     if (header) { section = header[1].toUpperCase(); continue; }
+    if (section === 'GENERAL') {
+      const note = /^\s*Notes\s*=\s*"((?:[^"\\]|\\.)*)"\s*(?:\/\/.*)?$/i.exec(lines[line]);
+      if (note) notes = decode(note[1]).replace(/\\(["\\])/g,'$1').trim();
+    }
     const entry = /^(\s*([\w]+Setting)\s*=\s*)(-?\d+)([ \t]*)(?:\/\/(.*))?$/i.exec(lines[line]);
     if (!section || !entry) continue;
     const [,prefix,key,index,space,comment] = entry;
@@ -794,7 +963,7 @@ async function readSetupFile(filename) {
   const identity = family && upgrade ? JSON.stringify([vehicleClass.split(/\s+/).sort(),family,upgrade,bop,encoding]) : undefined;
   const model = decode(vehicleClass.split(/\s+/).find(value => value.includes('_')) ?? family?.[0] ?? vehicleClass);
   const vehicleModel = family?.[0] && decode(family[0]).replace(/[_ -]\d{4}$/,'');
-  return {filename,fields,lines,identity,model,vehicleModel,vehicleClass:decode(vehicleClass)};
+  return {filename,fields,lines,identity,model,vehicleModel,vehicleClass:decode(vehicleClass),notes};
 }
 
 const setupGarageKeys = new Map(Object.entries({
@@ -913,7 +1082,7 @@ function setupForViewer(document, options, entry) {
       ? [...choices.values()].sort((a,b) => Number(a.index) - Number(b.index)).map(({index,label}) => ({index,label})) : []}];
   }));
   const track = setupDocumentTrack(document,entry);
-  return {id:entry?.id,filename:path.basename(document.filename),model:document.model,vehicleClass:document.vehicleClass,track,fields};
+  return {id:entry?.id,filename:path.basename(document.filename),model:document.model,vehicleClass:document.vehicleClass,track,fields,notes:document.notes};
 }
 
 function setupDocumentTrack(document, entry) {
@@ -932,14 +1101,24 @@ function setupDirectoryCandidates({lmuUserData,telemetry,results}) {
   return [...new Set(folders.map(folder => path.join(folder,'player','Settings')))];
 }
 
+async function findSetupRoot(settings) {
+  for (const candidate of setupDirectoryCandidates(settings)) {
+    const root = await fs.promises.realpath(candidate).catch(() => undefined);
+    if (root && (await fs.promises.stat(root).catch(() => null))?.isDirectory()) return root;
+  }
+}
+
+function setupFileId(filename) {
+  return createHash('sha256').update(process.platform === 'win32' ? filename.toLowerCase() : filename).digest('hex');
+}
+
 function catalogSetup(document, root) {
   if (!root) return;
   const relative = path.relative(root,document.filename);
   const components = relative.split(path.sep);
   if (!relative || path.isAbsolute(relative) || components[0] === '..') return;
   const track = components.length > 1 ? components[0] : undefined;
-  const id = createHash('sha256').update(process.platform === 'win32' ? document.filename.toLowerCase() : document.filename).digest('hex');
-  return {id,filename:path.basename(document.filename),model:document.model,vehicleClass:document.vehicleClass,track,
+  return {id:setupFileId(document.filename),filename:path.basename(document.filename),model:document.model,vehicleClass:document.vehicleClass,track,
     folder:components.slice(0,-1).join(' / ')};
 }
 
@@ -1013,9 +1192,9 @@ async function matchingRecordedSetupRanges(document, track) {
   return paths.length ? backend('setup-ranges',{paths}).catch(() => []) : [];
 }
 
-async function suggestedSetupFilename(filename) {
+async function suggestedSetupFilename(filename,edited = true) {
   const {dir,name} = path.parse(filename);
-  const base = name.replace(/ - Edited(?: \d+)?$/i,'') + ' - Edited';
+  const base = edited ? name.replace(/ - Edited(?: \d+)?$/i,'') + ' - Edited' : name;
   const names = await fs.promises.readdir(dir).catch(() => []);
   const normalize = process.platform === 'win32' ? value => value.toLowerCase() : value => value;
   const existing = new Set(names.map(normalize));
@@ -1122,7 +1301,7 @@ async function readTelemetryLap(command, payload, cacheable = true) {
 function comparisonStoragePath(filename) {
   return path.join(app.getPath('userData'), 'comparison-laps', filename);
 }
-async function storeComparisonLap(source, migrate = false, sourceKey = source) {
+async function storeComparisonLap(source, migrate = false, sourceKey = source, communityRevision) {
   const stats = await fs.promises.stat(source);
   const extension = path.extname(source).toLowerCase();
   if ((extension !== '.zip' && !(migrate && extension === '.csv')) || !stats.isFile() || stats.size > 200_000_000) {
@@ -1136,7 +1315,7 @@ async function storeComparisonLap(source, migrate = false, sourceKey = source) {
     const lap = await backend('import-comparison-lap', {path:destination});
     const entries = config.comparisonLaps ?? [];
     const previous = entries.find(item => item.path === sourceKey);
-    const entry = {...lap, path:sourceKey, storedFile};
+    const entry = {...lap, path:sourceKey, storedFile, ...(communityRevision && {communityRevision})};
     const comparisonLaps = migrate
       ? entries.map(item => item === previous ? entry : item)
       : [...entries.filter(item => item.path !== sourceKey), entry];
@@ -1155,9 +1334,19 @@ async function storeComparisonLap(source, migrate = false, sourceKey = source) {
 const updateEndpoint = '/v1/tpr-updates';
 const tprProduct = 'Total Telemetry TPR Edition';
 const maxUpdateSize = 1024 * 1024 * 1024;
+const updateVersionPattern = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 
 function tprUpdatesSupported() {
   return app.isPackaged && process.platform === 'win32' && app.getName() === tprProduct;
+}
+
+function requireCompatibleUpdateServer(serverVersion,minimum) {
+  if (typeof minimum !== 'string' || !updateVersionPattern.test(minimum)) {
+    throw new Error('Update the Community Server before installing this desktop update. Its compatibility could not be verified.');
+  }
+  if (typeof serverVersion !== 'string' || !updateVersionPattern.test(serverVersion) || !meetsMinimumGameVersion(serverVersion,minimum)) {
+    throw new Error('Update the Community Server to v' + minimum + ' before installing this desktop update.');
+  }
 }
 
 async function availableTprUpdate(server,signal) {
@@ -1171,15 +1360,22 @@ async function availableTprUpdate(server,signal) {
     if (response.status === 404) return null;
     throw new Error('The Community Server could not check for updates (HTTP ' + response.status + ').');
   }
-  const {update} = JSON.parse((await readCommunityBody(response,8192)).toString('utf8'));
-  if (update === null) return null;
-  if (!/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(update?.version ?? '') ||
+  const {update,blocked,serverVersion} = JSON.parse((await readCommunityBody(response,8192)).toString('utf8'));
+  if (update === null) {
+    if (updateVersionPattern.test(blocked?.version ?? '') && !meetsMinimumGameVersion(app.getVersion(),blocked.version)) {
+      requireCompatibleUpdateServer(serverVersion,blocked.minimumServerVersion);
+    }
+    return null;
+  }
+  if (!updateVersionPattern.test(update?.version ?? '') ||
       update.filename !== 'Total-Telemetry-TPR-Edition-' + update.version + '-Setup.exe' ||
       !/^[a-f0-9]{64}$/.test(update.sha256 ?? '') ||
       !Number.isSafeInteger(update.size) || update.size <= 0 || update.size > maxUpdateSize) {
     throw new Error('The Community Server returned invalid update information.');
   }
-  return meetsMinimumGameVersion(app.getVersion(),update.version) ? null : update;
+  if (meetsMinimumGameVersion(app.getVersion(),update.version)) return null;
+  requireCompatibleUpdateServer(serverVersion,update.minimumServerVersion);
+  return update;
 }
 
 async function installTprUpdate(server,update,progress,signal) {
@@ -1200,9 +1396,19 @@ async function installTprUpdate(server,update,progress,signal) {
     const response = await fetch(server.origin + updateEndpoint + '/' + update.filename,{
       headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:downloadSignal
     });
+    if (response.status === 409) {
+      const {blocked,serverVersion} = JSON.parse((await readCommunityBody(response,8192)).toString('utf8'));
+      requireCompatibleUpdateServer(serverVersion,blocked?.minimumServerVersion);
+    }
     if (!response.ok || !response.body || Number(response.headers.get('content-length')) !== update.size) {
       await response.body?.cancel();
       throw new Error('The installer is unavailable or changed on the server. Check for updates again.');
+    }
+    try {
+      requireCompatibleUpdateServer(response.headers.get('x-tt-server-version'),response.headers.get('x-tt-minimum-server-version'));
+    } catch (error) {
+      await response.body.cancel();
+      throw error;
     }
     const hash = createHash('sha256');
     const file = await fs.promises.open(installer,'wx');
@@ -1353,12 +1559,17 @@ if (primaryInstance) app.whenReady().then(async () => {
     publishedFocus = undefined;
     publishWindowFocus();
   });
-  const panelTitles = {track:'Track View', summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Visualiser', suspension:'Suspension Visualiser'};
+  const panelTitles = {track:'Track View', channels:'Telemetry Channels', bookmarks:'Notes',
+    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Visualiser', suspension:'Suspension Visualiser'};
+  const popoutMinWidth = 360, popoutMinHeight = 260;
+  function popoutPlacement(key) {
+    const {width, height} = win.getBounds();
+    return windowPlacement(key, Math.round(width * .75), Math.round(height * .75), popoutMinWidth, popoutMinHeight);
+  }
   win.webContents.setWindowOpenHandler(({url, frameName}) => {
     if (url !== 'about:blank' || !Object.hasOwn(panelTitles, frameName)) return {action:'deny'};
-    const {width, height} = win.getBounds();
     return {action:'allow', overrideBrowserWindowOptions:{
-      ...windowPlacement(frameName, Math.round(width * .75), Math.round(height * .75), 360, 260),
+      ...popoutPlacement(frameName),
       icon: windowIcon,
       title: 'Total Telemetry · ' + panelTitles[frameName],
       backgroundColor:'#101513',
@@ -1374,9 +1585,18 @@ if (primaryInstance) app.whenReady().then(async () => {
     publishWindowFocus();
     child.webContents.setWindowOpenHandler(() => ({action:'deny'}));
     child.webContents.on('will-navigate', event => event.preventDefault());
-    if (config.windowPositions?.[frameName]?.maximized) child.maximize();
+    if (config.lockWindow1080p === true) {
+      if (!config.windowPositions?.[frameName]) rememberWindow(frameName, child);
+      fit1080pPopout(child);
+    } else if (config.windowPositions?.[frameName]?.maximized) child.maximize();
+    child.on(process.platform === 'linux' ? 'move' : 'moved', () => {
+      if (config.lockWindow1080p === true) fit1080pPopout(child, false);
+    });
+    child.on('restore', () => {
+      if (config.lockWindow1080p === true) fit1080pPopout(child);
+    });
     child.on('close', () => {
-      rememberWindow(frameName, child);
+      if (config.lockWindow1080p !== true) rememberWindow(frameName, child);
       save();
     });
     child.on('closed', () => {
@@ -1384,11 +1604,17 @@ if (primaryInstance) app.whenReady().then(async () => {
       publishWindowFocus();
     });
   });
+  function layout1080pLimits(bounds) {
+    const {workArea,scaleFactor} = screen.getDisplayMatching(bounds);
+    return {
+      workArea,
+      width:Math.min(workArea.width,Math.floor(1920 / scaleFactor)),
+      height:Math.min(workArea.height,Math.floor(1080 / scaleFactor))
+    };
+  }
+
   function fit1080pWindow() {
-    if (config.lockWindow1080p !== true || win.isDestroyed()) return;
-    const {workArea,scaleFactor} = screen.getDisplayMatching(win.getBounds());
-    const width = Math.min(workArea.width,Math.floor(1920 / scaleFactor));
-    const height = Math.min(workArea.height,Math.floor(1080 / scaleFactor));
+    const {workArea,width,height} = layout1080pLimits(win.getBounds());
     if (win.isMaximized()) win.unmaximize();
     win.setMinimumSize(Math.min(1024,width),Math.min(620,height));
     win.setBounds({
@@ -1400,33 +1626,69 @@ if (primaryInstance) app.whenReady().then(async () => {
     win.setResizable(false);
   }
 
-  function restoreMainWindow() {
-    const {x,y,width,height,minWidth,minHeight} = mainPlacement();
-    win.setResizable(true);
-    win.setMaximizable(true);
-    win.setMinimumSize(minWidth,minHeight);
+  function fit1080pPopout(child, keepOnScreen = true) {
+    if (child.isDestroyed() || child.isMinimized()) return;
+    if (child.isMaximized()) child.unmaximize();
+    const bounds = child.getBounds();
+    const {workArea,width,height} = layout1080pLimits(bounds);
+    const [maxWidth,maxHeight] = child.getMaximumSize();
+    if (maxWidth !== width || maxHeight !== height) {
+      child.setMinimumSize(Math.min(popoutMinWidth,width),Math.min(popoutMinHeight,height));
+      child.setMaximumSize(width,height);
+    }
+    child.setMaximizable(false);
+    const nextWidth = Math.min(bounds.width,width), nextHeight = Math.min(bounds.height,height);
+    if (!keepOnScreen && nextWidth === bounds.width && nextHeight === bounds.height) return;
+    const x = Math.max(workArea.x,Math.min(bounds.x,workArea.x + workArea.width - nextWidth));
+    const y = Math.max(workArea.y,Math.min(bounds.y,workArea.y + workArea.height - nextHeight));
+    if (x !== bounds.x || y !== bounds.y || nextWidth !== bounds.width || nextHeight !== bounds.height) {
+      child.setBounds({x,y,width:nextWidth,height:nextHeight});
+    }
+  }
+
+  function restoreWindow(window, key, {x,y,width,height,minWidth,minHeight}) {
+    window.setResizable(true);
+    window.setMaximizable(true);
+    window.setMinimumSize(minWidth,minHeight);
     if (x === undefined || y === undefined) {
-      win.setSize(width,height);
-      win.center();
-    } else win.setBounds({x,y,width,height});
-    if (config.windowPositions?.main?.maximized) win.maximize();
+      window.setSize(width,height);
+      window.center();
+    } else window.setBounds({x,y,width,height});
+    if (config.windowPositions?.[key]?.maximized) window.maximize();
+  }
+
+  function fit1080pWindows() {
+    if (config.lockWindow1080p !== true || win.isDestroyed()) return;
+    fit1080pWindow();
+    for (const child of popouts.values()) fit1080pPopout(child);
+  }
+
+  function restoreWindowLayouts() {
+    restoreWindow(win,'main',mainPlacement());
+    for (const [key, child] of popouts) {
+      if (child.isDestroyed()) continue;
+      child.setMaximumSize(0,0);
+      restoreWindow(child,key,popoutPlacement(key));
+    }
   }
 
   if (config.lockWindow1080p === true) {
     if (!config.windowPositions?.main) rememberWindow('main',win);
     fit1080pWindow();
   } else if (config.windowPositions?.main?.maximized) win.maximize();
-  screen.on('display-metrics-changed',fit1080pWindow);
-  screen.on('display-removed',fit1080pWindow);
+  screen.on('display-metrics-changed',fit1080pWindows);
+  screen.on('display-removed',fit1080pWindows);
   win.on('closed', () => {
-    screen.removeListener('display-metrics-changed',fit1080pWindow);
-    screen.removeListener('display-removed',fit1080pWindow);
+    screen.removeListener('display-metrics-changed',fit1080pWindows);
+    screen.removeListener('display-removed',fit1080pWindows);
   });
   let closingWindow = false;
   win.on('close', () => {
     closingWindow = true;
-    if (config.lockWindow1080p !== true) rememberWindow('main', win);
-    for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key, child);
+    if (config.lockWindow1080p !== true) {
+      rememberWindow('main', win);
+      for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key, child);
+    }
     save();
     for (const child of popouts.values()) if (!child.isDestroyed()) child.close();
   });
@@ -1613,9 +1875,11 @@ if (primaryInstance) app.whenReady().then(async () => {
     await fs.promises.rename(temporary,trainerCachePath);
   });
   ipcMain.handle('save-settings', (_, changes) => {
+    const autoUploadPreferenceChanged = typeof changes.autoUploadFastestTelemetry === 'boolean' &&
+      config.autoUploadFastestTelemetry !== changes.autoUploadFastestTelemetry;
     const popoutPreferenceChanged = typeof changes.keepPopoutsAboveMain === 'boolean' &&
       config.keepPopoutsAboveMain !== changes.keepPopoutsAboveMain;
-    const allowed = ['shareTrackRecords', 'notificationSound', 'autoLoadTelemetry', 'aeroVisualizerEnabled', 'suspensionVisualizerEnabled', 'suspensionLimits', 'trainerColdTyreTemperature', 'measurementUnits', 'turboPressureReference', 'limit', 'heights', 'enabled', 'presets', 'graphPresets', 'graphOrder', 'cornerTimeLossOpen', 'tyres', 'colors', 'speedActivations', 'deltaChannels', 'chartOverlays', 'hotTemperatures', 'hotTemperaturesByClass', 'hiddenGraphs', 'hiddenSummary', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures', 'interfaceColour', 'elementColours', 'colourPresets', 'interfaceColourMode', 'interfaceBackgroundColour', 'graphBackgroundColour', 'textScalePercent', 'racingLineSpread', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'summaryHeight', 'telemetrySidebarWidth', 'extraGraphChannels', 'telemetryNames', 'telemetryDecimals', 'telemetryReminderSeen'];
+    const allowed = ['shareTrackRecords', 'notificationSound', 'autoLoadTelemetry', 'suspensionLimits', 'trainerColdTyreTemperature', 'measurementUnits', 'turboPressureReference', 'limit', 'heights', 'enabled', 'presets', 'graphPresets', 'graphOrder', 'cornerTimeLossOpen', 'tyres', 'colors', 'speedActivations', 'deltaChannels', 'chartOverlays', 'hotTemperatures', 'hotTemperaturesByClass', 'hiddenGraphs', 'hiddenSummary', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures', 'interfaceColour', 'elementColours', 'colourPresets', 'interfaceColourMode', 'interfaceBackgroundColour', 'graphBackgroundColour', 'textScalePercent', 'racingLineSpread', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'summaryHeight', 'telemetrySidebarWidth', 'extraGraphChannels', 'telemetryNames', 'telemetryDecimals', 'telemetryReminderSeen'];
     for (const key of allowed) if (Object.hasOwn(changes, key)) config[key] = changes[key];
     if (displayFields.telemetryGraphScrollPercent(changes.telemetryGraphScrollPercent)) {
       config.telemetryGraphScrollPercent = changes.telemetryGraphScrollPercent;
@@ -1629,13 +1893,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.favouriteSessions = [...new Set(changes.favouriteSessions.filter(key => typeof key === 'string' && key))];
     }
     if (Array.isArray(changes.telemetryBookmarks)) {
-      config.telemetryBookmarks = changes.telemetryBookmarks.filter(entry =>
-        typeof entry?.path === 'string' && Number.isInteger(entry.lapId) &&
-        Number.isFinite(entry.elapsed) && entry.elapsed >= 0 &&
-        typeof entry.note === 'string' && entry.note.length <= 500 && entry.note.trim() &&
-        ['distance','time'].includes(entry.axis) && Array.isArray(entry.range) &&
-        entry.range.length === 2 && entry.range.every(Number.isFinite) &&
-        (entry.reference === null || (typeof entry.reference?.path === 'string' && Number.isInteger(entry.reference.lapId))));
+      config.telemetryBookmarks = changes.telemetryBookmarks.filter(validTelemetryNote);
     }
     if (typeof changes.previousStatsDriver === 'string' && config.primaryDriver) {
       const previous = changes.previousStatsDriver.trim().slice(0, 160);
@@ -1645,15 +1903,24 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
     if (typeof changes.analyseTrainingInBackground === 'boolean') config.analyseTrainingInBackground = changes.analyseTrainingInBackground;
-    if (typeof changes.setupsEnabled === 'boolean') config.setupsEnabled = changes.setupsEnabled;
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
     if (typeof changes.lockWindow1080p === 'boolean' && (config.lockWindow1080p === true) !== changes.lockWindow1080p) {
-      if (changes.lockWindow1080p) rememberWindow('main',win);
+      if (changes.lockWindow1080p) {
+        rememberWindow('main',win);
+        for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key,child);
+      }
       config.lockWindow1080p = changes.lockWindow1080p;
-      if (config.lockWindow1080p) fit1080pWindow();
-      else restoreMainWindow();
+      if (config.lockWindow1080p) fit1080pWindows();
+      else restoreWindowLayouts();
     }
-    save();
+    if (autoUploadPreferenceChanged) {
+      const next = {...config,autoUploadFastestTelemetry:changes.autoUploadFastestTelemetry};
+      save(next);
+      config = next;
+      automaticRecordSharePreference++;
+      lastAutomaticRecordShareCheck = undefined;
+      void checkAutomaticRecordShare();
+    } else save();
     if (popoutPreferenceChanged) {
       for (const child of popouts.values()) {
         if (!child.isDestroyed()) child.setParentWindow(config.keepPopoutsAboveMain ? win : null);
@@ -1688,8 +1955,16 @@ if (primaryInstance) app.whenReady().then(async () => {
     return item;
   }
 
+  async function listedSetupFilename(id) {
+    const listed = setupLibraryFiles.get(id)?.filename;
+    const filename = listed && await fs.promises.realpath(listed).catch(error => {
+      if (!['ENOENT','ENOTDIR'].includes(error.code)) throw error;
+    });
+    if (filename && filename === listed) return filename;
+  }
+
   ipcMain.handle('setup-file', async ({sender}, action, value) => {
-    if (sender !== win.webContents || config.setupsEnabled !== true || setupFileBusy) return;
+    if (sender !== win.webContents || setupFileBusy) return;
     if (!setupEditingEnabled && action !== 'library' && action !== 'load') throw new Error('Setups is read-only.');
     setupFileBusy = true;
     try {
@@ -1701,12 +1976,18 @@ if (primaryInstance) app.whenReady().then(async () => {
             defaultPath:setupDocument?.filename ?? setupLibraryRoot ?? setupDirectoryCandidates(config)[0]});
           if (result.canceled || !result.filePaths[0]) return;
           filename = await fs.promises.realpath(result.filePaths[0]);
-        } else {
-          const listed = setupLibraryFiles.get(value)?.filename;
-          filename = listed && await fs.promises.realpath(listed).catch(() => undefined);
-          if (!filename || filename !== listed) throw new Error('This setup is no longer in the library. Reopen the Setups tab to update the list.');
+        } else filename = await listedSetupFilename(value);
+        if (!filename) {
+          setupLibraryFiles.delete(value);
+          return {unavailable:true};
         }
-        const document = await readSetupFile(filename);
+        const document = await readSetupFile(filename).catch(error => {
+          if (action !== 'load' || !['ENOENT','ENOTDIR'].includes(error.code)) throw error;
+        });
+        if (!document) {
+          setupLibraryFiles.delete(value);
+          return {unavailable:true};
+        }
         const entry = rememberSetupDocument(document);
         if (setupEditingEnabled) {
           setupOptionIndex = await optionsForSetup(document,setupDocumentTrack(document,entry));
@@ -1743,17 +2024,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       if (result.canceled || !result.filePath) return;
       const filename = path.extname(result.filePath) ? result.filePath : result.filePath + '.svm';
       if (path.extname(filename).toLowerCase() !== '.svm') throw new Error('Save with the .svm file extension.');
-      const temporary = path.join(path.dirname(filename),'.setup-' + randomUUID() + '.tmp');
-      try {
-        await fs.promises.writeFile(temporary,Buffer.from(lines.join(''),'latin1'),{flag:'wx'});
-        // Publish the complete file without replacing an existing name, even if it appeared during the save.
-        await fs.promises.link(temporary,filename);
-      } catch (error) {
-        if (error.code === 'EEXIST') throw new Error('A setup already uses that name. Choose a new filename.');
-        throw error;
-      } finally {
-        await fs.promises.unlink(temporary).catch(() => {});
-      }
+      await writeSetupCopy(filename,Buffer.from(lines.join(''),'latin1'));
       const saved = await fs.promises.realpath(filename).catch(() => filename);
       const document = {...setupDocument,filename:saved,lines,fields};
       const libraryEntry = catalogSetup(document,setupLibraryRoot);
@@ -1763,6 +2034,116 @@ if (primaryInstance) app.whenReady().then(async () => {
       return {setup:setupForViewer(document,setupOptionIndex,entry),entry};
     } finally {
       setupFileBusy = false;
+    }
+  });
+  const readSetupReply = async response => JSON.parse((await readCommunityBody(response,256 * 1024)).toString('utf8'));
+
+  async function setupDownloadLocation(track) {
+    if (!track || track !== track.trim() || track.endsWith('.') || /[<>:"/\\|?*\x00-\x1f]/.test(track) ||
+        /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(track)) {
+      throw new Error('This setup has no valid LMU track variant folder.');
+    }
+    const root = await findSetupRoot(config);
+    if (!root) throw new Error('The LMU Setups folder was not found. Check the LMU installation location in Settings.');
+    const folder = path.join(root,track);
+    await fs.promises.mkdir(folder).catch(error => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+    if (!(await fs.promises.lstat(folder)).isDirectory()) throw new Error('The LMU track variant folder is unavailable.');
+    return fs.promises.realpath(folder);
+  }
+
+  const communitySetupTransfers = new Set();
+  ipcMain.handle('community-setup',async ({sender,senderFrame},action,value) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
+    if (!['list','upload','preview','download','remove'].includes(action)) throw new Error('Invalid community setup action.');
+    const server = configuredCommunity();
+    if (action === 'list') {
+      const params = new URLSearchParams({page:Number.isSafeInteger(value?.page) ? String(Math.max(1,value.page)) : '1'});
+      if (typeof value?.query === 'string' && value.query.trim()) params.set('q',value.query.trim().slice(0,160));
+      const filters = ['track','class','car','driver'];
+      for (const key of filters) {
+        if (typeof value?.[key] === 'string' && value[key].trim()) params.set(key,value[key].trim().slice(0,160));
+      }
+      const data = await readSetupReply(await communityFetch(server,'?' + params,{},communitySetupEndpoint));
+      if (!Array.isArray(data?.setups) || ![data.page,data.pageCount,data.total].every(Number.isSafeInteger)) {
+        throw new Error('The server returned an invalid setup catalog.');
+      }
+      const setups = data.setups.filter(item => communityId.test(item?.id ?? '') &&
+        typeof item.filename === 'string' && item.filename.length <= 200).map(item => ({
+        id:item.id,filename:item.filename,...Object.fromEntries(['track','driver','model','vehicleClass','uploadedAt'].map(key =>
+          [key, typeof item[key] === 'string' ? item[key].slice(0,160) : '']))
+      }));
+      const filterOptions = Object.fromEntries(filters.map(key => [key,Array.isArray(data.filterOptions?.[key])
+        ? data.filterOptions[key].filter(option => typeof option === 'string' && option.length > 0 && option.length <= 160) : []]));
+      return {setups,page:data.page,pageCount:data.pageCount,total:data.total,filterOptions,
+        ownerActions:data.ownerActions === true && Boolean(config.communityOwnerEncrypted)};
+    }
+    if (typeof value !== 'string' || !communityId.test(value)) throw new Error('Invalid setup.');
+    const transfer = action + ':' + value;
+    if (communitySetupTransfers.has(transfer)) throw new Error('This setup action is already in progress.');
+    communitySetupTransfers.add(transfer);
+    try {
+      if (action === 'upload') {
+        const filename = await listedSetupFilename(value);
+        if (!filename) {
+          setupLibraryFiles.delete(value);
+          return {unavailable:true};
+        }
+        const stat = await fs.promises.stat(filename);
+        if (!stat.isFile() || !stat.size || stat.size > maxSetupBytes) throw new Error('Choose a setup file of 512 KiB or smaller.');
+        const bytes = await fs.promises.readFile(filename);
+        const document = parseSetupBytes(filename,bytes);
+        const entry = catalogSetup(document,setupLibraryRoot);
+        if (!entry) throw new Error('This setup is no longer in the local library.');
+        const headers = {'content-type':'application/octet-stream',
+          'x-tt-setup':Buffer.from(JSON.stringify({filename:entry.filename,track:entry.track,driver:config.primaryDriver})).toString('base64url')};
+        const result = await readSetupReply(await communityFetch(server,'',{method:'POST',headers,body:bytes},communitySetupEndpoint));
+        if (!communityId.test(result?.id ?? '')) throw new Error('The server did not confirm the setup upload.');
+        return result;
+      }
+      if (action === 'remove') {
+        if (!config.communityOwnerEncrypted) throw new Error('Save the owner password in Settings → Sharing first.');
+        const choice = await dialog.showMessageBox(win,{type:'warning',title:'Remove Community Setup',
+          message:'Remove this setup from the community server?',detail:'Anyone who already saved a copy keeps it.',
+          buttons:['Cancel','Remove Setup'],cancelId:0,defaultId:0});
+        if (choice.response !== 1) return;
+        const password = safeStorage.decryptString(Buffer.from(config.communityOwnerEncrypted,'base64'));
+        const result = await communityFetch(server,'/' + value,{method:'DELETE',headers:{'x-tt-owner-password':password}},communitySetupEndpoint);
+        await discardCommunityBody(result);
+        return {removed:true};
+      }
+      const response = await communityFetch(server,'/' + value,{},communitySetupEndpoint);
+      const bytes = await readCommunityBody(response,maxSetupBytes).catch(error => {
+        if (error instanceof TypeError || ['AbortError','TimeoutError'].includes(error.name)) {
+          throw new Error(action === 'preview' ? 'The setup preview was interrupted. Select Preview to try again.'
+            : 'The setup download was interrupted. Select Download to try again.');
+        }
+        throw error;
+      });
+      const header = response.headers.get('x-tt-setup') ?? '';
+      const details = JSON.parse(Buffer.from(header,'base64url').toString('utf8') || '{}');
+      if (details.id !== value || typeof details.filename !== 'string' || details.filename.length > 200 ||
+          typeof details.track !== 'string' || !/^[^<>:"/\\|?*\x00-\x1f]+\.svm$/i.test(details.filename)) {
+        throw new Error('The server returned invalid setup details.');
+      }
+      const digest = createHash('sha256').update(details.track.toLowerCase()).update('\0').update(bytes).digest('hex');
+      if (digest !== value) throw new Error('The downloaded setup did not match the server listing.');
+      const document = parseSetupBytes(details.filename,bytes);
+      if (action === 'preview') return {setup:setupForViewer(document,undefined,{id:value,track:details.track})};
+      const location = await setupDownloadLocation(details.track);
+      const filename = await suggestedSetupFilename(path.join(location,details.filename),false);
+      await writeSetupCopy(filename,bytes);
+      return {filename:path.basename(filename),localSetupId:setupFileId(filename),track:details.track};
+    } catch (error) {
+      if (action !== 'upload' && error.code === 'COMMUNITY_NOT_FOUND') return {unavailable:true};
+      if (action === 'upload' && ['ENOENT','ENOTDIR'].includes(error.code)) {
+        setupLibraryFiles.delete(value);
+        return {unavailable:true};
+      }
+      throw error;
+    } finally {
+      communitySetupTransfers.delete(transfer);
     }
   });
   ipcMain.handle('transfer-settings-file', async (_, action, category) => {
@@ -1841,6 +2222,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       telemetryBookmarks:config.telemetryBookmarks,
       deletedTelemetryRecordings:config.deletedTelemetryRecordings,
       trackRecordClientId,trackRecordSecretEncrypted,trackRecordDriverProfiles,previousRecordDriver:primaryDriver || previousRecordDriver};
+    const wasLocked1080p = config.lockWindow1080p === true;
+    config.lockWindow1080p = false;
+    if (wasLocked1080p) restoreWindowLayouts();
     save(retained);
     config = retained;
     closeSchedule();
@@ -1888,6 +2272,16 @@ if (primaryInstance) app.whenReady().then(async () => {
     watchFolders(win, windowFocus);
     save();
     return publicSettings();
+  });
+  ipcMain.handle('open-lmu-folder', async ({sender,senderFrame}, type) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        !['telemetry','results','setups'].includes(type)) return;
+    const folder = type === 'setups' ? await findSetupRoot(config) : config[type];
+    if (!folder || !(await fs.promises.stat(folder).catch(() => null))?.isDirectory()) {
+      throw new Error(type === 'setups' ? 'The LMU Setups folder was not found. Check the LMU installation location.'
+        : 'This folder is unavailable. Choose its location again.');
+    }
+    if (await shell.openPath(folder)) throw new Error('The folder could not be opened.');
   });
   let distanceScan, distanceKey, distanceResult;
   ipcMain.handle('confirm-primary-driver', ({sender}, name) => {
@@ -2136,6 +2530,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (movingTelemetry) return {moving:true};
     activeScan ??= scanSessionIndex().finally(() => { activeScan = null; });
     const response = await activeScan;
+    if (response.indexRevision !== undefined) void checkAutomaticRecordShare();
     return response.indexRevision !== undefined && response.indexRevision === knownRevision ? {unchanged:true} : response;
   });
   ipcMain.handle('event-results-details', ({sender}, filename, stage, detail) => {
@@ -2253,7 +2648,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const endpoint = '/v1/track-records/owner';
     if (action !== 'list') {
       const response = await communityFetch(server,'/' + action + '/' + id,{method:'DELETE',headers},endpoint);
-      await response.body?.cancel();
+      await discardCommunityBody(response);
     }
     const response = await communityFetch(server,'',{headers},endpoint);
     return JSON.parse((await readCommunityBody(response,2*1024*1024)).toString('utf8'));
@@ -2276,7 +2671,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       const response = await recordRequestCall(server,'/request/' + id,'POST',{headers:{
         'x-tt-record-lap':lapKey
       }});
-      await response.body?.cancel();
+      await discardCommunityBody(response);
       return requestList(server);
     }
     if (!['accept','deny','download','retry-community'].includes(action) || typeof id !== 'string' ||
@@ -2287,7 +2682,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (retryCommunity && entry.status !== 'uploaded') throw new Error('Send the requested lap before sharing it in Community Laps.');
     if (action === 'deny') {
       const response = await recordRequestCall(server,'/deny/' + id,'POST');
-      await response.body?.cancel();
+      await discardCommunityBody(response);
       return requestList(server);
     }
 
@@ -2326,7 +2721,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       const sharedSession = primaryLapForSharing(session);
       if (!retryCommunity) {
         const accepted = await recordRequestCall(server,'/accept/' + id,'POST');
-        await accepted.body?.cancel();
+        await discardCommunityBody(accepted);
       }
       try {
         await fs.promises.access(session.path);
@@ -2356,7 +2751,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         const upload = await recordRequestCall(server,'/upload/' + id,'POST',{
           body,duplex:'half',headers:{'Content-Type':'application/zip','Content-Length':String(archive.size)}
         });
-        await upload.body?.cancel();
+        await discardCommunityBody(upload);
         if (shareWithCommunity !== true) return await requestList(server).catch(() => ({requests:null}));
       }
       let communityLap, communityShareError;
@@ -2384,7 +2779,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('list-community-laps', async ({sender}, filters = {}) => {
     const page = Number.isSafeInteger(filters.page) ? Math.max(1, filters.page) : 1;
     const sort = filters.sort === 'fastest' ? 'fastest' : 'newest';
-    const params = new URLSearchParams({page:String(page), sort, match:'exact'});
+    const params = new URLSearchParams({page:String(page), sort, match:'exact', revisions:'1'});
     const fields = ['track','layout','driver','gameVersion'];
     for (const key of fields) {
       if (typeof filters[key] === 'string' && filters[key].trim()) params.set(key, filters[key].trim().slice(0, 160));
@@ -2404,7 +2799,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const data = await readList(response);
     const clean = items => items.filter(item => item && typeof item.id === 'string' && communityId.test(item.id) &&
       Number.isFinite(item.time) && item.time > 0).map(item => ({
-        id:item.id, time:item.time,
+        id:item.id, time:item.time, revision:communityId.test(item.revision ?? '') ? item.revision : item.id,
         ...Object.fromEntries(['track','layout','driver','car','gameVersion','carClass','lmp2Variant'].map(key =>
           [key, typeof item[key] === 'string' ? item[key].slice(0, 160) : '']))
       }));
@@ -2455,44 +2850,194 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!config.communityOwnerEncrypted) throw new Error('Enter the owner password in Settings first.');
     const password = safeStorage.decryptString(Buffer.from(config.communityOwnerEncrypted, 'base64'));
     const response = await communityFetch(server, '/' + id, {method:'DELETE', headers:{'x-tt-owner-password':password}});
-    await response.body?.cancel();
+    await discardCommunityBody(response);
   });
   const communityImports = new Set();
-  ipcMain.handle('import-community-lap', async ({sender}, id) => {
-    if (typeof id !== 'string' || !communityId.test(id)) throw new Error('Invalid community lap.');
+  ipcMain.handle('import-community-lap', async ({sender}, id, revision) => {
+    if (typeof id !== 'string' || !communityId.test(id) ||
+        (revision !== undefined && !communityId.test(revision))) throw new Error('Invalid community lap.');
     const server = configuredCommunity();
     const sourceKey = server.origin + '/v1/laps/' + id;
-    if (config.comparisonLaps?.some(lap => lap.path === sourceKey)) return config.comparisonLaps;
+    const existing = config.comparisonLaps?.find(lap => lap.path === sourceKey);
+    if (existing && (!revision || (existing.communityRevision ?? id) === revision)) return config.comparisonLaps;
     if (communityImports.has(sourceKey)) throw new Error('This community lap is already downloading.');
     communityImports.add(sourceKey);
     let temporary;
     try {
       communityProgress(sender, 'download', 'Connecting to the community server…');
       const response = await communityFetch(server, '/' + id);
+      const digest = response.headers.get('x-tt-archive-sha256') ?? id;
       const archive = await readCommunityBody(response, communityMaxBytes, (received, total) =>
         communityProgress(sender, 'download', 'Downloading lap…', received, total));
       communityProgress(sender, 'download', 'Checking and saving lap…');
-      if (createHash('sha256').update(archive).digest('hex') !== id) throw new Error('The downloaded lap did not match the server listing.');
+      if (createHash('sha256').update(archive).digest('hex') !== digest) throw new Error('The downloaded lap did not match the server listing.');
       temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tt-community-'));
       const source = path.join(temporary, 'lap.zip');
       await fs.promises.writeFile(source, archive);
-      await storeComparisonLap(source, false, sourceKey);
+      await storeComparisonLap(source, false, sourceKey, digest);
       return config.comparisonLaps;
     } finally {
       communityImports.delete(sourceKey);
       if (temporary) await fs.promises.rm(temporary, {recursive:true, force:true}).catch(() => {});
     }
   });
-  let bestLapExportInProgress = false;
-  ipcMain.handle('export-best-lap', async ({sender}, sessionPath, target = 'local', recordLapId) => {
-    if (bestLapExportInProgress) throw new Error('A best lap export is already in progress.');
-    if (!['discord', 'local', 'community'].includes(target)) throw new Error('Choose an export destination.');
+  const exportCandidate = (sessionPath,recordLapId) => {
     const session = sessionIndex.find(item => item.path === sessionPath);
     const lap = recordLapId === undefined
       ? session?.laps.find(item => item.time > 0 && item.time === session.best)
       : session?.laps.find(item => item.id === recordLapId && item.kind === 'complete' && item.validity === 'official' && item.time > 0);
     if (!lap) throw new Error('This session has no timed lap to export.');
+    return {session,lap};
+  };
+  ipcMain.handle('find-shared-lap-replacements', async (_,sessionPath,recordLapId) => {
+    const {session,lap} = exportCandidate(sessionPath,recordLapId);
+    const headers = communityLapHeaders(primaryLapForSharing(session),lap);
+    if (!headers['x-tt-lap-proof']) return [];
+    let response;
+    try {
+      response = await communityFetch(configuredCommunity(),'/replace',{headers});
+    } catch (error) {
+      if (error.code === 'COMMUNITY_NOT_FOUND') throw new Error('Update the Community Server to replace shared laps.');
+      throw error;
+    }
+    const data = JSON.parse((await readCommunityBody(response,2 * 1024 * 1024)).toString('utf8'));
+    if (!Array.isArray(data?.laps)) throw new Error('The server returned an invalid list of shared laps.');
+    return data.laps.filter(item => communityId.test(item?.id ?? '') && communityId.test(item.revision ?? '') &&
+      Number.isFinite(Date.parse(item.uploadedAt))).map(({id,revision,uploadedAt}) => ({id,revision,uploadedAt}));
+  });
+  let recordShare;
+  let reviewingRecordShare = false;
+  let automaticRecordShareRunning = false;
+  let automaticRecordSharePreference = 0;
+  let lastAutomaticRecordShareCheck;
+  const recordShareView = () => recordShare && ({
+    id:recordShare.id,minimumGameVersion:recordShare.minimumGameVersion,versionExcluded:recordShare.versionExcluded,
+    running:recordShare.running,stopping:recordShare.stopping,index:recordShare.index,total:recordShare.total,
+    rows:recordShare.rows.map(({details,state,error}) => ({...details,state,error}))
+  });
+  const reportRecordShare = () => {
+    if (!win.isDestroyed()) win.webContents.send('record-share-status',recordShareView());
+  };
+  const recordShareCurrent = batch => {
+    const server = configuredCommunity();
+    return batch.driver === driverIdentity(config.primaryDriver) &&
+      batch.server.origin === server.origin && batch.server.token === server.token;
+  };
+  ipcMain.handle('record-share-review', async () => {
+    if (recordShare?.running) return recordShareView();
+    if (reviewingRecordShare) throw new Error('Record laps are already being checked.');
+    const driver = driverIdentity(config.primaryDriver);
+    if (!driver) throw new Error('Confirm your primary driver before sharing record laps.');
+    if (movingTelemetry) throw new Error('Wait for telemetry files to finish moving.');
+    reviewingRecordShare = true;
+    try {
+      const batch = await planRecordShare(configuredCommunity(),driver);
+      if (!recordShareCurrent(batch)) throw new Error('Your driver or server changed. Check the laps again.');
+      recordShare = {...batch,id:randomUUID(),running:false};
+      return recordShareView();
+    } finally {
+      reviewingRecordShare = false;
+    }
+  });
+  ipcMain.handle('record-share-stop', (_,id) => {
+    if (recordShare?.id === id && recordShare.running) {
+      recordShare.stopping = true;
+      reportRecordShare();
+    }
+  });
+  ipcMain.handle('record-share-upload', async ({sender},id,options = {}) => {
+    const batch = recordShare;
+    if (!batch || batch.id !== id || batch.running || reviewingRecordShare) return recordShareView();
+    if (automaticRecordShareRunning) throw new Error('Automatic telemetry sharing is in progress. Try again when it finishes.');
+    if (!recordShareCurrent(batch)) throw new Error('Your driver or server changed. Check the laps again.');
+    await runRecordShare(batch,sender,options,reportRecordShare);
+    return recordShareView();
+  });
+
+  async function runRecordShare(batch,sender,options,report = () => {},mayContinue = () => true) {
+    const rows = batch.rows.filter(row => options.retry ? row.state === 'failed' : row.state === 'queued');
+    batch.running = true;
+    batch.stopping = false;
+    batch.index = 0;
+    batch.total = rows.length;
+    report();
+    try {
+      for (const row of rows) {
+        if (batch.stopping || win.isDestroyed() || !mayContinue()) break;
+        let temporary;
+        row.state = 'uploading';
+        batch.index++;
+        delete row.error;
+        report();
+        try {
+          if (!recordShareCurrent(batch) || movingTelemetry) throw new Error('Your driver, server or telemetry folder changed.');
+          const {session,lap} = exportCandidate(row.sessionPath,row.lapId);
+          if (recordLapKey(session,lap) !== row.lapKey) throw new Error('The recording changed. Check the laps again.');
+          const shared = primaryLapForSharing(session);
+          const notes = notesForLapExport(session,lap,options);
+          temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(),'tt-record-share-'));
+          const archive = path.join(temporary,'lap.zip');
+          await exportLapZip(shared,lap,archive,{notes,stableArchive:true});
+          if (!mayContinue() || win.isDestroyed()) {
+            row.state = 'queued';
+            break;
+          }
+          if (!recordShareCurrent(batch)) throw new Error('Your driver or server changed. Check the laps again.');
+          const result = await uploadCommunityLap(batch.server,archive,shared,lap,sender,undefined,true);
+          if (['version','faster'].includes(result?.skipped)) row.state = result.skipped;
+          else if (communityId.test(result?.id ?? '')) row.state = 'uploaded';
+          else throw new Error('The Community Server did not confirm the upload.');
+        } catch (error) {
+          row.state = 'failed';
+          row.error = error.message;
+        } finally {
+          if (temporary) await fs.promises.rm(temporary,{recursive:true,force:true}).catch(()=>{});
+          report();
+        }
+      }
+    } finally {
+      batch.running = batch.stopping = false;
+      report();
+    }
+  }
+
+  async function checkAutomaticRecordShare() {
+    if (config.autoUploadFastestTelemetry !== true || automaticRecordShareRunning ||
+        recordShare?.running || reviewingRecordShare || movingTelemetry || !sessionIndex.length ||
+        win.isDestroyed() || !publicSettings().communityConfigured) return;
+    const now = Date.now();
+    if (lastAutomaticRecordShareCheck &&
+        now - lastAutomaticRecordShareCheck.time < (indexRevision === lastAutomaticRecordShareCheck.indexRevision ? 120_000 : 15_000)) return;
+    const driver = driverIdentity(config.primaryDriver);
+    if (!driver || !sessionIndex.some(session => !session.resultOnly &&
+        driverIdentity(session.driver) === driver && officialTimedLaps(session).length)) return;
+    lastAutomaticRecordShareCheck = {time:now,indexRevision};
+    const preference = automaticRecordSharePreference;
+    const mayContinue = () => config.autoUploadFastestTelemetry === true && preference === automaticRecordSharePreference;
+    automaticRecordShareRunning = true;
+    try {
+      const batch = await planRecordShare(configuredCommunity(),driver);
+      if (!mayContinue() || movingTelemetry || !recordShareCurrent(batch) || !batch.rows.some(row => row.state === 'queued')) return;
+      await runRecordShare(batch,win.webContents,{},undefined,mayContinue);
+      if (!win.isDestroyed() && batch.rows.some(row => row.state === 'uploaded')) {
+        win.webContents.send('automatic-record-share-complete');
+      }
+    } catch (error) {
+      console.warn('Could not check for automatic telemetry uploads:',error.message);
+    } finally {
+      automaticRecordShareRunning = false;
+    }
+  }
+  let bestLapExportInProgress = false;
+  ipcMain.handle('export-best-lap', async ({sender}, sessionPath, target = 'local', recordLapId, options) => {
+    if (bestLapExportInProgress) throw new Error('A best lap export is already in progress.');
+    if (!['discord', 'local', 'community'].includes(target)) throw new Error('Choose an export destination.');
+    const {session,lap} = exportCandidate(sessionPath,recordLapId);
     const sharedSession = target === 'local' ? session : primaryLapForSharing(session);
+    const notes = notesForLapExport(session,lap,options);
+    const replacement = options?.replacement;
+    if (replacement !== undefined && (target !== 'community' || !communityId.test(replacement?.id ?? '') ||
+        !communityId.test(replacement?.revision ?? ''))) throw new Error('Choose a shared lap to replace.');
     const url = target === 'discord' ? savedDiscordWebhook() : null;
     const community = target === 'community' ? configuredCommunity() : null;
     const filename = lapZipFilename(sharedSession, lap);
@@ -2507,14 +3052,14 @@ if (primaryInstance) app.whenReady().then(async () => {
         });
         if (result.canceled || !result.filePath) return null;
         if (path.extname(result.filePath).toLowerCase() !== '.zip') throw new Error('Choose a .zip filename for the export.');
-        await exportLapZip(session, lap, result.filePath);
+        await exportLapZip(session, lap, result.filePath,{notes});
         return path.basename(result.filePath);
       }
       temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tt-export-'));
       const source = path.join(temporary, 'lap.zip');
-      await exportLapZip(sharedSession, lap, source);
+      await exportLapZip(sharedSession, lap, source,{notes,stableArchive:Boolean(community)});
       primaryLapForSharing(sharedSession);
-      if (community) await uploadCommunityLap(community, source, sharedSession, lap, sender);
+      if (community) await uploadCommunityLap(community, source, sharedSession, lap, sender, replacement);
       else await uploadDiscordLap(url, source, filename, discordLapMessage(sharedSession, lap));
       return filename;
     } finally {
