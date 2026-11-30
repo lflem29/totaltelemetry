@@ -400,7 +400,7 @@ def read_results(path, root=None):
                                 qualifyingPosition=driver.findtext('ClassPosition') if stage.tag.lower().startswith('qual') else None,
                                 raceResult={key: numeric(driver.findtext(tag)) for key, tag in {
                                     'position': 'Position', 'classPosition': 'ClassPosition',
-                                    'grid': 'GridPos', 'best': 'BestLapTime', 'laps': 'Laps',
+                                    'grid': 'GridPos', 'classGrid': 'ClassGridPos', 'best': 'BestLapTime', 'laps': 'Laps',
                                     'finishTime': 'FinishTime',
                                 }.items()} if stage.tag.lower().startswith('race') else None))
     ordered_starts = sorted(stage_starts.items(), key=lambda item: item[1])
@@ -445,6 +445,16 @@ def lmp2_variant(value):
 
 
 def session_model(car):
+    # These LMU liveries use team names in DuckDB's CarName field.
+    known_liveries = {
+        'akkodis asp team 2026 #78:lm': 'Lexus RCF LMGT3',
+        'akkodis asp team 2026 #87:lm': 'Lexus RCF LMGT3',
+        'lexus custom team 2025 #397': 'Lexus RCF LMGT3',
+        'lexus custom team 2026 #397': 'Lexus RCF LMGT3',
+        'vista af corse 2026 #21:lm': 'Ferrari 296 LMGT3 Evo',
+    }
+    if model := known_liveries.get(normalize(car)):
+        return model
     return re.sub(r'\s+custom team\b.*$', '', car, flags=re.IGNORECASE).strip()
 
 
@@ -458,11 +468,11 @@ def race_gaps(drivers, *, include_class_positions=False):
         variant = (lmp2_variant(driver['carClass']) or 'WEC') if category == 'LMP2' else ''
         for lap, next_lap in zip(driver['laps'], driver['laps'][1:] + [None]):
             number, start, duration = lap['number'], lap['et'], lap['time']
-            if number <= 0 or start is None:
+            if number < 0 or (number == 0 and not include_class_positions) or start is None:
                 continue
             if duration and duration > 0:
                 finish = start + duration
-            elif next_lap and next_lap['number'] == number + 1 and next_lap['et'] is not None and next_lap['et'] > start:
+            elif number > 0 and next_lap and next_lap['number'] == number + 1 and next_lap['et'] is not None and next_lap['et'] > start:
                 finish = next_lap['et']
             else:
                 continue
@@ -493,8 +503,16 @@ def race_gaps(drivers, *, include_class_positions=False):
                 cars[index] = min(finish, cars.get(index, finish))
         # Rank by the time each car reaches the end of the same numbered lap.
         for (_, _, number), cars in sorted(class_crossings.items()):
+            if number == 0:
+                continue
             for position, (index, _) in enumerate(sorted(cars.items(), key=itemgetter(1)), 1):
                 series[index]['classPositions'].append([number, position])
+        for entry in series:
+            result = entry['result'] or {}
+            for series_key, grid_key in (('positions', 'grid'), ('classPositions', 'classGrid')):
+                grid = result.get(grid_key)
+                if grid is not None and grid > 0 and grid == int(grid):
+                    entry[series_key].insert(0, [0, int(grid)])
     return series
 
 
@@ -662,7 +680,7 @@ def cached_index_data(data, parser, filename):
     )
 
 
-def event_history(results, recordings, matches, primary_driver, previous_driver):
+def event_history(results, recordings, matches, primary_driver, previous_driver, known_models):
     linked = {}
     for recording in sorted(recordings, key=lambda item: item['timed']):
         match = matches[recording['path']]
@@ -697,7 +715,8 @@ def event_history(results, recordings, matches, primary_driver, previous_driver)
                 recorded=result['recorded'], gameVersion=result['gameVersion'],
                 track=result['track'], trackName=result['venue'] or result['track'],
                 trackLayout=result['track'], driver=recording['driver'] if recording else driver['driver'],
-                resultsDriver=driver['driver'], car=driver['car'], model=driver['model'],
+                resultsDriver=driver['driver'], car=driver['car'],
+                model=driver['model'].strip() or known_models.get(normalize(driver['car'])) or session_model(driver['car']),
                 carClass=category, lmp2Variant=(lmp2_variant(driver['carClass']) or 'WEC') if category == 'LMP2' else '',
                 best=race.get('best') or min(times, default=None), timed=len(times),
                 hasOfficialTimedLap=any(lap['number'] > 0 and not lap['pit'] and lap['time'] and 0 < lap['time'] <= 86400
@@ -848,6 +867,13 @@ def index(payload):
             return None
 
     results = [data for path in directory(payload.get('results'), '.xml') if (data := load(path, read_results))]
+    models_by_livery = {}
+    for result in results:
+        for driver in result['drivers']:
+            livery, model = normalize(driver['car']), driver['model'].strip()
+            if livery and model:
+                models_by_livery.setdefault(livery, set()).add(model)
+    known_models = {livery: next(iter(models)) for livery, models in models_by_livery.items() if len(models) == 1}
     items = []
     seen_telemetry = set()
     recordings_by_name = {}
@@ -885,7 +911,8 @@ def index(payload):
         item['resultsDriver'] = match['resultDriver'] if match else None
         if match and 'raceGaps' in match:
             item['raceGaps'] = match['raceGaps']
-        item['model'] = (match['model'] if match else '') or session_model(item['car'])
+        item['model'] = ((match['model'].strip() if match else '') or
+                         known_models.get(normalize(item['car'])) or session_model(item['car']))
         item['lmp2Variant'] = lmp2_variant(item['carClass']) or lmp2_variant(match['carClass'] if match else '')
         item['carClass'] = car_class(item['carClass']) or car_class(match['carClass'] if match else '')
         if item['carClass'] == 'LMP2' and not item['lmp2Variant']:
@@ -899,17 +926,13 @@ def index(payload):
         if prior and 'raceGaps' in item and prior['recorded'] < item['recorded']:
             item['qualifyingPosition'] = qualifying_position(item, matches[item['path']], prior, matches[prior['path']])
         prior = item
-    # Attach a known model to other recordings of the same exact vehicle.
-    known = {normalize(item['car']): item['model'] for item in items if item['results']}
-    for item in items:
-        item['model'] = known.get(normalize(item['car']), item['model'])
     if cached != previous:
         temporary = cache_path.with_suffix('.tmp')
         temporary.write_text(json.dumps(cached, allow_nan=False), encoding='utf8')
         os.replace(temporary, cache_path)
     return dict(sessions=sorted(items, key=lambda x: x['recorded'], reverse=True), errors=errors, failedImports=failed_imports,
                 unreadable=unreadable,
-                resultEvents=event_history(results, items, matches, payload.get('primaryDriver'), payload.get('previousStatsDriver')),
+                resultEvents=event_history(results, items, matches, payload.get('primaryDriver'), payload.get('previousStatsDriver'), known_models),
                 resultRecords=results_track_records(results, items, payload.get('primaryDriver')),
                 resultGameVersions=sorted({result['gameVersion'] for result in results if result['gameVersion']}))
 

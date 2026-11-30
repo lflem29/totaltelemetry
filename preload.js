@@ -1,4 +1,7 @@
 const {contextBridge, ipcRenderer} = require('electron');
+ipcRenderer.on('taskbar-overlap', (_, overlap) => {
+  document.documentElement.style.setProperty('--taskbar-overlap', overlap + 'px');
+});
 contextBridge.exposeInMainWorld('lmu', {
   focusPanel: key => ipcRenderer.invoke('focus-panel', key),
   showSchedule: top => ipcRenderer.invoke('show-schedule', top),

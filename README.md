@@ -22,7 +22,7 @@ Under the LMU installation, the app normally reads these folders:
 
 ## Sessions and Results
 
-- **My Recent Sessions** combines available recordings and results. Filter by session type, track, layout, class or car, sort the list, and use the star to mark favourites. **Ignore Sessions with 0 Laps** is on by default. Open **Imported Laps** for saved reference-lap ZIPs and community imports.
+- **My Recent Sessions** combines available recordings and results. Filter by session type, track, layout, class or car, sort the list, and use the star to mark favourites. **Hide Sessions with No Timed Laps** is on by default under **Settings → General → Session Behaviour**. Open **Imported Laps** for saved reference-lap ZIPs and community imports.
 - Use the **ⓘ Session Data** button at the right of a row to check whether its telemetry, results, and official timing are available. It explains missing matches, recordings with no timed laps, and the Community Server’s minimum game version when applicable. The current session stays loaded while you inspect the panel.
 - **Automatically Load New Telemetry** checks for recordings while the app is in use and on refocus. It loads the newest recording with available laps and switches to the Telemetry tab. Change this under **Settings → General → Session Behaviour**.
 - **When Clicking a Session Row** under **Settings → General → Session Behaviour** lets you load in place or open Telemetry or Results. If rows open Telemetry, the blue button loads the session in place so you can pick a reference. Otherwise, the blue button opens Telemetry. The green button opens Results. **Open Results** and **Open Telemetry** switch views for the same loaded session. **Clear Loaded Session** clears the session from both views. Use **Clear Reference Lap** to remove the comparison lap separately.
@@ -44,7 +44,7 @@ Use **Active Graphs**, **Add Channels**, and **Telemetry Channels** to select an
 
 **Session Summary** has **Driver Performance** and **Vehicle Performance** views. Review lap and sector consistency, corner variation, and post-corner speed. Inspect available tyre, brake, engine, and other vehicle channels. **Session Comparison** brings together stint metrics, available channels, and session conditions. Use the filters to compare laps or stints under similar conditions.
 
-Track View, Telemetry Channels, Notes, Session Summary, and Telemetry Graphs can pop out and dock. **Settings → Display** has options to keep pop-outs above the main window and lock the layout to **1920 × 1080** or the available desktop space.
+Track View, Telemetry Channels, Notes, Session Summary, and Telemetry Graphs can pop out and dock. **Settings → Display** has options to keep pop-outs above the main window, remember their position and size across restarts, and lock the layout to **1920 × 1080** or the available desktop space.
 
 ## Training
 
@@ -72,10 +72,10 @@ Track layouts stay separate in the local and community selectors. For example, F
 
 1. In Telemetry, choose **Share Your Best Lap from This Session**.
 2. In **Export Best Lap**, use **Export Locally** for a reference-lap ZIP, **Export to Discord** for your configured webhook, or **Upload to Community Server** for the community lap library. Configure Discord and server details under **Settings → Sharing**.
-3. To open a ZIP from disk, go to **Sessions → Imported Laps → Import a Locally Saved Lap File**. For shared laps, use **Browse the Community Server for Laps to Import**. Filter by track, layout, driver or game version and choose **Import Lap**.
+3. To open a ZIP from disk, go to **Sessions → Imported Laps → Import a Locally Saved Lap File**. For shared laps, open **Sessions → Browse Community Server**. Filter by track, layout, driver or game version and choose **Import Lap**.
 4. In Imported Laps, select a saved lap or use **Use as Reference** with a compatible loaded session.
 
-To share notes, select **Include Lap Notes** or **Include Session Notes** in the export dialog. Point, zone, and whole-lap notes belong to the exported lap. The recipient can open that lap and read the notes in **Telemetry → Notes**. Both options start off for each export. To update an existing Community Laps upload, choose **Replace Shared Lap**, select the upload, and confirm with the notes you want to share checked. The button appears only when Total Telemetry verifies that you uploaded a matching lap. Only uploads with a recorded uploader can be replaced. If you already imported a lap that was replaced, use **Update Imported Lap** in the Community Laps Browser to refresh your copy.
+To share notes, select **Include Lap Notes** or **Include Session Notes** in the export dialog. Point, zone, and whole-lap notes belong to the exported lap. The recipient can open that lap and read the notes in **Telemetry → Notes**. Both options start off for each export. To update an existing Community Laps upload, choose **Replace Shared Lap**, select the upload, and confirm with the notes you want to share checked. The button appears only when Total Telemetry verifies that you uploaded a matching lap. Only uploads with a recorded uploader can be replaced. If you already imported a lap that was replaced, use **Update Imported Lap** under **Sessions → Browse Community Server** to refresh your copy.
 
 With a timed lap loaded, **My Recent Sessions → Loaded Reference** shows the fastest downloadable community lap for the same track variant and class. Choose **Download & Use as Reference** or **Use as Reference** if you already imported it.
 
@@ -109,7 +109,7 @@ A Community Server is optional for local telemetry, results, Training, and local
 | **Sharing** | Community endpoint and credentials, record sharing, owner tools, and desktop Discord webhook |
 | **System** | Performance, notification sound, updates where available, and settings reset |
 
-- **Missing telemetry.** Verify recording is enabled in LMU, the Telemetry folder is correct, and a timed recording exists. Return to Total Telemetry after the game finishes writing. Check **Files That Did Not Import** for details and temporarily turn off **Ignore Sessions with 0 Laps** if needed.
+- **Missing telemetry.** Verify recording is enabled in LMU, the Telemetry folder is correct, and a timed recording exists. Return to Total Telemetry after the game finishes writing. Check **Files That Did Not Import** for details and temporarily turn off **Hide Sessions with No Timed Laps** in General settings if needed.
 - **Missing race classification or driver laps.** Check that **Session Results** points to LMU’s `UserData/Log/Results` and the corresponding XML exists.
 - **No compatible reference or setup.** Check the exact track variant and car class. Setup comparisons also require the same car. Refresh the Community Setups list or refocus the app after changing local setup files.
 - **Setup download failed.** Verify **Choose LMU installation** points to the copy of the game you use and that you can write to `UserData/player/Settings`. Download writes to LMU’s matching variant folder.

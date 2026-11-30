@@ -476,35 +476,58 @@ function renderSessionDetailsMatchup(session, currentLap, comparison) {
   matchup.replaceChildren(node('span', loadedLabel, 'selected-color'), ' vs ',
     node('span', referenceLabel, 'reference-color'));
 }
+function renderSessionCard(output, session, currentLap, empty, compare = false) {
+  if (!session) {
+    output.textContent = empty;
+    return;
+  }
+  const track = session.trackName || session.track || session.filename;
+  const title = node('span',undefined,'loaded-session-track');
+  const name = trackLabel('strong',track,session.trackName);
+  name.title = track;
+  title.append(name);
+  const badge = recordClassBadge(session);
+  if (badge) title.append(badge);
+
+  const details = [session.driver, session.model || session.car, session.recorded && dateLabel(session.recorded)]
+    .filter(Boolean).join(' · ');
+  const line = node('span',undefined,'loaded-session-line');
+  if (details) line.append(node('span',details,'loaded-session-description'));
+  if (currentLap?.time > 0) {
+    line.append(node('strong',lapTime(currentLap.time),'loaded-session-time'));
+    if (compare && lap?.time > 0) {
+      const gap = Math.round(currentLap.time * 1000) - Math.round(lap.time * 1000);
+      const delta = node('span',timeGapLabel(gap / 1000),'loaded-session-delta');
+      delta.dataset.faster = String(gap < 0);
+      line.append(delta);
+    }
+  }
+  line.title = [...line.children].map(child => child.textContent).join(' · ');
+  output.replaceChildren(title,line);
+}
+
+const loadedCardPulses = new WeakMap();
+function updateLoadedCardPulse(output, key) {
+  const previous = loadedCardPulses.get(output);
+  if (previous?.key === key) return;
+  previous?.animation?.cancel();
+  const state = {key};
+  loadedCardPulses.set(output,state);
+  if (key && view === 'library' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    state.animation = output.parentElement.animate([
+      {borderColor:'var(--rule)',backgroundColor:'var(--raised)'},
+      {borderColor:'var(--accent)',backgroundColor:'color-mix(in srgb,var(--raised),var(--accent) 12%)'},
+      {borderColor:'var(--rule)',backgroundColor:'var(--raised)'}
+    ],{duration:620,iterations:3,easing:'ease-in-out'});
+  }
+}
+
 function renderLoadedSessions() {
-  const show = (id, session, currentLap, empty) => {
-    const output = $(id);
-    if (!session) {
-      output.textContent = empty;
-      return;
-    }
-    const time = currentLap?.time ? lapTime(currentLap.time) : '';
-    const details = [session.driver, session.trackLayout !== session.track ? session.trackLayout : '',
-      session.car, session.recorded && dateLabel(session.recorded),
-      currentLap?.number != null ? 'Lap ' + currentLap.number : '', time];
-    const title = node('span',undefined,'loaded-session-track');
-    const track = session.track || session.filename;
-    const name = trackLabel('strong',track,session.trackName);
-    name.title = track;
-    title.append(name);
-    const badge = recordClassBadge(session);
-    if (badge) title.append(badge);
-    if (id === 'loaded-comparison') {
-      const description = [time,...details.slice(0,-1)].filter(Boolean).join(' · ');
-      const line = node('span',description,'loaded-reference-description');
-      line.title = description;
-      output.replaceChildren(title,line);
-    } else {
-      output.replaceChildren(title,details.filter(Boolean).join(' · '));
-    }
-  };
   renderSessionDetailsMatchup(selected, lap, secondary ? reference : null);
-  show('loaded-session', selected ?? eventRace.event, lap, 'No session loaded');
+  const loadedSession = selected ?? eventRace.event;
+  const output = $('loaded-session');
+  renderSessionCard(output,loadedSession,lap,'No session loaded');
+  updateLoadedCardPulse(output,loadedSession && JSON.stringify([loadedSession.path,loadedSession.session]));
   $('clear-loaded-session').hidden = !(selected || eventRace.event);
   syncCompatibleReferenceFilters();
   const pending = referenceSessionPath
@@ -515,7 +538,10 @@ function renderLoadedSessions() {
   const comparisonLap = secondary ? reference?.lap
     : pending?.lap ?? pending?.laps?.find(item => referenceSessionLapId == null
       ? item.time > 0 && item.time === pending.best : item.id === referenceSessionLapId);
-  show('loaded-comparison', comparisonSession, comparisonLap, 'No reference lap loaded');
+  const comparisonOutput = $('loaded-comparison');
+  renderSessionCard(comparisonOutput,comparisonSession,comparisonLap,'No reference lap loaded',true);
+  if (secondary || !reference) updateLoadedCardPulse(comparisonOutput,secondary ? referenceKey(reference) : '');
+
   refreshFastestSharedLap();
   $('clear-loaded-reference').hidden = $('remove-reference-session').hidden = !(comparisonSession || referenceSessionPath);
   document.querySelectorAll('.loaded-reference-label').forEach(updateLoadedReferenceLabel);
@@ -547,7 +573,9 @@ function openSchedule() {
 }
 $('schedule-tab').onclick = $('schedule-retry').onclick = openSchedule;
 if (lmu.showSchedule) {
-  new ResizeObserver(syncScheduleView).observe(document.querySelector('.masthead'));
+  const scheduleLayout = new ResizeObserver(syncScheduleView);
+  scheduleLayout.observe(document.querySelector('.masthead'));
+  scheduleLayout.observe(document.body);
   window.addEventListener('resize', syncScheduleView);
   const scheduleOverlays = new MutationObserver(syncScheduleView);
   document.querySelectorAll('dialog').forEach(element =>
@@ -793,6 +821,8 @@ function settingsFields() {
   $('notification-sound').checked = settings.notificationSound === true;
   $('manage-track-records').disabled = !settings.communityOwnerConfigured;
   if (!$('settings-panel-telemetry-data').hidden || $('telemetry-name-fields').childElementCount) renderTelemetryData();
+  $('ignore-zero-lap-sessions').checked = settings.ignoreZeroLapSessions !== false;
+  $('remember-record-each-car').checked = settings.rememberRecordEachCar === true;
   $('auto-load-telemetry').checked = settings.autoLoadTelemetry !== false;
   const server = settings.communityServer;
   $('community-host').value = server?.host ?? '';
@@ -808,10 +838,11 @@ function settingsFields() {
   $('graph-background-colour').value = backgroundColour(settings.graphBackgroundColour, defaultGraphBackgroundColour);
   $('text-scale').value = settings.textScalePercent ?? 100;
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
-  $('session-row-action').value = settings.sessionRowAction ?? 'telemetry';
+  $('session-row-action').value = settings.sessionRowAction ?? 'load';
   $('allow-background-activity').checked = settings.allowBackgroundActivity === true;
   $('analyse-training-in-background').checked = settings.analyseTrainingInBackground !== false;
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
+  $('remember-popout-placement').checked = settings.rememberPopoutPlacement !== false;
   $('lock-window-1080p').checked = settings.lockWindow1080p === true;
   $('racing-line-spread').value = racingLineSpread();
   $('settings-channels').disabled = !ready;
@@ -1026,7 +1057,6 @@ function bindTabs(listId, onChange) {
   });
   return tabs;
 }
-bindTabs('library-tabs', () => { $('library').scrollTop = 0; });
 const resetSettingsScroll = () => { $('settings-panels').scrollTop = 0; };
 bindTabs('settings-tabs',resetSettingsScroll);
 bindTabs('settings-telemetry-tabs',resetSettingsScroll);
@@ -1299,7 +1329,7 @@ function renderSetupValues(workspace, loadedSetup, comparisonSetup, notesLabels 
   render('wheels',axle('Front','Wheels',setupWheels),axle('Rear','Wheels',setupWheels),
     card('Brakes',[setupBrakeBias,['Brake Migration','CONTROLS.BrakeMigrationSetting'],['Max Pedal Force','CONTROLS.BrakePressureSetting']]),
     card('Brake Cooling and ABS',[
-      ['Front Brake Duct Blanking','BODYAERO.BrakeDuctSetting'],['Rear Brake Duct Blanking','BODYAERO.BrakeDuctRearSetting'],setupAbs
+      ['Front Brake Duct Cooling','BODYAERO.BrakeDuctSetting'],['Rear Brake Duct Cooling','BODYAERO.BrakeDuctRearSetting'],setupAbs
     ]));
   for (const [section,rows] of [['suspension',setupSuspension],['dampers',setupDampers]]) {
     render(section,axle('Front','Suspension',rows,true),axle('Rear','Suspension',rows,true));
@@ -1851,7 +1881,9 @@ function renderComparisonLaps() {
     bindOpenableRow(row,() => openImportedLap(entry));
     const add = node('button', useAsReferenceLabel, 'reference-add');
     addButtonIcon(add, 'bookmark');
-    add.disabled = selected?.path === entry.path;
+    add.disabled = lap?.kind !== 'complete' || entry.lap.kind !== 'complete' ||
+      selected?.path === entry.path || !matchesReferenceSession(entry);
+    if (add.disabled) add.title = 'Select a compatible timed lap to use this reference';
     add.type = 'button';
     add.setAttribute('aria-pressed', String(referenceSessionPath === entry.path));
     add.onclick = () => selectReferenceSession(entry.path);
@@ -1894,15 +1926,11 @@ function showLapTransfer(progress, status, stage, received, total) {
     progress.removeAttribute('value');
   }
 }
-const communityDialog = $('community-laps-dialog');
+const communityPanel = $('community-laps-panel');
 const communityStatus = $('community-laps-status');
 const communityProgressBar = $('community-laps-progress');
-const closeCommunityLaps = $('close-community-laps');
 let communityOperation;
 let communityListRequest;
-communityDialog.oncancel = event => {
-  if (communityOperation && communityOperation !== 'list') event.preventDefault();
-};
 lmu.onCommunityProgress?.(({operation, stage, received, total}) => {
   if (operation.startsWith('requested-lap:')) {
     const id = operation.slice('requested-lap:'.length);
@@ -1921,7 +1949,7 @@ const communityList = $('community-laps-list');
 const communityTable = $('community-laps-table');
 const communityPager = $('community-page');
 const communityScroll = new IntersectionObserver(entries => {
-  if (entries.some(entry => entry.isIntersecting) && communityDialog.open && communityPage < communityPageCount)
+  if (entries.some(entry => entry.isIntersecting) && view === 'library' && !communityPanel.hidden && communityPage < communityPageCount)
     void loadCommunityPage(communityPage + 1, '', true);
 }, {root:communityTable});
 let communityQuery = {};
@@ -1932,7 +1960,6 @@ let communityPageCount = 1;
 function beginCommunityOperation(operation) {
   communityOperation = operation;
   for (const control of communityFilters.elements) control.disabled = true;
-  closeCommunityLaps.disabled = operation !== 'list';
   for (const button of communityList.querySelectorAll('button')) button.disabled = true;
   if (operation === 'list') communityStatus.textContent = 'Loading Community Laps…';
   else showLapTransfer(communityProgressBar, communityStatus, 'Connecting to the community server…');
@@ -1942,7 +1969,6 @@ function endCommunityOperation() {
   for (const control of communityFilters.elements) control.disabled = false;
   for (const button of communityList.querySelectorAll('button')) button.disabled = false;
   communityProgressBar.hidden = true;
-  closeCommunityLaps.disabled = false;
 }
 
 function communityLapSource(id) {
@@ -1950,45 +1976,82 @@ function communityLapSource(id) {
   return server ? new URL('/v1/laps/' + id,
     (server.https ? 'https://' : 'http://') + server.host + ':' + server.port).href : undefined;
 }
-const fastestSharedPanel = $('fastest-shared-lap');
 const fastestSharedDetails = $('fastest-shared-lap-details');
 const fastestSharedButton = $('use-fastest-shared-lap');
 let fastestSharedLookup;
 
+function sameSharedLapTiming(shared, session, lap = session) {
+  const car = normaliseDriverName(shared.car);
+  return normaliseDriverName(shared.driver) === normaliseDriverName(session.driver) &&
+    [session.model,session.car].some(name => normaliseDriverName(name) === car) &&
+    Math.round(shared.time * 1000) === Math.round(lap.time * 1000);
+}
+
+function importedSharedLap(candidate) {
+  if (!candidate) return;
+  const entries = settings.comparisonLaps ?? [];
+  const path = communityLapSource(candidate.id);
+  const exact = path && entries.find(item => item.path === path);
+  if (exact) return exact;
+  const archive = entries.find(item => URL.canParse(item.path) &&
+    new URL(item.path).pathname === '/v1/laps/' + candidate.id);
+  if (archive) return archive;
+  const version = recordedGameVersion(candidate.gameVersion);
+  return entries.find(item => item.path && item.lap?.kind === 'complete' &&
+    matchesReferenceSession(item) && sameSharedLapTiming(candidate,item,item.lap) &&
+    compatibleReferenceSessions(item,{...candidate,
+      trackLayout:candidate.layout || item.trackLayout || item.track,
+      carClass:candidate.carClass || item.carClass,lmp2Variant:candidate.lmp2Variant || item.lmp2Variant}) &&
+    (!version || !recordedGameVersion(item.gameVersion) ||
+      compareVersions(version,recordedGameVersion(item.gameVersion)) === 0));
+}
+
+function localSharedReference(lookup) {
+  const imported = importedSharedLap(lookup.candidate) || (lookup.record && importedFriendRecordLap(lookup.record));
+  if (imported && matchesReferenceSession(imported)) return {session:imported,lap:imported.lap,imported:true};
+  if (!lookup.candidate) return;
+  for (const session of sessions) {
+    if (session.resultsOnly || !matchesReferenceSession(session)) continue;
+    const localLap = session.laps.find(item => item.kind === 'complete' &&
+      (session.path !== selected.path || item.id !== lap.id) &&
+      sameSharedLapTiming(lookup.candidate,session,item));
+    if (localLap) return {session,lap:localLap,imported:false};
+  }
+}
+
 function renderFastestSharedLap(lookup) {
-  fastestSharedPanel.hidden = !lookup;
-  if (!lookup) return;
-  const {candidate,loading,lookupError,transferError,transferring} = lookup;
-  const source = candidate && communityLapSource(candidate.id);
-  const imported = candidate && settings.comparisonLaps?.find(item => item.path === source &&
-    (item.communityRevision ?? candidate.id) === (candidate.revision ?? candidate.id));
-  const active = imported && secondary && reference?.session.path === source &&
-    (reference.session.communityRevision ?? candidate.id) === (candidate.revision ?? candidate.id);
-  const buttonLabel = loading ? '' : lookupError ? 'Retry Lookup' : transferring ? transferring :
-    !candidate ? 'Check Again' : transferError ? 'Retry' : active ? 'Reference Loaded' :
-    imported ? 'Use as Reference' : 'Download & Use as Reference';
+  if (!lookup) {
+    fastestSharedButton.hidden = true;
+    fastestSharedDetails.textContent = 'No reference suggestion';
+    fastestSharedDetails.removeAttribute('title');
+    return;
+  }
+  const {candidate,loading,transferError,transferring} = lookup;
+  const local = localSharedReference(lookup);
+  const lookupError = local ? '' : lookup.lookupError;
+  const active = local && secondary && reference?.session.path === local.session.path &&
+    reference.lap.id === local.lap.id;
+  const buttonLabel = transferring ? transferring : active ? 'Reference Loaded' :
+    local ? 'Use as Reference' : loading ? '' : lookupError ? 'Retry Lookup' :
+    !candidate ? 'Check Again' : transferError ? 'Retry' : 'Download & Use as Reference';
   fastestSharedButton.hidden = !buttonLabel;
   fastestSharedButton.disabled = Boolean(active || transferring || !ready);
   fastestSharedButton.textContent = buttonLabel;
   fastestSharedButton.title = buttonLabel;
-  if (!candidate || lookupError || transferError) {
+  const displayedLap = candidate;
+  if (!displayedLap || lookupError || transferError) {
     const status = lookupError || transferError ||
-      (loading ? 'Looking for a shared lap…' : 'No matching shared telemetry');
+      (loading ? 'Looking for a shared lap…' : 'No faster compatible shared telemetry');
     if (fastestSharedDetails.textContent !== status) fastestSharedDetails.textContent = status;
     fastestSharedDetails.title = status;
     return;
   }
-  const gap = Math.round(candidate.time * 1000) - Math.round(lap.time * 1000);
-  const delta = (gap < 0 ? '−' : gap > 0 ? '+' : '') + (Math.abs(gap) / 1000).toFixed(3) + ' s';
-  const details = [candidate.driver,candidate.car].filter(Boolean).join(' · ');
-  const label = lapTime(candidate.time);
-  const title = [label,delta,details].filter(Boolean).join(' · ');
-  if (fastestSharedDetails.title !== title) {
-    const difference = node('span',delta,'fastest-shared-lap-delta');
-    difference.dataset.faster = String(gap < 0);
-    fastestSharedDetails.replaceChildren(node('strong',label),difference,node('span',details,'fastest-shared-lap-driver'));
-    fastestSharedDetails.title = title;
-  }
+  const suggestion = local?.session ?? {...displayedLap,
+    carClass:displayedLap.carClass || selected?.carClass,
+    lmp2Variant:displayedLap.lmp2Variant || selected?.lmp2Variant,
+    recorded:lookup.record?.recorded};
+  renderSessionCard(fastestSharedDetails,suggestion,displayedLap,'',true);
+  fastestSharedDetails.removeAttribute('title');
 }
 
 function refreshFastestSharedLap(retry = false) {
@@ -2008,7 +2071,8 @@ function refreshFastestSharedLap(retry = false) {
   const context = selected;
   const connection = friendConnectionGeneration;
   const minimum = communityMinimumGameVersion;
-  const key = JSON.stringify([connection,track,layout,recordClassLabel(context),minimum]);
+  const contest = recordContestKey(recordDimensions(context));
+  const key = JSON.stringify([connection,contest,minimum]);
   const previous = fastestSharedLookup;
   const sameLap = previous?.lap === lap && previous?.sessionPath === selected.path;
   if (!retry && previous?.key === key && sameLap &&
@@ -2022,17 +2086,25 @@ function refreshFastestSharedLap(retry = false) {
   void (async () => {
     try {
       for (let page = 1; ; page++) {
-        const result = await lmu.listCommunityLaps({track,layout,sort:'fastest',background:true,page});
+        const result = await lmu.listCommunityLaps({track,sort:'fastest',background:true,page});
         if (fastestSharedLookup !== lookup || connection !== friendConnectionGeneration) return;
-        lookup.candidate = result.laps.find(item =>
-          recordMeetsMinimum(item,minimum) &&
-          communityLapSource(item.id) !== context.path &&
-          !(normaliseDriverName(item.driver) === normaliseDriverName(context.driver) &&
-            normaliseDriverName(item.car) === normaliseDriverName(context.model || context.car) &&
-            Math.round(item.time * 1000) === Math.round(lookup.lap.time * 1000)) &&
-          (item.carClass !== 'LMP2' || ['WEC','ELMS'].includes(item.lmp2Variant)) &&
-          compatibleReferenceSessions(context,{...item,trackLayout:item.layout}));
-        if (lookup.candidate || result.page !== page || page >= result.pageCount) break;
+        lookup.candidate = result.laps.find(item => {
+          const path = communityLapSource(item.id);
+          const imported = importedSharedLap(item);
+          const dimensions = imported ?? {...item,trackLayout:item.layout || item.track};
+          return path !== context.path &&
+            Math.round(item.time * 1000) < Math.round(lookup.lap.time * 1000) &&
+            recordMeetsMinimum({gameVersion:item.gameVersion || imported?.gameVersion},minimum) &&
+            (dimensions.carClass !== 'LMP2' || ['WEC','ELMS'].includes(dimensions.lmp2Variant)) &&
+            compatibleReferenceSessions(context,dimensions);
+        });
+        if (lookup.candidate) {
+          lookup.record = friendRecords.find(entry => friendContestKey(entry) === contest &&
+            sameSharedLapTiming(lookup.candidate,entry));
+          break;
+        }
+        if (result.page !== page || page >= result.pageCount ||
+            Math.round(result.laps.at(-1)?.time * 1000) >= Math.round(lookup.lap.time * 1000)) break;
       }
     } catch (error) {
       lookup.lookupError = requestErrorText(error);
@@ -2047,9 +2119,10 @@ function refreshFastestSharedLap(retry = false) {
 fastestSharedButton.onclick = async () => {
   const lookup = fastestSharedLookup;
   if (!lookup || lookup.transferring || !ready) return;
-  if (lookup.lookupError || !lookup.candidate) return refreshFastestSharedLap(true);
+  let local = localSharedReference(lookup);
+  if (!local && (lookup.lookupError || !lookup.candidate)) return refreshFastestSharedLap(true);
   const {candidate} = lookup;
-  const path = communityLapSource(candidate.id);
+  const path = local?.session.path ?? communityLapSource(candidate.id);
   if (!path) return;
   const connection = friendConnectionGeneration;
   const generation = loadGeneration;
@@ -2057,25 +2130,24 @@ fastestSharedButton.onclick = async () => {
     generation === loadGeneration && view === 'library' && $('recent-sessions-title').getAttribute('aria-selected') === 'true';
   try {
     lookup.transferError = '';
-    let imported = settings.comparisonLaps?.find(item => item.path === path &&
-      (item.communityRevision ?? candidate.id) === (candidate.revision ?? candidate.id));
-    if (!imported) {
+    if (!local) {
       lookup.transferring = 'Downloading…';
       renderFastestSharedLap(lookup);
       const laps = await lmu.importCommunityLap(candidate.id,candidate.revision);
       if (connection !== friendConnectionGeneration) return;
       settings.comparisonLaps = laps;
       renderLibrary();
-      imported = laps.find(item => item.path === path);
+      const imported = laps.find(item => item.path === path);
+      if (imported) local = {session:imported,lap:imported.lap,imported:true};
     }
     if (!stillCurrent()) return;
-    if (!imported || !compatibleReferenceSessions(selected,imported)) throw new Error('The downloaded lap is incompatible.');
+    if (!local || !matchesReferenceSession(local.session)) throw new Error('The reference lap is incompatible.');
     lookup.transferring = 'Loading Reference…';
     renderFastestSharedLap(lookup);
-    const channels = await lmu.comparisonLap(path);
+    const channels = await readLapTelemetry(local.session,local.lap,local.imported);
     if (!stillCurrent()) return;
-    const telemetry = prepare(imported.lap,channels);
-    selectReferenceSession(path,imported.lap.id,telemetry);
+    const telemetry = prepare(local.lap,channels);
+    selectReferenceSession(path,local.lap.id,telemetry);
   } catch (error) {
     if (stillCurrent()) {
       const message = requestErrorText(error);
@@ -2091,11 +2163,13 @@ fastestSharedButton.onclick = async () => {
 function communityLapRow(lap, ownerActions) {
   const row = node('tr');
   const action = node('td');
+  const importAction = node('span', undefined, 'community-lap-import-action');
+  action.append(importAction);
   const source = communityLapSource(lap.id);
   const imported = (settings.comparisonLaps ?? []).find(entry => entry.path === source);
   const updateAvailable = imported && (imported.communityRevision ?? lap.id) !== (lap.revision ?? lap.id);
   if (imported && !updateAvailable) {
-    action.append(node('span', 'Imported', 'telemetry-status'));
+    importAction.append(node('span', 'Imported', 'telemetry-status'));
   } else {
     const add = node('button', updateAvailable ? 'Update Imported Lap' : 'Import Lap');
     addButtonIcon(add, 'importLap');
@@ -2118,7 +2192,7 @@ function communityLapRow(lap, ownerActions) {
         endCommunityOperation();
       }
     };
-    action.append(add);
+    importAction.append(add);
   }
   if (ownerActions && settings.communityOwnerConfigured) {
     const remove = node('button', 'Remove from Server', 'community-remove');
@@ -2177,18 +2251,17 @@ async function loadCommunityPage(page, message = '', append = false) {
     communityPager.textContent = '';
   }
   beginCommunityOperation('list');
-  const request = {finishLoading:beginLoad('community-laps','Loading Community Laps')};
+  const request = {finishLoading:beginLoad('community-laps','Loading Community Laps','library')};
   communityListRequest = request;
-  const isCurrent = () => communityListRequest === request && communityDialog.open;
   let reset = false;
   try {
     const target = communityTarget;
     let result = await lmu.listCommunityLaps({...communityQuery, page});
-    if (!isCurrent()) return;
+    if (communityListRequest !== request) return;
     if (target) {
       while (!result.laps.some(lap => lap.id === target) && result.page < result.pageCount) {
         const next = await lmu.listCommunityLaps({...communityQuery,page:result.page + 1});
-        if (!isCurrent()) return;
+        if (communityListRequest !== request) return;
         if (next.page <= result.page) break;
         result = next;
       }
@@ -2208,38 +2281,51 @@ async function loadCommunityPage(page, message = '', append = false) {
     }
     if (current < pageCount && laps.length) communityScroll.observe(communityList.lastElementChild);
   } catch (error) {
-    if (!isCurrent()) return;
+    if (communityListRequest !== request) return;
     communityStatus.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
     retry.onclick = () => void loadCommunityPage(page, message, append);
     retry.hidden = false;
   } finally {
-    if (isCurrent()) {
+    if (communityListRequest === request) {
       finishCommunityList();
       if (reset) void loadCommunityPage(1, message);
     }
   }
 }
+
 function finishCommunityList() {
   if (!communityListRequest) return;
   communityListRequest.finishLoading();
   communityListRequest = undefined;
   endCommunityOperation();
 }
-function browseCommunityLaps(target) {
-  if (communityDialog.open) return;
+
+bindTabs('library-tabs', () => {
+  $('library').scrollTop = 0;
+  if (!communityPanel.hidden) {
+    void loadCommunityPage(1);
+    return;
+  }
+  communityScroll.disconnect();
   finishCommunityList();
-  if (communityOperation) return;
-  if (target) {
-    communityQuery = Object.fromEntries(['track','layout','driver'].filter(key => target[key]).map(key => [key,target[key]]));
-  } else if (communityTarget) {
+  if (communityTarget) {
+    communityTarget = undefined;
     communityFilters.reset();
     communityQuery = {};
   }
-  communityTarget = target?.id;
-  communityDialog.showModal();
-  void loadCommunityPage(1);
+});
+
+function browseCommunityLaps(target) {
+  finishCommunityList();
+  if (communityOperation) return;
+  communityQuery = Object.fromEntries(['track','layout','driver'].filter(key => target[key]).map(key => [key,target[key]]));
+  communityTarget = target.id;
+  setView('library');
+  const tab = $('browse-community-laps');
+  if (communityPanel.hidden) tab.click();
+  else void loadCommunityPage(1);
+  tab.focus();
 }
-$('browse-community-laps').onclick = () => browseCommunityLaps();
 communityFilters.onsubmit = event => event.preventDefault();
 communityFilters.onchange = event => {
   if (communityOperation) return;
@@ -2254,12 +2340,6 @@ $('clear-community-filters').onclick = () => {
   communityQuery = {};
   void loadCommunityPage(1);
 };
-communityDialog.addEventListener('close', () => {
-  if (communityDialog.open) return;
-  communityScroll.disconnect();
-  finishCommunityList();
-});
-
 $('community-server-form').onsubmit = async event => {
   event.preventDefault();
   const key = $('community-key');
@@ -2979,6 +3059,7 @@ async function refreshFriendRecords(changed = false) {
     if (availabilityChanged || policyChanged || JSON.stringify(records) !== JSON.stringify(friendRecords)) {
       if (!policyChanged) notifyBeatenRecords(records);
       friendRecords = records;
+      if (fastestSharedLookup) refreshFastestSharedLap();
       if (policyChanged && view === 'library') renderLibrary();
       else refreshRecordsFromScan();
     }
@@ -3142,7 +3223,7 @@ function calculateTrophyStandings(records, ownKey) {
       if (rank < 3) {
         const driver = drivers.get(key);
         const medal = medalForRank(rank);
-        medals[key] = {name:record.driver,medal,time:record.time};
+        medals[key] = {name:record.driver,medal,time:record.time,car:record.car};
         driver.medals[medal]++;
         driver.points += trophyMedals[medal].points;
         if (key === ownKey) earnedMedal = medal;
@@ -3399,10 +3480,11 @@ async function loadTrophyStandings() {
 }
 
 function updateRecordTrophy(cell, contests) {
-  const {trophyContest, trophyDriver} = cell.dataset;
+  const {trophyContest, trophyDriver, trophyCar, trophyTime} = cell.dataset;
   const award = contests?.get(trophyContest)?.medals[trophyDriver];
   const badge = cell.querySelector('.record-driver-trophy');
-  if (!award) {
+  if (!award?.car || normaliseDriverName(award.car) !== trophyCar ||
+      Math.round(award.time * 1000) !== Number(trophyTime)) {
     badge?.remove();
     return;
   }
@@ -3449,8 +3531,9 @@ let sharedRecordLookupActive = false;
 
 function sharedRecordLapKey(session, lap) {
   const fields = [session.trackName || session.track, session.trackLayout || session.layout || session.track,
-    session.driver, session.model || session.car, session.gameVersion];
-  return JSON.stringify([...fields.map(value => String(value ?? '').slice(0,160).trim().toLowerCase()), lap.time]);
+    session.driver, session.model || session.car, recordedGameVersion(session.gameVersion) || session.gameVersion];
+  return JSON.stringify([...fields.map(value => normaliseDriverName(String(value ?? '').slice(0,160))),
+    Math.round(lap.time * 1000)]);
 }
 
 async function refreshSharedRecordLaps(force = false) {
@@ -3641,6 +3724,7 @@ function renderRecords(lastSession) {
   const standings = new Map();
   const localTelemetry = new Map();
   const unfilteredRecords = new Set();
+  const showEachCar = $('record-each-car').checked;
   for (const row of candidates) {
     const contest = recordContestKey(row.dimensions);
     const driverKey = normaliseDriverName(row.session.driver);
@@ -3661,7 +3745,9 @@ function renderRecords(lastSession) {
       localBest.set(contest,row);
     }
     const distinguishDriver = row.friend || !settings.primaryDriver;
-    const key = JSON.stringify([contest,distinguishDriver ? driverKey : null]);
+    const key = showEachCar
+      ? JSON.stringify([contest,driverKey,row.dimensions[3].trim().toLowerCase()])
+      : JSON.stringify([contest,distinguishDriver ? driverKey : null]);
     if (!locked || recordMeetsMinimum(row.session, minimum)) unfilteredRecords.add(key);
     if ((driverSelect.value && driverSelect.value !== normaliseDriverName(row.session.driver)) ||
         filters.some((value, index) => value && value !== row.dimensions[index]) ||
@@ -3805,9 +3891,7 @@ function renderRecords(lastSession) {
         compare.title = 'Compare your best lap with ' + friend.driver + ' at ' + track;
         compare.onclick = event => {
           event.stopPropagation();
-          referenceSessionPath = imported.path;
-          referenceSessionLapId = imported.lap.id;
-          void openSession(ownRecord.session,ownRecord.bestLap);
+          void openSession(ownRecord.session,ownRecord.bestLap,undefined,{path:imported.path,lapId:imported.lap.id});
         };
         referenceCell.prepend(compare);
       } else if (imported && ownRecord?.session.resultOnly) {
@@ -3818,8 +3902,9 @@ function renderRecords(lastSession) {
         bindOpenableRow(row,() => openSession(session,bestLap));
         addLoadedLapLabel(time,session.path,bestLap.id);
         telemetryCell.append(node('span','Ready to Open','telemetry-status'));
-        if (settings.communityConfigured && lmu.exportBestLap &&
-            !sharedRecordLaps.has(sharedRecordLapKey(session,bestLap))) {
+        const shared = settings.communityConfigured && sharedRecordLaps.has(sharedRecordLapKey(session,bestLap));
+        if (shared) telemetryCell.append(node('small','Shared on Server','telemetry-status'));
+        else if (settings.autoUploadFastestTelemetry !== true && settings.communityConfigured && lmu.exportBestLap) {
           const upload = node('button','Export to Server','button-secondary');
           upload.type = 'button';
           upload.onclick = event => {
@@ -3876,11 +3961,14 @@ function renderRecords(lastSession) {
       }
     }
     if (bestLap.validity === 'unconfirmed') time.append(node('small', 'Validity Unconfirmed'));
-    const driverCell = node('td',session.driver || 'Unknown Driver');
+    const driverCell = node('td');
+    driverCell.append(node('strong',session.driver || 'Unknown Driver'));
     driverCell.dataset.trophyContest = recordContestKey(dimensions);
     driverCell.dataset.trophyDriver = normaliseDriverName(session.driver);
+    driverCell.dataset.trophyCar = normaliseDriverName(car);
+    driverCell.dataset.trophyTime = String(Math.round(bestLap.time * 1000));
     updateRecordTrophy(driverCell,trophyContests);
-    row.append(recordClassCell(session), carLabel('td',car,session.car), driverCell, time,...sectors,
+    row.append(recordClassCell(session), driverCell, carLabel('td',car,session.car), time,...sectors,
       node('td', dateLabel(session.recorded, australianDate), 'record-date'),
       node('td', version || 'Unknown'), telemetryCell, referenceCell);
     rows.push(row);
@@ -3908,6 +3996,13 @@ function renderRecords(lastSession) {
 }
 
 recordsFilters.addEventListener('change', () => { notifiedRecord = undefined; }, true);
+$('remember-record-each-car').onchange = ({target}) => {
+  save({rememberRecordEachCar:target.checked, recordEachCar:target.checked && $('record-each-car').checked});
+};
+$('record-each-car').onchange = ({target}) => {
+  if (settings.rememberRecordEachCar === true) save({recordEachCar:target.checked});
+  renderRecords();
+};
 $('record-driver').onchange = () => renderRecords();
 for (const [key] of recordFields) {
   $('record-' + key).onchange = () => {
@@ -3929,6 +4024,8 @@ $('record-clear').onclick = () => {
   notifiedRecord = undefined;
   setCompatibleReferencesOnly(false);
   $('hide-friend-records').checked = false;
+  $('record-each-car').checked = false;
+  if (settings.rememberRecordEachCar === true) save({recordEachCar:false});
   for (const [key] of recordFields) $('record-' + key).value = '';
   $('record-driver').value = '';
   unlockedRecordVersion = '';
@@ -3939,12 +4036,11 @@ const recentSessionBatchSize = 50;
 const recentSessionTable = $('session-wrap');
 const recentSessionRows = $('sessions');
 let recentSessionMatches = [];
-let recentSessionTotal = 0;
 
 function appendRecentSessionRows(count = recentSessionBatchSize) {
   const start = recentSessionRows.rows.length;
   recentSessionRows.append(...recentSessionMatches.slice(start, start + count).map(recentSessionRow));
-  setListCount('recent-list-count', recentSessionRows.rows.length, recentSessionTotal, 'Session');
+  setListCount('recent-list-count', recentSessionRows.rows.length, recentSessionMatches.length, 'Session');
 }
 recentSessionTable.addEventListener('scroll', () => {
   if (recentSessionRows.rows.length < recentSessionMatches.length &&
@@ -3973,9 +4069,6 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   }
   const sessionType = $('recent-session-type').value;
   const ignoreZeroLapSessions = !favouritesOnly && settings.ignoreZeroLapSessions !== false;
-  const ignoreZeroLaps = $('ignore-zero-lap-sessions');
-  ignoreZeroLaps.checked = ignoreZeroLapSessions;
-  ignoreZeroLaps.disabled = favouritesOnly;
   const compatibleFilter = $('recent-session-filters').querySelector('.compatible-reference-filter input');
   compatibleFilter.checked = compatibleOnly;
   compatibleFilter.disabled = favouritesOnly;
@@ -3990,11 +4083,11 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   const rowCount = resetRecentSessions ? recentSessionBatchSize :
     Math.max(recentSessionBatchSize, recentSessionRows.rows.length);
   recentSessionMatches = matches;
-  recentSessionTotal = recentEntries.length;
   const noMatches = $('recent-sessions-no-matches');
   noMatches.hidden = libraryLoading || !recentEntries.length || !!matches.length;
   noMatches.textContent = favouriteKeys && !favouriteKeys.size ? 'No favourite sessions yet.' :
-    compatibleOnly ? noCompatibleReferences : 'No recent sessions match these filters.';
+    compatibleOnly ? 'No compatible reference sessions match your filters. Uncheck Show Compatible Reference Sessions Only to include other sessions.'
+      : 'No recent sessions match these filters.';
   positionListActions('recent',!noMatches.hidden);
   $('empty').hidden = libraryLoading || recentEntries.length > 0;
   const telemetryPaths = [settings.telemetry,settings.secondaryTelemetry].filter(Boolean);
@@ -4148,9 +4241,12 @@ function recentSessionRow(session) {
   const trackName = trackLabel('strong',trackTitle,venue);
   const addReference = node('button', useAsReferenceLabel, 'reference-add');
   addButtonIcon(addReference, 'bookmark');
-  addReference.disabled = session.resultsOnly || !session.laps.some(item =>
+  const compatible = selected?.path === session.path || matchesReferenceSession(session);
+  addReference.disabled = lap?.kind !== 'complete' || !compatible || session.resultsOnly || !session.laps.some(item =>
     item.kind === 'complete' && (selected?.path !== session.path || item.id !== lap?.id));
-  if (addReference.disabled) addReference.title = 'No Telemetry Lap Available as Reference';
+  if (addReference.disabled) addReference.title = compatible && lap?.kind === 'complete'
+    ? 'No Telemetry Lap Available as Reference'
+    : 'Load a lap with the same track, layout and class to use this reference';
   addReference.type = 'button';
   addReference.setAttribute('aria-label', addReference.textContent + ': ' + trackTitle + ' · ' + dateLabel(session.recorded));
   addReference.setAttribute('aria-pressed', String(referenceSessionPath === session.path));
@@ -4162,7 +4258,7 @@ function recentSessionRow(session) {
   const openResults = () => openRecentSession(session,'event-results');
   const openTelemetry = () => openRecentSession(session,'viewer');
   const loadHere = () => openRecentSession(session,'library');
-  const rowAction = settings.sessionRowAction ?? 'telemetry';
+  const rowAction = settings.sessionRowAction ?? 'load';
   const telemetryLoadsHere = rowAction === 'telemetry';
   const hasTelemetry = !session.resultsOnly && session.laps.length > 0;
   if (rowAction === 'load' && (hasTelemetry || event)) {
@@ -4171,8 +4267,9 @@ function recentSessionRow(session) {
     bindOpenableRow(row,openResults,'Show Detailed Results');
   } else if (hasTelemetry) bindOpenableRow(row,openTelemetry);
   const details = node('small');
+  const carModel = session.model || session.car;
   const parts = [recordClassBadge(session) ?? recordClassLabel(session),
-    session.car && carLabel('span',session.car,session.model),session.driver].filter(Boolean);
+    carModel && carLabel('span',carModel,session.model,session.car),session.driver].filter(Boolean);
   for (const [index, part] of parts.entries()) {
     if (index) details.append(' · ');
     details.append(part);
@@ -4596,6 +4693,11 @@ function savedReferenceLapKey() {
   return referenceSessionLapId == null ? undefined : JSON.stringify([referenceSessionPath, referenceSessionLapId]);
 }
 function selectReferenceSession(path, lapId, prepared) {
+  if (path && selected && path !== selected.path) {
+    const target = (settings.comparisonLaps ?? []).find(session => session.path === path) ??
+      sessions.find(session => session.path === path);
+    if (!matchesReferenceSession(target)) return;
+  }
   referenceSessionPath = path;
   referenceSessionLapId = lapId;
   manualReference = path ? savedReferenceLapKey() : '';
@@ -4605,7 +4707,6 @@ function selectReferenceSession(path, lapId, prepared) {
     return;
   }
   fillReferences();
-  if (path && reference) setView('viewer');
   if (prepared && reference?.session.path === path && reference.lap.id === lapId) {
     ++loadGeneration;
     if (activeLoads.delete('reference-lap')) renderLoadingScreen();
@@ -4705,10 +4806,8 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
   fitTrack();
   lap = initialLap || fastestValidLap(value) ||
     value.laps.find(item => item.time === value.best && item.time) || value.laps[0];
-  if (bookmarkReference !== undefined) {
-    referenceSessionPath = bookmarkReference?.path;
-    referenceSessionLapId = bookmarkReference?.lapId;
-  }
+  referenceSessionPath = bookmarkReference?.path;
+  referenceSessionLapId = bookmarkReference?.lapId;
   if (referenceSessionPath) {
     const target = (settings.comparisonLaps ?? []).find(session => session.path === referenceSessionPath)
       ?? sessions.find(session => session.path === referenceSessionPath);
@@ -4717,7 +4816,7 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
       referenceSessionPath = referenceSessionLapId = undefined;
     }
   }
-  manualReference = savedReferenceLapKey() ?? (bookmarkReference !== undefined ? '' : undefined);
+  manualReference = savedReferenceLapKey() ?? '';
   $('car-select').replaceChildren();
   fillLaps();
   fillReferences();
@@ -4828,6 +4927,7 @@ async function setAutomaticRecordShare(enabled) {
   const updated = await lmu.save({autoUploadFastestTelemetry:enabled});
   settings.autoUploadFastestTelemetry = updated.autoUploadFastestTelemetry === true;
   showRecordShareMode();
+  refreshRecordsFromScan();
   refreshRecordShareCount();
 }
 
@@ -5793,7 +5893,7 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
 
 
   const session = selected;
-  let points = (session?.laps ?? []).map(lap => ({
+  let points = (session?.laps ?? []).filter(lap => lap.kind !== 'partial').map(lap => ({
     lap,
     lapNumber: lap.number,
     label: lap.number == null ? 'Opening segment' : 'Lap ' + lap.number,
@@ -6152,7 +6252,22 @@ function selectSummaryCategory(category) {
 $('show-driver-performance').onclick = () => selectSummaryCategory('driver');
 $('show-vehicle-performance').onclick = () => selectSummaryCategory('vehicle');
 
-const eventRace = {};
+const eventRace = {highlights:new Map()};
+const resultsPage = $('event-results-page');
+const resultsResize = $('event-results-resize');
+attachChartResize(resultsResize,
+  () => resultsResize.getBoundingClientRect().top - resultsPage.getBoundingClientRect().top,
+  height => {
+    const available = resultsPage.clientHeight - resultsResize.offsetHeight;
+    if (available <= 0) return;
+    const share = Math.max(.25, Math.min(.75, height / available));
+    resultsPage.style.setProperty('--results-table-share', share + 'fr');
+    resultsPage.style.setProperty('--race-summary-share', (1 - share) + 'fr');
+  }, undefined, () => {
+    resultsPage.style.removeProperty('--results-table-share');
+    resultsPage.style.removeProperty('--race-summary-share');
+  });
+const raceHighlightColours = ['var(--accent)','var(--reference)','#78cfff','#d1a3ff','#f5d477'];
 
 function renderResultsHeading(event) {
   const track = event.trackName || event.track || 'Results';
@@ -6224,15 +6339,7 @@ $('close-driver-lap-times').onclick = () => {
 function showDriverLapTimes(entry, trigger, driverChoice) {
   lapTimesTrigger = trigger;
   $('driver-lap-times-title').textContent = entry.fields?.TeamName?.trim() || 'Lap Times';
-  const changed = eventRace.selectedDriver !== entry;
   eventRace.selectedDriver = entry;
-  const filter = $('event-class-filter');
-  if (filter.value && eventRace.playerClass && filter.value !== eventRace.playerClass) {
-    filter.value = '';
-    filter.onchange();
-  } else if (changed) {
-    eventRace.render?.();
-  }
   const picker = $('driver-lap-picker');
   const drivers = new Map([[raceIdentity(entry.driver),entry.driver]]);
   for (const [driver] of entry.swaps ?? []) drivers.set(raceIdentity(driver),driver);
@@ -6315,7 +6422,24 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     const driver = node('td',undefined,'classification-name');
     if (fields.CarNumber) driver.append(node('span','#' + fields.CarNumber,'classification-number'));
     if (entry.driver) {
-      driver.append(node('strong',entry.driver));
+      const trace = raceGaps.find(trace => isRaceDriver(trace,entry) &&
+        (trace.gaps?.length || trace.positions?.length || trace.classPositions?.length));
+      if (event.race && trace) {
+        const key = raceTraceKey(trace);
+        const button = node('button',entry.driver,'race-driver-highlight');
+        button.type = 'button';
+        button.dataset.raceTrace = key;
+        button.onclick = () => {
+          if (!eventRace.highlights.delete(key)) {
+            const colour = raceHighlightColours.find(colour => ![...eventRace.highlights.values()].includes(colour));
+            if (!colour) return;
+            eventRace.highlights.set(key,colour);
+          }
+          updateRaceHighlightButtons();
+          eventRace.render?.();
+        };
+        driver.append(button);
+      } else driver.append(node('strong',entry.driver));
       row.setAttribute('aria-controls','driver-lap-times-content');
       bindOpenableRow(row,() => showDriverLapTimes(entry,row),'Show Lap Times');
     } else driver.append('—');
@@ -6397,6 +6521,7 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
   if (selectedClass === '' || (!filter.hidden && classes.has(selectedClass))) filter.value = selectedClass;
   else filter.value = event.race && !filter.hidden && classes.has(eventRace.playerClass) ? eventRace.playerClass : '';
   filter.onchange();
+  updateRaceHighlightButtons();
   $('event-classification').hidden = !rows.length;
   const status = $('event-classification-status');
   status.hidden = Boolean(rows.length);
@@ -6429,6 +6554,7 @@ function clearEventResults() {
   if (activeLoads.delete('event-results')) renderLoadingScreen();
   eventRace.failed = false;
   eventRace.playerClass = eventRace.selectedDriver = eventRace.render = undefined;
+  eventRace.highlights.clear();
   const mode = $('event-race-chart-mode');
   mode.onchange = null;
   eventRace.chartMode = 'positions';
@@ -6444,6 +6570,7 @@ function clearEventResults() {
   $('event-race-length').hidden = true;
   $('event-race-summary').hidden = true;
   $('event-race-chart-controls').hidden = true;
+  $('export-race-chart-image').hidden = true;
   $('event-race-gaps-title').hidden = true;
   $('event-race-trace-legend').hidden = true;
   $('event-race-trace-legend').replaceChildren();
@@ -6492,6 +6619,10 @@ async function loadEventResults(event,{refresh = false} = {}) {
     const selectedDriver = eventRace.selectedDriver;
     const driverPanelOpen = $('driver-lap-times').open || !$('driver-lap-times-sidebar').hidden;
     eventRace.render = undefined;
+    if (!refresh && event.race) {
+      const player = raceGaps.find(entry => isRaceDriver(entry,event));
+      if (player) eventRace.highlights.set(raceTraceKey(player),raceHighlightColours[0]);
+    }
     const rows = renderEventClassification(entries,event,raceGaps,selectedClass);
     const driver = selectedDriver && rows.find(({entry,row}) => !row.hidden && isRaceDriver(entry,selectedDriver));
     eventRace.selectedDriver = driver?.entry;
@@ -6598,21 +6729,68 @@ function isRaceDriver(entry,session) {
     raceIdentity(entry.car) === raceIdentity(session.car);
 }
 
+function raceTraceKey(entry) {
+  return JSON.stringify([raceIdentity(entry.driver),raceIdentity(entry.car)]);
+}
+
+function updateRaceHighlightButtons() {
+  const full = eventRace.highlights.size >= raceHighlightColours.length;
+  for (const button of $('event-classification-rows').querySelectorAll('.race-driver-highlight')) {
+    const colour = eventRace.highlights.get(button.dataset.raceTrace);
+    button.setAttribute('aria-pressed',String(Boolean(colour)));
+    button.setAttribute('aria-disabled',String(full && !colour));
+    button.style.color = colour || '';
+    button.title = colour ? 'Remove graph highlight' : full ? 'Clear a highlight to select another driver (maximum 5)' : 'Highlight in both race graphs';
+  }
+}
+
+function raceDriverRuns(entry, usedColours) {
+  const swaps = [...(entry.swaps ?? [])].sort((a,b) => a[1] - b[1]);
+  const defaultName = entry.driver || entry.car || 'Unknown Driver';
+  const driverAt = lap => {
+    if (lap === 0) return swaps[0]?.[0] || defaultName;
+    // Give the out-lap to the incoming driver, as in Stint Summary.
+    const incoming = entry.pitLaps?.includes(lap - 1) && swaps.find(([,first]) => first === lap + 1);
+    return incoming?.[0] || swaps.find(([,first,last]) => first <= lap && lap <= last)?.[0] || defaultName;
+  };
+  const runs = [];
+  for (const point of entry.points) {
+    const driver = driverAt(point[0]);
+    if (raceIdentity(runs.at(-1)?.driver) !== raceIdentity(driver)) runs.push({driver,points:[]});
+    runs.at(-1).points.push(point);
+  }
+
+  const alternateColours = ['#50dfb3','#ff91bc','#ffae70','#9aafff','#e8ef80','#87d9f5'];
+  const colours = new Map();
+  for (const driver of [...swaps.map(([name]) => name),defaultName]) {
+    const key = raceIdentity(driver);
+    if (!colours.has(key)) {
+      const colour = colours.size === 0 ? entry.colour :
+        alternateColours.find(candidate => !usedColours.has(candidate)) ??
+        `hsl(${(usedColours.size * 137.508) % 360} 85% 74%)`;
+      colours.set(key,colour);
+      usedColours.add(colour);
+    }
+  }
+  for (const run of runs) run.colour = colours.get(raceIdentity(run.driver));
+  return runs;
+}
+
 function renderRaceGaps(session) {
   const state = eventRace;
   const control = id => $('event-' + id);
   const container = control('race-gaps');
   state.observer?.disconnect();
   state.chart = undefined;
+  $('export-race-chart-image').hidden = true;
   const all = (session?.raceGaps ?? []).map(entry => ({...entry,
     player: isRaceDriver(entry,session),
-    selected: state.selectedDriver && isRaceDriver(entry,state.selectedDriver)}));
-  const player = all.find(entry => entry.player);
-  const selected = all.find(entry => !entry.player && entry.selected);
+    colour:state.highlights.get(raceTraceKey(entry))}));
   const modeSelect = control('race-chart-mode');
   const category = $('event-class-filter').value;
   const candidates = category ? all.filter(entry => raceIdentity(resultsClassLabel(entry)) === category) : all;
   const positionKey = category ? 'classPositions' : 'positions';
+  const hasStartGaps = candidates.filter(entry => entry.gaps.some(([number]) => number === 0)).length > 1;
   const positionAvailable = candidates.some(entry => entry[positionKey]?.length > 1);
   modeSelect.options[1].disabled = !positionAvailable;
   const positions = positionAvailable && state.chartMode === 'positions';
@@ -6622,32 +6800,50 @@ function renderRaceGaps(session) {
   control('race-gaps-title').textContent = chartTitle;
   control('race-chart-controls').hidden = all.length < 2;
   const field = candidates
-    .map(entry => ({...entry, points: positions ? entry[positionKey] ?? [] :
-      entry.gaps.map(([lapNumber, overall, inClass]) => [lapNumber, category ? inClass : overall])}))
+    .map(entry => ({...entry, finishPosition:entry.result?.[category ? 'classPosition' : 'position'],
+      points: positions ? entry[positionKey] ?? [] :
+      entry.gaps.filter(([lapNumber]) => lapNumber > 0 || hasStartGaps)
+        .map(([lapNumber, overall, inClass]) => [lapNumber, category ? inClass : overall])}))
     .filter(entry => entry.points.length);
-  const highlights = [player,selected].filter(entry => field.some(trace => trace.driver === entry?.driver && trace.car === entry?.car));
+  const usedColours = new Set(all.map(entry => entry.colour).filter(Boolean));
+  const plotEntries = new Map(field.map(entry => [raceTraceKey(entry),entry]));
+  for (const entry of all.filter(entry => entry.colour)) {
+    const plotted = plotEntries.get(raceTraceKey(entry));
+    const runs = raceDriverRuns(plotted ?? {...entry,points:[]},usedColours);
+    if (plotted) plotted.runs = runs;
+  }
+  const highlights = field.filter(entry => entry.colour);
+  const legendRuns = highlights.flatMap(({runs}) =>
+    [...new Map(runs.map(run => [raceIdentity(run.driver),run])).values()]);
   const legend = $('event-race-trace-legend');
-  legend.hidden = !selected || !highlights.includes(selected);
-  legend.replaceChildren(...highlights.map(entry => node('span',entry.driver,entry.player ? 'race-trace-player' : 'race-trace-selected')));
+  legend.hidden = !highlights.length;
+  legend.replaceChildren(...legendRuns.map(({driver,colour}) => {
+    const label = node('span',driver);
+    label.style.color = colour;
+    return label;
+  }));
   if (!field.length || field.length < 2 && !positions) {
     container.replaceChildren(node('p', 'Race gaps require lap timing for at least two cars in the selected field.'));
     return;
   }
   const chart = container.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
   chart.setAttribute('role', 'img');
-  chart.setAttribute('aria-label',[chartTitle,...highlights.map(entry => entry.driver + ' highlighted')].join(' · '));
+  chart.setAttribute('aria-label',[chartTitle,...legendRuns.map(run => run.driver + ' highlighted')].join(' · '));
   container.replaceChildren(chart);
   state.chart = {chart,field,positions};
+  $('export-race-chart-image').hidden = false;
   observeRaceChart();
 }
 
 function drawRaceChart(chart, field, positions, width, height) {
   chart.replaceChildren();
   chart.setAttribute('viewBox', `0 0 ${width} ${height}`);
-  const left = 49, right = width - 24, top = 14, bottom = height - 26;
-  let lastLap = 1, largestGap = 0;
+  const labelWidth = field.some(entry => entry.colour) ? Math.min(180,width * .28) : 0;
+  const left = 49, right = Math.max(left + 1,width - 24 - labelWidth), top = 14, bottom = height - 26;
+  let firstLap = 1, lastLap = 1, largestGap = 0;
   for (const {points} of field) {
     for (const [lapNumber, gap] of points) {
+      firstLap = Math.min(firstLap, lapNumber);
       lastLap = Math.max(lastLap, lapNumber);
       largestGap = Math.max(largestGap, gap);
     }
@@ -6656,7 +6852,7 @@ function drawRaceChart(chart, field, positions, width, height) {
   const magnitude = 10 ** Math.floor(Math.log10(roughStep));
   const gapStep = [1, 2, 5, 10].find(step => step * magnitude >= roughStep) * magnitude;
   const gapTicks = Math.max(1, Math.ceil(largestGap / gapStep));
-  const x = value => left + (value - 1) / Math.max(1, lastLap - 1) * (right - left);
+  const x = value => left + (value - firstLap) / Math.max(1, lastLap - firstLap) * (right - left);
   const y = value => top + (positions ? (value - 1) / Math.max(1, largestGap - 1) : value / (gapTicks * gapStep)) * (bottom - top);
   const svg = (parent, tag, attributes, text) => {
     const element = parent.ownerDocument.createElementNS(chart.namespaceURI, tag);
@@ -6671,40 +6867,57 @@ function drawRaceChart(chart, field, positions, width, height) {
     svg(chart, 'line', {x1:left, x2:right, y1:y(gap), y2:y(gap), class:'race-gap-grid'});
     svg(chart, 'text', {x:left - 6, y:y(gap) + 4, 'text-anchor':'end'}, (positions ? 'P' + gap : gap + ' s'));
   }
-  const lapStep = Math.max(1, Math.ceil((lastLap - 1) / 8));
+  const lapStep = Math.max(1, Math.ceil((lastLap - firstLap) / 8));
   const laps = [];
-  for (let n = 1; n < lastLap - lapStep / 2; n += lapStep) laps.push(n);
+  for (let n = firstLap; n < lastLap - lapStep / 2; n += lapStep) laps.push(n);
   laps.push(lastLap);
   for (const n of laps) {
     svg(chart, 'line', {x1:x(n), x2:x(n), y1:top, y2:bottom, class:'race-gap-grid'});
-    svg(chart, 'text', {x:x(n), y:bottom + 18, 'text-anchor':'middle'}, 'L' + n);
+    svg(chart, 'text', {x:x(n), y:bottom + 18, 'text-anchor':'middle'}, n === 0 ? 'Start' : 'L' + n);
   }
   const playerTrace = chart.ownerDocument.createElementNS(chart.namespaceURI, 'g');
   const selectedTrace = chart.ownerDocument.createElementNS(chart.namespaceURI, 'g');
-  field.forEach(({driver, car, points, player, selected, pitLaps}) => {
-    const trace = player ? playerTrace : selected ? selectedTrace : chart;
-    const colour = player ? 'var(--accent)' : 'var(--reference)';
+  const labels = [];
+  const stintLabels = [];
+  field.forEach(({driver, car, points, player, colour, pitLaps, finishPosition, runs}) => {
+    const trace = colour ? (player ? playerTrace : selectedTrace) : chart;
     const traceClass = player ? 'race-trace-player' : 'race-trace-selected';
     const label = driver || car || 'Unknown Driver';
-    let previousLap;
-    const path = points.map(([n, gap]) => {
-      const command = n === previousLap + 1 ? 'L' : 'M';
-      previousLap = n;
-      return command + x(n) + ',' + y(gap);
-    }).join(' ');
-    if (!player && !selected) {
-      const rival = svg(trace, 'path', {d:path, fill:'none', class:'race-rival-trace'});
+    const pathFor = tracePoints => {
+      let previousLap;
+      return tracePoints.map(([n, gap]) => {
+        const command = n === previousLap + 1 ? 'L' : 'M';
+        previousLap = n;
+        return command + x(n) + ',' + y(gap);
+      }).join(' ');
+    };
+    if (!colour) {
+      const rival = svg(trace, 'path', {d:pathFor(points), fill:'none', class:'race-rival-trace'});
       svg(rival, 'title', {}, label);
       return;
     }
-    svg(trace, 'path', {d:path, fill:'none', stroke:'var(--panel)', 'stroke-width':5});
-    const line = svg(trace, 'path', {d:path, fill:'none', stroke:colour, 'stroke-width':3, class:traceClass});
-    if (!player) line.setAttribute('stroke-dasharray','6 4');
-    svg(line, 'title', {}, label);
-    for (const [n, gap] of points) {
+    svg(trace, 'path', {d:pathFor(points), fill:'none', stroke:'var(--panel)', 'stroke-width':5});
+    const lastRun = runs.at(-1);
+    const [endLap, endValue] = points.at(-1);
+    const result = Number.isInteger(finishPosition) && finishPosition > 0
+      ? ' · ' + racePositionLabel(finishPosition) : '';
+    labels.push({label:lastRun.driver,result,colour:lastRun.colour,x:x(endLap),y:y(endValue)});
+    for (const [index, run] of runs.entries()) {
+      const previous = runs[index - 1]?.points.at(-1);
+      const tracePoints = previous ? [previous,...run.points] : run.points;
+      const line = svg(trace, 'path', {d:pathFor(tracePoints), fill:'none', stroke:run.colour,
+        'stroke-width':3, class:traceClass});
+      if (!player) line.setAttribute('stroke-dasharray','6 4');
+      svg(line, 'title', {}, run.driver);
+      if (run !== lastRun) {
+        const [lap, value] = run.points[Math.floor((run.points.length - 1) / 2)];
+        stintLabels.push({lap,value,driver:run.driver,colour:run.colour});
+      }
+    }
+    for (const run of runs) for (const [n, gap] of run.points) {
       const radius = lastLap > 80 ? 2.7 : 3.7;
-      const dot = svg(trace, 'circle', {cx:x(n), cy:y(gap), r:radius, fill:colour});
-      const reading = label + ' · Lap ' + n + ' · ' + (positions ? 'P' + gap : number(gap, 3) + ' s');
+      const dot = svg(trace, 'circle', {cx:x(n), cy:y(gap), r:radius, fill:run.colour});
+      const reading = run.driver + (n === 0 ? ' · Start' : ' · Lap ' + n) + ' · ' + (positions ? 'P' + gap : number(gap, 3) + ' s');
       svg(dot, 'title', {}, reading);
       if (pitLaps?.includes(n)) {
         const marker = svg(trace, 'circle', {cx:x(n), cy:y(gap), r:radius + 3, fill:'none',
@@ -6718,6 +6931,25 @@ function drawRaceChart(chart, field, positions, width, height) {
     }
   });
   chart.append(selectedTrace,playerTrace);
+  for (const {lap,value,driver,colour} of stintLabels) {
+    const textX = Math.max(left + 5,Math.min(right - 5,x(lap)));
+    svg(chart,'text',{x:textX,y:y(value) + (y(value) < top + 18 ? 16 : -10),
+      'text-anchor':textX > (left + right) / 2 ? 'end' : 'start',
+      class:'race-pit-label',style:`fill:${colour};font-weight:650`},driver);
+  }
+  const ordered = labels.sort((a,b) => a.y - b.y);
+  const step = Math.min(15,Math.max(0,(bottom - top) / Math.max(1,ordered.length - 1)));
+  let next = top;
+  ordered.forEach(({label,result,colour,x,y},index) => {
+    const labelY = Math.min(bottom - (ordered.length - index - 1) * step,Math.max(next,y));
+    next = labelY + step;
+    svg(chart,'path',{d:`M${x},${y} L${right + 5},${labelY}`,fill:'none',stroke:colour,opacity:.65});
+    const limit = Math.max(1,Math.floor((width - right - 12) / 6.5) - result.length);
+    const shortLabel = label.length > limit ? label.slice(0,limit - 1) + '…' : label;
+    const text = svg(chart,'text',{x:right + 9,y:labelY + 4,style:`fill:${colour};font-weight:650`},
+      shortLabel + result);
+    svg(text,'title',{},label + result);
+  });
 }
 
 const practiceTabs = bindTabs('practice-tabs', () => { $('practice-content').scrollTop = 0; });
@@ -6755,53 +6987,60 @@ function practiceInterfaceTips(...tips) {
   return list;
 }
 
-function renderLapConsistency(measured, stats) {
+function renderLapConsistency(laps, measured, stats) {
   const section = node('section', undefined, 'practice-lap-consistency');
   section.append(node('h4', 'Lap Consistency'));
-  if (stats.count < 2) {
-    section.append(node('p', 'Two laps are needed to compare lap times.'));
-    return section;
+  const deviations = new Map(measured.map(({lap}) => [lap.id,lap.time - stats.median]));
+  if (stats.count < 2) section.append(node('p', 'Two laps are needed to compare lap times.'));
+  else {
+    const tolerance = stats.median * .005;
+    const close = [...deviations.values()].filter(delta => Math.abs(delta) <= tolerance).length;
+    const metrics = node('div', undefined, 'practice-overview-metrics');
+    const range = node('div', undefined, 'practice-spread-card');
+    range.append(node('strong', number(stats.spread, 3) + ' s'),
+      node('p', 'Fastest to slowest lap'));
+    const consistency = node('div', undefined, 'practice-spread-card');
+    const bar = node('progress');
+    bar.max = stats.count;
+    bar.value = close;
+    bar.setAttribute('aria-label', 'Laps within 0.5% of the median');
+    consistency.append(node('strong', close + ' of ' + stats.count + ' laps'),
+      node('p', 'Within 0.5% of the median'), bar);
+    metrics.append(range, consistency);
+    section.append(metrics);
   }
-
-  const tolerance = stats.median * .005;
-  const deviations = measured.map(({lap}) => lap.time - stats.median);
-  const close = deviations.filter(delta => Math.abs(delta) <= tolerance).length;
-  const metrics = node('div', undefined, 'practice-overview-metrics');
-  const range = node('div', undefined, 'practice-spread-card');
-  range.append(node('strong', number(stats.spread, 3) + ' s'),
-    node('p', 'Fastest to slowest lap'));
-  const consistency = node('div', undefined, 'practice-spread-card');
-  const bar = node('progress');
-  bar.max = stats.count;
-  bar.value = close;
-  bar.setAttribute('aria-label', 'Laps within 0.5% of the median');
-  consistency.append(node('strong', close + ' of ' + stats.count + ' laps'),
-    node('p', 'Within 0.5% of the median'), bar);
-  metrics.append(range, consistency);
-  section.append(metrics);
-  const scale = Math.max(.001, ...deviations.map(Math.abs));
+  const scale = Math.max(.001, ...Array.from(deviations.values(),Math.abs));
   const plot = node('ol', undefined, 'practice-lap-plot');
   plot.setAttribute('aria-label', 'Lap times in order, compared with the median');
-  measured.forEach(({lap}, index) => {
-    const delta = deviations[index];
+  for (const lap of laps) {
+    const delta = deviations.get(lap.id);
     const label = lap.number == null ? 'Recording' : 'Lap ' + lap.number;
     const difference = Math.round(delta * 1000) / 1000;
-    const reading = label + ' in ' + lapTime(lap.time) + '. ' + (difference === 0 ? 'Matches the median.' :
-      number(Math.abs(difference), 3) + ' s ' + (difference < 0 ? 'faster' : 'slower') + ' than the median.');
+    const excluded = delta === undefined;
+    const reason = Number.isFinite(lap.time) && lap.time > 0 ? 'Cold opening lap' : 'No recorded lap time';
+    const reading = excluded ? label + ' excluded: ' + reason + '.' :
+      label + ' in ' + lapTime(lap.time) + '. ' + (difference === 0 ? 'Matches the median.' :
+        number(Math.abs(difference), 3) + ' s ' + (difference < 0 ? 'faster' : 'slower') + ' than the median.');
     const column = node('li');
     column.title = reading;
     column.setAttribute('aria-label', reading);
     const track = node('span', undefined, 'practice-lap-track');
     const bar = node('span', undefined, 'practice-lap-bar');
-    bar.style.setProperty('--magnitude', (50 * Math.abs(delta) / scale) + '%');
-    bar.classList.toggle('faster', delta < 0);
-    bar.classList.toggle('median', delta === 0);
+    if (excluded) bar.classList.add('excluded');
+    else {
+      bar.style.setProperty('--magnitude', (50 * Math.abs(delta) / scale) + '%');
+      bar.classList.toggle('faster', delta < 0);
+      bar.classList.toggle('median', delta === 0);
+    }
     track.append(bar);
     column.append(track, node('span', lap.number == null ? 'Rec.' : String(lap.number), 'practice-lap-label'));
     plot.append(column);
-  });
+  }
   practiceLapLabels.observe(plot);
   section.append(plot);
+  if (laps.length > deviations.size) {
+    section.append(node('p', '× Excluded lap. Hover for the reason.', 'muted'));
+  }
   return section;
 }
 
@@ -6862,66 +7101,31 @@ function practiceStints(laps) {
   }
   return stints;
 }
-function practiceFilter(select, label, options) {
-  const previous = select.value;
-  select.replaceChildren();
-  option(select, label, '');
-  for (const [value, text] of options) option(select, text, String(value));
-  if (Array.from(select.options).some(item => item.value === previous)) select.value = previous;
-  return select.value;
-}
-for (const id of ['practice-stint', 'practice-condition']) {
-  $(id).onchange = () => {
-    if (practiceRequest?.samples) renderPracticeReview(practiceRequest);
-  };
-}
+let practiceColdThreshold = '60';
 
-$('reset-practice-filters').onclick = () => {
-  $('practice-stint').value = '';
-  $('practice-condition').value = '';
-  if (practiceRequest?.samples) renderPracticeReview(practiceRequest);
-};
-
-function practiceTyreLaps(laps, samples, stints) {
-  const plateauTolerance = 2;
-  const rows = laps.map(lap => {
-    const sample = samples.get(lap.id);
-    const tyres = sample?.tyres ?? [];
-    const measured = tyres.length === 2 && tyres.every(values => values?.length === 4 && values.every(Number.isFinite));
-    return {lap, stint:stints.get(lap.id), condition:sample?.condition ?? 'unknown',
-      times:sample?.times ?? [], postCornerSpeeds:sample?.postCornerSpeeds ?? [], tyres, temperature:measured ? 'unsettled' : 'unknown'};
+function practiceComparisonLaps(rows, temperatures, threshold) {
+  if (threshold === '') return rows;
+  const started = new Set();
+  return rows.filter(({lap,stint}) => {
+    const temperature = temperatures?.[lap.id];
+    if (!started.has(stint) && Number.isFinite(temperature) && temperature <= Number(threshold)) return false;
+    started.add(stint);
+    return true;
   });
-  let previous;
-  for (const row of rows) {
-    if (row.temperature === 'unknown') { previous = undefined; continue; }
-    const consecutive = previous && previous.stint === row.stint && Number.isFinite(row.lap.number) && row.lap.number === previous.lap.number + 1;
-    if (consecutive && row.tyres[0].every((_, wheel) => {
-      const values = [...previous.tyres, ...row.tyres].map(sample => sample[wheel]);
-      return Math.max(...values) - Math.min(...values) <= plateauTolerance;
-    })) {
-      previous.temperature = row.temperature = 'in-range';
-    }
-    previous = row;
-  }
-  return rows;
 }
 
 function renderPracticeReview(request) {
   const {session, laps, corners, samples} = request;
   const status = $('practice-status');
   clearPracticePanels();
-  const allRows = practiceTyreLaps(laps, samples, practiceStints(session.laps));
-  const stints = [...new Set(allRows.map(row => row.stint))];
-  const conditions = new Set(allRows.map(row => row.condition));
-  $('practice-filters').hidden = false;
-  const stint = practiceFilter($('practice-stint'), 'All Stints', stints.map(id => [id, 'Stint ' + id]));
-  const condition = practiceFilter($('practice-condition'), 'All Conditions',
-    [...practiceConditionLabels].filter(([key]) => conditions.has(key)));
-  const rows = allRows.filter(row => (!stint || String(row.stint) === stint) && (!condition || row.condition === condition));
-  const known = rows.some(row => row.temperature !== 'unknown');
-  const measured = known ? rows.filter(row => row.temperature === 'in-range') : rows;
-  status.textContent = rows.length ? '' : 'No timed laps match the selected stint and track condition.';
-  if (!rows.length) return;
+  const lapStints = practiceStints(session.laps);
+  const allRows = laps.map(lap => {
+    const sample = samples.get(lap.id);
+    return {lap, stint:lapStints.get(lap.id),
+      times:sample?.times ?? [], postCornerSpeeds:sample?.postCornerSpeeds ?? []};
+  });
+  const measured = practiceComparisonLaps(allRows,session.sessionSummary?.peakTemperaturesByLap?.tyres,practiceColdThreshold);
+  status.textContent = '';
 
   const lapStats = timingStats(measured.map(({lap}) => lap.time));
   const mostInconsistent = corners.map(({index}, offset) => {
@@ -6933,19 +7137,37 @@ function renderPracticeReview(request) {
     .sort((a, b) => b.spread - a.spread || b.count - a.count || a.index - b.index).slice(0, 3);
 
   const overview = node('section', undefined, 'practice-section practice-overview');
-  overview.append(node('h3', 'Driver Overview'), renderLapConsistency(measured, lapStats));
+  const coldControl = node('label',undefined,'practice-cold-control');
+  const cutoff = node('select');
+  option(cutoff,'All Laps','');
+  for (const celsius of trainerColdTemperatures) {
+    option(cutoff,temperatureInputValue(celsius) + ' ' + displayUnit('','°C'),celsius);
+  }
+  cutoff.value = practiceColdThreshold;
+  cutoff.onchange = () => {
+    practiceColdThreshold = cutoff.value;
+    renderPracticeReview(request);
+    $('practice-overview').querySelector('.practice-cold-control select')?.focus({preventScroll:true});
+  };
+  coldControl.append('Consider Tyres Cold When at or Below',cutoff);
+  const heading = node('div',undefined,'practice-overview-heading');
+  heading.append(node('h3','Driver Overview'),coldControl);
+  const lapConsistency = renderLapConsistency(session.laps.filter(lap => lap.kind === 'complete'),measured,lapStats);
+  if (measured.length < allRows.length) {
+    lapConsistency.append(node('p', measured.length + ' of ' + allRows.length +
+      ' timed laps after excluding cold opening laps.', 'muted'));
+  }
+  overview.append(heading,lapConsistency);
   const cornersHeading = node('h4', 'Most Inconsistent Corners');
   overview.append(cornersHeading);
   if (mostInconsistent.length) {
     const list = node('ol', undefined, 'practice-consistent-corners');
     list.setAttribute('aria-label', cornersHeading.textContent);
     const scale = Math.max(.001, mostInconsistent[0].spread);
-    for (const {index, runs, spread, count} of mostInconsistent) {
-      const best = runs[0];
-      const slower = runs.at(-1).lap;
+    for (const {index, spread, count} of mostInconsistent) {
       const action = node('button', 'Corner ' + (index + 1));
       action.type = 'button';
-      action.onclick = () => void openPracticeCorner(request, slower, best.lap, index, best);
+      action.onclick = () => zoomToPracticeCorner(request,index);
       const item = node('li');
       const reading = node('span', number(spread, 3) + ' s · ' + count + ' laps', 'practice-corner-reading');
       const track = node('span', undefined, 'practice-spread-track');
@@ -6956,7 +7178,7 @@ function renderPracticeReview(request) {
       item.append(action, reading, track);
       list.append(item);
     }
-    overview.append(list, practiceInterfaceTips('Select a corner to compare its fastest and slowest runs.'));
+    overview.append(list, practiceInterfaceTips('Select a corner to zoom in on the current lap.'));
   } else {
     overview.append(node('p', 'Corner comparisons need at least two laps with recorded corner times.'));
   }
@@ -6978,7 +7200,7 @@ function renderPracticeReview(request) {
       const [low, high] = [runs[0], runs.at(-1)];
       const action = node('button', 'Corner ' + (index + 1));
       action.type = 'button';
-      action.onclick = () => void openPracticeCorner(request, low.lap, high.lap, index, undefined, true);
+      action.onclick = () => zoomToPracticeCorner(request,index);
       const item = node('li');
       const track = node('span', undefined, 'practice-spread-track');
       track.setAttribute('aria-hidden', 'true');
@@ -6995,12 +7217,7 @@ function renderPracticeReview(request) {
     overview.append(node('p', 'Speed spreads need at least two laps with recorded speeds through the next braking point.'));
   }
 
-  const tyreNote = known
-    ? 'Laps only count towards consistency once tyre temperatures have stabilised.'
-    : 'Tyre temperatures are unavailable for these laps, so warm-up could not be checked.';
-  overview.append(practiceInterfaceTips(tyreNote));
   const consistency = renderConsistencySpreads(measured);
-  consistency.append(practiceInterfaceTips(tyreNote));
   $('practice-overview').append(overview);
   $('practice-consistency').append(consistency);
 }
@@ -7010,12 +7227,10 @@ async function updatePracticeReview() {
   const session = selected;
   const status = $('practice-status');
   status.removeAttribute('title');
-  const eligible = session?.laps.filter(item => !item.pitLaneAtBoundary && eligibleRecordLap(item)) ?? [];
-  const official = eligible.filter(lap => lap.validity === 'official');
-  const laps = (official.length >= 2 ? official : eligible).sort((a, b) => a.start - b.start);
+  const laps = session?.laps.filter(item => item.kind === 'complete' && Number.isFinite(item.time) && item.time > 0)
+    .sort((a, b) => a.start - b.start) ?? [];
   if (!session || !laps.length) {
     practiceRequest = undefined;
-    $('practice-filters').hidden = true;
     clearPracticePanels();
     status.textContent = 'Open a session with timed laps to see your driving feedback.';
     return;
@@ -7026,12 +7241,7 @@ async function updatePracticeReview() {
     return;
   }
   const request = {key, session, laps};
-  if (practiceRequest?.session.path !== session.path) {
-    $('practice-stint').value = '';
-    $('practice-condition').value = '';
-  }
   practiceRequest = request;
-  $('practice-filters').hidden = true;
   clearPracticePanels();
   status.textContent = '';
   const finishLoading = beginLoad('driver-feedback','Checking lap times and tyre temperatures','viewer');
@@ -7063,6 +7273,29 @@ async function updatePracticeReview() {
   }
 }
 
+function zoomToPracticeCorner(request,index) {
+  if (practiceRequest !== request || selected?.path !== request.session.path || !ready) return;
+  const corner = request.corners.find(item => item.index === index);
+  if (!primary?.useDistance || !corner || !inExtent(primary,corner.from) || !inExtent(primary,corner.to)) {
+    message('This corner is outside the distance recorded for the selected lap.');
+    return;
+  }
+  const entry = primary.timeAt(corner.from);
+  const exit = primary.timeAt(corner.to);
+  const bounds = [graphPosition(primary,entry),graphPosition(primary,exit)];
+  if (!bounds.every(Number.isFinite) || bounds[1] <= bounds[0]) return;
+  if (summaryDialog.open) summaryDialog.close();
+  stop();
+  selection = null;
+  zoomToTelemetryRange(bounds);
+  seek(bounds[0],false);
+  pinned = true;
+  pinnedGraph = undefined;
+  updatePin();
+  const popup = popoutWindows.get('graphs');
+  focusPanelPopout(popup ? 'graphs' : 'main',popup ?? window);
+}
+
 async function openPracticeCorner(request, representative, benchmark, index, best, includePostCorner = false) {
   if (practiceRequest !== request || selected?.path !== request.session.path) return;
   await openCornerComparison(selected, request, representative, benchmark, index, best, includePostCorner);
@@ -7072,8 +7305,6 @@ async function openCornerComparison(session, request, representative, benchmark,
   const overview = reviewingPracticeCorner() && practiceComparison.request === request
     ? practiceComparison.overview : {
       fullScreen:summaryDialog.open,
-      stint:$('practice-stint').value,
-      condition:$('practice-condition').value,
       scrollTop:$('practice-content').scrollTop
     };
   const comparison = {request, path:session.path, lapId:representative.id, benchmarkId:benchmark.id,
@@ -7083,18 +7314,26 @@ async function openCornerComparison(session, request, representative, benchmark,
   graphAxis = 'distance';
   if (summaryDialog.open) summaryDialog.close();
   await openSession(session, representative, comparison);
-  if (practiceComparison !== comparison || !reviewingPracticeCorner() || !secondary) return;
+  if (practiceComparison !== comparison || !reviewingPracticeCorner() || !ready) return;
   const corner = $('corner-time-loss')?.querySelector('[data-corner-index="' + index + '"]');
-  if (!corner) return;
-  if (!cornerTimeLossOpen) chartRows.find(row => row.key === 'delta')?.cornerAnalysis?.toggle.click();
-  corner.click();
-  corner.scrollIntoView({block:'nearest'});
+  if (corner && secondary) {
+    if (!cornerTimeLossOpen) chartRows.find(row => row.key === 'delta')?.cornerAnalysis?.toggle.click();
+    corner.click();
+    corner.scrollIntoView({block:'nearest'});
+  }
+  const entry = comparison.corners.find(corner => corner.index === index)?.from;
+  if (Number.isFinite(entry) && entry >= primary.extent[0] && entry <= primary.extent[1]) {
+    stop();
+    if (entry < range[0] || entry > range[1]) resetZoom();
+    setTime(primary.timeAt(entry));
+    pinned = true;
+    pinnedGraph = undefined;
+    updatePin();
+  }
   window.focus();
 }
 
-function returnToDriverOverview({fullScreen, stint, condition, scrollTop}) {
-  $('practice-stint').value = stint;
-  $('practice-condition').value = condition;
+function returnToDriverOverview({fullScreen, scrollTop}) {
   selectSummaryCategory('driver');
   $('practice-tab-overview').click();
   if (fullScreen && !summaryDialog.open && !summaryToggle.hidden) summaryToggle.click();
@@ -8564,8 +8803,6 @@ function updateActiveLapComparison() {
   }
   dockedReferenceToggle.disabled = !secondary;
   renderVisualiserLaps();
-  const focusGraphs = $('graphs-popout-link');
-  if (focusGraphs) focusGraphs.hidden = !lap;
   if (!lap) return;
   renderMapSectorTimes();
   $('viewer-loaded-session').textContent = viewerLapDetails(['Loaded Session', selected.driver], selected, lap);
@@ -9417,8 +9654,7 @@ function buildCharts() {
     exportImage.onclick = async () => {
       exportImage.disabled = true;
       try {
-        const saved = await exportChartImage(row, title, exportImage);
-        if (saved) notifySystem('Exported ' + saved);
+        await exportChartImage(row, title, exportImage);
       } catch (error) {
         notifySystem(error.message, {error:true});
       } finally {
@@ -10101,6 +10337,26 @@ async function saveMarkupImage(copy, width, height, filename) {
   return lmu.exportGraphImage(filename, await blob.arrayBuffer());
 }
 
+const exportRaceChartButton = $('export-race-chart-image');
+exportRaceChartButton.onclick = async () => {
+  const card = $('event-race-summary');
+  const {width,height} = card.getBoundingClientRect();
+  if (!width || !height || !eventRace.chart?.chart.hasAttribute('viewBox')) return;
+  exportRaceChartButton.disabled = true;
+  try {
+    const copy = captureChartElement(card, exportRaceChartButton);
+    Object.assign(copy.style, {margin:'0', boxSizing:'border-box', width:width + 'px', height:height + 'px'});
+    copy.querySelector('#event-race-stints')?.remove();
+    const title = $('event-race-gaps-title').textContent;
+    const filename = [eventRace.event?.trackName || eventRace.event?.track, title].filter(Boolean).join(' - ');
+    await saveMarkupImage(copy, Math.ceil(width), Math.ceil(height), filename);
+  } catch (error) {
+    notifySystem(error.message,{error:true});
+  } finally {
+    exportRaceChartButton.disabled = false;
+  }
+};
+
 const exportSummaryButton = $('export-summary-image');
 exportSummaryButton.onclick = async () => {
   exportSummaryButton.disabled = true;
@@ -10128,8 +10384,7 @@ exportSummaryButton.onclick = async () => {
     let height;
     try { height = Math.ceil(image.getBoundingClientRect().height); }
     finally { measure.remove(); }
-    const saved = await saveMarkupImage(image, width, height, [selected.track, title].filter(Boolean).join(' - '));
-    if (saved) notifySystem('Exported ' + saved);
+    await saveMarkupImage(image, width, height, [selected.track, title].filter(Boolean).join(' - '));
   } catch (error) {
     notifySystem(error.message, {error:true});
   } finally {
@@ -10337,13 +10592,23 @@ const telemetrySidebarViews = {
   bookmarks:{button:$('show-telemetry-bookmarks'), panel:$('telemetry-bookmarks'), title:'Notes'}
 };
 function showTelemetrySidebar(panel) {
-  for (const [key, item] of Object.entries(telemetrySidebarViews)) {
-    const active = key === panel;
+  const views = Object.entries(telemetrySidebarViews);
+  const docked = views.filter(([key]) => !popoutWindows.has(key));
+  const activePanel = docked.find(([key]) => key === panel)?.[0] ??
+    docked.find(([,item]) => item.button.getAttribute('aria-pressed') === 'true')?.[0] ?? docked[0]?.[0];
+  for (const [key, item] of views) {
+    const detached = popoutWindows.has(key);
+    const active = key === activePanel;
+    item.button.hidden = detached;
     item.button.setAttribute('aria-pressed',String(active));
-    item.panel.hidden = !active && !popoutWindows.has(key);
-    const link = $(key + '-popout-link');
-    if (link) link.hidden = !active;
+    item.panel.hidden = !active && !detached;
   }
+  const summaryDetached = popoutWindows.has('summary');
+  const sidebar = $('telemetry-sidebar');
+  sidebar.querySelector('.telemetry-head').hidden = !docked.length;
+  sidebar.hidden = !docked.length && summaryDetached;
+  $('viewer-divider').hidden = sidebar.hidden;
+  $('telemetry-divider').hidden = !docked.length || summaryDetached;
   if (!telemetrySidebarViews.bookmarks.panel.hidden) renderTelemetryBookmarks();
   scheduleRender();
 }
@@ -10385,12 +10650,20 @@ function telemetryNoteActions(bookmark, savedLap, fromSessions = false) {
   remove.title = 'Delete note';
   remove.setAttribute('aria-label','Delete note · ' + position);
   addButtonIcon(remove,'trash');
-  remove.onclick = () => {
-    if (!remove.ownerDocument.defaultView.confirm('Delete this telemetry note?')) return;
-    const bookmarks = settings.telemetryBookmarks ?? [];
-    if (!bookmarks.includes(bookmark)) return;
+  remove.onclick = async () => {
+    if (deleteTelemetryNoteDialog.open) return;
+    const owner = remove.ownerDocument;
     const list = remove.closest('ul');
     const index = [...list.querySelectorAll('.telemetry-note-delete')].indexOf(remove);
+    if (deleteTelemetryNoteDialog.ownerDocument !== owner) owner.body.append(deleteTelemetryNoteDialog);
+    deleteTelemetryNoteDialog.returnValue = '';
+    await new Promise(resolve => {
+      deleteTelemetryNoteDialog.addEventListener('close',resolve,{once:true});
+      deleteTelemetryNoteDialog.showModal();
+    });
+    if (deleteTelemetryNoteDialog.returnValue !== 'delete') return;
+    const bookmarks = settings.telemetryBookmarks ?? [];
+    if (!bookmarks.includes(bookmark)) return;
     save({telemetryBookmarks:bookmarks.filter(entry => entry !== bookmark)});
     if (fromSessions) renderSessionData();
     else renderTelemetryBookmarks();
@@ -10465,6 +10738,7 @@ async function openTelemetryBookmark(bookmark) {
 }
 
 const bookmarkDialog = $('telemetry-bookmark-dialog');
+const deleteTelemetryNoteDialog = $('delete-telemetry-note-dialog');
 const bookmarkNote = $('telemetry-bookmark-note');
 const noteScope = $('telemetry-note-scope');
 let bookmarkDraft;
@@ -11377,7 +11651,7 @@ async function promptForWelcomeV13() {
   const dialog = $('welcome-v13');
   const sessionView = dialog.querySelector('form').elements.namedItem('sessionView');
   const background = $('welcome-background-activity');
-  sessionView.value = settings.sessionRowAction ?? 'telemetry';
+  sessionView.value = settings.sessionRowAction ?? 'load';
   background.checked = settings.allowBackgroundActivity === true;
   dialog.returnValue = '';
   await new Promise(resolve => {
@@ -11783,7 +12057,6 @@ $('reset-imported-lap-filters').onclick = () => {
 $('reset-library-filters').onclick = () => {
   favouriteSessionsFilter.setAttribute('aria-pressed','false');
   setCompatibleReferencesOnly(false);
-  if (settings.ignoreZeroLapSessions === false) save({ignoreZeroLapSessions:true});
   for (const select of $('recent-session-filters').querySelectorAll('select')) select.value = '';
   renderLibrary({resetRecentSessions:true});
 };
@@ -11857,6 +12130,7 @@ $('analyse-training-in-background').onchange = event => {
   if (event.target.checked) loadDriverTrainer();
 };
 $('keep-popouts-above-main').onchange = event => save({keepPopoutsAboveMain:event.target.checked});
+$('remember-popout-placement').onchange = ({target}) => save({rememberPopoutPlacement:target.checked});
 $('lock-window-1080p').onchange = ({target}) => {
   save({lockWindow1080p:target.checked});
 };
@@ -12553,6 +12827,7 @@ function toggleVisualiser(name,button,indicator) {
   if (!lap) return;
   const panel = $(name);
   const title = $(name + '-title').textContent;
+  $('dock-' + name).onclick = () => closePanelPopout(name);
   const popup = openPanelWindow(name,title);
   if (!popup) return;
   const home = panel.parentElement;
@@ -12586,16 +12861,14 @@ function togglePanelPopout(key, panel, title) {
   if (!popup) return;
   hideScrollThumbs(document.body);
   const doc = popup.document;
-  const link = node('button', undefined, 'popout-link button-secondary');
-  link.id = key + '-popout-link';
-  link.type = 'button';
-  setWindowButton(link,'pop','Bring ' + title + ' to Front');
-  link.onclick = () => focusPanelPopout(key, popup);
-  panel.before(link);
+  const sidebarPanel = key === 'summary' || Object.hasOwn(telemetrySidebarViews,key);
+  const dockPosition = document.createComment('Dock position for ' + title);
+  panel.before(dockPosition);
   const button = $('pop-out-' + key);
   setWindowButton(button,'dock','Dock ' + title);
   let graphHeader, graphToolbarHome;
   if (key === 'graphs') {
+    button.hidden = true;
     const toolbar = $('telemetry-graphs-toolbar');
     graphToolbarHome = toolbar.parentElement;
     graphsFullscreenButton.disabled = true;
@@ -12625,12 +12898,13 @@ function togglePanelPopout(key, panel, title) {
   doc.body.append(panel);
   if (graphToolbarHome) doc.body.append($('telemetry-graphs-toolbar'));
   if (key === 'summary') observeSummaryPlots();
+  if (sidebarPanel) showTelemetrySidebar();
   popup.addEventListener('resize', () => {
     if (key === 'summary') redrawSummaryPlots();
     scheduleRender();
   });
   popup.addEventListener('beforeunload', () => {
-    for (const dialog of [graphDialog,mergeDialog,presetDialog,channelDialog,bookmarkDialog]) {
+    for (const dialog of [graphDialog,mergeDialog,presetDialog,channelDialog,bookmarkDialog,deleteTelemetryNoteDialog]) {
       if (dialog.ownerDocument !== doc) continue;
       dialog.close();
       document.body.append(dialog);
@@ -12638,18 +12912,18 @@ function togglePanelPopout(key, panel, title) {
     if (graphToolbarHome) graphToolbarHome.append($('telemetry-graphs-toolbar'));
     popoutWindows.delete(key);
     graphHeader?.remove();
-    link.replaceWith(panel);
+    dockPosition.replaceWith(panel);
     setWindowButton(button,'pop','Pop Out ' + title);
     if (key === 'summary') {
       summaryToggle.hidden = false;
       $('telemetry-divider').hidden = false;
       observeSummaryPlots();
     } else if (key === 'graphs') {
+      button.hidden = false;
       graphsFullscreenButton.disabled = false;
       updateActiveLapComparison();
-    } else if (Object.hasOwn(telemetrySidebarViews,key)) {
-      panel.hidden = telemetrySidebarViews[key].button.getAttribute('aria-pressed') !== 'true';
     }
+    if (sidebarPanel) showTelemetrySidebar();
     scheduleRender();
   }, {once:true});
   scheduleRender();
@@ -12739,6 +13013,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   const finishStartup = beginLoad('startup','Starting Total Telemetry');
   try {
     settings=await lmu.settings();
+    $('record-each-car').checked = settings.rememberRecordEachCar === true && settings.recordEachCar === true;
     showRecordShareMode();
   } finally {
     finishStartup();

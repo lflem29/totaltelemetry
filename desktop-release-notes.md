@@ -1,13 +1,11 @@
-- Community Laps and Community Setups browsers match in width and show 15 rows before scrolling. Successful setup uploads and downloads show a confirmation.
-- Settings → General contains the session row action and automatic telemetry loading settings. Automatic loading switches to Telemetry after a recording loads.
-- The blue session button loads in place when the row opens Telemetry. Favourites Only clears and disables the session filters.
-- Fastest Shared Lap skips the loaded lap and checks compatible shared telemetry against the server’s minimum game version.
-- Unchecked checkboxes have a visible outline. The compact setup comparison layout also works with the 1080p lock off.
+- Active favourite buttons keep their gold fill without an underline.
+- Long setup labels wrap in narrow cards. The brake duct rows are labelled Front Brake Duct Cooling and Rear Brake Duct Cooling.
 
-## What to test
+### Also new since 1.4.1
 
-- Try all three session row actions and the blue button. Refocus with a new recording and verify the switch to Telemetry.
-- Turn Favourites Only on and off from a filtered list.
-- Open both community browsers. Upload and download a setup and acknowledge both confirmations.
-- Load a lap already shared on the server and check the reference suggestion skips that lap.
-- Compare setups with the 1080p lock on and on a 1440p screen with the lock off. Check the lock checkbox outline.
+- Sessions has separate My Sessions, Imported Laps, and Community Server tabs. Loaded and suggested reference cards show compatible laps, reuse local telemetry when available, and keep Sessions open when loading a reference.
+- Telemetry pop-outs can remember window placement. Docking restores the corresponding controls. Note deletion uses an in-app confirmation.
+- Recent Sessions displays known car models and can hide recordings with no timed laps. Records can show the best lap per driver and car and identify already shared laps.
+- Race Summary can export Race Gaps and Position History as PNGs. Select up to five entries to highlight their traces, with labels and colours for driver changes. Results has a resizable divider that resets on double-click.
+- Driver Overview can trim cold opening laps, marks excluded laps, and zooms to a selected corner. Session Summary excludes partial laps.
+- Maximized Windows layouts reserve space for the taskbar where needed, including NVIDIA Surround.

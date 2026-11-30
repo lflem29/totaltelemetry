@@ -125,7 +125,11 @@
     </div>
   </section>
   <section id="aero" class="visualiser-window" hidden aria-labelledby="aero-title">
-    <h1 id="aero-title">Aero Visualiser</h1>
+    <div class="visualiser-window-header">
+      <h1 id="aero-title">Aero Visualiser</h1>
+      <button id="dock-aero" class="button-secondary" type="button" data-ui-icon="dock"
+        title="Dock Aero Visualiser" aria-label="Dock Aero Visualiser"></button>
+    </div>
     <div class="visualiser-laps"><p id="aero-loaded" class="selected-color"></p><p id="aero-reference" class="reference-color"></p></div>
     <div class="suspension-controls">
       <label><input id="aero-show-reference" type="checkbox" checked> Show Reference in Aero</label>
@@ -184,7 +188,11 @@
     </div>
   </section>
   <section id="suspension" class="visualiser-window" hidden aria-labelledby="suspension-title">
-    <h1 id="suspension-title">Suspension Visualiser</h1>
+    <div class="visualiser-window-header">
+      <h1 id="suspension-title">Suspension Visualiser</h1>
+      <button id="dock-suspension" class="button-secondary" type="button" data-ui-icon="dock"
+        title="Dock Suspension Visualiser" aria-label="Dock Suspension Visualiser"></button>
+    </div>
     <div class="visualiser-laps"><p id="suspension-loaded" class="selected-color"></p><p id="suspension-reference" class="reference-color"></p></div>
     <div class="suspension-controls">
       <label><input id="suspension-show-reference" type="checkbox" checked> Show Reference in Suspension</label>
@@ -271,20 +279,21 @@
       <div class="library-sessions">
         <dl class="loaded-sessions" aria-label="Loaded Sessions">
           <div><dt>Loaded Session</dt><dd class="loaded-session-actions"><button id="clear-loaded-session" data-ui-icon="close" type="button" class="button-secondary" hidden>Clear Loaded Session</button></dd><dd id="loaded-session">No session loaded</dd></div>
-          <div class="loaded-reference-card">
+          <div>
             <dt>Loaded Reference</dt>
             <dd class="loaded-session-actions"><button id="clear-loaded-reference" data-ui-icon="close" class="button-secondary" type="button" hidden>Clear Reference Lap</button></dd>
             <dd id="loaded-comparison">No reference lap loaded</dd>
-            <dd id="fastest-shared-lap" hidden>
-              <span id="fastest-shared-lap-label">Fastest Shared Lap</span>
-              <button id="use-fastest-shared-lap" type="button" hidden>Download &amp; Use as Reference</button>
-              <div id="fastest-shared-lap-details" role="status"></div>
-            </dd>
+          </div>
+          <div id="fastest-shared-lap">
+            <dt>Suggested Reference</dt>
+            <dd class="loaded-session-actions"><button id="use-fastest-shared-lap" type="button" hidden>Download &amp; Use as Reference</button></dd>
+            <dd id="fastest-shared-lap-details" role="status">No reference suggestion</dd>
           </div>
         </dl>
         <div id="library-tabs" class="view-tabs" role="tablist" aria-label="Session Library Views">
-          <button id="recent-sessions-title" type="button" role="tab" aria-selected="true" aria-controls="recent-sessions-panel">My Recent Sessions</button>
-          <button id="comparison-laps-title" type="button" role="tab" aria-selected="false" aria-controls="comparison-laps" tabindex="-1">Imported Laps</button>
+          <button id="recent-sessions-title" data-ui-icon="folder" type="button" role="tab" aria-selected="true" aria-controls="recent-sessions-panel">My Sessions</button>
+          <button id="comparison-laps-title" data-ui-icon="importLap" type="button" role="tab" aria-selected="false" aria-controls="comparison-laps" tabindex="-1">Imported Laps</button>
+          <button id="browse-community-laps" data-ui-icon="globe" type="button" role="tab" aria-selected="false" aria-controls="community-laps-panel" tabindex="-1">Browse Community Server</button>
         </div>
         <section id="recent-sessions-panel" role="tabpanel" aria-labelledby="recent-sessions-title" tabindex="0">
           <div id="recent-session-filters" class="filter-bar library-filter-bar">
@@ -304,8 +313,7 @@
             </select></label>
             <div id="recent-list-toolbar" class="filter-actions">
               <p id="recent-load-guide" class="table-load-guide" hidden><span id="recent-row-action-guide"></span> <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
-              <label class="ignore-empty-sessions"><input id="ignore-zero-lap-sessions" type="checkbox" checked> Ignore Sessions with 0 Laps</label>
-              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="recent-list-actions" class="list-result-actions"><span id="recent-list-count" class="list-count" role="status" hidden></span><button id="reset-library-filters" class="button-secondary" type="button">Reset Filters</button></div>
+              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible Reference Sessions Only</label><div id="recent-list-actions" class="list-result-actions"><span id="recent-list-count" class="list-count" role="status" hidden></span><button id="reset-library-filters" class="button-secondary" type="button">Reset Filters</button></div>
             </div>
           </div>
           <div id="recent-empty-state" class="list-empty"><p id="recent-sessions-no-matches" role="status" hidden>No recent sessions match these filters.</p></div>
@@ -327,7 +335,6 @@
         <section id="comparison-laps" role="tabpanel" aria-labelledby="comparison-laps-title" tabindex="0" hidden>
           <div class="actions imported-laps-actions">
           <button id="import-comparison-laps" data-ui-icon="importLap" class="button-secondary" type="button">Import a Locally Saved Lap File</button>
-            <button id="browse-community-laps" data-ui-icon="globe" type="button">Browse the Community Server for Laps to Import</button>
           </div>
           <div id="imported-lap-filters" class="filter-bar library-filter-bar">
             <label>Track<select name="track"></select></label>
@@ -351,6 +358,26 @@
               <tbody id="comparison-lap-list"></tbody>
             </table>
           </div>
+        </section>
+        <section id="community-laps-panel" role="tabpanel" aria-labelledby="browse-community-laps" tabindex="0" hidden>
+          <form id="community-filter-form" class="filter-bar community-filters">
+            <label>Track<select name="track" aria-label="Track"><option value="">All</option></select></label>
+            <label>Layout<select name="layout" aria-label="Layout"><option value="">All</option></select></label>
+            <label>Driver<select name="driver" aria-label="Driver"><option value="">All</option></select></label>
+            <label>Game Version<select name="gameVersion" aria-label="Game Version"><option value="">All</option></select></label>
+            <label>Sort By<select name="sort" aria-label="Sort By"><option value="newest">Newest Uploads</option><option value="fastest">Fastest Lap Times</option></select></label>
+            <div class="filter-actions"><button id="clear-community-filters" class="button-secondary" type="button">Reset Filters</button></div>
+          </form>
+          <p id="community-laps-status" role="status"></p>
+          <button id="retry-community-load" class="button-secondary" type="button" hidden>Retry</button>
+          <progress class="lap-transfer-progress" id="community-laps-progress" aria-label="Community lap progress" hidden></progress>
+          <div class="table-wrap" id="community-laps-table" role="region" aria-label="Community lap results" tabindex="0">
+            <table aria-label="Community Laps">
+              <thead><tr><th>Driver</th><th>Track</th><th>Layout</th><th>Car</th><th class="numeric-cell">Best Lap</th><th>Game Version</th><th>Actions</th></tr></thead>
+              <tbody id="community-laps-list"></tbody>
+            </table>
+          </div>
+          <p class="community-page" id="community-page" aria-live="polite"></p>
         </section>
       </div>
       <section id="results-distance" aria-labelledby="results-distance-title" tabindex="0" hidden>
@@ -391,7 +418,7 @@
         <label>Car <select id="setup-car-filter" disabled><option value="">All Cars</option></select></label>
         <label>Track Variant <select id="setup-track-filter" disabled><option value="">All Track Variants</option></select></label>
         <label>Setup <select id="setup-file-picker" disabled><option value="">Choose a Setup</option></select></label>
-        <label>Compare With <select id="setup-comparison-picker" disabled><option value="">No Comparison</option></select></label>
+        <label><span class="setup-comparison-label">Compare With</span><select id="setup-comparison-picker" disabled><option value="">No Comparison</option></select></label>
       </div>
       <button id="setup-clear-filters" class="button-secondary" type="button" disabled>Clear Filters</button>
     </div>
@@ -474,6 +501,9 @@
           <aside id="driver-lap-times-sidebar" aria-labelledby="driver-lap-times-title" hidden></aside>
         </div>
       </section>
+      <button id="event-results-resize" class="resize" type="button"
+        aria-label="Resize Results and Race Summary. Use Up and Down arrows."
+        aria-controls="event-classification event-race-summary"></button>
       <section id="event-race-summary" aria-labelledby="event-race-heading" hidden>
         <div class="race-summary-heading">
           <h3 id="event-race-heading">Race Summary</h3>
@@ -483,6 +513,7 @@
           <h3 id="event-race-gaps-title">Race Gaps to the Leader</h3>
           <div id="event-race-trace-legend" aria-label="Highlighted Drivers" hidden></div>
           <button id="event-show-race-stints" class="button-secondary" type="button" popovertarget="event-race-stints" hidden>Stint Summary</button>
+          <button id="export-race-chart-image" class="button-secondary" data-ui-icon="camera" type="button" hidden>Export Image</button>
         </div>
         <div id="event-race-gaps"></div>
         <div id="event-race-stints" popover></div>
@@ -524,6 +555,7 @@
       </div>
       <div id="records-list-toolbar" class="filter-actions">
         <p id="records-load-guide" class="table-load-guide" hidden>Click a record marked Ready to Open to view its telemetry. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
+        <label class="record-car-filter"><input id="record-each-car" type="checkbox" autocomplete="off"> Show Each Car Once for a Driver</label>
         <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="records-list-actions" class="list-result-actions"><span id="records-list-count" class="list-count" role="status" hidden></span><button id="record-clear" class="button-secondary" type="button">Reset Filters</button></div>
       </div>
     </div>
@@ -532,7 +564,7 @@
     </div>
     <div id="records-empty-state" class="list-empty"><p id="records-status" role="status"></p></div>
     <div id="records-table" class="table-wrap lap-list-table" role="region" aria-label="Track Records Table" tabindex="0" hidden><table>
-      <thead><tr><th>Class</th><th>Car</th><th scope="col">Driver</th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>Best Lap</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S1</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S2</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S3</strong></span></th><th class="record-date">Date</th><th>Game Version</th><th scope="col" class="record-telemetry">Telemetry Available</th><th scope="col" class="session-comparison">Reference</th></tr></thead>
+      <thead><tr><th>Class</th><th scope="col">Driver</th><th>Car</th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>Best Lap</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S1</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S2</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S3</strong></span></th><th class="record-date">Date</th><th>Game Version</th><th scope="col" class="record-telemetry">Telemetry Available</th><th scope="col" class="session-comparison">Reference</th></tr></thead>
       <tbody id="record-rows"></tbody>
     </table></div>
   </section>
@@ -739,11 +771,6 @@
                     <button id="practice-tab-overview" type="button" role="tab" aria-selected="true" aria-controls="practice-overview">Overview</button>
                     <button id="practice-tab-consistency" type="button" role="tab" aria-selected="false" aria-controls="practice-consistency" tabindex="-1">Lap and Sector Consistency</button>
                   </div>
-                  <div id="practice-filters" class="filter-bar" hidden>
-                    <select id="practice-stint" aria-label="Stint"></select>
-                    <select id="practice-condition" aria-label="Track Condition"></select>
-                    <div class="filter-actions"><button id="reset-practice-filters" class="button-secondary" type="button">Reset Filters</button></div>
-                  </div>
                   <p id="practice-status" role="status"></p>
                   <div id="practice-content">
                     <div id="practice-overview" role="tabpanel" aria-labelledby="practice-tab-overview" tabindex="0"></div>
@@ -813,7 +840,7 @@
       <legend>When Clicking a Session Row</legend>
       <p id="welcome-session-shortcuts">The blue button loads in place when rows open Telemetry. Otherwise, it opens Telemetry. The green button opens Results.</p>
       <div class="welcome-session-choices">
-        <label><input type="radio" name="sessionView" value="telemetry" checked autofocus>
+        <label><input type="radio" name="sessionView" value="telemetry">
           <span class="welcome-session-action session-open-telemetry" data-ui-icon="wave" aria-hidden="true"></span>
           Load and Open Telemetry
         </label>
@@ -821,7 +848,7 @@
           <span class="welcome-session-action session-open-results" data-ui-icon="summary" aria-hidden="true"></span>
           Load and Open Results
         </label>
-        <label><input type="radio" name="sessionView" value="load"> Load Session Only</label>
+        <label><input type="radio" name="sessionView" value="load" checked autofocus> Load Session Only</label>
       </div>
     </fieldset>
     <div class="welcome-background">
@@ -898,8 +925,14 @@
             </select>
           </label>
         </div>
+        <label class="check"><input id="ignore-zero-lap-sessions" type="checkbox" aria-describedby="ignore-zero-lap-sessions-description" checked> Hide Sessions with No Timed Laps</label>
+        <p id="ignore-zero-lap-sessions-description">Hides sessions with zero timed laps from My Recent Sessions. Favourites Only shows all starred sessions.</p>
         <label class="check"><input id="auto-load-telemetry" type="checkbox" aria-describedby="auto-load-telemetry-description" checked> Automatically Load New Telemetry</label>
         <p id="auto-load-telemetry-description">Checks for new recordings while the app is in use and when you return to it. Loads the newest recording with available laps and switches to the Telemetry tab.</p>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-records-title">
+        <h3 id="settings-records-title">Records</h3>
+        <label class="check"><input id="remember-record-each-car" type="checkbox" autocomplete="off"> Remember “Show Each Car Once for a Driver”</label>
       </section>
     </div>
     <div id="settings-panel-display" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-display" tabindex="0">
@@ -938,6 +971,8 @@
       <section class="settings-section" aria-labelledby="settings-windows-title">
         <h3 id="settings-windows-title">Windows</h3>
         <label class="check"><input type="checkbox" id="keep-popouts-above-main" checked> Keep Pop-Out Windows Above the Main Window</label>
+        <label class="check"><input id="remember-popout-placement" type="checkbox" aria-describedby="remember-popout-placement-help" checked> Remember Pop-Out Window Placement</label>
+        <p id="remember-popout-placement-help" class="muted">Restores the last position and size when you open a pop-out again, including after restarting the app.</p>
         <label class="check"><input id="lock-window-1080p" type="checkbox" aria-describedby="lock-window-1080p-help"><span>Lock Windows to 1920 × 1080 Layout</span></label>
         <p id="lock-window-1080p-help" class="muted">Fits the main window and limits pop-out sizes to 1920 × 1080 or the available desktop space. Turn off to restore previous window sizes.</p>
       </section>
@@ -1137,27 +1172,6 @@
     </div>
   </div>
 </dialog>
-<dialog id="community-laps-dialog" aria-labelledby="community-laps-title">
-  <div class="community-dialog-header"><h2 id="community-laps-title">Community Laps Browser</h2><form method="dialog" class="actions"><button id="close-community-laps" class="button-secondary" data-ui-icon="close">Close</button></form></div>
-  <form id="community-filter-form" class="filter-bar community-filters">
-    <label>Track<select name="track" aria-label="Track"><option value="">All</option></select></label>
-    <label>Layout<select name="layout" aria-label="Layout"><option value="">All</option></select></label>
-    <label>Driver<select name="driver" aria-label="Driver"><option value="">All</option></select></label>
-    <label>Game Version<select name="gameVersion" aria-label="Game Version"><option value="">All</option></select></label>
-    <label>Sort By<select name="sort" aria-label="Sort By"><option value="newest">Newest Uploads</option><option value="fastest">Fastest Lap Times</option></select></label>
-    <div class="filter-actions"><button id="clear-community-filters" class="button-secondary" type="button">Reset Filters</button></div>
-  </form>
-  <p id="community-laps-status" role="status"></p>
-  <button id="retry-community-load" class="button-secondary" type="button" hidden>Retry</button>
-  <progress class="lap-transfer-progress" id="community-laps-progress" aria-label="Community lap progress" hidden></progress>
-  <div class="table-wrap" id="community-laps-table" role="region" aria-label="Community lap results" tabindex="0">
-    <table aria-labelledby="community-laps-title">
-      <thead><tr><th>Driver</th><th>Track</th><th>Layout</th><th>Car</th><th class="numeric-cell">Best Lap</th><th>Game Version</th><th>Actions</th></tr></thead>
-      <tbody id="community-laps-list"></tbody>
-    </table>
-  </div>
-  <p class="community-page" id="community-page" aria-live="polite"></p>
-</dialog>
 <dialog id="setup-confirmation" aria-labelledby="setup-confirmation-title" aria-describedby="setup-confirmation-message">
   <h2 id="setup-confirmation-title">Setup Uploaded</h2>
   <p id="setup-confirmation-message"></p>
@@ -1316,6 +1330,14 @@
       <button type="submit" class="button-secondary" value="cancel" formnovalidate>Cancel</button>
       <button type="submit" value="save">Save Note</button>
     </div>
+  </form>
+</dialog>
+<dialog id="delete-telemetry-note-dialog" aria-labelledby="delete-telemetry-note-title" aria-describedby="delete-telemetry-note-message">
+  <h2 id="delete-telemetry-note-title">Delete Telemetry Note?</h2>
+  <p id="delete-telemetry-note-message">This removes the note from your saved notes.</p>
+  <form method="dialog" class="actions">
+    <button class="button-secondary" value="cancel" autofocus>Cancel</button>
+    <button value="delete">Delete Note</button>
   </form>
 </dialog>
 <dialog id="session-data-dialog" aria-labelledby="session-data-title" aria-describedby="session-data-details">

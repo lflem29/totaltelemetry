@@ -1214,8 +1214,33 @@ function savedDiscordWebhook() {
   }
   return discordWebhook(value);
 }
+function savedWindowPlacement(key) {
+  if (key === 'main') return config.windowPositions?.main;
+  if (config.rememberPopoutPlacement === false) return undefined;
+  return (config.lockWindow1080p === true ? config.lockedPopoutPositions?.[key] : undefined) ??
+    config.windowPositions?.[key];
+}
+
+function maximizedTaskbarOverlap(content, display, primary, displays) {
+  const {bounds,workArea,scaleFactor} = display;
+  const bottom = rect => rect.y + rect.height;
+  let usableBottom = bottom(workArea);
+
+  // Surround can report a full work area for the side screens. For an aligned
+  // triple-screen row, use the primary taskbar height when no inset is reported.
+  const aligned = displays.filter(({bounds: other}) =>
+    other.y === bounds.y && other.height === bounds.height);
+  if (display.id !== primary.id && aligned.length >= 3 &&
+      aligned.some(other => other.id === primary.id) &&
+      workArea.y === bounds.y && workArea.height === bounds.height) {
+    const primaryInset = bottom(primary.bounds) - bottom(primary.workArea);
+    usableBottom -= Math.round(primaryInset * primary.scaleFactor / scaleFactor);
+  }
+  return Math.max(0,Math.min(bottom(content),bottom(bounds)) - usableBottom);
+}
+
 function windowPlacement(key, width, height, minWidth, minHeight) {
-  const saved = config.windowPositions?.[key]?.bounds;
+  const saved = savedWindowPlacement(key)?.bounds;
   const options = {width, height, minWidth, minHeight};
   if (!saved || !['x', 'y', 'width', 'height'].every(field => Number.isFinite(saved[field])) ||
       saved.width <= 0 || saved.height <= 0) return options;
@@ -1227,7 +1252,9 @@ function windowPlacement(key, width, height, minWidth, minHeight) {
   return options;
 }
 function rememberWindow(key, win) {
-  config.windowPositions = {...config.windowPositions,
+  if (key !== 'main' && config.rememberPopoutPlacement === false) return;
+  const positions = key !== 'main' && config.lockWindow1080p === true ? 'lockedPopoutPositions' : 'windowPositions';
+  config[positions] = {...config[positions],
     [key]: {bounds:win.getNormalBounds(), maximized:win.isMaximized()}};
 }
 
@@ -1493,6 +1520,11 @@ if (primaryInstance) app.whenReady().then(async () => {
   fs.mkdirSync(app.getPath('userData'), {recursive: true});
   configPath = path.join(app.getPath('userData'), 'settings.json');
   try { config = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch {}
+  const resetSessionRowAction = config.sessionRowDefaultVersion !== 1;
+  if (resetSessionRowAction) {
+    config.sessionRowAction = 'load';
+    config.sessionRowDefaultVersion = 1;
+  }
   const resetTelemetryOnly = config.showTelemetryOnly === true;
   if (resetTelemetryOnly) config.showTelemetryOnly = false;
   const resetLegacyTextScale = config.textScaleBaseline !== 90;
@@ -1519,7 +1551,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     config.tprHttpsDefaultsApplied = true;
     save();
-  } else if (resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly) {
+  } else if (resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
     save();
   }
   const mainPlacement = () => windowPlacement('main', 1536, 980, 1024, 620);
@@ -1559,6 +1591,40 @@ if (primaryInstance) app.whenReady().then(async () => {
     publishedFocus = undefined;
     publishWindowFocus();
   });
+  let taskbarOverlap = 0;
+  if (process.platform === 'win32') {
+    let taskbarTimer;
+    let sentOverlap;
+    const updateTaskbarOverlap = () => {
+      if (win.isDestroyed() || win.isMinimized()) return;
+      const content = win.getContentBounds();
+      taskbarOverlap = win.isMaximized() && !win.isFullScreen()
+        ? maximizedTaskbarOverlap(content,screen.getDisplayMatching(content),
+          screen.getPrimaryDisplay(),screen.getAllDisplays())
+        : 0;
+      const cssOverlap = Math.ceil(taskbarOverlap / win.webContents.getZoomFactor());
+      if (sentOverlap === cssOverlap || win.webContents.isLoadingMainFrame()) return;
+      sentOverlap = cssOverlap;
+      win.webContents.send('taskbar-overlap',cssOverlap);
+    };
+    const queueTaskbarUpdate = () => {
+      clearTimeout(taskbarTimer);
+      taskbarTimer = setTimeout(updateTaskbarOverlap,80);
+    };
+    for (const event of ['maximize','unmaximize','resize','move','restore','enter-full-screen','leave-full-screen']) {
+      win.on(event,queueTaskbarUpdate);
+    }
+    const displayEvents = ['display-metrics-changed','display-added','display-removed'];
+    for (const event of displayEvents) screen.on(event,queueTaskbarUpdate);
+    win.webContents.on('did-finish-load', () => {
+      sentOverlap = undefined;
+      queueTaskbarUpdate();
+    });
+    win.once('closed', () => {
+      clearTimeout(taskbarTimer);
+      for (const event of displayEvents) screen.off(event,queueTaskbarUpdate);
+    });
+  }
   const panelTitles = {track:'Track View', channels:'Telemetry Channels', bookmarks:'Notes',
     summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Visualiser', suspension:'Suspension Visualiser'};
   const popoutMinWidth = 360, popoutMinHeight = 260;
@@ -1586,9 +1652,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     child.webContents.setWindowOpenHandler(() => ({action:'deny'}));
     child.webContents.on('will-navigate', event => event.preventDefault());
     if (config.lockWindow1080p === true) {
-      if (!config.windowPositions?.[frameName]) rememberWindow(frameName, child);
       fit1080pPopout(child);
-    } else if (config.windowPositions?.[frameName]?.maximized) child.maximize();
+    } else if (savedWindowPlacement(frameName)?.maximized) child.maximize();
     child.on(process.platform === 'linux' ? 'move' : 'moved', () => {
       if (config.lockWindow1080p === true) fit1080pPopout(child, false);
     });
@@ -1596,7 +1661,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       if (config.lockWindow1080p === true) fit1080pPopout(child);
     });
     child.on('close', () => {
-      if (config.lockWindow1080p !== true) rememberWindow(frameName, child);
+      rememberWindow(frameName, child);
       save();
     });
     child.on('closed', () => {
@@ -1654,7 +1719,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       window.setSize(width,height);
       window.center();
     } else window.setBounds({x,y,width,height});
-    if (config.windowPositions?.[key]?.maximized) window.maximize();
+    if (savedWindowPlacement(key)?.maximized) window.maximize();
   }
 
   function fit1080pWindows() {
@@ -1685,10 +1750,8 @@ if (primaryInstance) app.whenReady().then(async () => {
   let closingWindow = false;
   win.on('close', () => {
     closingWindow = true;
-    if (config.lockWindow1080p !== true) {
-      rememberWindow('main', win);
-      for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key, child);
-    }
+    if (config.lockWindow1080p !== true) rememberWindow('main', win);
+    for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key, child);
     save();
     for (const child of popouts.values()) if (!child.isDestroyed()) child.close();
   });
@@ -1794,7 +1857,8 @@ if (primaryInstance) app.whenReady().then(async () => {
       contents.on('will-redirect', allowScheduleNavigation);
       win.contentView.addChildView(scheduleView);
     }
-    const [width, height] = win.getContentSize();
+    const [width, contentHeight] = win.getContentSize();
+    const height = Math.max(0,contentHeight - taskbarOverlap);
     scheduleView.setBounds({x:0, y:Math.min(top,height), width, height:Math.max(0,height-top)});
     scheduleView.setVisible(scheduleReady);
     const current = scheduleView;
@@ -1889,6 +1953,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (['load', 'telemetry', 'results'].includes(changes.sessionRowAction)) config.sessionRowAction = changes.sessionRowAction;
     if (typeof changes.ignoreZeroLapSessions === 'boolean') config.ignoreZeroLapSessions = changes.ignoreZeroLapSessions;
+    for (const key of ['rememberRecordEachCar','recordEachCar']) {
+      if (typeof changes[key] === 'boolean') config[key] = changes[key];
+    }
     if (Array.isArray(changes.favouriteSessions)) {
       config.favouriteSessions = [...new Set(changes.favouriteSessions.filter(key => typeof key === 'string' && key))];
     }
@@ -1904,9 +1971,13 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
     if (typeof changes.analyseTrainingInBackground === 'boolean') config.analyseTrainingInBackground = changes.analyseTrainingInBackground;
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
+    if (typeof changes.rememberPopoutPlacement === 'boolean') config.rememberPopoutPlacement = changes.rememberPopoutPlacement;
     if (typeof changes.lockWindow1080p === 'boolean' && (config.lockWindow1080p === true) !== changes.lockWindow1080p) {
       if (changes.lockWindow1080p) {
         rememberWindow('main',win);
+        for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key,child);
+      }
+      if (!changes.lockWindow1080p) {
         for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key,child);
       }
       config.lockWindow1080p = changes.lockWindow1080p;
@@ -2556,8 +2627,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         corners.some(pair => !Array.isArray(pair) || pair.length !== 2 || !pair.every(Number.isFinite) ||
           pair[0] < 0 || pair[1] <= pair[0])) throw new Error('Invalid practice review selection.');
     const ids = new Set(lapIds);
-    const laps = session.laps.filter(item => ids.has(item.id) && item.kind === 'complete' && item.time > 0 &&
-      (item.validity === 'official' || item.validity === 'unconfirmed'));
+    const laps = session.laps.filter(item => ids.has(item.id) && item.kind === 'complete' && Number.isFinite(item.time) && item.time > 0);
     return backend('practice-corners', {path:session.path, laps, corners});
   });
   ipcMain.handle('set-community-server', (_, fields) => {
