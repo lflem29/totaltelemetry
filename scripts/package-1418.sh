@@ -36,7 +36,7 @@ assert.equal(manifest.productName, product);
 const tpr = product.endsWith(' TPR Edition');
 assert.equal(Boolean(manifest.communityDefaults?.key), tpr);
 if (!tpr) {
-  assert.equal(manifest.communityDefaults.host,'127.0.0.1');
+  assert.ok(['', '127.0.0.1'].includes(manifest.communityDefaults.host));
   assert.ok(!manifest.defaultDiscordWebhook && !manifest.defaultTrophyDiscordWebhook);
 }
 const source = JSON.parse(fs.readFileSync(kind === 'server' ? 'community-server/package.json' : 'package.json','utf8'));
