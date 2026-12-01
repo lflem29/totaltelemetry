@@ -2,3 +2,4 @@
 - With a reference loaded, Telemetry shows overall and sector gaps below the track name. Clearing the reference restores the lap-time graph.
 - The default reference shortlist shows up to five fastest official laps for the car, with driver names and recording dates.
 - The paused server indicator keeps the status dot and shows the pause symbol in the sync icon slot.
+- Trophies shows your medal totals in the top-right corner.

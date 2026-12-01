@@ -1221,9 +1221,9 @@ button{text-transform:capitalize}
   :is(#notifications-button[data-pending="true"],#tpr-update-available:not([hidden])){
   animation:none;box-shadow:0 0 0 2px var(--accent)
 }
-#record-medals{display:flex;flex-wrap:wrap;gap:8px}
-#record-medals span{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border:1px solid currentColor;border-radius:5px;background:var(--panel)}
-#record-medals svg{width:1em;height:1em;fill:currentColor;flex:none}
+.record-medals{display:flex;flex-wrap:wrap;gap:8px}
+.record-medals > span{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border:1px solid currentColor;border-radius:5px;background:var(--panel)}
+.record-medals svg{width:1em;height:1em;fill:currentColor;flex:none}
 .record-platinum{color:#d9beff}.record-gold{color:#f5cf68}.record-silver{color:#d1deea}.record-bronze{color:#db9d6e}
 .record-driver-trophy{display:inline-block;margin-inline-end:.4em;vertical-align:-.15em}
 .record-driver-trophy svg{display:block;width:1em;height:1em;fill:currentColor}
@@ -1825,3 +1825,5 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 #close-driver-lap-times{flex:none}
 
 #app-confirmation-detail{white-space:pre-line;overflow-wrap:anywhere}
+
+#trophy-header-medals{margin-inline-start:auto;justify-content:flex-end}

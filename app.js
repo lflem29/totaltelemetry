@@ -3394,7 +3394,13 @@ function trophyIcon() {
   cup.setAttribute('aria-hidden','true');
   return cup;
 }
-for (const medal of $('record-medals').children) medal.prepend(trophyIcon());
+const trophyHeaderMedals = $('trophy-header-medals');
+for (const medal of $('record-medals').children) {
+  medal.prepend(trophyIcon());
+  const copy = medal.cloneNode(true);
+  copy.querySelector('strong').removeAttribute('id');
+  trophyHeaderMedals.append(copy);
+}
 
 const trophySection = $('trophy-standings');
 const trophyFriend = $('trophy-friend');
@@ -3717,9 +3723,11 @@ function renderRecordMedals() {
   const current = trophySnapshot?.generation === friendConnectionGeneration ? trophySnapshot : null;
   const own = current?.standing.find(driver => driver.key === current.ownKey);
   $('record-medals').hidden = !own || $('hide-friend-records').checked;
+  trophyHeaderMedals.hidden = !own;
   if (!own) return;
   trophyMedals.forEach(({name},index) => {
     $('record-' + name.toLowerCase()).textContent = own.medals[index];
+    trophyHeaderMedals.children[index].querySelector('strong').textContent = own.medals[index];
   });
 }
 
