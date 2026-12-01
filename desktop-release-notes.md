@@ -1,6 +1,3 @@
-- Race Chat reads chat messages from LMU race results XML. Open it from the Results header without resizing the race graph or classification.
-- Crowd-aware stint labels use leader lines where needed in Race Gaps and Position History.
-- Records shows active uploads, offers Retry Upload after a failure, and marks laps confirmed by the server as Shared on Server.
-- Sessions has a blue Open Telemetry button and consistent Reference Lap wording. Telemetry and Setups distinguish lap, session, and setup comparisons.
-- App-themed tooltips show selected hints by default. Settings → Display → Show All Tooltips enables the full set.
-- Confirmations use in-app dialogs except Reset All Settings.
+- My Sessions shows the loading lights during the first scan. The initial scan can finish while the app is in the background.
+- The Community Server indicator shows Paused while the app is in the background with Allow Background Activity off.
+- The connection tooltip aligns its values and uses green for Connected and HTTPS, and orange for HTTP.
