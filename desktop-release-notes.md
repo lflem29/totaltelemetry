@@ -1,6 +1,5 @@
-- Race Chat reads chat messages from LMU race results XML. Open it from the Results header without resizing the race graph or classification.
-- Crowd-aware stint labels use leader lines where needed in Race Gaps and Position History.
-- Records shows active uploads, offers Retry Upload after a failure, and marks laps confirmed by the server as Shared on Server.
-- Sessions has a blue Open Telemetry button and consistent Reference Lap wording. Telemetry and Setups distinguish lap, session, and setup comparisons.
-- App-themed tooltips show selected hints by default. Settings → Display → Show All Tooltips enables the full set.
-- Confirmations use in-app dialogs except Reset All Settings.
+- Select Channels now sits beside the image export button and appears only in Vehicle Performance.
+- Combined front and rear brake and engine oil and water charts now match single-channel chart height by default. Saved heights still apply.
+- Notification History shows dismissed alerts while the header counts active alerts.
+- Multi-value status tooltips use separate rows, with colour highlighting where it helps.
+- The split reset tooltip appears near the pointer on the resize handle.

@@ -51,7 +51,13 @@
 </dialog>
 <dialog id="notifications-dialog" aria-labelledby="notifications-title">
   <div class="dialog-title"><h2 id="notifications-title">Notifications</h2><form method="dialog" class="notification-dialog-actions"><button id="dismiss-all-notifications" type="button" class="button-secondary" data-tooltip="Dismiss all notifications that do not require a response" disabled>Dismiss All</button><button class="button-secondary" data-ui-icon="close">Close</button></form></div>
-  <p id="notifications-empty">No notifications.</p><ul id="notification-list"></ul>
+  <div class="notification-feed">
+    <p id="notifications-empty">No active notifications.</p><ul id="notification-list" hidden></ul>
+    <section aria-labelledby="notification-history-title">
+      <h3 id="notification-history-title">Notification History</h3>
+      <p id="notification-history-empty">No past notifications.</p><ul id="notification-history" hidden></ul>
+    </section>
+  </div>
 </dialog>
 <main>
   <section id="trophy-standings" aria-labelledby="trophy-standings-title" hidden>
@@ -770,6 +776,7 @@
                 <button id="compare-sessions" data-ui-icon="compare" type="button" role="tab" aria-controls="compare-sessions-panel" aria-selected="false" tabindex="-1" disabled>Compare Sessions</button>
               </div>
               <div class="session-summary-actions">
+                <button id="choose-summary-channels" data-ui-icon="sliders" type="button" aria-haspopup="dialog">Select Channels</button>
                 <button id="export-summary-image" data-ui-icon="camera" class="button-secondary" type="button" aria-label="Export Image for Vehicle Performance" data-tooltip="Export Image for Vehicle Performance"></button>
                 <button id="toggle-summary-fullscreen" data-ui-icon="full" type="button" aria-haspopup="dialog" aria-label="Full Screen Session Summary" data-tooltip="Full Screen Session Summary"></button>
                 <button id="pop-out-summary" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Session Summary" data-tooltip="Pop Out Session Summary"></button>
@@ -780,7 +787,6 @@
                 <button id="show-driver-performance" data-ui-icon="wheel" type="button" aria-controls="driver-performance" aria-pressed="false">Driver Performance</button>
                 <button id="show-vehicle-performance" data-ui-icon="gauge" type="button" aria-controls="session-highlights" aria-pressed="true">Vehicle Performance</button>
               </div>
-              <button id="choose-summary-channels" data-ui-icon="sliders" type="button" aria-haspopup="dialog">Select Channels</button>
               <div class="session-summary-content">
                 <section id="driver-performance" aria-label="Driver Performance" hidden>
                   <div id="practice-tabs" class="view-tabs" role="tablist" aria-label="Driver Performance Views">

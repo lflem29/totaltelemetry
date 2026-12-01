@@ -1891,26 +1891,45 @@ lmu.onConfirmation?.(async (id,options) => {
   lmu.answerConfirmation(id,confirmed);
 });
 
-function fillTooltip(tooltip, detail, heading) {
+const tooltipRows = new WeakMap();
+
+function fillTooltip(tooltip, detail, heading, checks) {
   tooltip.replaceChildren();
   if (heading) {
     const title = tooltip.ownerDocument.createElement('strong');
     title.textContent = heading;
     tooltip.append(title);
   }
-  tooltip.append(detail);
+  if (!checks) {
+    tooltip.append(detail);
+    return;
+  }
+  const rows = tooltip.ownerDocument.createElement('dl');
+  rows.className = 'explanation-tooltip-rows';
+  for (const {title,status,available} of checks) {
+    const label = tooltip.ownerDocument.createElement('dt');
+    const value = tooltip.ownerDocument.createElement('dd');
+    label.textContent = title;
+    value.textContent = status;
+    if (typeof available === 'boolean') {
+      value.className = 'session-data-badge';
+      value.dataset.available = String(available);
+    }
+    rows.append(label,value);
+  }
+  tooltip.append(rows);
 }
 
 function observeTooltips(owner) {
   const win = owner.defaultView;
-  let trigger, tooltip, observer;
+  let trigger, tooltip, observer, pointer;
   const dismiss = () => {
     observer?.disconnect();
     tooltip?.remove();
-    trigger = tooltip = observer = undefined;
+    trigger = tooltip = observer = pointer = undefined;
   };
   const position = () => {
-    const anchor = trigger.getBoundingClientRect();
+    const anchor = pointer ?? trigger.getBoundingClientRect();
     const {width,height} = tooltip.getBoundingClientRect();
     const left = Math.max(8,Math.min(anchor.left + (anchor.width - width) / 2,win.innerWidth - width - 8));
     const top = anchor.top - height - 8 >= 8 ? anchor.top - height - 8 : anchor.bottom + 8;
@@ -1922,7 +1941,7 @@ function observeTooltips(owner) {
   const update = () => {
     if (!trigger.isConnected || trigger.ownerDocument !== owner ||
         !trigger.getClientRects().length || !canShow(trigger)) return dismiss();
-    fillTooltip(tooltip,trigger.dataset.tooltip,trigger.dataset.tooltipHeading);
+    fillTooltip(tooltip,trigger.dataset.tooltip,trigger.dataset.tooltipHeading,tooltipRows.get(trigger));
     position();
   };
   const show = event => {
@@ -1932,6 +1951,7 @@ function observeTooltips(owner) {
     dismiss();
     if (!canShow(candidate)) return;
     trigger = candidate;
+    if (trigger.hasAttribute('data-tooltip-at-pointer')) setPointer(event);
     tooltip = owner.createElement('div');
     tooltip.className = 'explanation-tooltip';
     tooltip.popover = 'manual';
@@ -1948,7 +1968,15 @@ function observeTooltips(owner) {
     observer.observe(owner.body,{subtree:true,childList:true,attributes:true,
       attributeFilter:['hidden','open','data-tooltip','data-tooltip-heading','data-tooltip-default']});
   };
+  function setPointer({clientX,clientY}) {
+    pointer = {left:clientX,top:clientY,bottom:clientY,width:0};
+  }
   owner.addEventListener('pointerover',show,true);
+  owner.addEventListener('pointermove',event => {
+    if (!pointer || event.buttons) return;
+    setPointer(event);
+    position();
+  },true);
   owner.addEventListener('pointerdown',dismiss,true);
   owner.addEventListener('scroll',dismiss,true);
   owner.addEventListener('visibilitychange',dismiss);
@@ -2687,6 +2715,12 @@ function renderServerStatus() {
   connection.dataset.tooltip = state === 'disconnected' ? label : label + ' via ' + protocol;
   if (showSync && !foreground && !connecting) connection.dataset.tooltip += ' · Syncing with Community Server';
   connection.setAttribute('aria-label',connection.dataset.tooltip);
+  connection.dataset.tooltipHeading = 'Community Server';
+  const rows = [{title:'Status',status:label,
+    available:state === 'busy' ? undefined : state === 'connected'}];
+  if (state !== 'disconnected') rows.push({title:'Connection',status:protocol});
+  if (showSync && !foreground && !connecting) rows.push({title:'Activity',status:'Syncing'});
+  tooltipRows.set(connection,rows);
 }
 lmu.onCommunityActivity?.(({id,action,state,status,message,transferStep}) => {
   if (state === 'busy') {
@@ -2902,14 +2936,21 @@ function isOpenIncomingRequest(request) {
 }
 function renderRecordNotifications() {
   const incoming = new Map(recordRequests.filter(isOpenIncomingRequest).map(request => [request.id,request]));
-  const pending = Object.entries(recordNotifications).filter(([,entry]) =>
+  const entries = Object.entries(recordNotifications).reverse();
+  const pending = entries.filter(([,entry]) =>
     !entry.dismissed && (!entry.requestId || incoming.has(entry.requestId)) &&
-    (!entry.readyRequestId || importedRequestedLap({id:entry.readyRequestId}))).reverse();
+    (!entry.readyRequestId || importedRequestedLap({id:entry.readyRequestId})));
+  const history = entries.filter(([,entry]) => entry.dismissed);
   const count = pending.length;
   $('notification-count').textContent = count === 0 ? 'No Notifications' :
     count.toLocaleString() + (count === 1 ? ' Notification' : ' Notifications');
   $('notifications-button').dataset.pending = String(count > 0);
   $('notifications-empty').hidden = !!pending.length;
+  $('notification-list').hidden = !pending.length;
+  $('notification-history-empty').hidden = !!history.length;
+  $('notification-history').hidden = !history.length;
+  $('notification-history').replaceChildren(...history.map(([,entry]) =>
+    node('li',entry.text,entry.systemWarning ? 'system-warning' : undefined)));
   $('dismiss-all-notifications').disabled = !pending.some(([,entry]) => !entry.requestId);
   $('notification-list').replaceChildren(...pending.map(([key,entry]) => {
     const item = node('li',entry.text,entry.systemWarning ? 'system-warning' : undefined);
@@ -4512,7 +4553,8 @@ function recentSessionRow(session) {
   info.setAttribute('aria-haspopup','dialog');
   const checks = sessionDataChecks(session,event);
   info.dataset.tooltipDefault = '';
-  info.dataset.tooltip = checks.map(({title,status}) => title + ': ' + status).join(' · ');
+  info.dataset.tooltip = info.dataset.tooltipHeading = 'Session Data';
+  tooltipRows.set(info,checks);
   info.dataset.attention = String(checks.some(check => !check.available));
   info.onclick = () => {
     sessionDataSession = session;
@@ -5913,6 +5955,7 @@ function attachChartResize(handle, getSize, setSize, persist, reset, axis = 'y')
   const decrease = horizontal ? 'ArrowLeft' : 'ArrowUp';
   const increase = horizontal ? 'ArrowRight' : 'ArrowDown';
   handle.dataset.tooltipDefault = '';
+  handle.dataset.tooltipAtPointer = '';
   handle.dataset.tooltip = handle.matches('#event-results-resize,#viewer-divider,#telemetry-divider')
     ? 'Double-click to reset split' : 'Double-click to restore default size';
   handle.addEventListener('dblclick', reset);
@@ -6123,7 +6166,6 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
 
   if (values.length) {
     const canvas = node('canvas', null, 'summary-chart-plot');
-    if (pair) canvas.style.setProperty('--summary-plot-height-multiplier', '2');
     canvas.tabIndex = 0;
     canvas.dataset.tooltip = 'Click a dot to lock the telemetry cursor.';
     canvas.setAttribute('aria-label', label + ' by lap. Use Left and Right to select a lap' +
@@ -7276,6 +7318,13 @@ function renderLapConsistency(laps, measured, stats) {
     if (!excluded) {
       column.dataset.tooltip = reading;
       column.dataset.tooltipDefault = '';
+      column.dataset.tooltipHeading = label;
+      tooltipRows.set(column,[
+        {title:'Lap Time',status:lapTime(lap.time)},
+        {title:'vs. Median',status:difference === 0 ? 'Matches median' :
+          number(Math.abs(difference), 3) + ' s ' + (difference < 0 ? 'faster' : 'slower'),
+          available:difference === 0 ? undefined : difference < 0}
+      ]);
     }
     column.setAttribute('aria-label', reading);
     const track = node('span', undefined, 'practice-lap-track');
@@ -7963,12 +8012,7 @@ function renderSessionSummary() {
   $('session-highlights').hidden = !chartOptions.length;
   summaryPlots.clear();
   const charts = $('session-charts');
-  const chooseChannels = $('choose-summary-channels');
-  const chartCards = chartOptions.map(option => summaryChart(...option));
-  const firstHeader = chartCards[0]?.firstElementChild;
-  if (firstHeader) firstHeader.append(chooseChannels);
-  else $('session-summary-panel').insertBefore(chooseChannels,charts.closest('.session-summary-content'));
-  charts.replaceChildren(...chartCards);
+  charts.replaceChildren(...chartOptions.map(option => summaryChart(...option)));
   observeSummaryPlots();
 
   renderInCarSettings();
@@ -9364,14 +9408,23 @@ function suspensionAlignedPlot(parent, title, sources, events, domain, showZero 
     const visibleEnd = Math.min(domain[1],event.last[0],primaryEnd);
     const band = suspensionSvg(svg,'rect',{x:start,y:top,width:Math.max(3,Math.min(right,x(event.last[0]))-start),
       height:bottom-top,class:event.floor ? 'suspension-floor' : 'suspension-bottoming'});
-    band.dataset.tooltip = event.label;
+    const {heading,driver,location,position:peakPosition,measurement} = event;
+    const label = [driver,heading,location,peakPosition,measurement].join(' · ');
+    band.dataset.tooltip = label;
+    band.dataset.tooltipHeading = heading;
+    tooltipRows.set(band,[
+      {title:'Driver',status:driver},
+      {title:'Location',status:location},
+      {title:'Position',status:peakPosition},
+      {title:event.floor ? 'Ride Height' : 'Travel',status:measurement,available:false}
+    ]);
     if (event.floor) band.dataset.tooltipDefault = '';
     if (visibleStart > visibleEnd) continue;
     const position = Math.max(visibleStart,Math.min(visibleEnd,event.peak[0]));
     svg.setAttribute('role','group');
     band.setAttribute('role','button');
     band.setAttribute('tabindex','0');
-    band.setAttribute('aria-label','Jump to ' + event.label);
+    band.setAttribute('aria-label','Jump to ' + label);
     const jumpToEvent = () => {
       if (!primary) return;
       stop();
@@ -9548,8 +9601,8 @@ function renderAeroVisualiser() {
         const car = session.model || session.car;
         const threshold = Object.hasOwn(limits ?? {},car) ? limits[car][axle+4] : null;
         return suspensionEvents(points,threshold,true).map(run => ({...run,floor:true,
-          label:[drivers[index],'Possible Floor Contact',axle ? 'Rear' : 'Front',
-            run.peak[0].toFixed(1)+(distanceAxis ? ' m' : ' s'),run.value.toFixed(2)+' mm'].join(' · ')}));
+          heading:'Possible Floor Contact',driver:drivers[index],location:axle ? 'Rear' : 'Front',
+          position:run.peak[0].toFixed(1)+(distanceAxis ? ' m' : ' s'),measurement:run.value.toFixed(2)+' mm'}));
       });
       const speedUnit = displayUnit('Ground Speed', 'km/h');
       suspensionAlignedPlot(charts,'Front and Rear Ride Height (mm)',heights,events,range);
@@ -9684,9 +9737,10 @@ function renderVisualiserLaps() {
       return series.flatMap((points,index) => {
         const limit = thresholds?.[index + (floor ? 4 : 0)];
         return suspensionEvents(points,limit,floor).map(run => ({...run,floor,
-          label:[drivers[lapIndex], floor ? 'Possible Floor Contact' : limit == null ? 'Possible Bottoming' : 'Suspension Travel Limit',
-            floor ? ['Front','Rear'][index] : suspensionCorners[index],
-            run.peak[0].toFixed(1) + (distanceAxis ? ' m' : ' s'), run.value.toFixed(2) + (relative && !floor ? ' mm recorded' : ' mm')].join(' · ')}));
+          heading:floor ? 'Possible Floor Contact' : limit == null ? 'Possible Bottoming' : 'Suspension Travel Limit',
+          driver:drivers[lapIndex],location:floor ? ['Front','Rear'][index] : suspensionCorners[index],
+          position:run.peak[0].toFixed(1) + (distanceAxis ? ' m' : ' s'),
+          measurement:run.value.toFixed(2) + (relative && !floor ? ' mm recorded' : ' mm')}));
       });
     });
     const travel = sources('travel');
