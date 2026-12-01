@@ -201,7 +201,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       const reportProgress = () => {
         const megabytes = bytes => (bytes/1_000_000).toFixed(1);
         report('Downloading ' + label + ' ' + version + ' · ' + Math.floor(size/asset.size*100) +
-          '% (' + megabytes(size) + ' of ' + megabytes(asset.size) + ' MB)');
+          '% (' + megabytes(size) + ' of ' + megabytes(asset.size) + '\u00a0MB)');
         lastReport = Date.now();
       };
       reportProgress();

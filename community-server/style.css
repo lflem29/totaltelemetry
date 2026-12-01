@@ -14,12 +14,16 @@ main{max-width:1600px;margin:auto;padding:22px 26px 26px}
   .server-layout{grid-template-columns:minmax(0,1fr)}
 }
 header,.actions,.field-action{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-header{margin-bottom:16px}
-header p{margin-top:4px}
+header{align-items:start;gap:10px 24px;margin-bottom:16px}
+header > div:first-child > p{margin-top:4px}
+.server-output{flex:1 1 32rem;min-width:0;display:grid;grid-template-columns:max-content minmax(0,1fr);
+  gap:4px 12px;margin-inline-start:auto;padding:8px 12px;border-inline-start:1px solid var(--line);font-size:.9em}
+.server-output > div:not([hidden]):has(p:not(:empty)){display:contents}
+.server-output:not(:has(> div:not([hidden]) > p:not(:empty))),.server-output > div:has(p:empty){display:none}
+.server-output p{min-width:0;overflow-wrap:anywhere}
 .host-controls{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 24px;margin-bottom:16px;padding:15px 18px}
 .host-state{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .host-controls p{margin:5px 0 0}
-#message:empty{display:none}
 .host-actions{display:flex;flex-wrap:wrap;gap:8px;margin-inline-start:auto}
 .host-actions button{min-height:51px;min-width:145px;padding:10px 17px;font-size:17px}
 @media(max-width:550px){
@@ -29,9 +33,9 @@ header p{margin-top:4px}
 h1,h2,p{margin:0}
 h1{font-size:34px;font-weight:650;letter-spacing:-.04em}
 #server-version{font-size:14px;color:var(--muted);letter-spacing:0;font-weight:500;white-space:nowrap}
-h2,legend{font-size:17px;font-weight:650}
-fieldset,section{min-width:0;margin:0;border:1px solid var(--line);border-radius:8px;padding:13px 15px;background:var(--panel)}
-legend{padding:0 5px}
+h2{font-size:17px;font-weight:650}
+section{min-width:0;margin:0;border:1px solid var(--line);border-radius:8px;padding:13px 15px;background:var(--panel)}
+#server-settings{min-width:0;margin:8px 0 0;padding:0;border:0}
 .settings-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .wide{grid-column:1/-1}
 label{display:block;margin-bottom:4px;color:var(--muted)}
@@ -48,9 +52,18 @@ button:disabled{opacity:.5;cursor:default}
 #stop:enabled{background:#773437;border-color:#a65356}
 #stop:enabled:hover{background:#904146}
 .host-actions button:disabled{opacity:.72;color:var(--muted);background:var(--bg)}
-#server-state{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:4px 10px;color:var(--muted)}
-#server-state::before{content:"";display:inline-block;width:.52em;height:.52em;border-radius:50%;margin-inline-end:7px;background:currentColor;vertical-align:.1em}
-#server-state.running{color:var(--accent);border-color:#578926}
+#server-state{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;
+  width:9.75em;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:5px 12px;color:var(--text)}
+.server-light{width:.55em;height:.55em;border-radius:50%;background:#e35b59}
+#server-state[data-state="running"] .server-light{background:#76d65c}
+#server-state[data-state="busy"] .server-light{background:#ff9a42}
+.server-sync-icon{width:1em;height:1em;color:var(--muted)}
+#server-state[data-state="stopped"] .server-sync-icon{visibility:hidden}
+#server-state[data-state="busy"] .server-sync-icon{animation:server-sync-spin 1s linear infinite}
+@keyframes server-sync-spin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){
+  #server-state[data-state="busy"] .server-sync-icon{animation:none}
+}
 .actions{margin-top:7px}
 p{color:var(--muted)}
 section p{margin:4px 0 7px}
@@ -63,11 +76,12 @@ section p:last-child{margin:10px 0 0}
 #github-token{max-width:380px}
 .update-heading,.github-update-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .update-heading{align-items:center;justify-content:space-between;margin-top:0}
-#github-token-help,#github-update-status{font-size:.9em}
+#github-token-help{font-size:.9em}
 .shared-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0 14px}
 .shared-counts span{display:flex;flex-direction:column;gap:3px;padding:8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--muted);font-size:.84em}
 .shared-counts output{font-size:24px;font-weight:650;color:var(--accent);font-variant-numeric:tabular-nums}
-#shared-drivers{height:12em;overflow-y:auto;scrollbar-gutter:stable;margin:0;padding:0}
+.shared-record-summary{align-self:stretch;display:flex;flex-direction:column}
+#shared-drivers{flex:1;min-height:12em;contain:size;overflow-y:auto;scrollbar-gutter:stable;margin:0;padding:0}
 .shared-driver-columns,#shared-drivers li{display:grid;gap:6px;padding-inline-end:6px}
 .shared-driver-columns{scrollbar-gutter:stable;overflow-y:auto}
 #shared-drivers li{min-height:1.9em;align-items:center;border-top:1px solid var(--line)}
@@ -82,7 +96,6 @@ section p:last-child{margin:10px 0 0}
 .settings-grid>label:has(#minimum-game-version),.settings-grid>div:has(#directory){align-self:end}
 #github-updates-form p{margin-block:4px}
 #github-updates-form button{padding-inline:7px}
-#server-release-status{font-size:.9em}
 section[aria-labelledby="connection-title"] p:last-child{font-size:.9em;margin-top:6px}
 #server-release{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #server-release[hidden]{display:none}

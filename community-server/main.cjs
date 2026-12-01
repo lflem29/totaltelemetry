@@ -272,7 +272,7 @@ else {
     Menu.setApplicationMenu(null);
     const {maxWidth,maxHeight} = serverWindowLimits(screen.getPrimaryDisplay());
     window = new BrowserWindow({
-      width:Math.min(1480,maxWidth),height:Math.min(860,maxHeight),
+      width:Math.min(1680,maxWidth),height:Math.min(1000,maxHeight),
       minWidth:Math.min(640,maxWidth),minHeight:Math.min(420,maxHeight),maxWidth,maxHeight,
       maximizable:false,fullscreenable:false,show:false,backgroundColor:'#101513',
       title:'Total Telemetry Community Server', webPreferences:{preload:path.join(__dirname, 'preload.cjs'),
@@ -458,7 +458,21 @@ else {
         pending = false;
       }
     });
-    window.once('ready-to-show',() => window.show());
+    window.once('ready-to-show', async () => {
+      try {
+        const height = await window.webContents.executeJavaScript(
+          'initialRender.then(() => Math.ceil(document.querySelector("main").getBoundingClientRect().height))'
+        );
+        if (window.isDestroyed()) return;
+        const [width,contentHeight] = window.getContentSize();
+        const frameHeight = window.getBounds().height - contentHeight;
+        const [,heightLimit] = window.getMaximumSize();
+        window.setContentSize(width, Math.min(height, heightLimit - frameHeight));
+      } catch (error) {
+        console.error('Could not fit the Community Server window:', error.message);
+      }
+      if (!window.isDestroyed()) window.show();
+    });
     void window.loadFile(path.join(__dirname, 'index.html'));
   });
 }

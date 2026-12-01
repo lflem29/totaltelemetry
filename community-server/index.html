@@ -15,12 +15,23 @@
         <h1>Community Server <span id="server-version"></span></h1>
         <p>Host shared telemetry, records and setups for Total Telemetry.</p>
       </div>
+      <div class="server-output" role="group" aria-label="Server Output">
+        <div><strong>Server</strong><p id="message" role="status"></p></div>
+        <div hidden><strong>Desktop Updates</strong><p id="github-update-status" role="status"></p></div>
+        <div hidden><strong>Server Updates</strong><p id="server-release-status" role="status"></p></div>
+      </div>
     </header>
     <section class="host-controls" aria-labelledby="host-controls-title">
       <div>
-        <div class="host-state"><h2 id="host-controls-title">Server Status</h2><output id="server-state">Loading…</output></div>
+        <div class="host-state">
+          <h2 id="host-controls-title">Server Status</h2>
+          <output id="server-state" data-state="busy">
+            <span class="server-light" aria-hidden="true"></span>
+            <span id="server-state-label">Loading…</span>
+            <svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/></svg>
+          </output>
+        </div>
         <p>Keep this app open while hosting.</p>
-        <p id="message" role="status"></p>
       </div>
       <div class="host-actions">
         <button id="start" type="submit" form="server-form" disabled>Start Server</button>
@@ -29,57 +40,44 @@
     </section>
     <div class="server-layout">
       <div class="server-column">
-        <form id="server-form">
-          <fieldset id="server-settings" disabled>
-            <legend>Server Settings</legend>
-            <div class="settings-grid">
-              <label>Port<input id="port" type="number" required min="1" max="65535"></label>
-              <label id="listen-on">Listen On<select id="scope"><option value="network">Local Network</option><option value="local">This PC Only</option></select></label>
-              <div id="caddy-connections" hidden>
-                <strong>Connections Managed by Caddy</strong>
-                <p id="caddy-ports"></p>
-              </div>
-              <div class="wide" id="https-settings" hidden>
-                <label class="https-option"><input id="enable-https" type="checkbox"> Enable HTTPS With Caddy</label>
-                <label>Public Hostname<input id="https-hostname" autocomplete="off" spellcheck="false" maxlength="253"></label>
-              </div>
-              <label>Minimum Game Version for Track Records
-                <input id="minimum-game-version" maxlength="59" placeholder="No minimum" autocomplete="off" spellcheck="false">
-              </label>
-              <div class="wide">
-                <label for="directory">Community Storage Folder</label>
-                <div class="field-action"><input id="directory" required readonly><button id="choose" type="button">Choose Folder</button></div>
-              </div>
-              <div class="wide">
-                <label for="key">Shared Access Key</label>
-                <div class="field-action"><input id="key" required type="password" minlength="24" maxlength="256" autocomplete="off" spellcheck="false">
-                  <button id="reveal" type="button" aria-pressed="false">Show</button><button id="generate" type="button">Generate</button><button id="use-bundled-key" type="button">Use Bundled Key</button>
+        <section aria-labelledby="server-settings-title">
+          <h2 id="server-settings-title">Server Settings</h2>
+          <form id="server-form">
+            <fieldset id="server-settings" aria-labelledby="server-settings-title" disabled>
+              <div class="settings-grid">
+                <label>Port<input id="port" type="number" required min="1" max="65535"></label>
+                <label id="listen-on">Listen On<select id="scope"><option value="network">Local Network</option><option value="local">This PC Only</option></select></label>
+                <div id="caddy-connections" hidden>
+                  <strong>Connections Managed by Caddy</strong>
+                  <p id="caddy-ports"></p>
+                </div>
+                <div class="wide" id="https-settings" hidden>
+                  <label class="https-option"><input id="enable-https" type="checkbox"> Enable HTTPS With Caddy</label>
+                  <label>Public Hostname<input id="https-hostname" autocomplete="off" spellcheck="false" maxlength="253"></label>
+                </div>
+                <label>Minimum Game Version for Track Records
+                  <input id="minimum-game-version" maxlength="59" placeholder="No minimum" autocomplete="off" spellcheck="false">
+                </label>
+                <div class="wide">
+                  <label for="directory">Community Storage Folder</label>
+                  <div class="field-action"><input id="directory" required readonly><button id="choose" type="button">Choose Folder</button></div>
+                </div>
+                <div class="wide">
+                  <label for="key">Shared Access Key</label>
+                  <div class="field-action"><input id="key" required type="password" minlength="24" maxlength="256" autocomplete="off" spellcheck="false">
+                    <button id="reveal" type="button" aria-pressed="false">Show</button><button id="generate" type="button">Generate</button><button id="use-bundled-key" type="button">Use Bundled Key</button>
+                  </div>
+                </div>
+                <div class="wide">
+                  <label for="owner-password">Owner Password</label>
+                  <div class="field-action"><input id="owner-password" required type="password" minlength="12" maxlength="256" autocomplete="off" spellcheck="false">
+                    <button id="reveal-owner" type="button" aria-pressed="false">Show</button><button id="generate-owner" type="button">Generate</button>
+                  </div>
+                  <p>Keep this password private. It allows removal of community laps and setups.</p>
                 </div>
               </div>
-              <div class="wide">
-                <label for="owner-password">Owner Password</label>
-                <div class="field-action"><input id="owner-password" required type="password" minlength="12" maxlength="256" autocomplete="off" spellcheck="false">
-                  <button id="reveal-owner" type="button" aria-pressed="false">Show</button><button id="generate-owner" type="button">Generate</button>
-                </div>
-                <p>Keep this password private. It allows removal of community laps and setups.</p>
-              </div>
-            </div>
-          </fieldset>
-        </form>
-      </div>
-      <div class="server-column server-details">
-        <section class="shared-record-summary" aria-labelledby="shared-record-title">
-          <div class="update-heading">
-            <h2 id="shared-record-title">Shared Activity</h2>
-            <button type="button" id="open-trophy-discord">Trophy Activity to Discord</button>
-          </div>
-          <div class="shared-counts">
-            <span>Shared Telemetry <output id="shared-telemetry-count">—</output></span>
-            <span>Shared Records <output id="shared-record-count">—</output></span>
-            <span>Shared Setups <output id="shared-setup-count">—</output></span>
-          </div>
-          <div class="shared-driver-columns"><strong id="shared-driver-label">Driver</strong><strong>Telemetry</strong><strong>Records</strong><strong>Setups</strong></div>
-          <ul id="shared-drivers" aria-labelledby="shared-driver-label" tabindex="0"></ul>
+            </fieldset>
+          </form>
         </section>
         <section aria-labelledby="connection-title">
           <h2 id="connection-title">Desktop App Connection</h2>
@@ -95,6 +93,19 @@
           <p>Use HTTPS or a private VPN for remote access.</p>
         </section>
       </div>
+      <section class="shared-record-summary" aria-labelledby="shared-record-title">
+        <div class="update-heading">
+          <h2 id="shared-record-title">Shared Activity</h2>
+          <button type="button" id="open-trophy-discord">Trophy Activity to Discord</button>
+        </div>
+        <div class="shared-counts">
+          <span>Shared Telemetry <output id="shared-telemetry-count">—</output></span>
+          <span>Shared Records <output id="shared-record-count">—</output></span>
+          <span>Shared Setups <output id="shared-setup-count">—</output></span>
+        </div>
+        <div class="shared-driver-columns"><strong id="shared-driver-label">Driver</strong><strong>Telemetry</strong><strong>Records</strong><strong>Setups</strong></div>
+        <ul id="shared-drivers" aria-labelledby="shared-driver-label" tabindex="0"></ul>
+      </section>
       <section id="tpr-updates" hidden>
         <div class="update-heading">
           <h2>TPR Updates</h2>
@@ -110,9 +121,7 @@
             <button type="button" id="check-github-updates" disabled>Check for Updates</button>
             <button type="button" id="remove-github-token" disabled>Remove Token</button>
           </div>
-          <p id="github-update-status" role="status"></p>
           <div id="server-release">
-            <p id="server-release-status" role="status"></p>
             <button type="button" id="open-server-download" disabled aria-describedby="server-release-status">Download Server ZIP</button>
             <button type="button" id="install-server-update" disabled aria-describedby="server-release-status">Install to C:\</button>
           </div>

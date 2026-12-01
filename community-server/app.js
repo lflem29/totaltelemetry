@@ -23,10 +23,14 @@ function showMessage(text, error = false) {
 function render() {
   const running = Boolean(state?.running);
   $('server-version').textContent = state?.version ? 'v' + state.version : '';
-  $('server-state').textContent = !state ? 'Unavailable' : running ? 'Running' : 'Stopped';
-  $('server-state').classList.toggle('running', running);
+  $('server-state-label').textContent = busy ? (running ? 'Stopping…' : 'Starting…') :
+    !state ? 'Unavailable' : running ? 'Running' : 'Stopped';
+  $('server-state').dataset.state = busy ? 'busy' : running ? 'running' : 'stopped';
   $('server-settings').disabled = busy || !state || running;
   $('tpr-updates').hidden = !state?.updatesDirectory;
+  for (const id of ['github-update-status', 'server-release-status']) {
+    $(id).parentElement.hidden = $('tpr-updates').hidden;
+  }
   renderServerRelease();
   $('start').disabled = busy || !state || running;
   $('stop').disabled = busy || !running;

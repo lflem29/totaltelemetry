@@ -1,0 +1,14 @@
+name: Publish Community Server 1.4.2
+on:
+  push:
+    branches: [build-community-server-public-v1.4.2]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/publish-server-142.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
