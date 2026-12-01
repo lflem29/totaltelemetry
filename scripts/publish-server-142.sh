@@ -51,8 +51,8 @@ NODE
   done
   local executable='Total Telemetry Community Server'
   [[ -z "$product" ]] || executable+=' TPR Edition'
-  unzip -Z1 "$asset" | rg -Fx "$executable.exe" >/dev/null
-  unzip -Z1 "$asset" | rg -Fx resources/caddy/caddy.exe >/dev/null
+  unzip -Z1 "$asset" | grep -Fx "$executable.exe" >/dev/null
+  unzip -Z1 "$asset" | grep -Fx resources/caddy/caddy.exe >/dev/null
   cat > notes.md <<'NOTES'
 - The window opens at the height needed to fit the settings panels, subject to the display size.
 - Desktop App Connection is below Server Settings. The Shared Activity panel aligns with its bottom edge and scrolls its driver list.
