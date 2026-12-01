@@ -525,7 +525,10 @@ main{min-width:0;grid-area:2/1}
 #pin-session-details{width:34px;justify-content:center;padding-inline:0}
 #pin-session-details[aria-pressed="true"]{color:var(--accent);border-color:var(--accent)}
 .plot-column{container-type:size;padding-inline-end:4px}
-.plot-column.session-details-pinned{display:grid;grid-template-rows:auto minmax(0,1fr);overflow:clip;padding-bottom:0}
+.plot-column{--telemetry-chart-gap:10px}
+.plot-column .chart{margin-top:var(--telemetry-chart-gap)}
+.plot-column.session-details-pinned{display:grid;grid-template-rows:auto minmax(0,1fr);row-gap:var(--telemetry-chart-gap);overflow:clip;padding-bottom:0}
+.session-details-pinned > #telemetry-graphs-panel > #charts > .chart:first-child{margin-top:0}
 .session-details-pinned > .map-card{max-height:65cqh;overflow:auto}
 .session-details-pinned > #telemetry-graphs-panel{overflow:auto;padding-bottom:24px}
 .session-details-pinned > .map-card > .card-head{position:sticky;top:0;z-index:1;background:var(--panel)}
@@ -1195,12 +1198,14 @@ button{text-transform:capitalize}
 .records-heading-actions{display:grid;width:100%;grid-template-columns:minmax(0,1fr) minmax(0,2fr) fit-content(50%);gap:12px}
 #record-last-session{justify-self:start;max-width:100%}
 .records-session-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.records-session-actions .check{display:flex;align-items:center;gap:7px}
 .records-upload{display:grid;justify-items:center;gap:4px;text-align:center}
 #share-record-laps{max-width:100%;white-space:normal;text-transform:none}
 #record-share-progress:empty{display:none}
 .records-ranking{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px}
 .records-ranking .record-medals{max-width:100%;justify-content:flex-end}
 .records-heading-actions .check{margin:0}
+.records-heading-actions:has(#hide-friend-records:checked) #record-medals{visibility:hidden}
 @media(max-width:780px){
   .records-heading-actions{grid-template-columns:minmax(0,1fr)}
 }

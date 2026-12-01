@@ -3722,7 +3722,7 @@ function updateRecordTrophy(cell, contests) {
 function renderRecordMedals() {
   const current = trophySnapshot?.generation === friendConnectionGeneration ? trophySnapshot : null;
   const own = current?.standing.find(driver => driver.key === current.ownKey);
-  $('record-medals').hidden = !own || $('hide-friend-records').checked;
+  $('record-medals').hidden = !own;
   trophyHeaderMedals.hidden = !own;
   if (!own) return;
   trophyMedals.forEach(({name},index) => {

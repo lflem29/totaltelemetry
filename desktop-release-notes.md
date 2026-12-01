@@ -1,3 +1,2 @@
-- My Sessions fits Favourites Only and all six filters on one row at 1920 × 1080.
-- Telemetry shows a smaller floating lap readout beneath the pointer.
-- Records places Hide Friends’ Records beside Filter by Last Session.
+- Telemetry keeps a consistent gap between pinned Session Details and the graphs, even while scrolling.
+- Records keeps its heading and filters in place when Hide Friends’ Records is toggled.
