@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('communityHost', {
   recordSummary: () => ipcRenderer.invoke('community-host-record-summary'),
   trophyDiscordState: () => ipcRenderer.invoke('community-host-trophy-discord-state'),
   saveTrophyDiscord: options => ipcRenderer.invoke('community-host-trophy-discord-save',options),
+  onConfirmClose: callback => ipcRenderer.on('community-host-confirm-close',() => callback()),
+  answerClose: confirmed => ipcRenderer.invoke('community-host-answer-close',confirmed),
   state: () => ipcRenderer.invoke('community-host-state'),
   onProxyExit: callback => ipcRenderer.on('community-host-proxy-exit',(_,message) => callback(message)),
   start: options => ipcRenderer.invoke('community-host-start', options),

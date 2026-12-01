@@ -774,8 +774,22 @@ def event_results_details(payload):
         return [[child.tag, child.text.strip()] for child in element
                 if len(child) == 0 and child.text and child.text.strip()]
 
-    return dict(metadata=fields(root) + fields(stage), entries=entries, activity=bool(stage.find('Stream')),
-                raceGaps=race_gaps(field, include_class_positions=True) if stage.tag.lower().startswith('race') else [])
+    race = stage.tag.lower().startswith('race')
+    chat = []
+    if race:
+        for element in stage.findall('Stream/ChatMessage'):
+            text = (element.text or '').strip()
+            if not text:
+                continue
+            sender, separator, message = text.partition(': ')
+            try:
+                elapsed = float(element.get('et', ''))
+            except ValueError:
+                elapsed = None
+            chat.append(dict(sender=sender if separator else '', message=message if separator else text,
+                             elapsed=elapsed if elapsed is not None and math.isfinite(elapsed) and elapsed >= 0 else None))
+    return dict(metadata=fields(root) + fields(stage), entries=entries, activity=bool(stage.find('Stream')), chat=chat,
+                raceGaps=race_gaps(field, include_class_positions=True) if race else [])
 
 
 def results_track_records(results, recordings, primary_driver):

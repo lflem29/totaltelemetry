@@ -3,6 +3,18 @@
 const $ = id => document.getElementById(id);
 let state, githubUpdate, busy = false;
 
+const confirmHostClose = $('confirm-host-close');
+window.communityHost.onConfirmClose(() => {
+  if (!confirmHostClose.open) {
+    confirmHostClose.returnValue = '';
+    confirmHostClose.showModal();
+  }
+});
+confirmHostClose.addEventListener('close',() => {
+  void window.communityHost.answerClose(confirmHostClose.returnValue === 'close')
+    .catch(error => showMessage(error.message,true));
+});
+
 function showMessage(text, error = false) {
   $('message').textContent = text;
   $('message').classList.toggle('error', error);

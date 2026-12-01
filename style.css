@@ -5,7 +5,7 @@
   font-weight: 400 800;
   font-display: swap;
 }
-:root { --interface-colour:#2a6204; --button-fill:#2a6204; --button-ink:#fff; --button-shade:#000; --text-scale:.9; color-scheme: dark; --bg:#101513; --panel:#171e1a; --raised:#1d2721; --rule:#344139; --fg:#ecf2e9; --muted:#a4b3a7; --accent:#c6f36c; --reference:#f0a479; font:calc(19.6px * var(--text-scale))/1.45 Geist,"Segoe UI",system-ui,sans-serif }
+:root { --telemetry-blue:#21588a; --interface-colour:#2a6204; --button-fill:#2a6204; --button-ink:#fff; --button-shade:#000; --text-scale:.9; color-scheme: dark; --bg:#101513; --panel:#171e1a; --raised:#1d2721; --rule:#344139; --fg:#ecf2e9; --muted:#a4b3a7; --accent:#c6f36c; --reference:#f0a479; font:calc(19.6px * var(--text-scale))/1.45 Geist,"Segoe UI",system-ui,sans-serif }
 *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);display:grid;grid-template-rows:auto minmax(0,1fr);height:calc(100dvh - var(--taskbar-overlap,0px))} [hidden]{display:none!important}
 @media (forced-colors:none) {
   *{scrollbar-width:none}
@@ -459,7 +459,7 @@ main{min-width:0;grid-area:2/1}
   background:var(--session-action-fill);color:#fff
 }
 #session-wrap .session-action-buttons > button:hover:enabled{background:color-mix(in srgb,var(--session-action-fill) 85%,white)}
-.session-open-telemetry{grid-area:1 / 1;--session-action-fill:#21588a}
+.session-open-telemetry{grid-area:1 / 1;--session-action-fill:var(--telemetry-blue)}
 .session-open-results{grid-area:1 / 2}
 .session-open-results,#viewer-open-results{--session-action-fill:#246145}
 .session-action-buttons > .delete-session-telemetry{grid-area:1 / 3;--session-action-fill:#902f37}
@@ -478,6 +478,16 @@ main{min-width:0;grid-area:2/1}
 #show-favourite-sessions[aria-pressed="true"]{background:#806000;color:#fff4ad}
 #show-favourite-sessions[aria-pressed="true"]:hover{background:#946d00}
 #delete-session-dialog p{margin-block:8px}
+.reference-explanation-trigger{display:inline-block}
+.reference-explanation-trigger > button{pointer-events:none}
+.explanation-tooltip,.trainer-hover-value{
+  border:1px solid var(--rule);border-radius:7px;background:var(--raised);box-shadow:0 6px 18px #0005
+}
+.explanation-tooltip{
+  position:fixed;inset:auto;margin:0;padding:8px 11px;max-width:min(300px,calc(100vw - 16px));
+  color:var(--muted);font-size:.82rem;line-height:1.4;white-space:normal;pointer-events:none
+}
+.explanation-tooltip strong{display:block;color:var(--fg);margin-bottom:2px}
 .reference-add{font-size:.75em;text-transform:none}
 .reference-add:disabled{background:var(--raised);color:var(--muted);border-color:var(--rule)}
 .table-load-guide{flex:1 1 18em;color:var(--muted);font-size:.85em;margin:0}
@@ -615,7 +625,14 @@ button.button-secondary:hover:not(:disabled){background:var(--raised)}
 .loaded-sessions>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;align-items:start;padding:10px 14px;background:var(--raised);border:1px solid var(--rule);border-radius:8px;overflow-wrap:anywhere}
 .loaded-sessions dt{font-weight:700;margin-bottom:4px}
 .loaded-sessions dd{margin:0;color:var(--muted)}
-.loaded-session-actions{justify-self:end}
+.loaded-sessions > div:has(#open-loaded-telemetry){
+  display:flex;flex-wrap:wrap;align-content:flex-start;align-items:start;justify-content:space-between;column-gap:4px
+}
+#loaded-session{flex:0 0 100%;min-width:0}
+.loaded-session-actions:has(#open-loaded-telemetry){margin-inline-start:auto}
+.loaded-session-actions:has(#open-loaded-telemetry) button{white-space:nowrap;padding-inline:4px}
+.loaded-session-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px;justify-self:end}
+#open-loaded-telemetry{--button-fill:var(--telemetry-blue);--button-ink:#fff}
 .loaded-session-actions button{font-size:.8em;padding:3px 7px;white-space:normal}
 .loaded-sessions :is(#loaded-session,#loaded-comparison,#fastest-shared-lap-details){grid-column:1/-1}
 .loaded-sessions dd strong{display:block;color:var(--fg)}
@@ -761,7 +778,7 @@ button.button-secondary:hover:not(:disabled){background:var(--raised)}
 #session-wrap{scrollbar-gutter:stable}
 #session-wrap table{
   --session-action-width:calc(4 * max(36px,calc(41.65px * var(--text-scale))) + 80px);
-  table-layout:fixed;min-width:calc(74em + var(--session-action-width));line-height:1.2
+  table-layout:fixed;min-width:calc(77em + var(--session-action-width));line-height:1.2
 }
 #session-wrap :is(th,td){padding:4px 8px}
 #session-wrap thead th:first-child{width:14em}
@@ -770,7 +787,7 @@ button.button-secondary:hover:not(:disabled){background:var(--raised)}
 #session-wrap thead th:nth-child(5){width:7em}
 #session-wrap thead th:nth-child(6){width:6em}
 #session-wrap thead th:nth-child(7){width:8.5em}
-#session-wrap thead th:nth-child(8){width:11em}
+#session-wrap thead th:nth-child(8){width:14em}
 #session-wrap thead .session-actions{width:var(--session-action-width)}
 #session-wrap thead th{box-sizing:border-box}
 #session-wrap .recent-session-track > :is(strong,small){white-space:normal;overflow-wrap:anywhere}
@@ -1087,7 +1104,7 @@ button{text-transform:capitalize}
 #trainer-hover-guide,#trainer-hover-reading{position:fixed;pointer-events:none;z-index:3}
 #trainer-hover-guide{width:1px;background:var(--muted);opacity:.55}
 #trainer-hover-reading{display:flex;gap:5px;font:600 .8em Consolas,monospace;white-space:nowrap}
-.trainer-hover-value{padding:3px 6px;border:1px solid var(--reading-colour);border-radius:4px;background:var(--raised);color:var(--reading-colour);box-shadow:0 2px 8px #0005}
+.trainer-hover-value{padding:5px 8px;color:var(--reading-colour)}
 .trainer-hover-value.dotted{border-style:dotted}
 
 #graph-options .graph-option-no-data{margin-left:auto;color:var(--muted);font-size:.75em;white-space:nowrap}
@@ -1535,7 +1552,7 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 
 /* The primary navigation keeps its section colours across themes. */
 .masthead-actions nav #library-tab{--view-fill:#93421c}
-.masthead-actions nav #viewer-tab{--view-fill:#21588a}
+.masthead-actions nav #viewer-tab{--view-fill:var(--telemetry-blue)}
 .masthead-actions nav #results-tab{--view-fill:#246145}
 .masthead-actions nav #trainer-tab{--view-fill:#2a6204}
 .masthead-actions nav #records-tab{--view-fill:#991f24}
@@ -1708,6 +1725,20 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .results-overview{display:flex;flex-direction:column;overflow:hidden;padding-block:4px 10px}
 .results-session-header{display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:8px 14px;margin-bottom:10px}
 .results-session-header .actions{flex-wrap:wrap;gap:6px}
+.results-session-header .actions:has(#event-show-race-chat:not([hidden])){margin-inline-start:auto}
+#event-race-chat{
+  position:fixed;inset:82px 16px auto auto;margin:0;width:min(560px,calc(100vw - 32px));
+  max-height:calc(100dvh - 98px);padding:12px;background:var(--panel);color:var(--fg);
+  border:1px solid var(--rule);border-radius:8px;box-shadow:0 10px 32px #0006;overflow:auto
+}
+.race-chat-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.race-chat-heading h3{margin:0}
+.race-chat-heading button{padding:4px 6px}
+#event-race-chat-messages{list-style:none;margin:0;padding:0;max-height:min(55dvh,520px);overflow:auto;scrollbar-width:thin}
+#event-race-chat-messages li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;padding:6px 3px;
+  border-block-start:1px solid var(--rule);font-size:.85em;overflow-wrap:anywhere}
+.race-chat-time{color:var(--muted);font-variant-numeric:tabular-nums}
+
 .results-session-identity{min-width:0}
 #event-results-title{margin:0 0 5px;font-size:calc(26px * var(--text-scale));line-height:1.15}
 .results-session-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px}
@@ -1774,3 +1805,5 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 #driver-lap-times-content .dialog-title{align-items:flex-start}
 #driver-lap-times-title{min-width:0;overflow-wrap:anywhere}
 #close-driver-lap-times{flex:none}
+
+#app-confirmation-detail{white-space:pre-line;overflow-wrap:anywhere}

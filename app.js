@@ -132,7 +132,7 @@ function trackCountryFlag(track, fallback) {
   const flag = node('img',undefined,'track-country-flag');
   flag.src = 'data:image/png;base64,' + trackFlagImages[country];
   flag.alt = countryNames.of(country.toUpperCase());
-  flag.title = flag.alt;
+  flag.dataset.tooltip = flag.alt;
   return flag;
 }
 function trackLabel(tag, text, venue) {
@@ -198,7 +198,7 @@ function carLabel(tag, text, ...names) {
     badge.dataset.manufacturer = manufacturer;
     badge.role = 'img';
     badge.setAttribute('aria-label',name);
-    badge.title = name;
+    badge.dataset.tooltip = name;
     const image = manufacturerBadgeImages[manufacturer];
     if (image) badge.style.setProperty('--manufacturer-mark','url(data:image/png;base64,' + image + ')');
     else badge.dataset.initials = initials;
@@ -440,7 +440,7 @@ function setListCount(id, shown, total, item) {
 }
 function addLoadedReferenceLabel(cell, sessionPath, lapId) {
   if (!sessionPath) return;
-  const label = node('small', 'Loaded Reference', 'loaded-reference-label reference-color');
+  const label = node('small', 'Loaded Reference Lap', 'loaded-reference-label reference-color');
   label.dataset.referencePath = sessionPath;
   if (lapId != null) label.dataset.referenceLap = String(lapId);
   cell.append(label);
@@ -452,7 +452,7 @@ function updateLoadedReferenceLabel(label) {
   const staged = referenceSessionPath === label.dataset.referencePath &&
     (label.dataset.referenceLap == null || String(referenceSessionLapId) === label.dataset.referenceLap);
   label.hidden = !loaded && !staged;
-  label.textContent = loaded ? 'Loaded Reference' : 'Reference Selected';
+  label.textContent = loaded ? 'Loaded Reference Lap' : 'Reference Lap Selected';
 }
 function referenceLapCells(driver, track, layout, car, time, version) {
   return [node('td', driver || 'Unknown Driver'), trackLabel('td', track || 'Unknown',track || layout),
@@ -484,7 +484,7 @@ function renderSessionCard(output, session, currentLap, empty, compare = false) 
   const track = session.trackName || session.track || session.filename;
   const title = node('span',undefined,'loaded-session-track');
   const name = trackLabel('strong',track,session.trackName);
-  name.title = track;
+  name.dataset.tooltip = track;
   title.append(name);
   const badge = recordClassBadge(session);
   if (badge) title.append(badge);
@@ -502,7 +502,7 @@ function renderSessionCard(output, session, currentLap, empty, compare = false) 
       line.append(delta);
     }
   }
-  line.title = [...line.children].map(child => child.textContent).join(' · ');
+  line.dataset.tooltip = [...line.children].map(child => child.textContent).join(' · ');
   output.replaceChildren(title,line);
 }
 
@@ -528,6 +528,7 @@ function renderLoadedSessions() {
   const output = $('loaded-session');
   renderSessionCard(output,loadedSession,lap,'No session loaded');
   updateLoadedCardPulse(output,loadedSession && JSON.stringify([loadedSession.path,loadedSession.session]));
+  $('open-loaded-telemetry').hidden = !ready || !lap;
   $('clear-loaded-session').hidden = !(selected || eventRace.event);
   syncCompatibleReferenceFilters();
   const pending = referenceSessionPath
@@ -604,6 +605,7 @@ function setView(name, recordScope) {
     if (view === 'event-results') {
       closeDriverLapTimes();
       $('event-race-stints').hidePopover();
+      $('event-race-chat').hidePopover();
     }
     for (const id of listScrollContainers[view] ?? []) {
       const element = $(id);
@@ -842,6 +844,7 @@ function settingsFields() {
   $('allow-background-activity').checked = settings.allowBackgroundActivity === true;
   $('analyse-training-in-background').checked = settings.analyseTrainingInBackground !== false;
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
+  $('show-all-tooltips').checked = settings.showAllTooltips === true;
   $('remember-popout-placement').checked = settings.rememberPopoutPlacement !== false;
   $('lock-window-1080p').checked = settings.lockWindow1080p === true;
   $('racing-line-spread').value = racingLineSpread();
@@ -1016,6 +1019,7 @@ $('primary-driver-confirm').onclick = async () => {
   try {
     Object.assign(settings,await lmu.confirmPrimaryDriver($('primary-driver-choice').value));
     friendConnectionGeneration++;
+    recordUploadStates.clear();
     recordRequests = [];
     recordRequestErrors.clear();
     requestedLapFailures.clear();
@@ -1217,7 +1221,7 @@ function setupValue(loadedSetup, comparisonSetup, id, compound) {
   if (difference) {
     const badge = node('span',difference === 'Changed' ? '≠' : difference,'setup-difference');
     if (difference === 'Changed') {
-      badge.title = difference;
+      badge.dataset.tooltip = difference;
       badge.setAttribute('role','img');
       badge.setAttribute('aria-label',difference);
     }
@@ -1625,7 +1629,7 @@ function renderCommunitySetups() {
     for (const value of [entry.filename.replace(/\.svm$/i,''),vehicle.model,
       recordClassLabel(vehicle) || 'Unknown',entry.track || '—',entry.driver || '—']) {
       const cell = node('td',value);
-      cell.title = value;
+      cell.dataset.tooltip = value;
       row.append(cell);
     }
     const actions = node('div',undefined,'actions');
@@ -1803,7 +1807,7 @@ function filterLibraryEntries(id, entries) {
   return matches;
 }
 
-const useAsReferenceLabel = 'Use as Reference';
+const useAsReferenceLabel = 'Use as Reference Lap';
 let compatibleReferencesOnly = false;
 const noCompatibleReferences = 'No compatible references match your filters. Uncheck Show Compatible References Only to include other results.';
 function syncCompatibleReferenceFilters() {
@@ -1822,12 +1826,152 @@ for (const input of document.querySelectorAll('.compatible-reference-filter inpu
     renderLibrary({resetRecentSessions:true});
   };
 }
+function referenceDimensions(value) {
+  return [value.trackName || value.track, value.trackLayout || value.track, recordClassLabel(value)]
+    .map(field => field?.trim().toLowerCase());
+}
+
 function compatibleReferenceSessions(first, second) {
   if (!first || !second) return false;
-  const dimensions = value => [value.trackName || value.track, value.trackLayout || value.track, recordClassLabel(value)]
-    .map(field => field?.trim().toLowerCase());
-  const current = dimensions(first);
-  return dimensions(second).every((field,index) => Boolean(field && field === current[index]));
+  const current = referenceDimensions(first);
+  return referenceDimensions(second).every((field,index) => Boolean(field && field === current[index]));
+}
+
+function referenceUnavailableReason(session, hasTelemetry, isCurrentLap = false) {
+  if (!selected || !lap) return 'Load a session to choose a reference lap.';
+  if (lap.kind !== 'complete') return 'Select a complete lap before choosing a reference.';
+  if (isCurrentLap) return 'This lap is already the loaded lap.';
+  if (!hasTelemetry) return 'No complete telemetry lap is available as a reference.';
+  if (session.path === selected.path) return '';
+  const current = referenceDimensions(selected);
+  const candidate = referenceDimensions(session);
+  if (!current.concat(candidate).every(Boolean)) return 'Track, layout or car class information is missing.';
+  if (candidate[0] !== current[0]) return 'Different track. Choose a lap from the loaded track.';
+  if (candidate[1] !== current[1]) return 'Different track layout. Choose a lap from the loaded layout.';
+  if (candidate[2] !== current[2]) return 'Different car class. Choose a lap from the loaded car class.';
+  return '';
+}
+
+function confirmInApp(owner, {title,detail,action}) {
+  if (!owner.defaultView || owner.querySelector('#app-confirmation[open]')) return Promise.resolve(false);
+  const dialog = owner.createElement('dialog');
+  dialog.id = 'app-confirmation';
+  dialog.setAttribute('aria-labelledby','app-confirmation-title');
+  dialog.setAttribute('aria-describedby','app-confirmation-detail');
+  const heading = node('h2',title);
+  heading.id = 'app-confirmation-title';
+  const message = node('p',detail);
+  message.id = 'app-confirmation-detail';
+  const form = node('form',undefined,'actions');
+  form.method = 'dialog';
+  const cancel = node('button','Cancel','button-secondary');
+  cancel.value = 'cancel';
+  cancel.autofocus = true;
+  const confirm = node('button',action);
+  confirm.value = 'confirm';
+  form.append(cancel,confirm);
+  dialog.append(heading,message,form);
+  owner.body.append(dialog);
+  return new Promise(resolve => {
+    const win = owner.defaultView;
+    const finish = confirmed => {
+      win.removeEventListener('pagehide',unload);
+      dialog.remove();
+      resolve(confirmed);
+    };
+    const unload = () => finish(false);
+    win.addEventListener('pagehide',unload,{once:true});
+    dialog.addEventListener('close',() => finish(dialog.returnValue === 'confirm'),{once:true});
+    dialog.showModal();
+  });
+}
+
+lmu.onConfirmation?.(async (id,options) => {
+  const confirmed = await confirmInApp(document,options);
+  lmu.answerConfirmation(id,confirmed);
+});
+
+function fillTooltip(tooltip, detail, heading) {
+  tooltip.replaceChildren();
+  if (heading) {
+    const title = tooltip.ownerDocument.createElement('strong');
+    title.textContent = heading;
+    tooltip.append(title);
+  }
+  tooltip.append(detail);
+}
+
+function observeTooltips(owner) {
+  const win = owner.defaultView;
+  let trigger, tooltip, observer;
+  const dismiss = () => {
+    observer?.disconnect();
+    tooltip?.remove();
+    trigger = tooltip = observer = undefined;
+  };
+  const position = () => {
+    const anchor = trigger.getBoundingClientRect();
+    const {width,height} = tooltip.getBoundingClientRect();
+    const left = Math.max(8,Math.min(anchor.left + (anchor.width - width) / 2,win.innerWidth - width - 8));
+    const top = anchor.top - height - 8 >= 8 ? anchor.top - height - 8 : anchor.bottom + 8;
+    tooltip.style.left = left + 'px';
+    tooltip.style.top = Math.max(8,Math.min(top,win.innerHeight - height - 8)) + 'px';
+  };
+  const canShow = element => Boolean(element?.dataset.tooltip) &&
+    (settings.showAllTooltips === true || element.hasAttribute('data-tooltip-default'));
+  const update = () => {
+    if (!trigger.isConnected || trigger.ownerDocument !== owner ||
+        !trigger.getClientRects().length || !canShow(trigger)) return dismiss();
+    fillTooltip(tooltip,trigger.dataset.tooltip,trigger.dataset.tooltipHeading);
+    position();
+  };
+  const show = event => {
+    if (event.pointerType === 'touch' || event.buttons) return dismiss();
+    const candidate = event.target.closest?.('[data-tooltip]');
+    if (candidate === trigger) return;
+    dismiss();
+    if (!canShow(candidate)) return;
+    trigger = candidate;
+    tooltip = owner.createElement('div');
+    tooltip.className = 'explanation-tooltip';
+    tooltip.popover = 'manual';
+    tooltip.setAttribute('aria-hidden','true');
+    owner.body.append(tooltip);
+    tooltip.showPopover();
+    update();
+    if (!trigger) return;
+    observer = new win.MutationObserver(records => {
+      if (records.some(record => record.target === trigger && record.attributeName?.startsWith('data-tooltip'))) update();
+      else if (!trigger.isConnected || trigger.ownerDocument !== owner || !trigger.getClientRects().length ||
+               trigger.closest('dialog:not([open])')) dismiss();
+    });
+    observer.observe(owner.body,{subtree:true,childList:true,attributes:true,
+      attributeFilter:['hidden','open','data-tooltip','data-tooltip-heading','data-tooltip-default']});
+  };
+  owner.addEventListener('pointerover',show,true);
+  owner.addEventListener('pointerdown',dismiss,true);
+  owner.addEventListener('scroll',dismiss,true);
+  owner.addEventListener('visibilitychange',dismiss);
+  owner.documentElement.addEventListener('pointerleave',dismiss);
+  win.addEventListener('blur',dismiss);
+  win.addEventListener('resize',dismiss);
+}
+observeTooltips(document);
+
+function bindExplanation(trigger, heading, detail) {
+  trigger.dataset.tooltip = detail;
+  trigger.dataset.tooltipHeading = heading;
+  trigger.dataset.tooltipDefault = '';
+}
+
+function referenceControl(button, reason) {
+  if (!reason) return button;
+  button.disabled = true;
+  const trigger = node('span',undefined,'reference-explanation-trigger');
+  trigger.append(button);
+  trigger.onclick = event => event.stopPropagation();
+  bindExplanation(trigger,'Reference unavailable',reason);
+  return trigger;
 }
 
 function matchesReferenceSession(session) {
@@ -1853,7 +1997,7 @@ function restoreTableFocusAfterUpdate(body, fallback) {
 function bindOpenableRow(row, open, title = 'Open in Telemetry Viewer') {
   row.classList.add('session-row');
   row.tabIndex = 0;
-  row.title = title;
+  row.dataset.tooltip = title;
   row.onclick = event => {
     if (!event.target.closest('button')) void open();
   };
@@ -1881,9 +2025,7 @@ function renderComparisonLaps() {
     bindOpenableRow(row,() => openImportedLap(entry));
     const add = node('button', useAsReferenceLabel, 'reference-add');
     addButtonIcon(add, 'bookmark');
-    add.disabled = lap?.kind !== 'complete' || entry.lap.kind !== 'complete' ||
-      selected?.path === entry.path || !matchesReferenceSession(entry);
-    if (add.disabled) add.title = 'Select a compatible timed lap to use this reference';
+    const unavailable = referenceUnavailableReason(entry,entry.lap.kind === 'complete',selected?.path === entry.path);
     add.type = 'button';
     add.setAttribute('aria-pressed', String(referenceSessionPath === entry.path));
     add.onclick = () => selectReferenceSession(entry.path);
@@ -1893,7 +2035,8 @@ function renderComparisonLaps() {
     remove.setAttribute('aria-label', 'Delete This Lap from My Database: ' + entry.car + ' at ' + entry.track);
     remove.onclick = async () => {
       const details = [entry.driver || 'Unknown Driver', entry.trackName || entry.track, lapTime(entry.lap.time)].join(' · ');
-      if (!window.confirm('Delete this lap from your database?\n\n' + details)) return;
+      if (!await confirmInApp(document,{title:'Delete Imported Lap?',
+        detail:'This deletes your saved copy.\n\n' + details,action:'Delete Lap'})) return;
       remove.disabled = true;
       const status = $('comparison-import-status');
       try {
@@ -1906,7 +2049,7 @@ function renderComparisonLaps() {
         remove.disabled = false;
       }
     };
-    actions.append(add, remove);
+    actions.append(referenceControl(add,unavailable), remove);
     addLoadedReferenceLabel(actions, entry.path, entry.lap.id);
     const cells = referenceLapCells(entry.driver, entry.trackName || entry.track, entry.trackLayout || entry.track,
       entry.car, entry.lap.time, entry.gameVersion);
@@ -2023,7 +2166,7 @@ function renderFastestSharedLap(lookup) {
   if (!lookup) {
     fastestSharedButton.hidden = true;
     fastestSharedDetails.textContent = 'No reference suggestion';
-    fastestSharedDetails.removeAttribute('title');
+    fastestSharedDetails.removeAttribute('data-tooltip');
     return;
   }
   const {candidate,loading,transferError,transferring} = lookup;
@@ -2032,18 +2175,19 @@ function renderFastestSharedLap(lookup) {
   const active = local && secondary && reference?.session.path === local.session.path &&
     reference.lap.id === local.lap.id;
   const buttonLabel = transferring ? transferring : active ? 'Reference Loaded' :
-    local ? 'Use as Reference' : loading ? '' : lookupError ? 'Retry Lookup' :
-    !candidate ? 'Check Again' : transferError ? 'Retry' : 'Download & Use as Reference';
+    local ? 'Use as Reference Lap' : loading ? '' : lookupError ? 'Retry Lookup' :
+    !candidate ? 'Check Again' : transferError ? 'Retry' : 'Download & Use as Reference Lap';
   fastestSharedButton.hidden = !buttonLabel;
   fastestSharedButton.disabled = Boolean(active || transferring || !ready);
   fastestSharedButton.textContent = buttonLabel;
-  fastestSharedButton.title = buttonLabel;
+  fastestSharedButton.dataset.tooltip = buttonLabel;
   const displayedLap = candidate;
   if (!displayedLap || lookupError || transferError) {
     const status = lookupError || transferError ||
       (loading ? 'Looking for a shared lap…' : 'No faster compatible shared telemetry');
     if (fastestSharedDetails.textContent !== status) fastestSharedDetails.textContent = status;
-    fastestSharedDetails.title = status;
+    fastestSharedDetails.dataset.tooltip = status;
+    fastestSharedDetails.dataset.tooltipDefault = '';
     return;
   }
   const suggestion = local?.session ?? {...displayedLap,
@@ -2051,7 +2195,7 @@ function renderFastestSharedLap(lookup) {
     lmp2Variant:displayedLap.lmp2Variant || selected?.lmp2Variant,
     recorded:lookup.record?.recorded};
   renderSessionCard(fastestSharedDetails,suggestion,displayedLap,'',true);
-  fastestSharedDetails.removeAttribute('title');
+  fastestSharedDetails.removeAttribute('data-tooltip');
 }
 
 function refreshFastestSharedLap(retry = false) {
@@ -2198,7 +2342,9 @@ function communityLapRow(lap, ownerActions) {
     const remove = node('button', 'Remove from Server', 'community-remove');
     remove.type = 'button';
     remove.onclick = async () => {
-      if (communityOperation || !window.confirm('Remove this lap from the community server for everyone?')) return;
+      if (communityOperation || !await confirmInApp(document,{title:'Remove Community Lap?',
+        detail:'This removes the lap from the Community Server for everyone. Anyone who already saved a copy keeps it.',
+        action:'Remove Lap'}) || communityOperation) return;
       beginCommunityOperation('remove');
       showLapTransfer(communityProgressBar, communityStatus, 'Removing lap from the server…');
       try {
@@ -2216,7 +2362,7 @@ function communityLapRow(lap, ownerActions) {
   }
   addLoadedReferenceLabel(action, source);
   const cells = referenceLapCells(lap.driver, lap.track, lap.layout, lap.car, lap.time, lap.gameVersion);
-  for (const cell of cells.slice(0,4)) cell.title = cell.textContent;
+  for (const cell of cells.slice(0,4)) cell.dataset.tooltip = cell.textContent;
   row.append(...cells, action);
   return row;
 }
@@ -2354,6 +2500,7 @@ $('community-server-form').onsubmit = async event => {
     });
     Object.assign(settings, updated);
     friendConnectionGeneration++;
+    recordUploadStates.clear();
     refreshFastestSharedLap();
     refreshRecordShareCount();
     friendSyncAfter = 0;
@@ -2536,9 +2683,10 @@ function renderServerStatus() {
     (connecting ? 'Connecting' : state === 'connected' ? 'Connected' : 'Disconnected');
   $('server-connection-label').textContent = label;
   const protocol = settings.communityServer?.https ? 'HTTPS (encrypted)' : 'HTTP (unencrypted)';
-  connection.title = state === 'disconnected' ? label : label + ' via ' + protocol;
-  if (showSync && !foreground && !connecting) connection.title += ' · Syncing with Community Server';
-  connection.setAttribute('aria-label',connection.title);
+  connection.dataset.tooltipDefault = '';
+  connection.dataset.tooltip = state === 'disconnected' ? label : label + ' via ' + protocol;
+  if (showSync && !foreground && !connecting) connection.dataset.tooltip += ' · Syncing with Community Server';
+  connection.setAttribute('aria-label',connection.dataset.tooltip);
 }
 lmu.onCommunityActivity?.(({id,action,state,status,message,transferStep}) => {
   if (state === 'busy') {
@@ -2599,8 +2747,13 @@ async function renderOwnerRecords(action,id) {
         const row = node('li',[record.driver,record.track,record.layout,record.carClass,lapTime(record.time),
           item.requesterName ? 'Requested by ' + item.requesterName : ''].filter(Boolean).join(' · '));
         const button = node('button',label,'button-secondary');
-        button.onclick = () => {
-          if (window.confirm(label + '?')) void renderOwnerRecords(operation,item.id);
+        button.onclick = async () => {
+          const detail = operation === 'remove'
+            ? 'This removes the shared record from the Community Server.'
+            : 'This revokes the requester’s access to download the lap.';
+          if (await confirmInApp(document,{title:label + '?',detail,action:label})) {
+            void renderOwnerRecords(operation,item.id);
+          }
         };
         row.append(button);
         rows.push(row);
@@ -2793,7 +2946,7 @@ function renderRecordNotifications() {
       const readyLap = entry.readyRequestId && importedRequestedLap({id:entry.readyRequestId});
       if (readyLap) {
         const canReference = selected?.path !== readyLap.path && (!selected || (lap?.kind === 'complete' && matchesReferenceSession(readyLap)));
-        const useLap = node('button',canReference ? 'Use as Reference' : 'Open Lap');
+        const useLap = node('button',canReference ? 'Use as Reference Lap' : 'Open Lap');
         useLap.onclick = () => {
           resolveRecordNotification(key);
           $('notifications-dialog').close();
@@ -3490,10 +3643,10 @@ function updateRecordTrophy(cell, contests) {
   }
   const name = trophyMedals[award.medal].name;
   const label = name + ' Trophy';
-  if (badge?.title === label) return;
+  if (badge?.dataset.tooltip === label) return;
   badge?.remove();
   const updated = node('span',undefined,'record-driver-trophy record-' + name.toLowerCase());
-  updated.title = label;
+  updated.dataset.tooltip = label;
   updated.setAttribute('role','img');
   updated.setAttribute('aria-label',label);
   updated.append(trophyIcon());
@@ -3524,6 +3677,8 @@ function importedFriendRecordLap(friend, request) {
 }
 
 let sharedRecordLaps = new Set();
+const recordUploadStates = new Map();
+const recordUploadKey = (path,id) => JSON.stringify([path,id]);
 let sharedRecordCatalog = [];
 const recordLapDownloads = new Set();
 let sharedRecordLookup = 0;
@@ -3646,12 +3801,12 @@ function recordTimingCell(milliseconds, benchmark, highlighted, index) {
   const label = recordTimingLabels[index];
   if (highlighted) {
     time.classList.add('record-fastest');
-    time.title = 'Fastest ' + label;
+    time.dataset.tooltip = 'Fastest ' + label;
     if (index === 0) time.prepend(uiIcon('watch'));
   }
   if (milliseconds > benchmark) {
     const delta = node('span',timeGapLabel((milliseconds - benchmark) / 1000),'record-time-gap corner-loss');
-    delta.title = 'Gap to Fastest ' + label;
+    delta.dataset.tooltip = 'Gap to Fastest ' + label;
     reading.append(delta);
   }
   return cell;
@@ -3849,13 +4004,14 @@ function renderRecords(lastSession) {
         const action = node('button',useAsReferenceLabel,'reference-add');
         action.type = 'button';
         addButtonIcon(action,'bookmark');
-        action.hidden = canCompare || !matchesReferenceSession(imported) || selected?.path === imported.path;
+        const unavailable = referenceUnavailableReason(imported,imported.lap.kind === 'complete',
+          selected?.path === imported.path);
         action.setAttribute('aria-pressed',String(referenceSessionPath === imported.path));
         action.onclick = event => {
           event.stopPropagation();
           selectReferenceSession(imported.path);
         };
-        referenceCell.append(action);
+        if (!canCompare) referenceCell.append(referenceControl(action,unavailable));
         addLoadedReferenceLabel(referenceCell,imported.path);
       } else if ((canDownload || (canRequest && (!requestStatus || request.status === 'expired'))) && !transferring) {
         const action = node('button',canDownload ? (downloadFailed ? 'Retry Download' : 'Download Lap') : 'Request Telemetry','record-request');
@@ -3888,7 +4044,8 @@ function renderRecords(lastSession) {
         compare.type = 'button';
         compare.dataset.focusAction = 'compare';
         addButtonIcon(compare,'wave');
-        compare.title = 'Compare your best lap with ' + friend.driver + ' at ' + track;
+        compare.dataset.tooltipDefault = '';
+        compare.dataset.tooltip = 'Compare your best lap with ' + friend.driver + ' at ' + track;
         compare.onclick = event => {
           event.stopPropagation();
           void openSession(ownRecord.session,ownRecord.bestLap,undefined,{path:imported.path,lapId:imported.lap.id});
@@ -3901,23 +4058,35 @@ function renderRecords(lastSession) {
       if (session.path) {
         bindOpenableRow(row,() => openSession(session,bestLap));
         addLoadedLapLabel(time,session.path,bestLap.id);
-        telemetryCell.append(node('span','Ready to Open','telemetry-status'));
         const shared = settings.communityConfigured && sharedRecordLaps.has(sharedRecordLapKey(session,bestLap));
-        if (shared) telemetryCell.append(node('small','Shared on Server','telemetry-status'));
-        else if (settings.autoUploadFastestTelemetry !== true && settings.communityConfigured && lmu.exportBestLap) {
-          const upload = node('button','Export to Server','button-secondary');
-          upload.type = 'button';
-          upload.onclick = event => {
-            event.stopPropagation();
-            openBestLapExport(session,bestLap);
-          };
-          telemetryCell.append(upload);
+        const uploadState = settings.communityConfigured && recordUploadStates.get(recordUploadKey(session.path,bestLap.id));
+        if (shared) telemetryCell.append(node('span','Shared on Server','telemetry-status'));
+        else if (uploadState?.state === 'uploading') {
+          const status = node('span','Uploading…','telemetry-status');
+          status.setAttribute('role','status');
+          telemetryCell.append(status);
+        } else {
+          telemetryCell.append(node('span','Ready to Open','telemetry-status'));
+          if (settings.communityConfigured && lmu.exportBestLap) {
+            const failed = uploadState?.state === 'failed';
+            const upload = node('button',failed ? 'Retry Upload' : 'Export to Server','button-secondary');
+            upload.type = 'button';
+            if (failed && uploadState.error) {
+              upload.dataset.tooltip = requestErrorText({message:uploadState.error});
+              upload.dataset.tooltipDefault = '';
+            }
+            upload.onclick = event => {
+              event.stopPropagation();
+              openBestLapExport(session,bestLap);
+            };
+            telemetryCell.append(upload);
+          }
         }
       } else telemetryCell.textContent = 'No Telemetry';
       const addReference = node('button', useAsReferenceLabel, 'reference-add');
       addButtonIcon(addReference, 'bookmark');
-      addReference.hidden = !session.path || !matchesReferenceSession(session) ||
-        (selected?.path === session.path && lap?.id === bestLap.id);
+      const unavailable = referenceUnavailableReason(session,Boolean(session.path),
+        selected?.path === session.path && lap?.id === bestLap.id);
       addReference.type = 'button';
       addReference.setAttribute('aria-label', addReference.textContent + ': ' + car + ' at ' + track + ' · ' + lapTime(bestLap.time));
       addReference.setAttribute('aria-pressed', String(referenceSessionPath === session.path && referenceSessionLapId === bestLap.id));
@@ -3925,7 +4094,7 @@ function renderRecords(lastSession) {
         event.stopPropagation();
         selectReferenceSession(session.path, bestLap.id);
       };
-      if (session.path) referenceCell.append(addReference);
+      referenceCell.append(referenceControl(addReference,unavailable));
       addLoadedReferenceLabel(referenceCell, session.path, bestLap.id);
     }
     if (missingTelemetry) {
@@ -4241,12 +4410,9 @@ function recentSessionRow(session) {
   const trackName = trackLabel('strong',trackTitle,venue);
   const addReference = node('button', useAsReferenceLabel, 'reference-add');
   addButtonIcon(addReference, 'bookmark');
-  const compatible = selected?.path === session.path || matchesReferenceSession(session);
-  addReference.disabled = lap?.kind !== 'complete' || !compatible || session.resultsOnly || !session.laps.some(item =>
+  const hasReferenceTelemetry = !session.resultsOnly && session.laps.some(item =>
     item.kind === 'complete' && (selected?.path !== session.path || item.id !== lap?.id));
-  if (addReference.disabled) addReference.title = compatible && lap?.kind === 'complete'
-    ? 'No Telemetry Lap Available as Reference'
-    : 'Load a lap with the same track, layout and class to use this reference';
+  const unavailable = referenceUnavailableReason(session,hasReferenceTelemetry);
   addReference.type = 'button';
   addReference.setAttribute('aria-label', addReference.textContent + ': ' + trackTitle + ' · ' + dateLabel(session.recorded));
   addReference.setAttribute('aria-pressed', String(referenceSessionPath === session.path));
@@ -4278,7 +4444,7 @@ function recentSessionRow(session) {
   track.append(trackName,details);
   addLoadedLapLabel(track,session.path,undefined,session.resultsOnly ? session.session : undefined);
   const comparison = node('td', undefined, 'session-comparison');
-  comparison.append(addReference);
+  comparison.append(referenceControl(addReference,unavailable));
   addLoadedReferenceLabel(comparison, session.path);
   const player = session.raceGaps?.find(entry => isRaceDriver(entry,session));
   const finish = player?.result?.classPosition ?? session.classFinish ?? event?.classFinish ?? Number(event?.qualifyingPosition ?? session.qualifyingPosition);
@@ -4294,8 +4460,8 @@ function recentSessionRow(session) {
     addButtonIcon(telemetry,'wave');
     telemetry.type = 'button';
     telemetry.disabled = !hasTelemetry;
-    telemetry.title = !hasTelemetry ? 'No Telemetry Laps Available' : telemetryLoadsHere ? 'Load Session' : 'Open Telemetry';
-    telemetry.setAttribute('aria-label',telemetry.title);
+    telemetry.dataset.tooltip = !hasTelemetry ? 'No Telemetry Laps Available' : telemetryLoadsHere ? 'Load Session' : 'Open Telemetry';
+    telemetry.setAttribute('aria-label',telemetry.dataset.tooltip);
     telemetry.onclick = telemetryLoadsHere ? loadHere : openTelemetry;
     actions.append(telemetry);
   }
@@ -4303,8 +4469,8 @@ function recentSessionRow(session) {
     const results = node('button',undefined,'button-secondary session-open-results');
     addButtonIcon(results,'summary');
     results.type = 'button';
-    results.title = 'Show Detailed Results';
-    results.setAttribute('aria-label',results.title);
+    results.dataset.tooltip = 'Show Detailed Results';
+    results.setAttribute('aria-label',results.dataset.tooltip);
     results.onclick = openResults;
     actions.append(results);
   }
@@ -4313,7 +4479,7 @@ function recentSessionRow(session) {
     addButtonIcon(remove,'trash');
     remove.prepend(uiIcon('wave'));
     remove.type = 'button';
-    remove.title = 'Delete Session Telemetry';
+    remove.dataset.tooltip = 'Delete Session Telemetry';
     remove.setAttribute('aria-label','Delete Session Telemetry for ' + trackTitle + ' · ' + dateLabel(session.recorded));
     remove.onclick = () => confirmSessionDeletion(session,trackTitle);
     actions.append(remove);
@@ -4325,7 +4491,7 @@ function recentSessionRow(session) {
   favourite.setAttribute('aria-label','Favourite Session');
   const updateFavourite = active => {
     favourite.setAttribute('aria-pressed',String(active));
-    favourite.title = active ? 'Remove from Favourites' : 'Add to Favourites';
+    favourite.dataset.tooltip = active ? 'Remove from Favourites' : 'Add to Favourites';
   };
   updateFavourite((settings.favouriteSessions ?? []).includes(favouriteKey));
   favourite.onclick = () => {
@@ -4345,7 +4511,8 @@ function recentSessionRow(session) {
   info.setAttribute('aria-label','Session Data for ' + trackTitle + ' · ' + dateLabel(session.recorded));
   info.setAttribute('aria-haspopup','dialog');
   const checks = sessionDataChecks(session,event);
-  info.title = checks.map(({title,status}) => title + ': ' + status).join(' · ');
+  info.dataset.tooltipDefault = '';
+  info.dataset.tooltip = checks.map(({title,status}) => title + ': ' + status).join(' · ');
   info.dataset.attention = String(checks.some(check => !check.available));
   info.onclick = () => {
     sessionDataSession = session;
@@ -4738,7 +4905,7 @@ function fillReferences() {
   const otherCars = new Set(otherCarLaps.map(({session}) => session.model || session.car).filter(Boolean));
   for (const car of [...otherCars].sort()) option(carSelect, car, car);
   if ([...carSelect.options].some(x => x.value === currentCar)) carSelect.value = currentCar;
-  carSelect.title = carSelect.selectedOptions[0].text;
+  carSelect.dataset.tooltip = carSelect.selectedOptions[0].text;
   const candidates = pool.filter(x => referenceSessionPath
     ? x.session.path === referenceSessionPath
     : !carSelect.value || (x.session.model || x.session.car) === carSelect.value);
@@ -4856,6 +5023,9 @@ function clearLoadedSession() {
   if (view === 'viewer') $('viewer-open-recent').focus();
   if (view === 'event-results') $('results-open-recent').focus();
 }
+$('open-loaded-telemetry').onclick = () => {
+  if (ready && lap) setView('viewer');
+};
 $('clear-loaded-session').onclick = $('clear-viewer-session').onclick = $('clear-results-session').onclick = () => {
   cancelPendingTelemetryRetries();
   clearLoadedSession();
@@ -5055,6 +5225,17 @@ lmu.onRecordShareStatus?.(state => {
   recordShareBatch = state;
   renderRecordShare();
 });
+lmu.onAutomaticRecordShareStatus?.(({sessionPath,lapId,details,state,error}) => {
+  const key = recordUploadKey(sessionPath,lapId);
+  if (state === 'uploading' || state === 'failed') recordUploadStates.set(key,{state,error});
+  else recordUploadStates.delete(key);
+  if (state === 'uploaded') {
+    sharedRecordLookup++;
+    sharedRecordLookupActive = false;
+    sharedRecordLaps.add(sharedRecordLapKey(details,details));
+  }
+  refreshRecordsFromScan();
+});
 lmu.onAutomaticRecordShareComplete?.(() => {
   refreshRecordShareCount();
   if (view === 'records') void refreshSharedRecordLaps(true);
@@ -5143,10 +5324,18 @@ async function exportBestLap(target,replacement) {
   const session = sessions.find(entry => entry.path === exportSessionPath);
   const exportedLap = session?.laps.find(lap => exportRecordLapId === undefined
     ? lap.time > 0 && lap.time === session.best : lap.id === exportRecordLapId);
+  const uploadKey = target === 'community' && session && exportedLap
+    ? recordUploadKey(session.path,exportedLap.id) : undefined;
+  const tracksUpload = uploadKey && recordUploadStates.get(uploadKey)?.state !== 'uploading';
+  if (tracksUpload) {
+    recordUploadStates.set(uploadKey,{state:'uploading'});
+    refreshRecordsFromScan();
+  }
   try {
     const filename = await lmu.exportBestLap(exportSessionPath,target,exportRecordLapId,{
       includeLapNotes:exportLapNotes.checked,includeSessionNotes:exportSessionNotes.checked,replacement
     });
+    if (tracksUpload && connection === friendConnectionGeneration) recordUploadStates.delete(uploadKey);
     if (!filename) return;
     if (target === 'community' && connection === friendConnectionGeneration && session && exportedLap) {
       rememberSharedRecordLap(session,exportedLap);
@@ -5156,9 +5345,13 @@ async function exportBestLap(target,replacement) {
       'Uploaded to Community Server · ' : 'Exported ') + filename,{temporary:false});
     bestLapExportCancel.textContent = 'Close';
   } catch (error) {
+    if (tracksUpload && connection === friendConnectionGeneration) {
+      recordUploadStates.set(uploadKey,{state:'failed',error:error.message});
+    }
     if (replacement) resetBestLapReplacement();
     setStatus(bestLapExportStatus, error.message, {error:true});
   } finally {
+    if (tracksUpload) refreshRecordsFromScan();
     bestLapExportProgress.hidden = true;
     exportingBestLap = false;
     updateBestLapExport();
@@ -5719,7 +5912,9 @@ function attachChartResize(handle, getSize, setSize, persist, reset, axis = 'y')
   const pointerPosition = event => horizontal ? event.clientX : event.clientY;
   const decrease = horizontal ? 'ArrowLeft' : 'ArrowUp';
   const increase = horizontal ? 'ArrowRight' : 'ArrowDown';
-  handle.title = "Double-click to restore default size";
+  handle.dataset.tooltipDefault = '';
+  handle.dataset.tooltip = handle.matches('#event-results-resize,#viewer-divider,#telemetry-divider')
+    ? 'Double-click to reset split' : 'Double-click to restore default size';
   handle.addEventListener('dblclick', reset);
   let drag;
   handle.addEventListener('pointerdown', event => {
@@ -5930,7 +6125,7 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
     const canvas = node('canvas', null, 'summary-chart-plot');
     if (pair) canvas.style.setProperty('--summary-plot-height-multiplier', '2');
     canvas.tabIndex = 0;
-    canvas.title = 'Click a dot to lock the telemetry cursor.';
+    canvas.dataset.tooltip = 'Click a dot to lock the telemetry cursor.';
     canvas.setAttribute('aria-label', label + ' by lap. Use Left and Right to select a lap' +
       (pair ? ', Up and Down to select a trace' : '') + '. Press Enter to lock the telemetry cursor.');
     plot.append(canvas);
@@ -6184,7 +6379,7 @@ function renderMapSectorTimes() {
   const referenceLap = visibleReferenceLap() ? reference?.lap : null;
   const referenceHeading = $('map-reference-gap');
   referenceHeading.hidden = !referenceLap;
-  referenceHeading.title = referenceLap
+  referenceHeading.dataset.tooltip = referenceLap
     ? 'Current lap minus reference · ' + lapLabel(referenceLap) : '';
   $('map-content').classList.toggle('has-reference-sectors', Boolean(referenceLap));
   $('map-current-lap').textContent = lap?.number == null ? 'Current Lap' : 'Current · Lap ' + lap.number;
@@ -6203,7 +6398,7 @@ function renderMapSectorTimes() {
   };
   const rows = bestSectors.map((best, index) => {
     const value = node('td', number(best?.sectors[index], 3));
-    if (best?.number != null) value.title = 'Lap ' + best.number;
+    if (best?.number != null) value.dataset.tooltip = 'Lap ' + best.number;
     const current = lap?.sectors?.[index];
     return ['S' + (index + 1), node('td', number(current, 3)), node('td', number(fastest?.sectors?.[index], 3)), value,
       ...(referenceLap ? [gapCell(current, referenceLap.sectors?.[index])] : [])];
@@ -6243,8 +6438,8 @@ function selectSummaryCategory(category) {
   $('session-highlights').inert = driver;
   $('choose-summary-channels').hidden = driver;
   const exportImage = $('export-summary-image');
-  exportImage.title = 'Export Image for ' + summaryViews[category][1];
-  exportImage.setAttribute('aria-label',exportImage.title);
+  exportImage.dataset.tooltip = 'Export Image for ' + summaryViews[category][1];
+  exportImage.setAttribute('aria-label',exportImage.dataset.tooltip);
   $('driver-performance').parentElement.scrollTop = 0;
   if (driver) void updatePracticeReview();
   else redrawSummaryPlots();
@@ -6414,7 +6609,7 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     if (event.race && Number.isInteger(podium) && podium >= 1 && podium <= 3) {
       const cup = trophyIcon();
       cup.classList.add(['record-gold','record-silver','record-bronze'][podium - 1]);
-      positionCell.title = 'Class Position ' + podium;
+      positionCell.dataset.tooltip = 'Class Position ' + podium;
       positionDisplay.prepend(cup);
     }
     const category = node('td');
@@ -6476,17 +6671,17 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
       const progress = Number.isFinite(grid) && Number.isFinite(position) ? grid - position : undefined;
       positionLabel.textContent = Number.isFinite(position) ? position : '—';
       placesChanged.replaceChildren();
-      placesChanged.title = '';
+      placesChanged.dataset.tooltip = '';
       placesChanged.className = 'classification-place-change';
       if (progress) {
         const gained = progress > 0;
         const count = Math.abs(progress);
         placesChanged.classList.add(timeDeltaClass(-progress));
         placesChanged.append(uiIcon(gained ? 'chevronUp' : 'chevronDown'),String(count));
-        placesChanged.title = (gained ? 'Gained ' : 'Lost ') + count + (count === 1 ? ' Place' : ' Places');
+        placesChanged.dataset.tooltip = (gained ? 'Gained ' : 'Lost ') + count + (count === 1 ? ' Place' : ' Places');
       } else if (progress === 0) {
         placesChanged.textContent = '=';
-        placesChanged.title = 'No Change in Position';
+        placesChanged.dataset.tooltip = 'No Change in Position';
       }
       ledCell.textContent = event.race ? (classRace ? model.classLed : model.overallLed) : '—';
       const [total,timeColour] = event.race ? classificationTime(entry,leader) : ['—'];
@@ -6496,14 +6691,14 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
       const fastestLap = timedLap && best === fastest;
       lapCell.textContent = lapTime(best);
       lapCell.classList.toggle('classification-fastest',fastestLap);
-      lapCell.title = fastestLap ? 'Fastest Lap' : '';
+      lapCell.dataset.tooltip = fastestLap ? 'Fastest Lap' : '';
       if (fastestLap) lapCell.prepend(uiIcon('watch'));
       else if (timedLap) {
         const gap = best - fastest;
         const delta = node('span',timeGapLabel(gap),'classification-lap-gap');
         const colour = timeDeltaClass(gap);
         if (colour) delta.classList.add(colour);
-        delta.title = 'Gap to Fastest Lap';
+        delta.dataset.tooltip = 'Gap to Fastest Lap';
         lapCell.append(' ',delta);
       }
     }
@@ -6541,10 +6736,28 @@ function renderRaceLength(entries, raceGaps) {
   if (duration.hidden) return;
   const minutes = Math.floor(seconds / 300) * 5;
   duration.textContent = minutes ? minutes + ' min' : '< 5 min';
-  duration.title = 'Race Length · ' + sessionLength(seconds);
+  duration.dataset.tooltip = 'Race Length · ' + sessionLength(seconds);
+}
+
+function renderRaceChat(messages) {
+  const button = $('event-show-race-chat');
+  const list = $('event-race-chat-messages');
+  const scroll = list.scrollTop;
+  button.hidden = !messages.length;
+  if (button.hidden) $('event-race-chat').hidePopover();
+  list.replaceChildren(...messages.map(({elapsed,sender,message}) => {
+    const row = node('li');
+    const content = node('span');
+    if (sender) content.append(node('strong',sender),': ');
+    content.append(message);
+    row.append(node('span',sessionLength(elapsed),'race-chat-time'),content);
+    return row;
+  }));
+  list.scrollTop = scroll;
 }
 
 function clearEventResults() {
+  renderRaceChat([]);
   closeDriverLapTimes();
   lapTimesTrigger = undefined;
   $('driver-lap-picker').onchange = null;
@@ -6611,8 +6824,9 @@ async function loadEventResults(event,{refresh = false} = {}) {
   eventRace.request = request;
   const finishLoading = refresh ? undefined : beginLoad('event-results','Loading session results','event-results');
   try {
-    const {entries,raceGaps} = await lmu.eventResultsDetails(event.path,event.session);
+    const {entries,raceGaps,chat = []} = await lmu.eventResultsDetails(event.path,event.session);
     if (eventRace.request !== request) return;
+    renderRaceChat(event.race ? chat : []);
     const table = $('event-classification');
     const selectedClass = refresh ? $('event-class-filter').value : undefined;
     const scrollTop = table.scrollTop;
@@ -6715,7 +6929,7 @@ function renderRaceStints(container,player) {
   const close = node('button',undefined,'button-secondary');
   close.type = 'button';
   close.setAttribute('aria-label','Close Stint Summary');
-  close.title = 'Close Stint Summary';
+  close.dataset.tooltip = 'Close Stint Summary';
   close.setAttribute('popovertarget',container.id);
   close.setAttribute('popovertargetaction','hide');
   addButtonIcon(close,'close');
@@ -6740,7 +6954,7 @@ function updateRaceHighlightButtons() {
     button.setAttribute('aria-pressed',String(Boolean(colour)));
     button.setAttribute('aria-disabled',String(full && !colour));
     button.style.color = colour || '';
-    button.title = colour ? 'Remove graph highlight' : full ? 'Clear a highlight to select another driver (maximum 5)' : 'Highlight in both race graphs';
+    button.dataset.tooltip = colour ? 'Remove graph highlight' : full ? 'Clear a highlight to select another driver (maximum 5)' : 'Highlight in both race graphs';
   }
 }
 
@@ -6893,7 +7107,7 @@ function drawRaceChart(chart, field, positions, width, height) {
     };
     if (!colour) {
       const rival = svg(trace, 'path', {d:pathFor(points), fill:'none', class:'race-rival-trace'});
-      svg(rival, 'title', {}, label);
+      rival.dataset.tooltip = label;
       return;
     }
     svg(trace, 'path', {d:pathFor(points), fill:'none', stroke:'var(--panel)', 'stroke-width':5});
@@ -6908,7 +7122,7 @@ function drawRaceChart(chart, field, positions, width, height) {
       const line = svg(trace, 'path', {d:pathFor(tracePoints), fill:'none', stroke:run.colour,
         'stroke-width':3, class:traceClass});
       if (!player) line.setAttribute('stroke-dasharray','6 4');
-      svg(line, 'title', {}, run.driver);
+      line.dataset.tooltip = run.driver;
       if (run !== lastRun) {
         const [lap, value] = run.points[Math.floor((run.points.length - 1) / 2)];
         stintLabels.push({lap,value,driver:run.driver,colour:run.colour});
@@ -6918,11 +7132,11 @@ function drawRaceChart(chart, field, positions, width, height) {
       const radius = lastLap > 80 ? 2.7 : 3.7;
       const dot = svg(trace, 'circle', {cx:x(n), cy:y(gap), r:radius, fill:run.colour});
       const reading = run.driver + (n === 0 ? ' · Start' : ' · Lap ' + n) + ' · ' + (positions ? 'P' + gap : number(gap, 3) + ' s');
-      svg(dot, 'title', {}, reading);
+      dot.dataset.tooltip = reading;
       if (pitLaps?.includes(n)) {
         const marker = svg(trace, 'circle', {cx:x(n), cy:y(gap), r:radius + 3, fill:'none',
           stroke:'var(--warning,#ffd078)', 'stroke-width':2});
-        svg(marker, 'title', {}, reading + ' · Pit Stop');
+        marker.dataset.tooltip = reading + ' · Pit Stop';
         const atRight = x(n) > right - 55;
         const below = y(gap) < top + 14 || (!player && y(gap) < bottom - 14);
         svg(trace, 'text', {x:x(n) + (atRight ? -8 : 8), y:y(gap) + (below ? 14 : -9),
@@ -6931,11 +7145,48 @@ function drawRaceChart(chart, field, positions, width, height) {
     }
   });
   chart.append(selectedTrace,playerTrace);
-  for (const {lap,value,driver,colour} of stintLabels) {
-    const textX = Math.max(left + 5,Math.min(right - 5,x(lap)));
-    svg(chart,'text',{x:textX,y:y(value) + (y(value) < top + 18 ? 16 : -10),
-      'text-anchor':textX > (left + right) / 2 ? 'end' : 'start',
-      class:'race-pit-label',style:`fill:${colour};font-weight:650`},driver);
+  const occupied = [...chart.querySelectorAll('.race-pit-label')].map(label => label.getBBox());
+  for (const {lap,value,driver,colour} of stintLabels.sort((a,b) => a.lap - b.lap || a.value - b.value)) {
+    const traceX = x(lap), traceY = y(value);
+    const alignRight = traceX > (left + right) / 2;
+    const text = svg(chart,'text',{x:0,y:0,'text-anchor':alignRight ? 'end' : 'start',
+      class:'race-pit-label race-stint-label',style:`fill:${colour};font-weight:650`},driver);
+    const box = text.getBBox();
+    const pad = 4;
+    if (box.width + pad * 2 > right - left || box.height + pad * 2 > bottom - top) {
+      text.remove();
+      continue;
+    }
+    const textX = Math.max(left + pad - box.x,
+      Math.min(right - pad - box.x - box.width,traceX + (alignRight ? -10 : 10)));
+    const baseline = value => Math.max(top + pad - box.y,
+      Math.min(bottom - pad - box.y - box.height,value));
+    const preferred = baseline(traceY + (traceY < top + 18 ? 16 : -10));
+    const boxLeft = textX + box.x;
+    const candidates = [preferred];
+    const step = Math.ceil(box.height) + pad;
+    for (let offset = step; offset < bottom - top; offset += step) {
+      candidates.push(baseline(preferred + offset),baseline(preferred - offset));
+    }
+    const textY = candidates.find(candidate => {
+      const boxTop = candidate + box.y;
+      return !occupied.some(other =>
+        boxLeft < other.x + other.width + pad && boxLeft + box.width + pad > other.x &&
+        boxTop < other.y + other.height + pad && boxTop + box.height + pad > other.y);
+    });
+    if (textY === undefined) {
+      text.remove();
+      continue;
+    }
+    occupied.push({x:boxLeft,y:textY + box.y,width:box.width,height:box.height});
+    text.setAttribute('x',textX);
+    text.setAttribute('y',textY);
+    if (textY !== preferred) {
+      const nearEdge = alignRight ? boxLeft + box.width + 3 : boxLeft - 3;
+      const leader = svg(chart,'path',{d:`M${traceX},${traceY} L${nearEdge},${textY + box.y + box.height / 2}`,
+        fill:'none',stroke:colour,'stroke-width':1,opacity:.8,class:'race-stint-leader','pointer-events':'none'});
+      chart.insertBefore(leader,text);
+    }
   }
   const ordered = labels.sort((a,b) => a.y - b.y);
   const step = Math.min(15,Math.max(0,(bottom - top) / Math.max(1,ordered.length - 1)));
@@ -6948,7 +7199,7 @@ function drawRaceChart(chart, field, positions, width, height) {
     const shortLabel = label.length > limit ? label.slice(0,limit - 1) + '…' : label;
     const text = svg(chart,'text',{x:right + 9,y:labelY + 4,style:`fill:${colour};font-weight:650`},
       shortLabel + result);
-    svg(text,'title',{},label + result);
+    text.dataset.tooltip = label + result;
   });
 }
 
@@ -7022,11 +7273,17 @@ function renderLapConsistency(laps, measured, stats) {
       label + ' in ' + lapTime(lap.time) + '. ' + (difference === 0 ? 'Matches the median.' :
         number(Math.abs(difference), 3) + ' s ' + (difference < 0 ? 'faster' : 'slower') + ' than the median.');
     const column = node('li');
-    column.title = reading;
+    if (!excluded) {
+      column.dataset.tooltip = reading;
+      column.dataset.tooltipDefault = '';
+    }
     column.setAttribute('aria-label', reading);
     const track = node('span', undefined, 'practice-lap-track');
     const bar = node('span', undefined, 'practice-lap-bar');
-    if (excluded) bar.classList.add('excluded');
+    if (excluded) {
+      bar.classList.add('excluded');
+      bindExplanation(bar,label + ' excluded',reason + '.');
+    }
     else {
       bar.style.setProperty('--magnitude', (50 * Math.abs(delta) / scale) + '%');
       bar.classList.toggle('faster', delta < 0);
@@ -7226,7 +7483,7 @@ async function updatePracticeReview() {
   if (summaryCategory !== 'driver') return;
   const session = selected;
   const status = $('practice-status');
-  status.removeAttribute('title');
+  status.removeAttribute('data-tooltip');
   const laps = session?.laps.filter(item => item.kind === 'complete' && Number.isFinite(item.time) && item.time > 0)
     .sort((a, b) => a.start - b.start) ?? [];
   if (!session || !laps.length) {
@@ -7267,7 +7524,8 @@ async function updatePracticeReview() {
     if (practiceRequest !== request) return;
     practiceRequest = undefined;
     status.textContent = 'Could not load driver feedback for this session.';
-    status.title = error.message;
+    status.dataset.tooltipDefault = '';
+    status.dataset.tooltip = error.message;
   } finally {
     finishLoading();
   }
@@ -7573,8 +7831,8 @@ function renderStintTelemetryComparison(groups) {
       const button = node('button',amount,'stint-telemetry-jump');
       button.type = 'button';
       if (lap.number != null) button.append(node('small',' · Lap ' + lap.number));
-      button.title = 'Show ' + label + ' in Telemetry';
-      button.setAttribute('aria-label',button.title + ' · ' + button.textContent);
+      button.dataset.tooltip = 'Show ' + label + ' in Telemetry';
+      button.setAttribute('aria-label',button.dataset.tooltip + ' · ' + button.textContent);
       button.onclick = () => void openSummaryPoint(session,lap,key,shown,true);
       appendComparisonValue(cell,button,Number(number(shown,places)),Number(number(shownValues[1-index],places)),unit === '°C');
     }
@@ -7760,14 +8018,14 @@ function renderInCarSettings() {
     }
     const value = node('dd', event.initial === undefined ? '—' : format(event.initial));
     if (event?.changes) {
-      value.title = 'Start ' + (event.initial === undefined ? '—' : format(event.initial)) + ' · Finish ' + format(event.final);
+      value.dataset.tooltip = 'Start ' + (event.initial === undefined ? '—' : format(event.initial)) + ' · Finish ' + format(event.final);
       value.append(' ', node('small', '(' + event.changes + (event.changes === 1 ? ' change)' : ' changes)')));
     }
     return settingRow(channel, label, value);
   }));
   for (const [key, label] of visibleHypercarSettings) {
     const value = node('dd', summary.hypercarSetup[key] + ' (setup)');
-    value.title = 'Value from the recorded car setup.';
+    value.dataset.tooltip = 'Value from the recorded car setup.';
     settingsList.append(settingRow(key, label, value));
   }
 }
@@ -8036,8 +8294,8 @@ function colorControl(label, key, fallback, onChange) {
   const input = node('input',undefined,'chart-color');
   input.type = 'color';
   input.value = graphColor(key,fallback);
-  input.title = label + ' colour';
-  input.setAttribute('aria-label', input.title);
+  input.dataset.tooltip = label + ' colour';
+  input.setAttribute('aria-label', input.dataset.tooltip);
   input.addEventListener('input', () => {
     settings.colors = {...settings.colors,[key]:input.value};
     onChange();
@@ -8355,7 +8613,7 @@ function speedActivationControls(controls, track = false) {
     checkbox.checked = !!settings.speedActivations?.[channel];
     checkbox.disabled = !hasActivationData(channel);
     controls.get(channel).push(checkbox);
-    label.title = checkbox.disabled ? channel + ' activation was not recorded'
+    label.dataset.tooltip = checkbox.disabled ? channel + ' activation was not recorded'
       : track ? channel + ' activation on each lap’s racing line.'
       : channel + ' activation on each lap’s speed trace.';
     const swatch = node('span', undefined, 'speed-activation-swatch');
@@ -8810,7 +9068,7 @@ function updateActiveLapComparison() {
   const loadedReference = $('viewer-loaded-reference');
   loadedReference.classList.toggle('reference-color', comparing);
   loadedReference.textContent = comparing
-    ? viewerLapDetails(['Loaded Reference', reference.session.driver], reference.session, reference.lap)
+    ? viewerLapDetails(['Loaded Reference Lap', reference.session.driver], reference.session, reference.lap)
     : referenceLoading ? '' : 'No Reference Lap Loaded';
 }
 
@@ -8869,7 +9127,7 @@ const suspensionProfileCards = ['Loaded','Reference'].map((label,index) => {
     const side = node('dl',undefined,'suspension-profile-axle');
     for (let i = start; i < start+2; i++) {
       const name = node('dt',wheels[i]);
-      name.title = suspensionCorners[i];
+      name.dataset.tooltip = suspensionCorners[i];
       name.setAttribute('aria-label',suspensionCorners[i]);
       name.style.color = suspensionColours[i];
       const value = node('dd','—');
@@ -9106,7 +9364,8 @@ function suspensionAlignedPlot(parent, title, sources, events, domain, showZero 
     const visibleEnd = Math.min(domain[1],event.last[0],primaryEnd);
     const band = suspensionSvg(svg,'rect',{x:start,y:top,width:Math.max(3,Math.min(right,x(event.last[0]))-start),
       height:bottom-top,class:event.floor ? 'suspension-floor' : 'suspension-bottoming'});
-    suspensionSvg(band,'title',{},event.label);
+    band.dataset.tooltip = event.label;
+    if (event.floor) band.dataset.tooltipDefault = '';
     if (visibleStart > visibleEnd) continue;
     const position = Math.max(visibleStart,Math.min(visibleEnd,event.peak[0]));
     svg.setAttribute('role','group');
@@ -9155,7 +9414,7 @@ function suspensionHistograms(parent, sources, domain) {
   const header = node('div',undefined,'suspension-histogram-header');
   const control = node('label','Velocity Range');
   const rangeSelect = node('select');
-  rangeSelect.title = 'Auto Fit covers at least 95% of measured time per trace. Full Range shows every sample. Percent of time always uses the full selected lap section.';
+  rangeSelect.dataset.tooltip = 'Auto Fit covers at least 95% of measured time per trace. Full Range shows every sample. Percent of time always uses the full selected lap section.';
   option(rangeSelect,'Auto Fit','auto');
   option(rangeSelect,'Full Range','full');
   for (const limit of suspensionHistogramLimits) option(rangeSelect,'±' + limit + ' mm/s',String(limit));
@@ -9350,7 +9609,8 @@ function updateAeroPlatform(comparison) {
     const front = Number.isFinite(time) ? aeroRideHeight(data,'FrontRideHeight',time) : NaN;
     const rear = Number.isFinite(time) ? aeroRideHeight(data,'RearRideHeight',time) : NaN;
     const valid = Number.isFinite(front) && Number.isFinite(rear);
-    output.title = valid ? '' : 'Ride height unavailable at cursor';
+    output.dataset.tooltipDefault = '';
+    output.dataset.tooltip = valid ? '' : 'Ride height unavailable at cursor';
     for (const [i,value] of [front,rear,rear-front].entries()) {
       const text = Number.isFinite(value) ? value.toFixed(1) : '—';
       if (readings[i].textContent !== text) readings[i].textContent = text;
@@ -9649,8 +9909,8 @@ function buildCharts() {
     const exportImage = node('button', undefined, 'chart-edit chart-export button-secondary');
     addButtonIcon(exportImage, 'camera');
     exportImage.type = 'button';
-    exportImage.title = 'Export Image for ' + title;
-    exportImage.setAttribute('aria-label',exportImage.title);
+    exportImage.dataset.tooltip = 'Export Image for ' + title;
+    exportImage.setAttribute('aria-label',exportImage.dataset.tooltip);
     exportImage.onclick = async () => {
       exportImage.disabled = true;
       try {
@@ -9696,7 +9956,7 @@ function buildCharts() {
       const checkbox = node('input');
       checkbox.type = 'checkbox';
       checkbox.checked = smoothTyrePressure;
-      label.title = 'Average each wheel’s pressure over one second.';
+      label.dataset.tooltip = 'Average each wheel’s pressure over one second.';
       checkbox.onchange = () => {
         smoothTyrePressure = checkbox.checked;
         redrawWheels();
@@ -9716,8 +9976,8 @@ function buildCharts() {
       const close = node('button', undefined, 'chart-close');
       addButtonIcon(close, 'close');
       close.type = 'button';
-      close.title = 'Hide ' + title;
-      close.setAttribute('aria-label', close.title);
+      close.dataset.tooltip = 'Hide ' + title;
+      close.setAttribute('aria-label', close.dataset.tooltip);
       close.onclick = () => {
         const column = graphScrollContainer();
         const scrollTop = column.scrollTop;
@@ -10475,7 +10735,7 @@ function paintChart(row) {
       const channel=primary.channels[entry.name] || secondary?.channels[entry.name];
       const unit=displayUnit(entry.name,channel?.unit) || entry.name;
       const limits=row.cache.scales.get(unit);
-      entry.read.title=limits?'Axis '+number(limits[0],2)+' to '+number(limits[1],2)+' '+unit:'';
+      entry.read.dataset.tooltip=limits?'Axis '+number(limits[0],2)+' to '+number(limits[1],2)+' '+unit:'';
     }
   }
   if(name==='delta') {
@@ -10636,7 +10896,7 @@ function telemetryNoteActions(bookmark, savedLap, fromSessions = false) {
   const position = bookmarkPosition(bookmark,savedLap);
   const button = node('button',undefined,'button-secondary telemetry-note-edit');
   button.type = 'button';
-  button.title = 'Edit note';
+  button.dataset.tooltip = 'Edit note';
   button.setAttribute('aria-label','Edit note · ' + position);
   addButtonIcon(button,'edit');
   button.onclick = () => {
@@ -10647,7 +10907,7 @@ function telemetryNoteActions(bookmark, savedLap, fromSessions = false) {
 
   const remove = node('button',undefined,'button-secondary telemetry-note-delete');
   remove.type = 'button';
-  remove.title = 'Delete note';
+  remove.dataset.tooltip = 'Delete note';
   remove.setAttribute('aria-label','Delete note · ' + position);
   addButtonIcon(remove,'trash');
   remove.onclick = async () => {
@@ -11716,10 +11976,11 @@ for(const [target, controls] of Object.entries(presetControls)){
     $('preset-name').value='';
     dialog.showModal();
   };
-  controls.remove.onclick=()=>{
+  controls.remove.onclick=async()=>{
     if(!controls.select.value.startsWith('saved:'))return;
     const name = controls.select.value.slice(6);
-    if(!controls.remove.ownerDocument.defaultView.confirm('Remove the preset “'+name+'”?'))return;
+    if (!await confirmInApp(controls.remove.ownerDocument,{title:'Remove Preset?',
+      detail:'This removes the saved preset “' + name + '”.',action:'Remove Preset'})) return;
     const presets = {...settings[target]};
     delete presets[name];
     save({[target]:presets});
@@ -11781,7 +12042,7 @@ for (const id of ['enable-shown', 'disable-shown']) $(id).onclick=()=>{
 function applySessionDetailsPin(locked) {
   const button = $('pin-session-details');
   button.setAttribute('aria-pressed', String(locked));
-  button.title = locked ? 'Unpin Session Details' : 'Pin Session Details';
+  button.dataset.tooltip = locked ? 'Unpin Session Details' : 'Pin Session Details';
   const scrollTop = graphScrollContainer().scrollTop;
   hideScrollThumbs(document.body);
   $('plot-column').classList.toggle('session-details-pinned', locked);
@@ -12130,6 +12391,7 @@ $('analyse-training-in-background').onchange = event => {
   if (event.target.checked) loadDriverTrainer();
 };
 $('keep-popouts-above-main').onchange = event => save({keepPopoutsAboveMain:event.target.checked});
+$('show-all-tooltips').onchange = ({target}) => save({showAllTooltips:target.checked});
 $('remember-popout-placement').onchange = ({target}) => save({rememberPopoutPlacement:target.checked});
 $('lock-window-1080p').onchange = ({target}) => {
   save({lockWindow1080p:target.checked});
@@ -12801,6 +13063,7 @@ function openPanelWindow(key,title) {
   doc.documentElement.lang = 'en-AU';
   doc.documentElement.style.cssText = document.documentElement.style.cssText;
   doc.body.className = 'panel-popout';
+  observeTooltips(doc);
   popup.addEventListener('focus', scheduleRender);
   doc.addEventListener('visibilitychange', scheduleRender);
   doc.addEventListener('scroll', showScrollbar, true);
@@ -12839,7 +13102,7 @@ function toggleVisualiser(name,button,indicator) {
     panel.hidden = true;
     home.append(panel);
     popoutWindows.delete(name);
-    setWindowButton(button,'pop','Pop out ' + title,indicator);
+    setWindowButton(button,'pop','Pop Out ' + title,indicator);
     scheduleRender();
   },{once:true});
   renderVisualiserLaps();
@@ -12848,7 +13111,7 @@ function setWindowButton(button, icon, label, indicator) {
   button.classList.add('icon-button');
   if (indicator) indicator.querySelector('path').setAttribute('d',uiIconPaths[icon]);
   else button.replaceChildren(uiIcon(icon));
-  button.title = label;
+  button.dataset.tooltip = label;
   button.setAttribute('aria-label',label);
 }
 function togglePanelPopout(key, panel, title) {
@@ -13440,7 +13703,7 @@ trainerPlot.addEventListener('pointermove',event => {
   updateTrainerHover(trainerPointer);
 });
 function updateTrainerHover(event) {
-  if (!trainerHover || !event || document.elementFromPoint(event.clientX,event.clientY) !== trainerPlot) {
+  if (settings.showAllTooltips !== true || !trainerHover || !event || document.elementFromPoint(event.clientX,event.clientY) !== trainerPlot) {
     hideTrainerHover();
     return;
   }
@@ -13905,7 +14168,7 @@ function renderTrainerTrophies() {
     button.type = 'button';
     button.append(node('span', track.name, 'trainer-track-name'),
       node('span', track.earned.size + '/' + trainerTrophies.length, 'trainer-track-count'));
-    button.title = track.name;
+    button.dataset.tooltip = track.name;
     button.setAttribute('aria-pressed',key === trainerTrack);
     button.onclick = () => { trainerTrack = key; renderTrainerTrophies(); $('trainer-tracks').querySelector('[aria-pressed=true]')?.focus(); };
     return button;
@@ -14101,7 +14364,7 @@ function renderDriverTrainer() {
     const button = node('button');
     const cornerNumber = String(corner.index + 1);
     const detail = spread.count >= 3 ? spreadReading(spread.spread,1) : 'Insufficient data';
-    button.title = detail;
+    button.dataset.tooltip = detail;
     button.setAttribute('aria-label','Corner ' + cornerNumber);
     button.setAttribute('aria-description',detail);
     button.append(node('span','Corner ','trainer-corner-prefix'),cornerNumber,node('small',detail));

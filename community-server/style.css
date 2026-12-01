@@ -92,9 +92,9 @@ section[aria-labelledby="connection-title"] p:last-child{font-size:.9em;margin-t
 
 #address,#address-text{width:100%;max-width:100%}
 
-#trophy-discord{width:min(480px,90vw);max-height:85vh;background:var(--panel,#18211c);
+:is(#trophy-discord,#confirm-host-close){width:min(480px,90vw);max-height:85vh;background:var(--panel,#18211c);
   color:inherit;border:1px solid var(--rule,#3b4940);border-radius:8px;padding:18px}
-#trophy-discord::backdrop{background:#0009}
+:is(#trophy-discord,#confirm-host-close)::backdrop{background:#0009}
 #trophy-discord-options{margin-block:12px}
 #trophy-discord-options label{margin-block:5px}
 #trophy-discord-status{min-height:1em}

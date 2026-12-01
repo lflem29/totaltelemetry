@@ -850,6 +850,7 @@ const settingsColour = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.t
 const temperatureMap = settingsMap(value => value === null || settingsNumber(value));
 const measurementUnitKeys = ['speed','distance','temperature','pressure','fuel'];
 const displayFields = {
+  showAllTooltips:value => typeof value === 'boolean',
   notificationSound:value => typeof value === 'boolean',
   autoLoadTelemetry:value => typeof value === 'boolean',
   elementColours:settingsMap(settingsColour),
@@ -1755,7 +1756,12 @@ if (primaryInstance) app.whenReady().then(async () => {
     save();
     for (const child of popouts.values()) if (!child.isDestroyed()) child.close();
   });
-  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.webContents.on('will-navigate', (event,url) => {
+    event.preventDefault();
+    if (win.webContents.getURL() === recoveryURL && url === 'https://total-telemetry.invalid/reload') {
+      void win.loadFile(path.join(__dirname,'index.html')).catch(error => logRenderIssue(`reload failed: ${error.code ?? error.message}`));
+    }
+  });
 
   const renderLog = path.join(app.getPath('userData'),'render-diagnostics.log');
   function logRenderIssue(issue) {
@@ -1775,21 +1781,54 @@ if (primaryInstance) app.whenReady().then(async () => {
   win.on('unresponsive', () => logRenderIssue('window unresponsive'));
   win.on('responsive', () => logRenderIssue('window responding again'));
 
+  let confirmationSequence = 0;
+  function askRendererConfirmation(options) {
+    if (closingWindow || win.isDestroyed()) return Promise.resolve(false);
+    const id = ++confirmationSequence;
+    const contents = win.webContents;
+    return new Promise(resolve => {
+      const finish = confirmed => {
+        ipcMain.removeListener('app-confirmation-answer',answer);
+        contents.removeListener('render-process-gone',cancel);
+        contents.removeListener('did-start-navigation',navigate);
+        win.removeListener('closed',cancel);
+        resolve(confirmed);
+      };
+      const cancel = () => finish(false);
+      const navigate = (_event,_url,isInPlace,isMainFrame) => {
+        if (isMainFrame && !isInPlace) cancel();
+      };
+      const answer = (event,answerId,confirmed) => {
+        if (event.sender === contents && event.senderFrame === contents.mainFrame && answerId === id) {
+          finish(confirmed === true);
+        }
+      };
+      ipcMain.on('app-confirmation-answer',answer);
+      contents.once('render-process-gone',cancel);
+      contents.on('did-start-navigation',navigate);
+      win.once('closed',cancel);
+      contents.send('app-confirmation',id,options);
+    });
+  }
+
   let lastRendererReload = 0;
-  win.webContents.on('render-process-gone', async (_, {reason,exitCode}) => {
+  const recoveryURL = 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html>
+    <html lang="en"><meta charset="utf-8"><title>Total Telemetry Recovery</title>
+    <style>body{background:#101513;color:#edf4ed;font:16px system-ui}
+    dialog{background:#1b2520;color:inherit;border:1px solid #46534a;border-radius:8px;padding:24px}
+    button{font:inherit;padding:7px 12px;margin-right:8px}</style>
+    <dialog aria-labelledby="recovery-title">
+    <h2 id="recovery-title">The App Window Stopped Working</h2><p>Reloading returns you to My Sessions.</p>
+    <button autofocus onclick="location.href='https://total-telemetry.invalid/reload'">Reload Window</button>
+    <button onclick="window.close()">Close App</button></dialog>
+    <script>document.querySelector('dialog').showModal()</script></html>`);
+  win.webContents.on('render-process-gone', (_, {reason,exitCode}) => {
     if (closingWindow || win.isDestroyed() || reason === 'clean-exit') return;
     logRenderIssue(`renderer exited: ${reason} (${exitCode})`);
-    // Recover once automatically. If the renderer exits again immediately, let the user decide.
+    if (win.webContents.getURL() === recoveryURL) return;
     if (Date.now() - lastRendererReload < 60_000) {
-      const result = await dialog.showMessageBox(win,{
-        type:'error',title:'Total Telemetry',message:'The app window stopped working again.',
-        detail:'Reloading returns you to My Sessions.',buttons:['Reload Window','Close App'],defaultId:0,cancelId:1,noLink:true
-      }).catch(() => null);
-      if (!result || closingWindow || win.isDestroyed()) return;
-      if (result.response === 1) {
-        win.close();
-        return;
-      }
+      void win.loadURL(recoveryURL).catch(error => logRenderIssue(`recovery window failed: ${error.code ?? error.message}`));
+      return;
     }
     lastRendererReload = Date.now();
     setImmediate(() => {
@@ -1971,6 +2010,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
     if (typeof changes.analyseTrainingInBackground === 'boolean') config.analyseTrainingInBackground = changes.analyseTrainingInBackground;
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
+    if (typeof changes.showAllTooltips === 'boolean') config.showAllTooltips = changes.showAllTooltips;
     if (typeof changes.rememberPopoutPlacement === 'boolean') config.rememberPopoutPlacement = changes.rememberPopoutPlacement;
     if (typeof changes.lockWindow1080p === 'boolean' && (config.lockWindow1080p === true) !== changes.lockWindow1080p) {
       if (changes.lockWindow1080p) {
@@ -2175,10 +2215,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       }
       if (action === 'remove') {
         if (!config.communityOwnerEncrypted) throw new Error('Save the owner password in Settings → Sharing first.');
-        const choice = await dialog.showMessageBox(win,{type:'warning',title:'Remove Community Setup',
-          message:'Remove this setup from the community server?',detail:'Anyone who already saved a copy keeps it.',
-          buttons:['Cancel','Remove Setup'],cancelId:0,defaultId:0});
-        if (choice.response !== 1) return;
+        if (!await askRendererConfirmation({title:'Remove Community Setup?',
+          detail:'This removes the setup from the Community Server. Anyone who already saved a copy keeps it.',
+          action:'Remove Setup'})) return;
         const password = safeStorage.decryptString(Buffer.from(config.communityOwnerEncrypted,'base64'));
         const result = await communityFetch(server,'/' + value,{method:'DELETE',headers:{'x-tt-owner-password':password}},communitySetupEndpoint);
         await discardCommunityBody(result);
@@ -2282,9 +2321,9 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('reset-settings', async () => {
     if (movingTelemetry) throw new Error('Wait for the telemetry move to finish.');
     const result = await dialog.showMessageBox(win, {
-      type: 'warning', title: 'Reset all settings', message: 'Reset all Total Telemetry settings?',
+      type: 'warning', title: 'Reset All Settings', message: 'Reset all Total Telemetry settings?',
       detail: 'This clears saved preferences, presets and folder locations. Your community server address, shared key and Discord webhook settings are kept. You must confirm your driver again. Confirming the same driver restores your Track Records identity and open requests. Your telemetry recordings and results files stay on disk.',
-      buttons: ['Cancel', 'Reset all settings'], defaultId: 0, cancelId: 0
+      buttons: ['Cancel', 'Reset All Settings'], defaultId: 0, cancelId: 0
     });
     if (result.response !== 1 || win.isDestroyed()) return;
     const {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen} = config;
@@ -2433,13 +2472,13 @@ if (primaryInstance) app.whenReady().then(async () => {
         .filter(entry => entry.isFile() && path.extname(entry.name).toLowerCase() === '.duckdb');
       if (!files.length) return {moved:[],issues:[],cancelled:false};
       for (const [message,detail,button] of [
-        ['Move all telemetry recordings?', files.length + ' recordings will be moved from:\n' + telemetry +
+        ['Move All Telemetry Recordings?', files.length + ' recordings will be moved from:\n' + telemetry +
           '\n\nTo:\n' + secondaryTelemetry, 'Continue'],
-        ['Are you sure?', 'Close Le Mans Ultimate before moving recordings. Each original is removed after its copy is verified. Recordings with conflicting filenames stay in the main folder.', 'Move Recordings']
+        ['Confirm Recording Move', 'Close Le Mans Ultimate before moving recordings. Each original is removed after its copy is verified. Recordings with conflicting filenames stay in the main folder.', 'Move Recordings']
       ]) {
-        const {response} = await dialog.showMessageBox(win,{type:'warning',message,detail,
-          buttons:[button,'Cancel'],defaultId:1,cancelId:1,noLink:true});
-        if (response !== 0) return {moved:[],issues:[],cancelled:true};
+        if (!await askRendererConfirmation({title:message,detail,action:button})) {
+          return {moved:[],issues:[],cancelled:true};
+        }
       }
       generation++;
       await activeScan?.catch(() => {});
@@ -2527,11 +2566,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!candidates.length) return {trashed:0,issues:[],cancelled:false};
     movingTelemetry = true;
     try {
-      const {response} = await dialog.showMessageBox(win,{type:'warning',
-        message:`Send ${candidates.length} files that did not import to the Recycle Bin?`,
-        detail:'Files that changed since the scan will stay in their folders.',
-        buttons:['Move to Recycle Bin','Cancel'],defaultId:1,cancelId:1,noLink:true});
-      if (response !== 0) return {trashed:0,issues:[],cancelled:true};
+      if (!await askRendererConfirmation({title:'Move Failed Imports to the Recycle Bin?',
+        detail:`${candidates.length} failed imports will be moved. Files that changed since the scan stay in their folders.`,
+        action:'Move to Recycle Bin'})) return {trashed:0,issues:[],cancelled:true};
       generation++;
       await activeScan?.catch(() => {});
       const index = await indexTelemetry();
@@ -2978,6 +3015,9 @@ if (primaryInstance) app.whenReady().then(async () => {
   let recordShare;
   let reviewingRecordShare = false;
   let automaticRecordShareRunning = false;
+  let automaticUploadingRecordLap;
+  let manualCommunityLap;
+  const sameUploadLap = (row,path,id) => row?.sessionPath === path && row.lapId === id;
   let automaticRecordSharePreference = 0;
   let lastAutomaticRecordShareCheck;
   const recordShareView = () => recordShare && ({
@@ -3018,7 +3058,9 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('record-share-upload', async ({sender},id,options = {}) => {
     const batch = recordShare;
     if (!batch || batch.id !== id || batch.running || reviewingRecordShare) return recordShareView();
-    if (automaticRecordShareRunning) throw new Error('Automatic telemetry sharing is in progress. Try again when it finishes.');
+    if (automaticRecordShareRunning || bestLapExportInProgress) {
+      throw new Error('Telemetry sharing is in progress. Try again when it finishes.');
+    }
     if (!recordShareCurrent(batch)) throw new Error('Your driver or server changed. Check the laps again.');
     await runRecordShare(batch,sender,options,reportRecordShare);
     return recordShareView();
@@ -3034,11 +3076,12 @@ if (primaryInstance) app.whenReady().then(async () => {
     try {
       for (const row of rows) {
         if (batch.stopping || win.isDestroyed() || !mayContinue()) break;
+        if (sameUploadLap(manualCommunityLap,row.sessionPath,row.lapId)) continue;
         let temporary;
         row.state = 'uploading';
         batch.index++;
         delete row.error;
-        report();
+        report(row);
         try {
           if (!recordShareCurrent(batch) || movingTelemetry) throw new Error('Your driver, server or telemetry folder changed.');
           const {session,lap} = exportCandidate(row.sessionPath,row.lapId);
@@ -3062,7 +3105,7 @@ if (primaryInstance) app.whenReady().then(async () => {
           row.error = error.message;
         } finally {
           if (temporary) await fs.promises.rm(temporary,{recursive:true,force:true}).catch(()=>{});
-          report();
+          report(row);
         }
       }
     } finally {
@@ -3073,7 +3116,7 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   async function checkAutomaticRecordShare() {
     if (config.autoUploadFastestTelemetry !== true || automaticRecordShareRunning ||
-        recordShare?.running || reviewingRecordShare || movingTelemetry || !sessionIndex.length ||
+        recordShare?.running || bestLapExportInProgress || reviewingRecordShare || movingTelemetry || !sessionIndex.length ||
         win.isDestroyed() || !publicSettings().communityConfigured) return;
     const now = Date.now();
     if (lastAutomaticRecordShareCheck &&
@@ -3088,13 +3131,26 @@ if (primaryInstance) app.whenReady().then(async () => {
     try {
       const batch = await planRecordShare(configuredCommunity(),driver);
       if (!mayContinue() || movingTelemetry || !recordShareCurrent(batch) || !batch.rows.some(row => row.state === 'queued')) return;
-      await runRecordShare(batch,win.webContents,{},undefined,mayContinue);
+      const report = row => {
+        if (!row || win.isDestroyed()) return;
+        automaticUploadingRecordLap = row.state === 'uploading' ? row : undefined;
+        // Ignore results belonging to a server or driver that is no longer selected.
+        try {
+          if (!recordShareCurrent(batch)) return;
+        } catch {
+          return;
+        }
+        const {sessionPath,lapId,details,state,error} = row;
+        win.webContents.send('automatic-record-share-status',{sessionPath,lapId,details,state,error});
+      };
+      await runRecordShare(batch,win.webContents,{},report,mayContinue);
       if (!win.isDestroyed() && batch.rows.some(row => row.state === 'uploaded')) {
         win.webContents.send('automatic-record-share-complete');
       }
     } catch (error) {
       console.warn('Could not check for automatic telemetry uploads:',error.message);
     } finally {
+      automaticUploadingRecordLap = undefined;
       automaticRecordShareRunning = false;
     }
   }
@@ -3103,6 +3159,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (bestLapExportInProgress) throw new Error('A best lap export is already in progress.');
     if (!['discord', 'local', 'community'].includes(target)) throw new Error('Choose an export destination.');
     const {session,lap} = exportCandidate(sessionPath,recordLapId);
+    if (target === 'community' && (sameUploadLap(automaticUploadingRecordLap,session.path,lap.id) || recordShare?.running)) {
+      throw new Error('Record telemetry is being uploaded. Try again when it finishes.');
+    }
     const sharedSession = target === 'local' ? session : primaryLapForSharing(session);
     const notes = notesForLapExport(session,lap,options);
     const replacement = options?.replacement;
@@ -3112,6 +3171,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const community = target === 'community' ? configuredCommunity() : null;
     const filename = lapZipFilename(sharedSession, lap);
     bestLapExportInProgress = true;
+    if (community) manualCommunityLap = {sessionPath:session.path,lapId:lap.id};
     let temporary;
     try {
       if (target === 'local') {
@@ -3134,6 +3194,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       return filename;
     } finally {
       if (temporary) await fs.promises.rm(temporary, {recursive:true, force:true}).catch(() => {});
+      manualCommunityLap = undefined;
       bestLapExportInProgress = false;
     }
   });

@@ -300,17 +300,7 @@ else {
       event.preventDefault();
       if (closePromptOpen) return;
       closePromptOpen = true;
-      void dialog.showMessageBox(window,{
-        type:'warning',title:'Stop hosting and close?',
-        message:'The Community Server needs this app to stay running.',
-        detail:'Closing stops the server and disconnects your community. Keep it running to continue sharing laps, records and setups.',
-        buttons:['Keep Running','Stop Server and Close'],defaultId:0,cancelId:0,noLink:true
-      }).then(({response}) => {
-        if (response !== 1 || window.isDestroyed()) return;
-        closeApproved = true;
-        window.close();
-      }).catch(error => console.error('Could not show the server close warning:',error.message))
-        .finally(() => { closePromptOpen = false; });
+      window.webContents.send('community-host-confirm-close');
     });
     window.webContents.setWindowOpenHandler(() => ({action:'deny'}));
     window.webContents.on('will-navigate', event => event.preventDefault());
@@ -323,6 +313,15 @@ else {
         return action(...args);
       });
     }
+    handle('community-host-answer-close', confirmed => {
+      if (!closePromptOpen) return;
+      closePromptOpen = false;
+      if (confirmed === true && !window.isDestroyed()) {
+        closeApproved = true;
+        window.close();
+      }
+    });
+    window.webContents.on('did-finish-load',() => { closePromptOpen = false; });
     handle('community-host-trophy-discord-state', trophyDiscordState);
     handle('community-host-trophy-discord-save', ({webhook,events,remove}) => {
       if (typeof webhook !== 'string' || webhook.length > 512 || !Array.isArray(events) ||

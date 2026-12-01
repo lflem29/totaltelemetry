@@ -50,7 +50,7 @@
   <p id="owner-records-status" role="status"></p><ul id="owner-records-list"></ul>
 </dialog>
 <dialog id="notifications-dialog" aria-labelledby="notifications-title">
-  <div class="dialog-title"><h2 id="notifications-title">Notifications</h2><form method="dialog" class="notification-dialog-actions"><button id="dismiss-all-notifications" type="button" class="button-secondary" title="Dismiss all notifications that do not require a response" disabled>Dismiss All</button><button class="button-secondary" data-ui-icon="close">Close</button></form></div>
+  <div class="dialog-title"><h2 id="notifications-title">Notifications</h2><form method="dialog" class="notification-dialog-actions"><button id="dismiss-all-notifications" type="button" class="button-secondary" data-tooltip="Dismiss all notifications that do not require a response" disabled>Dismiss All</button><button class="button-secondary" data-ui-icon="close">Close</button></form></div>
   <p id="notifications-empty">No notifications.</p><ul id="notification-list"></ul>
 </dialog>
 <main>
@@ -128,7 +128,7 @@
     <div class="visualiser-window-header">
       <h1 id="aero-title">Aero Visualiser</h1>
       <button id="dock-aero" class="button-secondary" type="button" data-ui-icon="dock"
-        title="Dock Aero Visualiser" aria-label="Dock Aero Visualiser"></button>
+        data-tooltip="Dock Aero Visualiser" aria-label="Dock Aero Visualiser"></button>
     </div>
     <div class="visualiser-laps"><p id="aero-loaded" class="selected-color"></p><p id="aero-reference" class="reference-color"></p></div>
     <div class="suspension-controls">
@@ -136,7 +136,7 @@
       <span>Solid · Loaded / Dashed or hollow · Reference</span>
     </div>
     <div class="aero-controls">
-      <div class="aero-key"><span>Front</span> · <span>Rear</span> · <span title="Ride height reached the clearance limit set in Suspension Visualiser.">Possible Floor Contact</span></div>
+      <div class="aero-key"><span>Front</span> · <span>Rear</span> · <span data-tooltip-default data-tooltip="Ride height reached the clearance limit set in Suspension Visualiser.">Possible Floor Contact</span></div>
       <label class="aero-phase">Ride height vs speed samples
         <select id="aero-phase">
           <option value="all">All driving phases</option>
@@ -191,7 +191,7 @@
     <div class="visualiser-window-header">
       <h1 id="suspension-title">Suspension Visualiser</h1>
       <button id="dock-suspension" class="button-secondary" type="button" data-ui-icon="dock"
-        title="Dock Suspension Visualiser" aria-label="Dock Suspension Visualiser"></button>
+        data-tooltip="Dock Suspension Visualiser" aria-label="Dock Suspension Visualiser"></button>
     </div>
     <div class="visualiser-laps"><p id="suspension-loaded" class="selected-color"></p><p id="suspension-reference" class="reference-color"></p></div>
     <div class="suspension-controls">
@@ -218,7 +218,7 @@
     <div class="suspension-key">
       <span class="selected-color">Front Left / Front</span><span>Front Right</span>
       <span>Rear Left / Rear</span><span>Rear Right</span>
-      <span>■ Travel Limit / Possible Bottoming</span><span title="Ride height reached the configured clearance limit.">■ Possible Floor Contact</span>
+      <span>■ Travel Limit / Possible Bottoming</span><span data-tooltip-default data-tooltip="Ride height reached the configured clearance limit.">■ Possible Floor Contact</span>
     </div>
     <details>
       <summary>Bottoming and Floor Contact Limits</summary>
@@ -278,15 +278,22 @@
     <div class="library-content">
       <div class="library-sessions">
         <dl class="loaded-sessions" aria-label="Loaded Sessions">
-          <div><dt>Loaded Session</dt><dd class="loaded-session-actions"><button id="clear-loaded-session" data-ui-icon="close" type="button" class="button-secondary" hidden>Clear Loaded Session</button></dd><dd id="loaded-session">No session loaded</dd></div>
           <div>
-            <dt>Loaded Reference</dt>
+            <dt>Loaded Session</dt>
+            <dd class="loaded-session-actions">
+              <button id="clear-loaded-session" data-ui-icon="close" type="button" class="button-secondary" hidden>Clear Loaded Session</button>
+              <button id="open-loaded-telemetry" data-ui-icon="wave" type="button" hidden>Open Telemetry</button>
+            </dd>
+            <dd id="loaded-session">No session loaded</dd>
+          </div>
+          <div>
+            <dt>Loaded Reference Lap</dt>
             <dd class="loaded-session-actions"><button id="clear-loaded-reference" data-ui-icon="close" class="button-secondary" type="button" hidden>Clear Reference Lap</button></dd>
             <dd id="loaded-comparison">No reference lap loaded</dd>
           </div>
           <div id="fastest-shared-lap">
-            <dt>Suggested Reference</dt>
-            <dd class="loaded-session-actions"><button id="use-fastest-shared-lap" type="button" hidden>Download &amp; Use as Reference</button></dd>
+            <dt>Suggested Reference Lap</dt>
+            <dd class="loaded-session-actions"><button id="use-fastest-shared-lap" type="button" hidden>Download &amp; Use as Reference Lap</button></dd>
             <dd id="fastest-shared-lap-details" role="status">No reference suggestion</dd>
           </div>
         </dl>
@@ -326,7 +333,7 @@
             </figure>
             <button id="empty-folders">Choose Folder</button>
           </div>
-          <div class="table-wrap lap-list-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th>Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Timed Laps</th><th class="numeric-cell" title="Estimated from recorded speed over time">Distance Driven</th><th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
+          <div class="table-wrap lap-list-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th>Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Timed Laps</th><th class="numeric-cell" data-tooltip="Estimated from recorded speed over time">Distance Driven</th><th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
           <details id="issues" hidden><summary>Files That Did Not Import</summary><ul id="issue-list"></ul>
             <button type="button" class="button-secondary" id="trash-failed-imports" hidden>Clean Up Files That Did Not Import</button>
             <p id="trash-failed-imports-status" role="status"></p>
@@ -381,16 +388,16 @@
         </section>
       </div>
       <section id="results-distance" aria-labelledby="results-distance-title" tabindex="0" hidden>
-        <h2 id="results-distance-title">Total distance driven</h2>
+        <h2 id="results-distance-title">Total Distance Driven</h2>
         <output id="distance-total" aria-live="polite"></output>
         <p id="distance-status" role="status"></p>
         <button id="distance-confirm-driver" type="button" hidden>Confirm Your Driver</button>
         <section id="track-hours" aria-labelledby="track-hours-title" hidden>
-          <h2 id="track-hours-title" title="Total of recorded lap times and complete sector splits">Total hours on track</h2>
+          <h2 id="track-hours-title" data-tooltip="Total of recorded lap times and complete sector splits">Total Hours on Track</h2>
           <output id="track-hours-total" aria-live="polite"></output>
         </section>
         <section id="favourite-cars" aria-labelledby="favourite-cars-title" hidden>
-          <h2 id="favourite-cars-title">Favourite car by class</h2>
+          <h2 id="favourite-cars-title">Favourite Car by Class</h2>
           <dl id="favourite-car-classes"></dl>
         </section>
         <section id="favourite-tracks" aria-labelledby="favourite-tracks-title" hidden>
@@ -418,7 +425,7 @@
         <label>Car <select id="setup-car-filter" disabled><option value="">All Cars</option></select></label>
         <label>Track Variant <select id="setup-track-filter" disabled><option value="">All Track Variants</option></select></label>
         <label>Setup <select id="setup-file-picker" disabled><option value="">Choose a Setup</option></select></label>
-        <label><span class="setup-comparison-label">Compare With</span><select id="setup-comparison-picker" disabled><option value="">No Comparison</option></select></label>
+        <label><span class="setup-comparison-label">Compare Setup With</span><select id="setup-comparison-picker" disabled><option value="">No Comparison</option></select></label>
       </div>
       <button id="setup-clear-filters" class="button-secondary" type="button" disabled>Clear Filters</button>
     </div>
@@ -483,15 +490,24 @@
             </div>
           </div>
           <div class="actions">
+            <button id="event-show-race-chat" class="button-secondary" type="button" popovertarget="event-race-chat" hidden>Race Chat</button>
             <button id="event-open-telemetry" type="button" data-ui-icon="wave" hidden>Open Telemetry</button>
           </div>
         </header>
+        <section id="event-race-chat" popover aria-labelledby="event-race-chat-title">
+          <div class="race-chat-heading">
+            <h3 id="event-race-chat-title">Race Chat</h3>
+            <button class="button-secondary" data-ui-icon="close" type="button"
+              popovertarget="event-race-chat" popovertargetaction="hide" aria-label="Close Race Chat"></button>
+          </div>
+          <ol id="event-race-chat-messages" aria-label="Race Chat Messages" tabindex="0"></ol>
+        </section>
         <p id="event-classification-status" role="status" hidden></p>
         <div class="results-classification-layout">
           <div id="event-classification" class="table-wrap" role="region" aria-label="Session classification" tabindex="0" hidden>
             <table aria-label="Session classification">
               <thead><tr>
-                <th scope="col" title="Finishing position and places gained or lost">Pos.</th><th scope="col">Class</th>
+                <th scope="col" data-tooltip="Finishing position and places gained or lost">Pos.</th><th scope="col">Class</th>
                 <th scope="col">Driver</th><th scope="col">Car</th><th scope="col">Laps</th><th scope="col">Led</th>
                 <th scope="col">Total Time / Gap</th><th scope="col">Best Lap</th><th scope="col">Top Speed</th>
               </tr></thead>
@@ -525,7 +541,7 @@
       <div class="actions records-heading-actions">
         <button id="record-last-session" type="button">Filter by Last Session</button>
         <div class="records-upload">
-          <button id="share-record-laps" data-ui-icon="share" type="button">Upload the Telemetry for my Fastest Laps to the Community Server</button>
+          <button id="share-record-laps" data-ui-icon="share" type="button">Upload the Telemetry for My Fastest Laps to the Community Server</button>
           <p id="automatic-record-share-note" hidden>Telemetry for your fastest laps is automatically uploaded to the Community Server.</p>
           <span id="record-share-progress" role="status"></span>
         </div>
@@ -604,7 +620,7 @@
         <div class="viewer-reference-picker">
           <div class="viewer-lap-controls">
             <button id="remove-reference-session" data-ui-icon="close" class="button-secondary" type="button" hidden>Clear Reference Lap</button>
-            <label for="reference-select">Select Reference Lap</label>
+            <label for="reference-select">Reference Lap</label>
           </div>
           <select id="reference-select">
             <button type="button"><selectedcontent></selectedcontent></button>
@@ -613,8 +629,8 @@
       </div>
       <button id="export-best-lap" class="viewer-toolbar-action" data-ui-icon="share" type="button" hidden disabled>Share Your Best Lap from This Session</button>
       <div class="viewer-toolbar-actions">
-        <button id="aero-tab" data-ui-icon="aero" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop out Aero Visualiser" title="Pop out Aero Visualiser">Aero</button>
-        <button id="suspension-tab" data-ui-icon="suspension" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop out Suspension Visualiser" title="Pop out Suspension Visualiser">Suspension</button>
+        <button id="aero-tab" data-ui-icon="aero" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Aero Visualiser" data-tooltip="Pop Out Aero Visualiser">Aero</button>
+        <button id="suspension-tab" data-ui-icon="suspension" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Suspension Visualiser" data-tooltip="Pop Out Suspension Visualiser">Suspension</button>
         <button id="viewer-open-results" class="viewer-toolbar-action" data-ui-icon="summary" type="button" hidden>Open Results</button>
       </div>
     </div>
@@ -622,17 +638,17 @@
       <div class="plot-pane">
         <div class="plot-column" id="plot-column">
           <section class="map-card">
-            <div class="card-head"><div class="session-details-heading"><h2>Session Details</h2><span id="session-car-thumbnail" aria-hidden="true" hidden></span></div><span id="session-details-matchup" hidden></span><span id="map-status"></span><div class="session-details-actions"><label class="check"><input id="show-track-reference" type="checkbox" checked disabled> Show Reference Trace</label><button id="pop-out-graphs" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Telemetry Graphs" title="Pop Out Telemetry Graphs"></button><button id="toggle-graphs-fullscreen" data-ui-icon="full" class="button-secondary" type="button" aria-haspopup="dialog" aria-label="Full Screen Telemetry Graphs" title="Full Screen Telemetry Graphs"></button><button id="pin-session-details" data-ui-icon="pin" class="button-secondary" type="button" aria-pressed="false" aria-label="Pin Session Details" title="Pin Session Details"></button><button id="toggle-map" type="button" aria-controls="map-content" aria-expanded="true" aria-label="Collapse Session Details"></button></div></div>
+            <div class="card-head"><div class="session-details-heading"><h2>Session Details</h2><span id="session-car-thumbnail" aria-hidden="true" hidden></span></div><span id="session-details-matchup" hidden></span><span id="map-status"></span><div class="session-details-actions"><label class="check"><input id="show-track-reference" type="checkbox" checked disabled> Show Reference Trace</label><button id="pop-out-graphs" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Telemetry Graphs" data-tooltip="Pop Out Telemetry Graphs"></button><button id="toggle-graphs-fullscreen" data-ui-icon="full" class="button-secondary" type="button" aria-haspopup="dialog" aria-label="Full Screen Telemetry Graphs" data-tooltip="Full Screen Telemetry Graphs"></button><button id="pin-session-details" data-ui-icon="pin" class="button-secondary" type="button" aria-pressed="false" aria-label="Pin Session Details" data-tooltip="Pin Session Details"></button><button id="toggle-map" type="button" aria-controls="map-content" aria-expanded="true" aria-label="Collapse Session Details"></button></div></div>
             <div id="map-content">
               <section id="map-conditions" aria-labelledby="map-conditions-title">
                 <h3 id="map-conditions-title">Conditions</h3>
                 <dl id="map-temperatures">
-                  <div><dt>Session Length:</dt> <dd id="map-session-length" title="Elapsed time covered by the telemetry recording"></dd></div>
-                  <div><dt>Weather:</dt> <dd id="map-weather" title="Estimated from recorded cloud darkness and track wetness"></dd></div>
+                  <div><dt>Session Length:</dt> <dd id="map-session-length" data-tooltip="Elapsed time covered by the telemetry recording"></dd></div>
+                  <div><dt>Weather:</dt> <dd id="map-weather" data-tooltip="Estimated from recorded cloud darkness and track wetness"></dd></div>
                   <div><dt id="map-track-label">Track Temp:</dt> <dd><span id="map-track-start"></span> → <span id="map-track-finish"></span></dd></div>
                   <div><dt id="map-air-label">Air Temp:</dt> <dd><span id="map-air-start"></span> → <span id="map-air-finish"></span></dd></div>
-                  <div id="map-wetness-row" hidden><dt>Track Wetness:</dt> <dd id="map-wetness" title="Minimum wetness along the driving line"></dd></div>
-                  <div id="map-wind-row" hidden><dt>Wind:</dt> <dd id="map-wind" title="Recorded wind speed and heading"></dd></div>
+                  <div id="map-wetness-row" hidden><dt>Track Wetness:</dt> <dd id="map-wetness" data-tooltip="Minimum wetness along the driving line"></dd></div>
+                  <div id="map-wind-row" hidden><dt>Wind:</dt> <dd id="map-wind" data-tooltip="Recorded wind speed and heading"></dd></div>
                 </dl>
               </section>
               <section id="session-settings-group" aria-labelledby="session-settings-title">
@@ -675,19 +691,19 @@
           <button id="reset-zoom" data-ui-icon="reset" class="button-secondary">Reset Zoom</button>
           <button id="unpin" data-ui-icon="unlock" class="button-secondary" disabled>Unlock Cursor</button>
           <div class="graph-axis-switch" role="group" aria-label="Telemetry graph horizontal axis">
-            <button type="button" data-graph-axis="distance" data-ui-icon="ruler" title="Plot by distance" aria-pressed="true" disabled>Distance</button>
-            <button type="button" data-graph-axis="time" data-ui-icon="clock" title="Plot by elapsed time" aria-pressed="false" disabled>Time</button>
+            <button type="button" data-graph-axis="distance" data-ui-icon="ruler" data-tooltip="Plot by distance" aria-pressed="true" disabled>Distance</button>
+            <button type="button" data-graph-axis="time" data-ui-icon="clock" data-tooltip="Plot by elapsed time" aria-pressed="false" disabled>Time</button>
           </div>
           <div class="sector-zoom" role="group" aria-label="Zoom To Sector">
-            <button type="button" data-zoom-sector="1" data-ui-icon="zoomIn" title="Zoom To Sector 1" aria-label="Zoom To Sector 1" disabled>Sector 1</button>
-            <button type="button" data-zoom-sector="2" data-ui-icon="zoomIn" title="Zoom To Sector 2" aria-label="Zoom To Sector 2" disabled>Sector 2</button>
-            <button type="button" data-zoom-sector="3" data-ui-icon="zoomIn" title="Zoom To Sector 3" aria-label="Zoom To Sector 3" disabled>Sector 3</button>
+            <button type="button" data-zoom-sector="1" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 1" aria-label="Zoom To Sector 1" disabled>Sector 1</button>
+            <button type="button" data-zoom-sector="2" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 2" aria-label="Zoom To Sector 2" disabled>Sector 2</button>
+            <button type="button" data-zoom-sector="3" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 3" aria-label="Zoom To Sector 3" disabled>Sector 3</button>
           </div>
           <div id="graph-preset-actions" class="actions">
             <select id="graph-preset" aria-label="Active telemetry graph preset"></select>
             <button id="save-graph-preset" data-ui-icon="save" type="button" aria-label="Save Preset for Telemetry Graphs">Save Preset</button>
             <button id="remove-graph-preset" class="button-secondary" type="button" disabled>Remove Preset</button>
-            <button id="choose-graphs" data-ui-icon="sliders" type="button" title="Select Active Telemetry Graphs" aria-label="Select Active Telemetry Graphs">Active Graphs</button>
+            <button id="choose-graphs" data-ui-icon="sliders" type="button" data-tooltip="Select Active Telemetry Graphs" aria-label="Select Active Telemetry Graphs">Active Graphs</button>
           </div>
           <div id="viewer-message" role="status" hidden></div>
         </div>
@@ -705,17 +721,17 @@
           <section id="telemetry-channels-panel" aria-label="Telemetry Channels" hidden>
             <div id="telemetry-channel-actions" class="actions telemetry-panel-actions">
               <select id="preset" aria-label="Telemetry preset"></select>
-              <button id="save-preset" data-ui-icon="save" type="button" title="Save Channel Preset" aria-label="Save Preset for Telemetry Channels"></button>
-              <button id="remove-preset" data-ui-icon="trash" class="button-secondary" type="button" title="Remove Channel Preset" aria-label="Remove Preset for Telemetry Channels" disabled></button>
-              <button id="choose-channels" data-ui-icon="sliders" type="button" aria-label="Select Telemetry Channels" title="Select Telemetry Channels">Select Channels</button>
-              <button id="pop-out-channels" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Telemetry Channels" title="Pop Out Telemetry Channels"></button>
+              <button id="save-preset" data-ui-icon="save" type="button" data-tooltip="Save Channel Preset" aria-label="Save Preset for Telemetry Channels"></button>
+              <button id="remove-preset" data-ui-icon="trash" class="button-secondary" type="button" data-tooltip="Remove Channel Preset" aria-label="Remove Preset for Telemetry Channels" disabled></button>
+              <button id="choose-channels" data-ui-icon="sliders" type="button" aria-label="Select Telemetry Channels" data-tooltip="Select Telemetry Channels">Select Channels</button>
+              <button id="pop-out-channels" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Telemetry Channels" data-tooltip="Pop Out Telemetry Channels"></button>
             </div>
             <div id="channel-list"></div>
           </section>
           <section id="telemetry-bookmarks" aria-label="Telemetry Notes" hidden>
             <div class="actions telemetry-panel-actions">
               <button id="add-telemetry-bookmark" data-ui-icon="bookmark" class="button-secondary" type="button" disabled>Add Note</button>
-              <button id="pop-out-bookmarks" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Notes" title="Pop Out Notes"></button>
+              <button id="pop-out-bookmarks" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Notes" data-tooltip="Pop Out Notes"></button>
             </div>
             <p id="telemetry-bookmarks-empty">Add a note for this lap or session. Lock the cursor for a point or zoom in for a zone.</p>
             <ul id="telemetry-bookmark-list"></ul>
@@ -731,15 +747,15 @@
                   <option value="corner">Corner View</option>
                   <option value="section" selected>Selected Section</option>
                 </select>
-                <label class="track-pedals-control" title="Show brake and throttle on the racing line"><input id="track-pedals" type="checkbox" checked> Pedals</label>
+                <label class="track-pedals-control" data-tooltip="Show brake and throttle on the racing line"><input id="track-pedals" type="checkbox" checked> Pedals</label>
                 <span id="track-activations" class="actions" role="group" aria-label="Track driving aids"></span>
-                <button id="pop-out-track" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Track View" title="Pop Out Track View"></button>
+                <button id="pop-out-track" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Track View" data-tooltip="Pop Out Track View"></button>
               </div>
               <div class="track-location-key">
-                <span class="track-road-key" title="Approximate road surface estimated from the GPS route">Estimated Road</span>
+                <span class="track-road-key" data-tooltip="Approximate road surface estimated from the GPS route">Estimated Road</span>
                 <span id="track-selected-key">Loaded Lap</span>
                 <span id="track-reference-key" hidden>Reference Lap</span>
-                <span id="track-line-spread-key" title="The lap traces are exaggerated sideways from the estimated centreline." hidden></span>
+                <span id="track-line-spread-key" data-tooltip="The lap traces are exaggerated sideways from the estimated centreline." hidden></span>
                 <span id="track-pedals-key" hidden><span class="track-braking">Brake</span> / <span class="track-throttle">Throttle</span></span>
               </div>
             </div>
@@ -751,12 +767,12 @@
             <div class="session-summary-header">
               <div class="telemetry-tabs" role="tablist" aria-label="Session Views">
                 <button id="session-summary-title" data-ui-icon="summary" type="button" role="tab" aria-controls="session-summary-panel" aria-selected="true">Session Summary</button>
-                <button id="compare-sessions" data-ui-icon="compare" type="button" role="tab" aria-controls="compare-sessions-panel" aria-selected="false" tabindex="-1" disabled>Session Comparison</button>
+                <button id="compare-sessions" data-ui-icon="compare" type="button" role="tab" aria-controls="compare-sessions-panel" aria-selected="false" tabindex="-1" disabled>Compare Sessions</button>
               </div>
               <div class="session-summary-actions">
-                <button id="export-summary-image" data-ui-icon="camera" class="button-secondary" type="button" aria-label="Export Image for Vehicle Performance" title="Export Image for Vehicle Performance"></button>
-                <button id="toggle-summary-fullscreen" data-ui-icon="full" type="button" aria-haspopup="dialog" aria-label="Full Screen Session Summary" title="Full Screen Session Summary"></button>
-                <button id="pop-out-summary" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Session Summary" title="Pop Out Session Summary"></button>
+                <button id="export-summary-image" data-ui-icon="camera" class="button-secondary" type="button" aria-label="Export Image for Vehicle Performance" data-tooltip="Export Image for Vehicle Performance"></button>
+                <button id="toggle-summary-fullscreen" data-ui-icon="full" type="button" aria-haspopup="dialog" aria-label="Full Screen Session Summary" data-tooltip="Full Screen Session Summary"></button>
+                <button id="pop-out-summary" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Session Summary" data-tooltip="Pop Out Session Summary"></button>
               </div>
             </div>
             <div id="session-summary-panel" role="tabpanel" aria-labelledby="session-summary-title">
@@ -884,11 +900,11 @@
     <p id="first-run-telemetry-message">Ensure Automatically Record Telemetry is enabled in LMU gameplay settings</p>
   </div>
   <form method="dialog" class="actions">
-    <button autofocus>Got it</button>
+    <button autofocus>Got It</button>
   </form>
 </dialog>
 <dialog id="graphs-fullscreen" aria-labelledby="graphs-fullscreen-title">
-  <div class="dialog-title"><h2 id="graphs-fullscreen-title">Telemetry Graphs</h2><form method="dialog"><button class="button-secondary" data-ui-icon="exitFull" aria-label="Exit Full Screen" title="Exit Full Screen"></button></form></div>
+  <div class="dialog-title"><h2 id="graphs-fullscreen-title">Telemetry Graphs</h2><form method="dialog"><button class="button-secondary" data-ui-icon="exitFull" aria-label="Exit Full Screen" data-tooltip="Exit Full Screen"></button></form></div>
 </dialog>
 <dialog id="summary-fullscreen" aria-label="Full-screen Session Summary"></dialog>
 <dialog id="tpr-update-dialog" aria-labelledby="tpr-update-title">
@@ -962,6 +978,7 @@
           <button id="reset-interface-colours" class="button-secondary" type="button">Reset All Interface Colours</button>
         </details>
         <div class="appearance-settings">
+          <label class="check"><input id="show-all-tooltips" type="checkbox"> Show All Tooltips</label>
           <div class="text-scale-setting">
             <label for="text-scale">Text scale</label><output id="text-scale-value" for="text-scale">100%</output>
             <input type="range" id="text-scale" min="75" max="150" step="5" value="100">
@@ -979,9 +996,9 @@
       <section class="settings-section" aria-labelledby="viewer-display-title">
         <h3 id="viewer-display-title">Telemetry Viewer</h3>
         <div class="viewer-settings-actions">
-          <button id="settings-graphs">Main graphs</button>
-          <button id="settings-channels" aria-describedby="settings-channel-note">Telemetry channels</button>
-          <button id="settings-summary">Session summary</button>
+          <button id="settings-graphs">Main Graphs</button>
+          <button id="settings-channels" aria-describedby="settings-channel-note">Telemetry Channels</button>
+          <button id="settings-summary">Session Summary</button>
         </div>
         <p id="settings-channel-note" hidden>Open a recording to choose its telemetry channels.</p>
         <div class="appearance-settings">
@@ -1068,7 +1085,7 @@
       <section class="settings-section" aria-labelledby="settings-folders-title">
         <h3 id="settings-folders-title">Game Folders</h3>
         <p>Choose the game installation to fill both paths, or select each folder separately.</p>
-        <button type="button" data-folder="installation">Choose LMU installation</button>
+        <button type="button" data-folder="installation">Choose LMU Installation</button>
         <div class="folder-item">
           <div><strong>Telemetry</strong><p id="telemetry-path"></p></div>
           <div class="actions">
@@ -1268,12 +1285,12 @@
 <dialog id="channel-dialog">
   <form method="dialog"><div class="dialog-title"><h2>Select Telemetry Channels</h2><button class="button-secondary" value="close">Done</button></div></form>
   <div class="actions channel-modes">
-    <button id="channel-select-tab" aria-pressed="true">Select channels</button>
-    <button id="channel-order-tab" aria-pressed="false">Order channels</button>
+    <button id="channel-select-tab" aria-pressed="true">Select Channels</button>
+    <button id="channel-order-tab" aria-pressed="false">Order Channels</button>
   </div>
   <div id="channel-select-pane">
     <input id="channel-search" type="search" placeholder="Find a channel" aria-label="Find a channel">
-    <div class="actions channel-actions"><button id="enable-shown">Enable shown</button><button id="disable-shown">Disable shown</button><span id="channel-count"></span></div>
+    <div class="actions channel-actions"><button id="enable-shown">Enable Shown</button><button id="disable-shown">Disable Shown</button><span id="channel-count"></span></div>
     <div id="channel-options"></div>
   </div>
   <div id="channel-order-pane" hidden>
