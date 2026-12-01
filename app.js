@@ -28,15 +28,14 @@ const chartSpecs = [
 const defaultHiddenGraphs = ['Engine Oil Temp', 'Engine Water Temp'];
 const builtInGraphKeys = new Set(chartSpecs.map(([, key]) => key));
 const builtIn = {
-  Driving: ['Ground Speed','Throttle Pos','Brake Pos','Gear','Steering Pos','Engine RPM','G Force Lat','G Force Long'],
-  'Tyres & Brakes': ['Brakes Temp','Brakes Force','TyresTempCentre','TyresPressure','Tyres Wear','TyresCompound','Brake Thickness'],
-  Engine: ['Engine RPM','Engine Oil Temp','Engine Water Temp','Fuel Level','Turbo Boost Pressure'],
-  'Ride Height': ['FrontRideHeight','RideHeights','RearRideHeight'],
+  Driving: ['Ground Speed','Throttle Pos','Brake Pos','Gear','Steering Pos','Engine RPM'],
+  'Tyres & Brakes': ['Brakes Temp','Brakes Force','TyresTempCentre','TyresPressure','Tyres Wear','TyresCompound',
+    'Brake Thickness','Brake Bias Rear','Brake Pos','Brakes Air Temp','Brake Migration'],
+  Engine: ['Engine RPM','Engine Oil Temp','Engine Water Temp','Fuel Level','Turbo Boost Pressure','OverheatingState'],
   'G Forces': ['G Force Lat','G Force Long','G Force Vert'],
-  'Fuel & Energy': ['Fuel Level','Virtual Energy','SoC','Regen Rate'],
-  'Hypercar Hybrid': ['SoC','Regen Rate','Virtual Energy','Brake Pos','Throttle Pos'],
-  'Wheel Slip': ['Ground Speed','Wheel Speed','ABS','TC'],
-  Suspension: ['Susp Pos','Front3rdDeflection','Rear3rdDeflection']
+  'Fuel & Energy': ['Fuel Level','Virtual Energy','SoC','Regen Rate','FuelMixtureMap','Throttle Pos','Brake Pos'],
+  'Wheel Slip': ['Ground Speed','Wheel Speed','ABS','TC','TCLevel','TCCut','TCSlipAngle'],
+  Suspension: ['Susp Pos','Front3rdDeflection','Rear3rdDeflection','FrontRideHeight','RideHeights','RearRideHeight']
 };
 const defaultTelemetryGraphScrollPercent = 30;
 let settings = {};
@@ -11913,20 +11912,12 @@ const builtInGraphPresets = {
     graphOrder:['TyresPressure','tyres','Brakes Temp','Ground Speed'],
     heights:{TyresPressure:195,tyres:195,'Brakes Temp':195}
   },
-  'Ride Height': {
-    graphOrder:builtIn['Ride Height'],
-    heights:{}
-  },
   'G Forces': {
     graphOrder:builtIn['G Forces'],
     heights:{}
   },
   'Fuel & Energy': {
-    graphOrder:builtIn['Fuel & Energy'],
-    heights:{}
-  },
-  'Hypercar Hybrid': {
-    graphOrder:builtIn['Hypercar Hybrid'],
+    graphOrder:['Fuel Level','Virtual Energy','SoC','Regen Rate'],
     heights:{}
   },
   'Wheel Slip': {

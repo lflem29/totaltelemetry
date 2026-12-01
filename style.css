@@ -853,8 +853,8 @@ button{text-transform:capitalize}
 .numeric-cell{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #records-table :is(th,td){padding-inline:8px}
 #records-table .record-reading{display:grid;grid-template-columns:minmax(max-content,1fr) 7ch;align-items:baseline;gap:4px}
-#records-table .record-timing:nth-child(n+5):nth-child(-n+7){font-size:.85em}
-#records-table .record-timing:nth-child(4) .record-time{color:var(--accent);font-weight:650}
+#records-table .record-timing:nth-child(n+5):nth-child(-n+7):not(:has(.record-fastest)){font-size:.85em}
+#records-table .record-timing:nth-child(4) .record-time:not(.record-fastest){color:var(--fg);font-weight:650}
 #records-table th .record-reading{font:inherit}
 #records-table th .record-reading strong{font:inherit}
 #records-table td .record-reading{color:var(--fg)}

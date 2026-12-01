@@ -1,2 +1,2 @@
-- Telemetry keeps a consistent gap between pinned Session Details and the graphs, even while scrolling.
-- Records keeps its heading and filters in place when Hide Friends’ Records is toggled.
+- Records highlights the fastest lap in purple and displays other lap times in white. Fastest sector times match the fastest lap text size.
+- Updated the Driving, Engine, Fuel & Energy, Wheel Slip, Suspension, and Tyres & Brakes channel presets. Removed the standalone Hypercar Hybrid and Ride Height presets.
