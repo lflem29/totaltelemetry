@@ -1,6 +1,3 @@
-- Race Chat reads chat messages from LMU race results XML. Open it from the Results header without resizing the race graph or classification.
-- Crowd-aware stint labels use leader lines where needed in Race Gaps and Position History.
-- Records shows active uploads, offers Retry Upload after a failure, and marks laps confirmed by the server as Shared on Server.
-- Sessions has a blue Open Telemetry button and consistent Reference Lap wording. Telemetry and Setups distinguish lap, session, and setup comparisons.
-- App-themed tooltips show selected hints by default. Settings → Display → Show All Tooltips enables the full set.
-- Confirmations use in-app dialogs except Reset All Settings.
+- My Sessions fits Favourites Only and all six filters on one row at 1920 × 1080.
+- Telemetry shows a smaller floating lap readout beneath the pointer.
+- Records places Hide Friends’ Records beside Filter by Last Session.
