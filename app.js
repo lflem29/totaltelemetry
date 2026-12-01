@@ -402,9 +402,13 @@ function weekdayPeriod(date) {
   return weekday + ' evening';
 }
 function lapLabel(l) {
-  return (l.number === null ? 'Recording' : 'Lap ' + l.number) + ' · ' +
-    (l.time ? lapTime(l.time) + (l.validity === 'unconfirmed' ? ' · validity unconfirmed' : '')
-      : l.kind === 'complete' ? l.validity === 'no official time' ? 'No official time' : 'No recorded time' : l.kind);
+  return (l.number === null ? 'Recording' : 'Lap ' + l.number) + ' · ' + lapTimingLabel(l) +
+    (l.time && l.validity === 'unconfirmed' ? ' · validity unconfirmed' : '');
+}
+function lapTimingLabel(l) {
+  if (l.time) return lapTime(l.time);
+  if (l.kind !== 'complete') return l.kind;
+  return l.validity === 'no official time' ? 'No official time' : 'No recorded time';
 }
 function addLoadedLapLabel(cell, sessionPath, lapId, resultsStage) {
   if (!sessionPath) return;
@@ -1891,26 +1895,46 @@ lmu.onConfirmation?.(async (id,options) => {
   lmu.answerConfirmation(id,confirmed);
 });
 
-function fillTooltip(tooltip, detail, heading) {
+const tooltipRows = new WeakMap();
+
+function fillTooltip(tooltip, detail, heading, checks) {
   tooltip.replaceChildren();
   if (heading) {
     const title = tooltip.ownerDocument.createElement('strong');
     title.textContent = heading;
     tooltip.append(title);
   }
-  tooltip.append(detail);
+  if (!checks) {
+    tooltip.append(detail);
+    return;
+  }
+  const rows = tooltip.ownerDocument.createElement('dl');
+  rows.className = 'explanation-tooltip-rows';
+  for (const {title,status,available,tone} of checks) {
+    const label = tooltip.ownerDocument.createElement('dt');
+    const value = tooltip.ownerDocument.createElement('dd');
+    label.textContent = title;
+    value.textContent = status;
+    if (tone) value.dataset.tone = tone;
+    if (typeof available === 'boolean') {
+      value.className = 'session-data-badge';
+      value.dataset.available = String(available);
+    }
+    rows.append(label,value);
+  }
+  tooltip.append(rows);
 }
 
 function observeTooltips(owner) {
   const win = owner.defaultView;
-  let trigger, tooltip, observer;
+  let trigger, tooltip, observer, pointer;
   const dismiss = () => {
     observer?.disconnect();
     tooltip?.remove();
-    trigger = tooltip = observer = undefined;
+    trigger = tooltip = observer = pointer = undefined;
   };
   const position = () => {
-    const anchor = trigger.getBoundingClientRect();
+    const anchor = pointer ?? trigger.getBoundingClientRect();
     const {width,height} = tooltip.getBoundingClientRect();
     const left = Math.max(8,Math.min(anchor.left + (anchor.width - width) / 2,win.innerWidth - width - 8));
     const top = anchor.top - height - 8 >= 8 ? anchor.top - height - 8 : anchor.bottom + 8;
@@ -1922,7 +1946,7 @@ function observeTooltips(owner) {
   const update = () => {
     if (!trigger.isConnected || trigger.ownerDocument !== owner ||
         !trigger.getClientRects().length || !canShow(trigger)) return dismiss();
-    fillTooltip(tooltip,trigger.dataset.tooltip,trigger.dataset.tooltipHeading);
+    fillTooltip(tooltip,trigger.dataset.tooltip,trigger.dataset.tooltipHeading,tooltipRows.get(trigger));
     position();
   };
   const show = event => {
@@ -1932,6 +1956,7 @@ function observeTooltips(owner) {
     dismiss();
     if (!canShow(candidate)) return;
     trigger = candidate;
+    if (trigger.hasAttribute('data-tooltip-at-pointer')) setPointer(event);
     tooltip = owner.createElement('div');
     tooltip.className = 'explanation-tooltip';
     tooltip.popover = 'manual';
@@ -1948,7 +1973,15 @@ function observeTooltips(owner) {
     observer.observe(owner.body,{subtree:true,childList:true,attributes:true,
       attributeFilter:['hidden','open','data-tooltip','data-tooltip-heading','data-tooltip-default']});
   };
+  function setPointer({clientX,clientY}) {
+    pointer = {left:clientX,top:clientY,bottom:clientY,width:0};
+  }
   owner.addEventListener('pointerover',show,true);
+  owner.addEventListener('pointermove',event => {
+    if (!pointer || event.buttons) return;
+    setPointer(event);
+    position();
+  },true);
   owner.addEventListener('pointerdown',dismiss,true);
   owner.addEventListener('scroll',dismiss,true);
   owner.addEventListener('visibilitychange',dismiss);
@@ -2665,6 +2698,18 @@ const importantServerActions = new Map([
 const backgroundSyncActions = new Set(['Syncing Track Records','Checking Requests']);
 function renderServerStatus() {
   clearTimeout(serverStatusTimer);
+  const connection = $('server-connection');
+  if (!automaticBackgroundWorkAllowed()) {
+    connection.dataset.state = 'paused';
+    connection.removeAttribute('data-syncing');
+    $('server-connection-label').textContent = 'Paused';
+    connection.dataset.tooltipDefault = '';
+    connection.dataset.tooltipHeading = 'Community Server';
+    connection.dataset.tooltip = 'Community server activity is paused while the app is in the background.';
+    connection.setAttribute('aria-label','Community Server Paused. ' + connection.dataset.tooltip);
+    tooltipRows.delete(connection);
+    return;
+  }
   const operations = [...serverOperations.values()];
   const foreground = operations.findLast(action => !backgroundSyncActions.has(action) && action !== 'Checking Community Laps');
   const syncActive = operations.some(action => backgroundSyncActions.has(action));
@@ -2673,7 +2718,6 @@ function renderServerStatus() {
   if (!syncActive && showSync) serverStatusTimer = setTimeout(renderServerStatus,remaining);
   const connecting = serverConnectionState === 'disconnected' && syncActive;
   const state = foreground || connecting ? 'busy' : serverConnectionState;
-  const connection = $('server-connection');
   connection.dataset.state = state;
   connection.toggleAttribute('data-syncing',Boolean(foreground || showSync));
   const shortStatus = {
@@ -2682,11 +2726,20 @@ function renderServerStatus() {
   const label = shortStatus[foreground] || foreground ||
     (connecting ? 'Connecting' : state === 'connected' ? 'Connected' : 'Disconnected');
   $('server-connection-label').textContent = label;
-  const protocol = settings.communityServer?.https ? 'HTTPS (encrypted)' : 'HTTP (unencrypted)';
+  const encrypted = settings.communityServer?.https;
+  const protocol = encrypted ? 'HTTPS (encrypted)' : 'HTTP (unencrypted)';
   connection.dataset.tooltipDefault = '';
   connection.dataset.tooltip = state === 'disconnected' ? label : label + ' via ' + protocol;
   if (showSync && !foreground && !connecting) connection.dataset.tooltip += ' · Syncing with Community Server';
   connection.setAttribute('aria-label',connection.dataset.tooltip);
+  connection.dataset.tooltipHeading = 'Community Server';
+  const rows = [{title:'Status',status:label,
+    tone:state === 'connected' ? 'green' : state === 'disconnected' ? 'error' : undefined}];
+  if (state !== 'disconnected') {
+    rows.push({title:'Connection',status:protocol,tone:encrypted ? 'green' : 'orange'});
+  }
+  if (showSync && !foreground && !connecting) rows.push({title:'Activity',status:'Syncing'});
+  tooltipRows.set(connection,rows);
 }
 lmu.onCommunityActivity?.(({id,action,state,status,message,transferStep}) => {
   if (state === 'busy') {
@@ -2902,14 +2955,21 @@ function isOpenIncomingRequest(request) {
 }
 function renderRecordNotifications() {
   const incoming = new Map(recordRequests.filter(isOpenIncomingRequest).map(request => [request.id,request]));
-  const pending = Object.entries(recordNotifications).filter(([,entry]) =>
+  const entries = Object.entries(recordNotifications).reverse();
+  const pending = entries.filter(([,entry]) =>
     !entry.dismissed && (!entry.requestId || incoming.has(entry.requestId)) &&
-    (!entry.readyRequestId || importedRequestedLap({id:entry.readyRequestId}))).reverse();
+    (!entry.readyRequestId || importedRequestedLap({id:entry.readyRequestId})));
+  const history = entries.filter(([,entry]) => entry.dismissed);
   const count = pending.length;
   $('notification-count').textContent = count === 0 ? 'No Notifications' :
     count.toLocaleString() + (count === 1 ? ' Notification' : ' Notifications');
   $('notifications-button').dataset.pending = String(count > 0);
   $('notifications-empty').hidden = !!pending.length;
+  $('notification-list').hidden = !pending.length;
+  $('notification-history-empty').hidden = !!history.length;
+  $('notification-history').hidden = !history.length;
+  $('notification-history').replaceChildren(...history.map(([,entry]) =>
+    node('li',entry.text,entry.systemWarning ? 'system-warning' : undefined)));
   $('dismiss-all-notifications').disabled = !pending.some(([,entry]) => !entry.requestId);
   $('notification-list').replaceChildren(...pending.map(([key,entry]) => {
     const item = node('li',entry.text,entry.systemWarning ? 'system-warning' : undefined);
@@ -3334,7 +3394,13 @@ function trophyIcon() {
   cup.setAttribute('aria-hidden','true');
   return cup;
 }
-for (const medal of $('record-medals').children) medal.prepend(trophyIcon());
+const trophyHeaderMedals = $('trophy-header-medals');
+for (const medal of $('record-medals').children) {
+  medal.prepend(trophyIcon());
+  const copy = medal.cloneNode(true);
+  copy.querySelector('strong').removeAttribute('id');
+  trophyHeaderMedals.append(copy);
+}
 
 const trophySection = $('trophy-standings');
 const trophyFriend = $('trophy-friend');
@@ -3657,9 +3723,11 @@ function renderRecordMedals() {
   const current = trophySnapshot?.generation === friendConnectionGeneration ? trophySnapshot : null;
   const own = current?.standing.find(driver => driver.key === current.ownKey);
   $('record-medals').hidden = !own || $('hide-friend-records').checked;
+  trophyHeaderMedals.hidden = !own;
   if (!own) return;
   trophyMedals.forEach(({name},index) => {
     $('record-' + name.toLowerCase()).textContent = own.medals[index];
+    trophyHeaderMedals.children[index].querySelector('strong').textContent = own.medals[index];
   });
 }
 
@@ -4512,7 +4580,8 @@ function recentSessionRow(session) {
   info.setAttribute('aria-haspopup','dialog');
   const checks = sessionDataChecks(session,event);
   info.dataset.tooltipDefault = '';
-  info.dataset.tooltip = checks.map(({title,status}) => title + ': ' + status).join(' · ');
+  info.dataset.tooltip = info.dataset.tooltipHeading = 'Session Data';
+  tooltipRows.set(info,checks);
   info.dataset.attention = String(checks.some(check => !check.available));
   info.onclick = () => {
     sessionDataSession = session;
@@ -4558,6 +4627,7 @@ function recentSessionTypeCell(value) {
 let libraryLoading = false;
 function showLibraryLoading(loading) {
   libraryLoading = loading;
+  $('recent-sessions-loading').hidden = !loading;
   if (loading) $('empty').hidden = $('recent-sessions-no-matches').hidden = true;
 }
 let scannedTelemetryFolder;
@@ -4593,7 +4663,7 @@ async function autoLoadNewTelemetry(recordings, folder) {
     }
     seenTelemetry.add(recording.path);
   }
-  if (settings.autoLoadTelemetry === false || !folder) return false;
+  if (windowFocus === 'background' || settings.autoLoadTelemetry === false || !folder) return false;
 
   // The scanner returns newest recordings first. Open one if a batch arrives together.
   const available = recordings.filter(recording => pendingTelemetry.has(recording.path) && recording.laps.length);
@@ -4620,19 +4690,20 @@ async function autoLoadNewTelemetry(recordings, folder) {
 
 async function scan() {
   if (movingTelemetry) return;
-  if (windowFocus === 'background') return;
+  const initialScan = scanKey === undefined;
+  const allowBackgroundScan = initialScan && !scanFailed;
+  if (windowFocus === 'background' && !allowBackgroundScan) return;
   if (scanBusy) { runningScanAgain = true; return; }
   if (!telemetryFolderKey() && !settings.results && scanKey === undefined) { renderLibrary(); return; }
   scanBusy = true;
-  const initialScan = scanKey === undefined;
   const telemetryFolder = telemetryFolderKey();
   const resultsFolder = settings.results;
   if (initialScan) showLibraryLoading(true);
   updateRecordsLoading();
-  const finishLoading = initialScan ? beginLoad('session-index','Loading session recordings','library','records') : undefined;
+  const finishLoading = initialScan ? beginLoad('session-index','Loading session recordings','records') : undefined;
   try {
     const response = await lmu.scan(scanFailed ? undefined : scanRevision);
-    if (windowFocus === 'background') return;
+    if (windowFocus === 'background' && !allowBackgroundScan) return;
     if (response.moving || movingTelemetry) return;
     if (response.stale || telemetryFolder !== telemetryFolderKey() || resultsFolder !== settings.results) {
       runningScanAgain = true;
@@ -4667,7 +4738,7 @@ async function scan() {
     else if (primaryDriverChoices.length && !settings.primaryDriver && lmu.confirmPrimaryDriver && !deferredDriverConfirmation) openDriverPicker();
     $('settings-confirm-driver').hidden = !lmu.confirmPrimaryDriver || (!settings.primaryDriver && !primaryDriverChoices.length);
     renderResultsDistance();
-    void refreshFriendRecords(true);
+    if (automaticBackgroundWorkAllowed()) void refreshFriendRecords(true);
     resultGameVersions = response.resultGameVersions || [];
     resultRecords = response.resultRecords || [];
     const previousResultEvents = resultEvents;
@@ -4694,6 +4765,7 @@ async function scan() {
     $('issue-list').replaceChildren(...response.errors.map(error => node('li', error)));
     renderLibrary();
     if (await autoLoadNewTelemetry(sessions,telemetryFolder)) return;
+    if (windowFocus === 'background') return;
     if (!selected && eventRace.event?.telemetryPath) {
       const recording = sessions.find(item => item.path === eventRace.event.telemetryPath);
       if (recording?.laps.length) {
@@ -4750,16 +4822,13 @@ function save(change) {
   Object.assign(settings, change);
   void lmu.save(change).catch(error => { notifySystem(error.message, {error:true}); });
 }
-function fitLapDropdown(select, labels) {
-  const style = getComputedStyle(select);
-  const fontSize = parseFloat(style.fontSize);
-  const context = document.createElement('canvas').getContext('2d');
-  context.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
-  const widest = labels.reduce((width, label) => Math.max(width, context.measureText(label).width), 0);
-  const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
-  const borders = parseFloat(style.borderInlineStartWidth) + parseFloat(style.borderInlineEndWidth);
-  // Native selects reserve their own arrow space in addition to CSS padding.
-  select.style.width = ((widest + padding + borders) / fontSize + 1.25) + 'em';
+function emphasizeLapTime(element, item) {
+  if (!item?.time) return;
+  const text = element.textContent;
+  const time = lapTime(item.time);
+  const offset = text.indexOf(time);
+  if (offset < 0) return;
+  element.replaceChildren(text.slice(0,offset),node('strong',time,'selected-lap-time'),text.slice(offset + time.length));
 }
 const lapHistoryPlot = $('lap-history-plot');
 let lapHistoryPoints = [];
@@ -4772,8 +4841,10 @@ function paintLapHistory() {
   const display = canvasContext(lapHistoryPlot);
   if (!display) return;
   const {ctx, width, height} = display;
-  const active = lapHistoryPoints[lapHistoryFocus] ?? lap;
-  $('lap-history-reading').textContent = lapHistoryLabel(active);
+  const active = lapHistoryPoints[lapHistoryFocus];
+  const reading = $('lap-history-reading');
+  reading.hidden = !active;
+  if (active) reading.textContent = lapHistoryLabel(active);
   ctx.clearRect(0, 0, width, height);
   if (!lapHistoryPoints.length) return;
 
@@ -4782,6 +4853,10 @@ function paintLapHistory() {
   const fastestIndex = times.indexOf(lo);
   const x = index => lapHistoryPoints.length === 1 ? width / 2
     : lapHistoryInset + index * Math.max(1, width - 2 * lapHistoryInset) / (lapHistoryPoints.length - 1);
+  if (active) {
+    const half = reading.offsetWidth / 2;
+    reading.style.left = Math.max(half,Math.min(width - half,x(lapHistoryFocus))) + 'px';
+  }
   const y = time => span ? height - lapHistoryInset - (time - lo) / span * (height - 2 * lapHistoryInset) : height / 2;
   ctx.strokeStyle = palette[0];
   ctx.lineWidth = 1.3;
@@ -4844,14 +4919,13 @@ function selectLap(nextLap) {
 }
 function fillLaps() {
   const select = $('lap-select');
-  select.replaceChildren();
-  for (const item of selected.laps) option(select, lapLabel(item), item.id);
+  select.replaceChildren(select.firstElementChild,select.options[0]);
+  for (const item of selected.laps) {
+    option(select, lapLabel(item), item.id);
+    emphasizeLapTime(select.lastElementChild,item);
+  }
   select.value = lap.id;
-  fitLapDropdown(select, [...select.options].map(option=>option.text));
   lapHistoryPoints = selected.laps.filter(item => Number.isFinite(item.time) && item.time > 0);
-  const labelWidth = lapHistoryPoints.reduce((longest, item) =>
-    Math.max(longest, lapHistoryLabel(item).length), 'No timed laps'.length);
-  $('lap-history-reading').style.inlineSize = labelWidth + 'ch';
   lapHistoryFocus = -1;
   paintLapHistory();
 }
@@ -4894,40 +4968,68 @@ function fillReferences() {
       (a.lap.time ?? Infinity) - (b.lap.time ?? Infinity));
   const imported = (settings.comparisonLaps ?? []).find(entry => entry.path === referenceSessionPath);
   const target = imported ?? sessions.find(session => session.path === referenceSessionPath);
-  $('reference-car-control').hidden = !!referenceSessionPath;
-  $('reference-session-control').hidden = !referenceSessionPath;
+  const singleCarClass = selected.carClass === 'LMP2';
+  $('reference-car-control').hidden = Boolean(referenceSessionPath || singleCarClass);
   const ownModel = selected.model || selected.car;
-  carSelect.replaceChildren();
-  option(carSelect, carSelect.getAttribute('aria-label'), '');
+  carSelect.replaceChildren(carSelect.firstElementChild);
+  option(carSelect, '', '');
+  const prompt = node('span','Compare Against Another ','car-comparison-prompt');
+  prompt.append(recordClassBadge(selected) ?? (recordClassLabel(selected) || 'Car'));
+  carSelect.options[0].append(node('span','No Car Comparison','car-comparison-reset'),prompt);
   const timedLapOrder = ({lap}) => Number.isFinite(lap.time) && lap.time > 0 ? lap.time : Infinity;
-  const otherCarLaps = pool.filter(entry => !entry.imported && Number.isFinite(timedLapOrder(entry)) &&
+  const otherCarLaps = singleCarClass ? [] : pool.filter(entry => !entry.imported && Number.isFinite(timedLapOrder(entry)) &&
     (entry.session.model || entry.session.car) !== ownModel);
-  const otherCars = new Set(otherCarLaps.map(({session}) => session.model || session.car).filter(Boolean));
-  for (const car of [...otherCars].sort()) option(carSelect, car, car);
+  const bestByCar = new Map();
+  for (const entry of otherCarLaps) {
+    const car = entry.session.model || entry.session.car;
+    if (!car) continue;
+    const best = bestByCar.get(car);
+    if (!best || timedLapOrder(entry) < timedLapOrder(best)) bestByCar.set(car,entry);
+  }
+  for (const car of [...bestByCar.keys()].sort()) {
+    const {session,lap} = bestByCar.get(car);
+    const label = [car,session.driver || 'Unknown Driver',lapTime(lap.time)].join(' · ');
+    const choice = carLabel('option',label,car);
+    choice.value = car;
+    carSelect.append(choice);
+  }
   if ([...carSelect.options].some(x => x.value === currentCar)) carSelect.value = currentCar;
-  carSelect.dataset.tooltip = carSelect.selectedOptions[0].text;
+  carSelect.dataset.tooltip = carSelect.value ? carSelect.selectedOptions[0].text : prompt.textContent;
   const candidates = pool.filter(x => referenceSessionPath
     ? x.session.path === referenceSessionPath
     : !carSelect.value || (x.session.model || x.session.car) === carSelect.value);
-  $('reference-session-name').textContent = target
-    ? [viewerCarDetails(target), imported ? (imported.driver || 'Imported lap') : dateLabel(target.recorded),
-       candidates.length ? '' : 'No compatible laps'].filter(Boolean).join(' · ')
-    : 'Reference session unavailable';
+  $('reference-session-control').hidden = !referenceSessionPath || !!candidates.length;
+  $('reference-session-name').textContent = target ? 'No compatible laps' : 'Reference session unavailable';
   const lapsInOrder = [...candidates].sort((a, b) => timedLapOrder(a) - timedLapOrder(b));
+  const quickCar = carSelect.value || ownModel;
+  const fastest = lapsInOrder.filter(({session,lap}) => (session.model || session.car) === quickCar &&
+    lap.validity === 'official' && Number.isFinite(timedLapOrder({lap}))).slice(0,5);
+  const visibleLaps = referenceSessionPath ? lapsInOrder :
+    lapsInOrder.filter(value => fastest.includes(value) || referenceKey(value) === manualReference);
   const automatic = (carSelect.value && !referenceSessionPath
     ? lapsInOrder.find(entry => !entry.imported && Number.isFinite(timedLapOrder(entry)))
     : candidates.find(x => x.lap.time && (referenceSessionPath ||
       (!x.imported && (x.session.model || x.session.car) === ownModel)))) || null;
   refSelect.replaceChildren(refSelect.firstElementChild);
   const automaticScope = referenceSessionPath ? 'Reference Session' : carSelect.value ? 'Selected Car' : 'Same Car';
-  const automaticLabel = 'Automatic · ' + automaticScope + ' · ' + (automatic ? lapLabel(automatic.lap) : 'No Timed Lap');
+  const automaticTime = automatic && lapTimingLabel(automatic.lap);
+  const automaticLabel = 'Automatic · ' + automaticScope + ' · ' + (automaticTime || 'No Timed Lap') +
+    (automatic?.lap.validity === 'unconfirmed' ? ' · validity unconfirmed' : '');
   option(refSelect, automaticLabel, 'auto');
   option(refSelect, 'No Reference Lap', '');
-  const referenceLabel = value => lapLabel(value.lap) + ' · ' + (value.imported ? (value.session.driver || 'Imported lap') : dateLabel(value.session.recorded));
-  for (const value of lapsInOrder) {
-    option(refSelect, referenceLabel(value), referenceKey(value));
+  for (const [item,picked] of [[refSelect.options[0],automaticTime],[refSelect.options[1],null]]) {
+    item.replaceChildren(node('span',item.text,'reference-option-detail'),
+      node('span',picked || 'Select a Reference Lap','reference-selected-text'));
   }
-  fitLapDropdown(refSelect, [automaticLabel, 'No Reference Lap', ...pool.map(referenceLabel)]);
+  emphasizeLapTime(refSelect.options[0].lastElementChild,automatic?.lap);
+  for (const value of visibleLaps) {
+    option(refSelect, lapTimingLabel(value.lap), referenceKey(value));
+    emphasizeLapTime(refSelect.lastElementChild,value.lap);
+    const detail = referenceSessionPath ? '' :
+      ' · ' + [value.session.driver || 'Unknown Driver',dateLabel(value.session.recorded,australianDate)].filter(Boolean).join(' · ');
+    const validity = value.lap.time && value.lap.validity === 'unconfirmed' ? ' · validity unconfirmed' : '';
+    if (validity || detail) refSelect.lastElementChild.append(node('span',validity + detail,'reference-option-detail'));
+  }
   if (manualReference !== undefined && [...refSelect.options].some(x => x.value === manualReference)) {
     refSelect.value = manualReference;
     reference = candidates.find(x => referenceKey(x) === manualReference) || null;
@@ -4984,10 +5086,12 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
     }
   }
   manualReference = savedReferenceLapKey() ?? '';
-  $('car-select').replaceChildren();
+  $('car-select').value = '';
   fillLaps();
   fillReferences();
-  $('track').textContent = value.track;
+  const trackFlag = trackCountryFlag(value.trackName,value.track);
+  const classBadge = recordClassBadge(value);
+  $('track').replaceChildren(...[trackFlag,value.track,classBadge].filter(Boolean));
   if (initialView === 'event-results') loadResultsForOpenedSession();
   $('event-open-telemetry').hidden = !eventRace.event;
   if (!automatic || ['viewer','event-results','trainer'].includes(initialView)) setView(initialView);
@@ -5913,6 +6017,7 @@ function attachChartResize(handle, getSize, setSize, persist, reset, axis = 'y')
   const decrease = horizontal ? 'ArrowLeft' : 'ArrowUp';
   const increase = horizontal ? 'ArrowRight' : 'ArrowDown';
   handle.dataset.tooltipDefault = '';
+  handle.dataset.tooltipAtPointer = '';
   handle.dataset.tooltip = handle.matches('#event-results-resize,#viewer-divider,#telemetry-divider')
     ? 'Double-click to reset split' : 'Double-click to restore default size';
   handle.addEventListener('dblclick', reset);
@@ -6117,13 +6222,9 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
   const firstValues = points.map(point => point.value).filter(Number.isFinite);
   const secondValues = points.map(point => point.second).filter(Number.isFinite);
   const values = firstValues.concat(secondValues);
-  const hasWarnings = firstValues.some(value => isHot(value,threshold)) ||
-    secondValues.some(value => isHot(value,secondThreshold));
-  heading.classList.toggle('temperature-hot', hasWarnings);
 
   if (values.length) {
     const canvas = node('canvas', null, 'summary-chart-plot');
-    if (pair) canvas.style.setProperty('--summary-plot-height-multiplier', '2');
     canvas.tabIndex = 0;
     canvas.dataset.tooltip = 'Click a dot to lock the telemetry cursor.';
     canvas.setAttribute('aria-label', label + ' by lap. Use Left and Right to select a lap' +
@@ -7276,6 +7377,13 @@ function renderLapConsistency(laps, measured, stats) {
     if (!excluded) {
       column.dataset.tooltip = reading;
       column.dataset.tooltipDefault = '';
+      column.dataset.tooltipHeading = label;
+      tooltipRows.set(column,[
+        {title:'Lap Time',status:lapTime(lap.time)},
+        {title:'vs. Median',status:difference === 0 ? 'Matches median' :
+          number(Math.abs(difference), 3) + ' s ' + (difference < 0 ? 'faster' : 'slower'),
+          available:difference === 0 ? undefined : difference < 0}
+      ]);
     }
     column.setAttribute('aria-label', reading);
     const track = node('span', undefined, 'practice-lap-track');
@@ -7963,12 +8071,7 @@ function renderSessionSummary() {
   $('session-highlights').hidden = !chartOptions.length;
   summaryPlots.clear();
   const charts = $('session-charts');
-  const chooseChannels = $('choose-summary-channels');
-  const chartCards = chartOptions.map(option => summaryChart(...option));
-  const firstHeader = chartCards[0]?.firstElementChild;
-  if (firstHeader) firstHeader.append(chooseChannels);
-  else $('session-summary-panel').insertBefore(chooseChannels,charts.closest('.session-summary-content'));
-  charts.replaceChildren(...chartCards);
+  charts.replaceChildren(...chartOptions.map(option => summaryChart(...option)));
   observeSummaryPlots();
 
   renderInCarSettings();
@@ -9037,6 +9140,13 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
 function viewerCarDetails(session) {
   return [session.model || session.car, recordClassLabel(session)].filter(Boolean).join(' · ');
 }
+const viewerRecordingDateTime = new Intl.DateTimeFormat('en-AU', {
+  day:'numeric', month:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'
+});
+function viewerSessionDetails(label, session) {
+  return [label, session.driver, viewerCarDetails(session), dateLabel(session.recorded, viewerRecordingDateTime)]
+    .filter(Boolean).join(' · ');
+}
 function viewerLapDetails(labels, session, currentLap) {
   const driverAndCar = [...labels, viewerCarDetails(session)].filter(Boolean).join(' · ');
   const dateAndLap = [dateLabel(session.recorded), lapLabel(currentLap)].filter(Boolean).join(' · ');
@@ -9046,6 +9156,31 @@ function renderReferenceLoading() {
   referenceTraceStatus.hidden = !referenceLoading;
   const label = referenceLoading ? 'Loading reference telemetry' : '';
   if (referenceTraceAnnouncement.textContent !== label) referenceTraceAnnouncement.textContent = label;
+}
+function renderHeaderLapGap(current, baseline) {
+  const panel = $('header-lap-gap');
+  const showComparison = Boolean(current && baseline);
+  if (!showComparison && panel.hidden) return;
+  panel.hidden = !showComparison;
+  lapHistoryPlot.parentElement.hidden = showComparison;
+  $('lap-history-title').parentElement.hidden = showComparison;
+  if (!showComparison) {
+    if (current) paintLapHistory();
+    return;
+  }
+  const gap = (a,b) => Number.isFinite(a) && a > 0 && Number.isFinite(b) && b > 0
+    ? Math.round((a - b) * 1000) / 1000 : NaN;
+  const total = gap(current.time,baseline.time);
+  const overall = $('header-total-gap');
+  overall.className = timeDeltaClass(total) ?? '';
+  overall.textContent = !Number.isFinite(total) ? 'Lap Gap Unavailable' : total === 0 ? 'Same Lap Time' :
+    number(Math.abs(total),3) + ' s ' + (total < 0 ? 'Faster' : 'Slower');
+  const sectors = [0,1,2].map(index => gap(current.sectors?.[index],baseline.sectors?.[index]));
+  $('header-sector-gaps').replaceChildren(...(sectors.every(Number.isFinite) ? sectors.map((value,index) => {
+    const split = node('span','S' + (index + 1));
+    split.append(node('strong',timeGapLabel(value),timeDeltaClass(value)));
+    return split;
+  }) : []));
 }
 function updateActiveLapComparison() {
   renderReferenceLoading();
@@ -9061,14 +9196,15 @@ function updateActiveLapComparison() {
   }
   dockedReferenceToggle.disabled = !secondary;
   renderVisualiserLaps();
+  const comparing = !!(reference && secondary);
+  renderHeaderLapGap(lap,comparing ? reference.lap : null);
   if (!lap) return;
   renderMapSectorTimes();
-  $('viewer-loaded-session').textContent = viewerLapDetails(['Loaded Session', selected.driver], selected, lap);
-  const comparing = !!(reference && secondary);
+  $('viewer-loaded-session').textContent = viewerSessionDetails(comparing ? '' : 'Loaded Session', selected);
   const loadedReference = $('viewer-loaded-reference');
   loadedReference.classList.toggle('reference-color', comparing);
   loadedReference.textContent = comparing
-    ? viewerLapDetails(['Loaded Reference Lap', reference.session.driver], reference.session, reference.lap)
+    ? viewerSessionDetails('', reference.session)
     : referenceLoading ? '' : 'No Reference Lap Loaded';
 }
 
@@ -9364,14 +9500,23 @@ function suspensionAlignedPlot(parent, title, sources, events, domain, showZero 
     const visibleEnd = Math.min(domain[1],event.last[0],primaryEnd);
     const band = suspensionSvg(svg,'rect',{x:start,y:top,width:Math.max(3,Math.min(right,x(event.last[0]))-start),
       height:bottom-top,class:event.floor ? 'suspension-floor' : 'suspension-bottoming'});
-    band.dataset.tooltip = event.label;
+    const {heading,driver,location,position:peakPosition,measurement} = event;
+    const label = [driver,heading,location,peakPosition,measurement].join(' · ');
+    band.dataset.tooltip = label;
+    band.dataset.tooltipHeading = heading;
+    tooltipRows.set(band,[
+      {title:'Driver',status:driver},
+      {title:'Location',status:location},
+      {title:'Position',status:peakPosition},
+      {title:event.floor ? 'Ride Height' : 'Travel',status:measurement,available:false}
+    ]);
     if (event.floor) band.dataset.tooltipDefault = '';
     if (visibleStart > visibleEnd) continue;
     const position = Math.max(visibleStart,Math.min(visibleEnd,event.peak[0]));
     svg.setAttribute('role','group');
     band.setAttribute('role','button');
     band.setAttribute('tabindex','0');
-    band.setAttribute('aria-label','Jump to ' + event.label);
+    band.setAttribute('aria-label','Jump to ' + label);
     const jumpToEvent = () => {
       if (!primary) return;
       stop();
@@ -9548,8 +9693,8 @@ function renderAeroVisualiser() {
         const car = session.model || session.car;
         const threshold = Object.hasOwn(limits ?? {},car) ? limits[car][axle+4] : null;
         return suspensionEvents(points,threshold,true).map(run => ({...run,floor:true,
-          label:[drivers[index],'Possible Floor Contact',axle ? 'Rear' : 'Front',
-            run.peak[0].toFixed(1)+(distanceAxis ? ' m' : ' s'),run.value.toFixed(2)+' mm'].join(' · ')}));
+          heading:'Possible Floor Contact',driver:drivers[index],location:axle ? 'Rear' : 'Front',
+          position:run.peak[0].toFixed(1)+(distanceAxis ? ' m' : ' s'),measurement:run.value.toFixed(2)+' mm'}));
       });
       const speedUnit = displayUnit('Ground Speed', 'km/h');
       suspensionAlignedPlot(charts,'Front and Rear Ride Height (mm)',heights,events,range);
@@ -9684,9 +9829,10 @@ function renderVisualiserLaps() {
       return series.flatMap((points,index) => {
         const limit = thresholds?.[index + (floor ? 4 : 0)];
         return suspensionEvents(points,limit,floor).map(run => ({...run,floor,
-          label:[drivers[lapIndex], floor ? 'Possible Floor Contact' : limit == null ? 'Possible Bottoming' : 'Suspension Travel Limit',
-            floor ? ['Front','Rear'][index] : suspensionCorners[index],
-            run.peak[0].toFixed(1) + (distanceAxis ? ' m' : ' s'), run.value.toFixed(2) + (relative && !floor ? ' mm recorded' : ' mm')].join(' · ')}));
+          heading:floor ? 'Possible Floor Contact' : limit == null ? 'Possible Bottoming' : 'Suspension Travel Limit',
+          driver:drivers[lapIndex],location:floor ? ['Front','Rear'][index] : suspensionCorners[index],
+          position:run.peak[0].toFixed(1) + (distanceAxis ? ' m' : ' s'),
+          measurement:run.value.toFixed(2) + (relative && !floor ? ' mm recorded' : ' mm')}));
       });
     });
     const travel = sources('travel');
@@ -12079,7 +12225,8 @@ $('lap-select').onchange = () => {
 $('remove-reference-session').onclick = $('clear-loaded-reference').onclick = () => selectReferenceSession(undefined);
 $('car-select').onchange=()=>{manualReference=undefined;fillReferences();void readReference();};
 $('reference-select').onchange=()=>{
-  manualReference=$('reference-select').value==='auto'?undefined:$('reference-select').value;
+  const select = $('reference-select');
+  manualReference=select.value==='auto'?undefined:select.value;
   fillReferences();
   void readReference();
 };
@@ -12384,6 +12531,7 @@ $('session-row-action').onchange = event => {
 };
 $('allow-background-activity').onchange = event => {
   save({allowBackgroundActivity:event.target.checked});
+  renderServerStatus();
   if (workTimersStarted) scheduleWorkTimers();
 };
 $('analyse-training-in-background').onchange = event => {
@@ -13242,6 +13390,7 @@ function updateWindowFocus(focus) {
   const wasInBackground = windowFocus === 'background';
   windowFocus = focus;
   document.documentElement.dataset.windowFocus = focus;
+  renderServerStatus();
   if (focus === 'main' && view === 'setups') {
     void setupFileAction('library');
     if (communitySetupsDialog.open) refreshCommunitySetups(true);

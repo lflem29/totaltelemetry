@@ -1,6 +1,6 @@
-- Race Chat reads chat messages from LMU race results XML. Open it from the Results header without resizing the race graph or classification.
-- Crowd-aware stint labels use leader lines where needed in Race Gaps and Position History.
-- Records shows active uploads, offers Retry Upload after a failure, and marks laps confirmed by the server as Shared on Server.
-- Sessions has a blue Open Telemetry button and consistent Reference Lap wording. Telemetry and Setups distinguish lap, session, and setup comparisons.
-- App-themed tooltips show selected hints by default. Settings → Display → Show All Tooltips enables the full set.
-- Confirmations use in-app dialogs except Reset All Settings.
+- Records uses smaller sector text and the My Sessions Best Lap highlight, with room for all columns at 1920 × 1080.
+- Records trophy badges fit on one row at 1920 × 1080. Trophy Standings shows more driver rows.
+- Telemetry adds a circuit flag and class badge and moves Clear controls to the outer corners.
+- Session Laptimes includes Start and Finish labels and a larger floating lap readout.
+- The centred car comparison selector fits its contents and shows the manufacturer, car, driver, and lap time. LMP2 hides the selector.
+- Vehicle Performance chart headings use the standard theme text colour.

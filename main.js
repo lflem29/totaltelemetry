@@ -3115,7 +3115,8 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   async function checkAutomaticRecordShare() {
-    if (config.autoUploadFastestTelemetry !== true || automaticRecordShareRunning ||
+    if ((windowFocus() === 'background' && config.allowBackgroundActivity !== true) ||
+        config.autoUploadFastestTelemetry !== true || automaticRecordShareRunning ||
         recordShare?.running || bestLapExportInProgress || reviewingRecordShare || movingTelemetry || !sessionIndex.length ||
         win.isDestroyed() || !publicSettings().communityConfigured) return;
     const now = Date.now();

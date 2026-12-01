@@ -27,7 +27,7 @@
       <button id="schedule-tab" data-ui-icon="calendar" type="button" aria-controls="schedule" aria-pressed="false">Schedule</button>
     </nav>
   </div>
-  <div class="head-right"><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span id="server-connection-label">Disconnected</span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
+  <div class="head-right"><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
   <span id="header-car-lane" aria-hidden="true">
     <span id="header-race-car"></span>
     <span id="header-race-lights"><i></i><i></i><i></i><i></i><i></i></span>
@@ -51,13 +51,20 @@
 </dialog>
 <dialog id="notifications-dialog" aria-labelledby="notifications-title">
   <div class="dialog-title"><h2 id="notifications-title">Notifications</h2><form method="dialog" class="notification-dialog-actions"><button id="dismiss-all-notifications" type="button" class="button-secondary" data-tooltip="Dismiss all notifications that do not require a response" disabled>Dismiss All</button><button class="button-secondary" data-ui-icon="close">Close</button></form></div>
-  <p id="notifications-empty">No notifications.</p><ul id="notification-list"></ul>
+  <div class="notification-feed">
+    <p id="notifications-empty">No active notifications.</p><ul id="notification-list" hidden></ul>
+    <section aria-labelledby="notification-history-title">
+      <h3 id="notification-history-title">Notification History</h3>
+      <p id="notification-history-empty">No past notifications.</p><ul id="notification-history" hidden></ul>
+    </section>
+  </div>
 </dialog>
 <main>
   <section id="trophy-standings" aria-labelledby="trophy-standings-title" hidden>
     <div class="trophy-heading">
       <h2 id="trophy-standings-title">Trophy Standings</h2>
       <p class="trophy-scoring">Shared Track Records · Platinum 5 Points (3+ Drivers) · Gold 3 Points · Silver 2 Points · Bronze 1 Point</p>
+      <div id="trophy-header-medals" class="record-medals" role="group" aria-label="Your Track Record Medals" hidden></div>
     </div>
     <div class="trophy-layout">
       <div class="trophy-main">
@@ -324,6 +331,10 @@
             </div>
           </div>
           <div id="recent-empty-state" class="list-empty"><p id="recent-sessions-no-matches" role="status" hidden>No recent sessions match these filters.</p></div>
+          <div id="recent-sessions-loading" role="status" hidden>
+            <span class="telemetry-load-lights" data-sweep aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            Loading Sessions…
+          </div>
           <div id="empty" class="list-empty" hidden>
             <h2 id="empty-title"></h2>
             <p id="empty-text"></p>
@@ -546,7 +557,7 @@
           <span id="record-share-progress" role="status"></span>
         </div>
         <div class="records-ranking">
-          <div id="record-medals" role="group" aria-label="Your Track Record Medals" hidden>
+          <div id="record-medals" class="record-medals" role="group" aria-label="Your Track Record Medals" hidden>
             <span class="record-platinum">Platinum <strong id="record-platinum">0</strong></span>
             <span class="record-gold">Gold <strong id="record-gold">0</strong></span>
             <span class="record-silver">Silver <strong id="record-silver">0</strong></span>
@@ -597,31 +608,43 @@
   <section id="viewer" hidden>
     <div class="lap-toolbar">
       <div class="viewer-session">
-        <p id="viewer-loaded-session" class="viewer-lap-details selected-color"></p>
         <div class="viewer-lap-controls">
-          <label for="lap-select">Select Lap</label>
-          <button id="clear-viewer-session" data-ui-icon="close" class="button-secondary" type="button">Clear Loaded Session</button>
+          <button id="clear-viewer-session" data-ui-icon="close" class="button-secondary" type="button" aria-label="Clear Loaded Session">Clear</button>
+          <label for="lap-select">Session Lap</label>
         </div>
-        <select id="lap-select"></select>
+        <p id="viewer-loaded-session" class="viewer-lap-details selected-color"></p>
+        <select id="lap-select">
+          <button type="button"><selectedcontent></selectedcontent></button>
+          <option value="" disabled selected hidden>Select a Session Lap</option>
+        </select>
       </div>
       <section class="lap-history" aria-labelledby="lap-history-title">
         <h1 id="track"></h1>
-        <div class="lap-history-heading"><h2 id="lap-history-title">Lap Times</h2><output id="lap-history-reading"></output></div>
-        <canvas id="lap-history-plot" tabindex="0" aria-label="Lap Times. Use arrow keys to browse and Enter to select."></canvas>
+        <div class="lap-history-heading"><span>Start</span><h2 id="lap-history-title">Session Laptimes</h2><span>Finish</span></div>
+        <div class="lap-history-chart">
+          <canvas id="lap-history-plot" tabindex="0" aria-label="Session Laptimes. Use arrow keys to browse and Enter to select."></canvas>
+          <output id="lap-history-reading" hidden></output>
+        </div>
+        <div id="header-lap-gap" role="group" aria-label="Gap to Reference Lap" hidden>
+          <strong id="header-total-gap"></strong>
+          <div id="header-sector-gaps"></div>
+        </div>
         <div id="reference-car-control">
-          <select id="car-select" aria-label="Compare This Lap With Your Best Lap in Another Car From the Same Class"></select>
+          <select id="car-select" aria-label="Compare Against Another Car in the Same Class">
+            <button type="button"><selectedcontent></selectedcontent></button>
+          </select>
         </div>
       </section>
       <div class="viewer-reference">
+        <div class="viewer-lap-controls">
+          <label for="reference-select">Reference Lap</label>
+          <button id="remove-reference-session" data-ui-icon="close" class="button-secondary" type="button" aria-label="Clear Reference Lap" hidden>Clear</button>
+        </div>
         <p id="viewer-loaded-reference" class="viewer-lap-details" role="status"></p>
         <div id="reference-session-control" hidden>
           <small id="reference-session-name"></small>
         </div>
         <div class="viewer-reference-picker">
-          <div class="viewer-lap-controls">
-            <button id="remove-reference-session" data-ui-icon="close" class="button-secondary" type="button" hidden>Clear Reference Lap</button>
-            <label for="reference-select">Reference Lap</label>
-          </div>
           <select id="reference-select">
             <button type="button"><selectedcontent></selectedcontent></button>
           </select>
@@ -770,6 +793,7 @@
                 <button id="compare-sessions" data-ui-icon="compare" type="button" role="tab" aria-controls="compare-sessions-panel" aria-selected="false" tabindex="-1" disabled>Compare Sessions</button>
               </div>
               <div class="session-summary-actions">
+                <button id="choose-summary-channels" data-ui-icon="sliders" type="button" aria-haspopup="dialog">Select Channels</button>
                 <button id="export-summary-image" data-ui-icon="camera" class="button-secondary" type="button" aria-label="Export Image for Vehicle Performance" data-tooltip="Export Image for Vehicle Performance"></button>
                 <button id="toggle-summary-fullscreen" data-ui-icon="full" type="button" aria-haspopup="dialog" aria-label="Full Screen Session Summary" data-tooltip="Full Screen Session Summary"></button>
                 <button id="pop-out-summary" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Session Summary" data-tooltip="Pop Out Session Summary"></button>
@@ -780,7 +804,6 @@
                 <button id="show-driver-performance" data-ui-icon="wheel" type="button" aria-controls="driver-performance" aria-pressed="false">Driver Performance</button>
                 <button id="show-vehicle-performance" data-ui-icon="gauge" type="button" aria-controls="session-highlights" aria-pressed="true">Vehicle Performance</button>
               </div>
-              <button id="choose-summary-channels" data-ui-icon="sliders" type="button" aria-haspopup="dialog">Select Channels</button>
               <div class="session-summary-content">
                 <section id="driver-performance" aria-label="Driver Performance" hidden>
                   <div id="practice-tabs" class="view-tabs" role="tablist" aria-label="Driver Performance Views">
