@@ -3555,7 +3555,7 @@ function renderTrophyActivity(events, ownKey) {
   const recent = new Date(now.getFullYear(),now.getMonth(),now.getDate() - 6);
   let previousDay;
   list.replaceChildren(...visible.flatMap(event => {
-    const {record,from,to,kind,car,time} = event;
+    const {record,from,to,kind,car} = event;
     const message = trophyActivityTitle(event);
     const button = node('button',undefined,'trophy-activity-link');
     button.type = 'button';
@@ -3572,7 +3572,6 @@ function renderTrophyActivity(events, ownKey) {
       model.append(node('span',car,'trophy-activity-car-name'));
       metadata.append(model);
     }
-    if (Number.isFinite(time)) metadata.append(node('span',lapTime(time),'trophy-activity-lap'));
     const change = unlocked ? 'unlock' :
       kind === 'platinum-improved' ? 'watch' : to === undefined || to > from ? 'arrowDown' : 'arrowUp';
     const icon = uiIcon(change);

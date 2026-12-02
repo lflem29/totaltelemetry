@@ -752,6 +752,8 @@ button.button-secondary:hover:not(:disabled){background:var(--raised)}
 .imported-laps-actions{justify-content:flex-start;flex-wrap:wrap;margin-bottom:8px}
 #library-tabs #browse-community-laps{flex:0 0 auto;text-transform:none}
 #imported-laps-table td:last-child{white-space:nowrap}
+:is(#imported-laps-table,#community-laps-table) :is(th,td):nth-child(n+5):not(:last-child){text-align:center}
+:is(#imported-laps-table,#community-laps-table) :is(th,td):last-child{text-align:right}
 #imported-laps-table td button+button{margin-inline-start:6px}
 #imported-laps-table .reference-add[inert]{visibility:hidden}
 #community-setups-dialog{width:min(1760px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 32px)}
@@ -852,7 +854,8 @@ button{text-transform:capitalize}
 .records-track-group:not(:first-child) th{border-top:4px solid var(--bg)}
 .numeric-cell{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #records-table :is(th,td){padding-inline:8px}
-#records-table .record-reading{display:grid;grid-template-columns:minmax(max-content,1fr) 7ch;align-items:baseline;gap:4px}
+#records-table :is(thead tr,.record-result) > :is(th,td):nth-child(n+4):not(:last-child){text-align:center}
+#records-table .record-reading{display:inline-flex;align-items:baseline;gap:4px}
 #records-table .record-timing:nth-child(n+5):nth-child(-n+7):not(:has(.record-fastest)){font-size:.85em}
 #records-table .record-timing:nth-child(4) .record-time:not(.record-fastest){color:var(--fg);font-weight:650}
 #records-table th .record-reading{font:inherit}
@@ -1512,7 +1515,6 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .trophy-activity-meta,.trophy-activity-car{display:flex;align-items:center;gap:5px;min-width:0;white-space:nowrap}
 .trophy-activity-car-name{overflow:hidden;text-overflow:ellipsis}
 .trophy-activity-car .car-manufacturer-badge{flex:none}
-.trophy-activity-lap{margin-inline-start:auto;flex:none;color:#ffcf00;font-size:1.12em;font-weight:750;font-variant-numeric:tabular-nums}
 #trophy-activity-scroll{flex:1;min-height:0;overflow:auto;margin-top:8px}
 #trophy-activity-events{list-style:none;margin:0;padding:0}
 #trophy-activity-events li+li{border-top:1px solid var(--rule)}
