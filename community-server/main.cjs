@@ -6,7 +6,7 @@ const {randomBytes, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {createCommunityServer, sharedLapSummary, trophyEventTypes, trophyEvents} = require('./server.cjs');
+const {createCommunityServer, sharedLapSummary, trophyEventTypes, trophyEvents, trophyDiscordEmbeds} = require('./server.cjs');
 const {createReleasePuller} = require('./github-updates.cjs');
 const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json');
 
@@ -70,12 +70,17 @@ function queueTrophyPosts(previous, current, minimumGameVersion) {
     const url = config.useBundledWebhook ? bundledTrophyWebhook() :
       discordWebhook(safeStorage.decryptString(Buffer.from(config.protectedWebhook,'base64')));
     if (!url) return;
-    for (let offset = 0; offset < events.length && trophyDiscord === config; offset += 8) {
-      const embeds = events.slice(offset,offset + 8).map(({title,description,color}) => ({title,description,color}));
-      const response = await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15_000),
-        headers:{'Content-Type':'application/json'},body:JSON.stringify({embeds,allowed_mentions:{parse:[]}})});
-      await response.body?.cancel();
-      if (!response.ok) throw new Error();
+    for (const embed of trophyDiscordEmbeds(events)) {
+      for (let attempt = 0; ; attempt++) {
+        if (trophyDiscord !== config) return;
+        const response = await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15_000),
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({embeds:[embed],allowed_mentions:{parse:[]}})});
+        await response.body?.cancel();
+        if (response.ok) break;
+        const retryAfter = response.status === 429 ? Number(response.headers.get('Retry-After')) : 0;
+        if (attempt || !(retryAfter > 0 && retryAfter <= 60)) throw new Error();
+        await new Promise(resolve => setTimeout(resolve,Math.ceil(retryAfter * 1000)));
+      }
       trophyDiscordStatus = 'Trophy activity posted to Discord.';
     }
   }).catch(() => {

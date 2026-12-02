@@ -660,7 +660,8 @@ function trophyEvents(previous, current, minimumGameVersion) {
       const lap = Number.isFinite(milliseconds)
         ? ' · ' + Math.floor(milliseconds / 60000) + ':' + ((milliseconds % 60000) / 1000).toFixed(3).padStart(6,'0')
         : '';
-      events.push({type,platinumAward:medal === 0 && (type === 'earned' || type === 'moved'),title:('🏆 ' + title).slice(0,256),description:description + lap,color:colours[medal] ?? colours[0]});
+      events.push({key,type,platinumAward:medal === 0 && (type === 'earned' || type === 'moved'),
+        contest:description,title:('🏆 ' + title).slice(0,256),lap,color:colours[medal] ?? colours[0]});
     };
     if (previousCount < 2 && count >= 2) add('contest',trophyEventTypes.contest);
     if (previousCount < 3 && count >= 3) add('platinum',trophyEventTypes.platinum);
@@ -677,6 +678,29 @@ function trophyEvents(previous, current, minimumGameVersion) {
     }
   }
   return events;
+}
+
+function trophyDiscordEmbeds(events) {
+  const contests = new Map();
+  for (const event of events) {
+    if (!contests.has(event.key)) contests.set(event.key,[]);
+    contests.get(event.key).push(event);
+  }
+  return Array.from(contests.values(),group => {
+    const [first] = group;
+    const title = ('🏆 ' + first.contest).slice(0,256);
+    const lines = group.map(event => event.title.slice('🏆 '.length) + event.lap);
+    let description = '';
+    for (const [index,line] of lines.entries()) {
+      const remaining = lines.length - index;
+      if (description.length + line.length + 1 > 4040) {
+        description += '… and ' + remaining + ' more trophy changes';
+        break;
+      }
+      description += line + '\n';
+    }
+    return {title,description:description.trimEnd(),color:first.color};
+  });
 }
 
 function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
@@ -1054,7 +1078,7 @@ async function sharedLapSummary(directory,onError = console.error) {
     drivers:[...drivers.values()].sort((a,b) => a.name.localeCompare(b.name))};
 }
 
-module.exports = {trophyEventTypes,trophyEvents,createCommunityServer,sharedLapSummary,installerPattern,maxInstallerBytes,supportsDesktopUpdate};
+module.exports = {trophyEventTypes,trophyEvents,trophyDiscordEmbeds,createCommunityServer,sharedLapSummary,installerPattern,maxInstallerBytes,supportsDesktopUpdate};
 
 if (require.main === module) {
   const host = process.env.TT_COMMUNITY_BIND || '127.0.0.1';
