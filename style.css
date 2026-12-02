@@ -1507,14 +1507,34 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .trophy-activity{display:flex;flex-direction:column;align-self:stretch;min-width:0;min-height:0;padding:12px;border:1px solid var(--rule);border-radius:7px;background:var(--raised)}
 .trophy-activity-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .trophy-activity-heading select{font-size:.85em}
-#trophy-activity-status,#trophy-activity-events time{color:var(--muted);font-size:.85em}
+#trophy-activity-status,.trophy-activity-car{color:var(--muted);font-size:.85em}
+.trophy-location-class{vertical-align:middle;font-size:.75em}
+.trophy-activity-meta,.trophy-activity-car{display:flex;align-items:center;gap:5px;min-width:0;white-space:nowrap}
+.trophy-activity-car-name{overflow:hidden;text-overflow:ellipsis}
+.trophy-activity-car .car-manufacturer-badge{flex:none}
+.trophy-activity-lap{margin-inline-start:auto;flex:none;color:#ffcf00;font-size:1.12em;font-weight:750;font-variant-numeric:tabular-nums}
 #trophy-activity-scroll{flex:1;min-height:0;overflow:auto;margin-top:8px}
 #trophy-activity-events{list-style:none;margin:0;padding:0}
 #trophy-activity-events li+li{border-top:1px solid var(--rule)}
+#trophy-activity-events .trophy-activity-date{display:flex;align-items:center;gap:7px;padding:7px 8px 5px;
+  color:var(--muted);font-size:.78em;font-weight:650;background:var(--panel);border-radius:3px}
+#trophy-activity-events .trophy-activity-date svg{width:15px;height:15px;fill:none;stroke:currentColor;
+  stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#trophy-activity-events .trophy-activity-date + li{border-top:0}
 .trophy-activity-link{display:grid;gap:3px;width:100%;padding:10px 8px;text-align:left;white-space:normal;font-size:.9em;background:transparent;color:inherit;border:0}
 .trophy-activity-link:hover,.trophy-activity-link:focus-visible{background:var(--panel)}
 .trophy-activity-link:focus-visible{outline-offset:-2px}
 .trophy-activity-link strong svg{width:1em;height:1em;fill:currentColor;vertical-align:-.12em;margin-inline-end:.35em}
+.trophy-activity-link{grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
+.trophy-activity-link > :is(strong,span){grid-column:1}
+.trophy-activity-link > strong{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.trophy-activity-change{grid-column:2;grid-row:1 / span 2;align-self:center;width:24px;height:24px;
+  fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.trophy-activity-change[data-change=unlock]{color:#76bfff}
+.trophy-activity-change[data-change=arrowUp]{color:#76d65c}
+.trophy-activity-change[data-change=arrowDown]{color:#ff8585}
+.trophy-activity-change[data-change=watch]{color:var(--fastest-lap,#c084fc)}
+.trophy-activity-link:has(.trophy-activity-meta) .trophy-activity-change{grid-row-end:span 3}
 @media(max-width:1050px){
   .trophy-layout{flex:none;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto}
   #trophy-activity-scroll{flex:none;max-height:min(68dvh,48rem)}
@@ -1552,7 +1572,11 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
   .trophy-table{max-height:min(38dvh,420px)}
 }
 #trophy-by-track-table thead th{position:sticky;top:0;background:var(--panel)}
-#trophy-standings #trophy-by-track-table :is(th,td):not(:last-child){text-align:left}
+#trophy-standings #trophy-by-track-table :is(th,td):first-child{ text-align:left }
+#trophy-standings #trophy-by-track-table :is(th,td):nth-child(2),
+#trophy-standings #trophy-by-track-table :is(th,td):nth-child(3){text-align:center}
+.trophy-track-layout{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.trophy-track-layout canvas{width:52px;height:24px;flex:none;color:var(--muted)}
 #trophy-by-track-rows .session-row:is(:hover,:focus-visible){background:var(--panel)}
 #trophy-by-track-rows .session-row:focus-visible{outline-offset:-2px}
 .track-trophy{display:inline-flex;align-items:center;justify-content:flex-end;gap:7px;font-weight:700}
@@ -1561,9 +1585,13 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .track-trophy-missing svg{fill:none;stroke:currentColor;stroke-width:2.5}
 .track-trophy-detail{display:block;margin-top:2px;color:var(--muted);font-size:.85em;overflow-wrap:anywhere}
 #trophy-standings .trophy-you{color:var(--accent);background:var(--panel);font-weight:700}
-.trophy-side{align-self:start}
+.trophy-side{display:grid;min-width:0}
 .trophy-side section{padding:12px}
-.trophy-side select{width:100%;margin-top:8px}
+#trophy-friend,#trophy-friend::picker(select){appearance:base-select}
+#trophy-friend{width:100%;min-width:0;align-items:center;gap:8px}
+#trophy-friend button span{font-weight:650}
+#trophy-friend selectedcontent{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted)}
+#trophy-comparison{margin:8px 0 10px;overflow-wrap:anywhere}
 @media(max-width:780px){
   .trophy-grid,.trophy-opportunities{grid-template-columns:minmax(0,1fr)}
 }
@@ -1624,6 +1652,9 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .masthead-actions nav #setups-tab{--view-fill:#0f626c}
 .masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab){
   background:var(--view-fill);color:var(--view-ink,#fff)
+}
+.masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab):not(.active){
+  background:color-mix(in srgb,var(--view-fill) 50%,#101010);color:#fff
 }
 .masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab):hover{
   filter:brightness(1.1)

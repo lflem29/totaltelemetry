@@ -77,9 +77,10 @@
             </table></div>
             <div class="trophy-side">
               <section id="trophy-friend-card" hidden>
-                <h3>Compare with a Friend</h3>
-                <select id="trophy-friend" aria-label="Friend to Compare"></select>
-                <p id="trophy-comparison"></p>
+                <select id="trophy-friend" aria-label="Compare with a Friend">
+                  <button type="button"><span>Compare with a Friend</span><selectedcontent></selectedcontent></button>
+                </select>
+                <p id="trophy-comparison" aria-live="polite"></p>
                 <table>
                   <thead><tr><th scope="col">Trophies</th><th scope="col">You</th><th scope="col" id="trophy-friend-name"></th></tr></thead>
                   <tbody id="trophy-comparison-rows"></tbody>

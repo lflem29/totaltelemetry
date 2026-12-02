@@ -1,1 +1,4 @@
-- Trophy Activity describes a drop from the provisional Gold position to Silver or Bronze as a move when trophies unlock.
+- Trophy Activity groups events by day with a small calendar icon and shows class and car badges, event icons, and yellow lap times.
+- Trophies aligns the friend comparison with the standings and adds layout maps where matching GPS data is available.
+- Records highlights the best lap and sectors per track, layout, and class, including with all filters cleared.
+- Inactive navigation tabs retain their colours with darker fills.

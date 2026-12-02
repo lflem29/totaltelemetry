@@ -3259,10 +3259,11 @@ if (primaryInstance) app.whenReady().then(async () => {
     const lap = await readTelemetryLap('import-comparison-lap', {path:storedPath, includeChannels:true});
     return lap.channels;
   });
-  ipcMain.handle('read-lap', (_, sessionPath, lapId) => {
+  ipcMain.handle('read-lap', (_, sessionPath, lapId, gpsOnly) => {
     const session = sessionIndex.find(item => item.path === sessionPath);
     const lap = session?.laps.find(item => item.id === lapId);
     if (!lap) throw new Error('Lap is no longer in the library.');
+    if (gpsOnly === true) return backend('lap', {path:session.path,start:lap.start,end:lap.end,gpsOnly:true});
     return readTelemetryLap('lap', {path:session.path, start:lap.start, end:lap.end}, lap.kind === 'complete');
   });
   for (const entry of config.comparisonLaps ?? []) {

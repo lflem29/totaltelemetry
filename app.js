@@ -229,6 +229,8 @@ const uiIconPaths = {
   wave: 'M2 12h4l3-8 5 16 3-8h5',
   chevronUp: 'm6 15 6-6 6 6',
   chevronDown: 'm6 9 6 6 6-6',
+  arrowUp: 'M12 20V4m-6 6 6-6 6 6',
+  arrowDown: 'M12 4v16m-6-6 6 6 6-6',
   chevronLeft: 'm15 6-6 6 6 6',
   chevronRight: 'm9 6 6 6-6 6',
   wheel: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-2.5 1L4 8m10.5 3L20 8m-8 6v7',
@@ -3500,8 +3502,8 @@ function updateTrophyActivity(contests) {
       const from = oldMedal?.medal ?? (previousCount === 1 && before.participants[0] === driver &&
         newMedal?.medal > 1 ? 1 : undefined);
       events.push({record,observed,participants:[driver],kind:fasterPlatinum ? 'platinum-improved' : 'medal',
-        name:(newMedal ?? oldMedal).name,from,to:newMedal?.medal,
-        time:newMedal?.medal === 0 ? newMedal.time : undefined});
+        name:(newMedal ?? oldMedal).name,car:(newMedal ?? oldMedal).car,from,to:newMedal?.medal,
+        time:(newMedal ?? oldMedal).time});
     }
   }
   trophyActivity = {storageKey,observed,contests:Object.fromEntries(contests),events:[...events,...(previous?.events ?? [])].slice(0,150)};
@@ -3519,10 +3521,21 @@ function trophyActivityTitle({name,from,to,kind}) {
   return name + ' Moved from ' + label(from) + ' to ' + label(to);
 }
 
-function trophyActivityDetails({record,time}) {
-  return [record.track,record.layout !== record.track ? record.layout : '',recordClassLabel(record),
-    Number.isFinite(time) ? lapTime(time) : ''].filter(Boolean).join(' · ');
+function trophyLocation(record, variantOnly = false) {
+  const name = variantOnly ? record.layout || record.track :
+    [record.track,record.layout !== record.track ? record.layout : ''].filter(Boolean).join(' · ');
+  const label = trackLabel('span',name,record.track);
+  const badge = recordClassBadge(record);
+  if (badge) {
+    badge.classList.add('trophy-location-class');
+    label.append(' ',badge);
+  } else if (record.carClass) label.append(' · ' + recordClassLabel(record));
+  return label;
 }
+
+let trophyActivityTitleObserver;
+const trophyActivityWeekday = new Intl.DateTimeFormat('en-AU',{weekday:'long'});
+const trophyActivityDay = new Intl.DateTimeFormat('en-AU',{day:'numeric',month:'long'});
 
 function renderTrophyActivity(events, ownKey) {
   const filter = $('trophy-activity-filter');
@@ -3535,8 +3548,14 @@ function renderTrophyActivity(events, ownKey) {
   status.textContent = mine ? 'No activity for your driver yet.' : 'No trophy changes recorded yet.';
   $('trophy-activity-scroll').hidden = !visible.length;
   const label = index => trophyMedals[index]?.name;
-  $('trophy-activity-events').replaceChildren(...visible.map(event => {
-    const {record,observed,to,kind} = event;
+  const list = $('trophy-activity-events');
+  trophyActivityTitleObserver?.disconnect();
+  const now = new Date();
+  const today = australianDate.format(now);
+  const recent = new Date(now.getFullYear(),now.getMonth(),now.getDate() - 6);
+  let previousDay;
+  list.replaceChildren(...visible.flatMap(event => {
+    const {record,from,to,kind,car,time} = event;
     const message = trophyActivityTitle(event);
     const button = node('button',undefined,'trophy-activity-link');
     button.type = 'button';
@@ -3544,14 +3563,56 @@ function renderTrophyActivity(events, ownKey) {
     const heading = node('strong',message);
     heading.prepend(trophyIcon());
     if (label(to) || kind === 'platinum') heading.classList.add('record-' + (label(to) ?? 'Platinum').toLowerCase());
-    const details = trophyActivityDetails(event);
-    const when = node('time',dateLabel(observed));
-    when.dateTime = observed;
-    button.append(heading,trackLabel('span',details,record.track),when);
+    const location = trophyLocation(record,true);
+    const unlocked = kind === 'contest' || kind === 'platinum';
+    const metadata = node('span',undefined,'trophy-activity-meta');
+    if (car) {
+      const model = carLabel('span','',car);
+      model.classList.add('trophy-activity-car');
+      model.append(node('span',car,'trophy-activity-car-name'));
+      metadata.append(model);
+    }
+    if (Number.isFinite(time)) metadata.append(node('span',lapTime(time),'trophy-activity-lap'));
+    const change = unlocked ? 'unlock' :
+      kind === 'platinum-improved' ? 'watch' : to === undefined || to > from ? 'arrowDown' : 'arrowUp';
+    const icon = uiIcon(change);
+    icon.classList.add('trophy-activity-change');
+    icon.dataset.change = change;
+    button.append(heading,location);
+    if (metadata.hasChildNodes()) button.append(metadata);
+    button.append(icon);
     const item = node('li');
     item.append(button);
-    return item;
+    const date = recordingDate(event.observed);
+    if (!Number.isFinite(+date)) return [item];
+    const day = australianDate.format(date);
+    if (day === previousDay) return [item];
+    previousDay = day;
+    const title = day === today ? 'Today' : date >= recent && date < now ? trophyActivityWeekday.format(date) :
+      trophyActivityDay.format(date) + (date.getFullYear() === now.getFullYear() ? '' : ' ' + date.getFullYear());
+    const divider = node('li',title,'trophy-activity-date');
+    divider.prepend(uiIcon('calendar'));
+    return [divider,item];
   }));
+  if (visible.length) {
+    const titles = [...list.querySelectorAll('.trophy-activity-link > strong')];
+    let width, font;
+    const fitTitles = () => {
+      const nextWidth = list.clientWidth;
+      const nextFont = getComputedStyle(titles[0].parentElement).fontSize;
+      if (!nextWidth || (width === nextWidth && font === nextFont)) return;
+      width = nextWidth;
+      font = nextFont;
+      for (const title of titles) title.style.removeProperty('font-size');
+      const sizes = titles.map(title => {
+        if (title.scrollWidth <= title.clientWidth) return '';
+        return parseFloat(getComputedStyle(title).fontSize) * (title.clientWidth - 1) / title.scrollWidth + 'px';
+      });
+      titles.forEach((title,index) => { title.style.fontSize = sizes[index]; });
+    };
+    trophyActivityTitleObserver = new ResizeObserver(fitTitles);
+    trophyActivityTitleObserver.observe(list);
+  }
 }
 $('trophy-activity-filter').onchange = () => {
   if (trophySnapshot?.generation !== friendConnectionGeneration) return;
@@ -3567,6 +3628,36 @@ function viewTrophyContest(record) {
   setView('records',{trackName:track,trackLayout:layout,carClass,lmp2Variant});
   $('records-table').scrollTop = 0;
   $('record-track').focus({preventScroll:true});
+}
+
+const trophyLayoutRoutes = new WeakMap();
+let trophyLayoutObserver;
+
+function trophyLayoutKey(track,layout) {
+  return JSON.stringify([track,layout].map(value => normaliseDriverName(value ?? '')));
+}
+
+function drawTrophyLayout(canvas, points) {
+  if (points.length < 3 || !canvas.isConnected) return;
+  const correction = Math.cos(points[0][1] * Math.PI / 180);
+  const east = points.map(point => point[0] * correction);
+  const north = points.map(point => point[1]);
+  const left = Math.min(...east), right = Math.max(...east);
+  const bottom = Math.min(...north), top = Math.max(...north);
+  const scale = Math.min((canvas.width - 8) / (right - left),(canvas.height - 8) / (top - bottom));
+  if (!Number.isFinite(scale) || scale <= 0) return;
+  const ctx = canvas.getContext('2d');
+  ctx.strokeStyle = getComputedStyle(canvas).color;
+  ctx.lineWidth = 3;
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let index = 0; index < points.length; index++) {
+    const x = canvas.width / 2 + (east[index] - (left + right) / 2) * scale;
+    const y = canvas.height / 2 - (north[index] - (bottom + top) / 2) * scale;
+    if (index === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+  canvas.hidden = false;
 }
 
 function showTrophyStandings({ownKey,standing,chance,trackTrophies,easyPoints,activity = []}) {
@@ -3590,7 +3681,7 @@ function showTrophyStandings({ownKey,standing,chance,trackTrophies,easyPoints,ac
   $('trophy-friend-card').hidden = !own || !friends.length;
   if (own && friends.length) {
     const lastFriend = trophyFriend.value;
-    trophyFriend.replaceChildren();
+    for (const entry of [...trophyFriend.options]) entry.remove();
     for (const friend of friends) option(trophyFriend,friend.name,friend.key);
     if (friends.some(driver => driver.key === lastFriend)) trophyFriend.value = lastFriend;
     trophyFriend.onchange = () => {
@@ -3614,6 +3705,33 @@ function showTrophyStandings({ownKey,standing,chance,trackTrophies,easyPoints,ac
   const trophyEmpty = $('trophy-by-track-empty');
   trophyEmpty.hidden = Boolean(ownKey);
   trophyEmpty.textContent = 'Confirm your driver name to see your trophies.';
+  trophyLayoutObserver?.disconnect();
+  const recordings = new Map();
+  for (const session of sessions) {
+    const layout = session.trackLayout || session.track;
+    if (!session.path || !layout) continue;
+    const key = trophyLayoutKey(session.trackName || session.track,layout);
+    if (recordings.has(key)) continue;
+    const lap = session.laps.find(item => item.kind === 'complete');
+    if (lap) recordings.set(key,{session,lap});
+  }
+  const sources = new Map();
+  trophyLayoutObserver = new IntersectionObserver((entries,observer) => {
+    for (const {target,isIntersecting} of entries) {
+      if (!isIntersecting || !target.isConnected) continue;
+      observer.unobserve(target);
+      const {session,lap} = sources.get(target);
+      if (!trophyLayoutRoutes.has(session)) {
+        const reading = lmu.lap(session.path,lap.id,true).then(channels => {
+          const points = route(prepare(lap,channels));
+          const step = Math.max(1,Math.ceil(points.length / 300));
+          return points.filter((_,index) => index % step === 0 || index === points.length - 1);
+        }).catch(() => []);
+        trophyLayoutRoutes.set(session,reading);
+      }
+      void trophyLayoutRoutes.get(session).then(points => drawTrophyLayout(target.lastElementChild,points));
+    }
+  },{root:$('trophy-by-track-table')});
   $('trophy-by-track-rows').replaceChildren(...trackTrophies.map(({record,medal:index,eligible,hasOwnRecord}) => {
     const medal = trophyMedals[index]?.name;
     const missing = !eligible ? 'Needs a Second Driver' : hasOwnRecord ? 'Not Earned' : 'No Shared Lap Yet';
@@ -3631,7 +3749,21 @@ function showTrophyStandings({ownKey,standing,chance,trackTrophies,easyPoints,ac
       cell.append(node('small',detail,'track-trophy-detail'));
     }
     const row = node('tr');
-    row.append(trackLabel('td',record.track),node('td',record.layout),recordClassCell(record),cell);
+    const layout = node('td');
+    const name = node('span',record.layout,'trophy-track-layout');
+    const source = recordings.get(trophyLayoutKey(record.track,record.layout));
+    if (source) {
+      const canvas = node('canvas');
+      canvas.width = 104;
+      canvas.height = 48;
+      canvas.hidden = true;
+      canvas.setAttribute('aria-hidden','true');
+      name.append(canvas);
+      sources.set(name,source);
+      trophyLayoutObserver.observe(name);
+    }
+    layout.append(name);
+    row.append(trackLabel('td',record.track),layout,recordClassCell(record),cell);
     bindOpenableRow(row,() => viewTrophyContest(record),'View Track Records');
     return row;
   }));
@@ -3639,19 +3771,15 @@ function showTrophyStandings({ownKey,standing,chance,trackTrophies,easyPoints,ac
   $('trophy-close-card').hidden = !chance;
   if (chance) {
     const {record,gap,medal} = chance;
-    const description = [record.track,record.layout !== record.track ? record.layout : '',
-      recordClassLabel(record)].filter(Boolean).join(' · ');
-    $('trophy-close-contest').replaceChildren(trackLabel('span',description,record.track), ' · ',
+    $('trophy-close-contest').replaceChildren(trophyLocation(record), ' · ',
       node('span',number(gap,3) + ' s off ' + trophyMedals[medal].name,timeDeltaClass(gap)));
     $('trophy-view-contest').onclick = () => viewTrophyContest(record);
   }
   $('trophy-easy-card').hidden = !easyPoints;
   if (easyPoints) {
     const {record,driverCount} = easyPoints;
-    const description = [record.track,record.layout !== record.track ? record.layout : '',
-      recordClassLabel(record),driverCount === 1 ? '1 Friend Has Registered a Lap' : '2 Friends Have Registered Laps']
-      .filter(Boolean).join(' · ');
-    $('trophy-easy-contest').replaceChildren(trackLabel('span',description,record.track));
+    const description = driverCount === 1 ? '1 Friend Has Registered a Lap' : '2 Friends Have Registered Laps';
+    $('trophy-easy-contest').replaceChildren(trophyLocation(record),' · ',description);
     $('trophy-view-easy-contest').onclick = () => viewTrophyContest(record);
   }
 }
@@ -3863,7 +3991,7 @@ function recordTelemetryAlternative(row, standings, localTelemetry, minimum) {
 
 const recordTimingLabels = ['Lap','Sector 1','Sector 2','Sector 3'];
 
-function recordTimingCell(milliseconds, benchmark, highlighted, index) {
+function recordTimingCell(milliseconds, benchmark, index) {
   const cell = node('td',undefined,'numeric-cell record-timing');
   const reading = node('span',undefined,'record-reading');
   cell.append(reading);
@@ -3875,7 +4003,7 @@ function recordTimingCell(milliseconds, benchmark, highlighted, index) {
   const time = node('span',index === 0 ? lapTime(seconds) : number(seconds,3) + ' s','record-time');
   reading.append(time);
   const label = recordTimingLabels[index];
-  if (highlighted) {
+  if (milliseconds === benchmark) {
     time.classList.add('record-fastest');
     time.dataset.tooltip = 'Fastest ' + label;
     if (index === 0) time.prepend(uiIcon('watch'));
@@ -4003,7 +4131,6 @@ function renderRecords(lastSession) {
     return a.bestLap.time - b.bestLap.time || a.session.driver.localeCompare(b.session.driver);
   });
   const fastestTimes = new Map();
-  const highlights = Array(recordTimingLabels.length);
   for (const record of records) {
     const {dimensions,bestLap} = record;
     const key = recordContestKey(dimensions);
@@ -4013,7 +4140,6 @@ function renderRecords(lastSession) {
     times.forEach((value,index) => {
       if (value === undefined) return;
       benchmarks[index] = Math.min(benchmarks[index],value);
-      if (!highlights[index] || value < highlights[index].times[index]) highlights[index] = record;
     });
     fastestTimes.set(key,benchmarks);
     record.times = times;
@@ -4039,7 +4165,7 @@ function renderRecords(lastSession) {
     const row = node('tr', undefined, 'record-result');
     row.dataset.focusKey = record.focusKey;
     const [time,...sectors] = times.map((value,index) =>
-      recordTimingCell(value,benchmarks[index],highlights[index] === record,index));
+      recordTimingCell(value,benchmarks[index],index));
     const referenceCell = node('td', undefined, 'session-comparison');
     const telemetryCell = node('td', undefined, 'record-telemetry');
     let missingTelemetry = !friend && !session.path;

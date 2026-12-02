@@ -58,5 +58,5 @@ contextBridge.exposeInMainWorld('lmu', {
   exportBestLap: (path, target, lapId, options) => ipcRenderer.invoke('export-best-lap', path, target, lapId, options),
   graphExportFont: () => ipcRenderer.invoke('graph-export-font'),
   exportGraphImage: (name, png) => ipcRenderer.invoke('export-graph-image', name, png),
-  lap: (path, id) => ipcRenderer.invoke('read-lap', path, id)
+  lap: (path, id, gpsOnly) => ipcRenderer.invoke('read-lap', path, id, gpsOnly)
 });
