@@ -850,6 +850,7 @@ const settingsColour = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.t
 const temperatureMap = settingsMap(value => value === null || settingsNumber(value));
 const measurementUnitKeys = ['speed','distance','temperature','pressure','fuel'];
 const displayFields = {
+  greyscaleWhenPaused:value => typeof value === 'boolean',
   showAllTooltips:value => typeof value === 'boolean',
   notificationSound:value => typeof value === 'boolean',
   autoLoadTelemetry:value => typeof value === 'boolean',
@@ -2008,6 +2009,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (changes.colourSchemePromptVersion === app.getVersion()) config.colourSchemePromptVersion = app.getVersion();
     if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
+    if (typeof changes.greyscaleWhenPaused === 'boolean') config.greyscaleWhenPaused = changes.greyscaleWhenPaused;
     if (typeof changes.analyseTrainingInBackground === 'boolean') config.analyseTrainingInBackground = changes.analyseTrainingInBackground;
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
     if (typeof changes.showAllTooltips === 'boolean') config.showAllTooltips = changes.showAllTooltips;

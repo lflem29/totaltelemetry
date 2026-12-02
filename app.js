@@ -814,6 +814,10 @@ function applyAppearance() {
   if (view === 'trainer') renderDriverTrainer();
   scheduleRender();
 }
+function applyPausedAppearance() {
+  document.documentElement.toggleAttribute('data-greyscale-when-paused',settings.greyscaleWhenPaused === true);
+}
+
 function settingsFields() {
   $('check-tpr-update').hidden = !settings.tprUpdatesSupported;
   $('settings-updates').hidden = !settings.tprUpdatesSupported;
@@ -845,6 +849,8 @@ function settingsFields() {
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
   $('allow-background-activity').checked = settings.allowBackgroundActivity === true;
+  $('greyscale-when-paused').checked = settings.greyscaleWhenPaused === true;
+  applyPausedAppearance();
   $('analyse-training-in-background').checked = settings.analyseTrainingInBackground !== false;
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
   $('show-all-tooltips').checked = settings.showAllTooltips === true;
@@ -12531,6 +12537,10 @@ $('allow-background-activity').onchange = event => {
   renderServerStatus();
   if (workTimersStarted) scheduleWorkTimers();
 };
+$('greyscale-when-paused').onchange = ({target}) => {
+  save({greyscaleWhenPaused:target.checked});
+  applyPausedAppearance();
+};
 $('analyse-training-in-background').onchange = event => {
   save({analyseTrainingInBackground:event.target.checked});
   if (event.target.checked) loadDriverTrainer();
@@ -13422,6 +13432,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   const finishStartup = beginLoad('startup','Starting Total Telemetry');
   try {
     settings=await lmu.settings();
+    applyPausedAppearance();
     $('record-each-car').checked = settings.rememberRecordEachCar === true && settings.recordEachCar === true;
     showRecordShareMode();
   } finally {

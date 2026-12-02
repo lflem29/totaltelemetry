@@ -1,1 +1,1 @@
-- The desktop app goes greyscale when background activity is paused, with the yellow Paused indicator still in colour. The interface returns to full colour when activity resumes.
+- Fade to Greyscale When Paused is now optional and off by default. Enable it under Settings → System → Performance to fade over two seconds while the Paused badge stays yellow.
