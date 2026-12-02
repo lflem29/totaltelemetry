@@ -1,3 +1,1 @@
-- Renamed Aero Visualiser to Aero Platform.
-- Added Dynamic Rake vs Speed with median and middle 80% bands for loaded and reference laps.
-- Aligned the chart headings and moved Ride Height at Cursor below the new chart.
+- The compact map and Track View show a checkered Start/Finish marker and S2 and S3 boundary ticks when recorded data is available.

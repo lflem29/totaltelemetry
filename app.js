@@ -11781,6 +11781,55 @@ function paintMapWind(ctx, width, height, project, origin, correction, routes = 
   ctx.restore();
 }
 
+function paintTrackBoundaries(ctx, data, points, project, width, height) {
+  if (!data || points.length < 2) return;
+  const {start,end,kind} = data.lap;
+  const boundaries = kind === 'complete' ? [[start,'']] : [];
+  for (const [time,sector] of data.channels['Current Sector']?.rows ?? []) {
+    if (time > start && time < end && (sector === 2 || sector === 0)) {
+      boundaries.push([time,sector === 2 ? 'S2' : 'S3']);
+    }
+  }
+  ctx.save();
+  ctx.font = canvasFont();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const timestamps = points.map(point => point[2]);
+  for (const [time,label] of boundaries) {
+    if (label && (time < points[0][2] || time > points.at(-1)[2])) continue;
+    if (!label && points[0][2] - time > .25) continue;
+    const index = lowerBound(timestamps,time);
+    const before = points[Math.max(0,index-1)], after = points[Math.min(points.length-1,Math.max(1,index))];
+    const [ax,ay] = project(before), [bx,by] = project(after);
+    const ratio = Math.max(0,Math.min(1,(time-before[2])/(after[2]-before[2] || 1)));
+    const x = ax + (bx-ax)*ratio, y = ay + (by-ay)*ratio;
+    if (x < 0 || x > width || y < 0 || y > height) continue;
+    const angle = Math.atan2(by-ay,bx-ax);
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(angle);
+    ctx.fillStyle = '#171717';
+    ctx.fillRect(-3,-8,6,16);
+    ctx.fillStyle = '#fff';
+    if (label) ctx.fillRect(-1,-6,2,12);
+    else {
+      for (let row=0;row<4;row++) ctx.fillRect(row%2 ? 0 : -3,-8+row*4,3,4);
+    }
+    ctx.restore();
+    if (!label) continue;
+    let nx = -Math.sin(angle), ny = Math.cos(angle);
+    if (nx*(width/2-x)+ny*(height/2-y) < 0) { nx=-nx; ny=-ny; }
+    const tx = Math.max(12,Math.min(width-12,x+nx*14));
+    const ty = Math.max(8,Math.min(height-8,y+ny*14));
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#171717';
+    ctx.strokeText(label,tx,ty);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(label,tx,ty);
+  }
+  ctx.restore();
+}
+
 function paintMap(canvas, interactive = false) {
   if (interactive) {
     trackProjection = undefined;
@@ -11905,6 +11954,7 @@ function paintMap(canvas, interactive = false) {
       }
     }
     if (interactive) paintTrackActivations(ctx, data, points, xy);
+    if (data === (a.length > 1 ? primary : visibleReference)) paintTrackBoundaries(ctx,data,points,xy,width,height);
     const point = !sectionMode || (cursor >= range[0] && cursor <= range[1]) ? currentGpsPoint(data) : null;
     if (point) {
       const [x,y] = xy(point);
