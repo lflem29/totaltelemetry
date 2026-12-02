@@ -1,2 +1,2 @@
-- Trophy Activity keeps its calendar groups and removes lap times from event rows.
-- Records, My Sessions, Imported Laps, and Browse Community Server use consistent alignment for names, short values, and actions.
+- Active filters are accented in Records, My Sessions, Imported Laps, and Browse Community Server. Reset Filters appears when needed without shifting the controls.
+- Records track headings display the track and layout names without country flags.

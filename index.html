@@ -328,7 +328,7 @@
             </select></label>
             <div id="recent-list-toolbar" class="filter-actions">
               <p id="recent-load-guide" class="table-load-guide" hidden><span id="recent-row-action-guide"></span> <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
-              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible Reference Sessions Only</label><div id="recent-list-actions" class="list-result-actions"><span id="recent-list-count" class="list-count" role="status" hidden></span><button id="reset-library-filters" class="button-secondary" type="button">Reset Filters</button></div>
+              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible Reference Sessions Only</label><div id="recent-list-actions" class="list-result-actions"><span id="recent-list-count" class="list-count" role="status" hidden></span><button id="reset-library-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
             </div>
           </div>
           <div id="recent-empty-state" class="list-empty"><p id="recent-sessions-no-matches" role="status" hidden>No recent sessions match these filters.</p></div>
@@ -366,7 +366,7 @@
             </select></label>
             <div id="imported-list-toolbar" class="filter-actions">
               <p id="imported-load-guide" class="table-load-guide" hidden>Click a lap row to open it in the Telemetry Viewer. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
-              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="imported-list-actions" class="list-result-actions"><span id="imported-list-count" class="list-count" role="status" hidden></span><button id="reset-imported-lap-filters" class="button-secondary" type="button">Reset Filters</button></div>
+              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="imported-list-actions" class="list-result-actions"><span id="imported-list-count" class="list-count" role="status" hidden></span><button id="reset-imported-lap-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
             </div>
           </div>
           <p id="comparison-import-status" role="status"></p>
@@ -385,7 +385,7 @@
             <label>Driver<select name="driver" aria-label="Driver"><option value="">All</option></select></label>
             <label>Game Version<select name="gameVersion" aria-label="Game Version"><option value="">All</option></select></label>
             <label>Sort By<select name="sort" aria-label="Sort By"><option value="newest">Newest Uploads</option><option value="fastest">Fastest Lap Times</option></select></label>
-            <div class="filter-actions"><button id="clear-community-filters" class="button-secondary" type="button">Reset Filters</button></div>
+            <div class="filter-actions"><button id="clear-community-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
           </form>
           <p id="community-laps-status" role="status"></p>
           <button id="retry-community-load" class="button-secondary" type="button" hidden>Retry</button>
@@ -586,7 +586,7 @@
       <div id="records-list-toolbar" class="filter-actions">
         <p id="records-load-guide" class="table-load-guide" hidden>Click a record marked Ready to Open to view its telemetry. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
         <label class="record-car-filter"><input id="record-each-car" type="checkbox" autocomplete="off"> Show Each Car Once for a Driver</label>
-        <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="records-list-actions" class="list-result-actions"><span id="records-list-count" class="list-count" role="status" hidden></span><button id="record-clear" class="button-secondary" type="button">Reset Filters</button></div>
+        <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="records-list-actions" class="list-result-actions"><span id="records-list-count" class="list-count" role="status" hidden></span><button id="record-clear" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
       </div>
     </div>
     <div class="records-feedback">

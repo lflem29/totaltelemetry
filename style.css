@@ -625,6 +625,9 @@ button.button-secondary:hover:not(:disabled){background:var(--raised)}
 .filter-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr));align-items:end;gap:6px 8px;margin-bottom:8px}
 .filter-bar label{display:grid;min-width:0;gap:3px;color:var(--muted)}
 .filter-bar input:not([type="checkbox"]),.filter-bar select{width:100%;min-width:0;padding:4px 6px;color:var(--fg)}
+.filter-bar select[data-active-filter]{border-color:color-mix(in srgb,var(--accent) 65%,var(--rule))}
+:is(#records-filters,#recent-session-filters,#imported-lap-filters) label:has(input[type="checkbox"]:checked:not(:disabled)){color:var(--accent)}
+button[data-filter-idle]{visibility:hidden}
 .filter-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 .filter-actions button{padding:4px 8px}
 #recent-session-filters label:has(:is(select,input):disabled){opacity:.55}

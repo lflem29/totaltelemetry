@@ -122,6 +122,7 @@ const trackFlagImages = {
 const countryNames = new Intl.DisplayNames('en-AU',{type:'region'});
 function trackCountryCode(track) {
   const name = trackCountryKey(track);
+  if (/\b(?:barcelona|catalunya|catalonia)\b/.test(name)) return 'es';
   const paulRicard = /\b(?:(?:circuit ?)?paul ?ricard|le ?castellet|circuit du castellet)\b/.test(name);
   return trackCountryCodes.get(paulRicard ? 'paul ricard' : name);
 }
@@ -1790,6 +1791,16 @@ $('community-setup-prev').onclick = () => communitySetupAction('list',undefined,
 $('community-setup-next').onclick = () => communitySetupAction('list',undefined,communitySetupCatalog.page + 1);
 
 
+function updateListFilterState(bar, reset, hasExtraFilter = false) {
+  let active = hasExtraFilter || Boolean(bar.querySelector('input[type=checkbox]:checked:not(:disabled)'));
+  for (const select of bar.querySelectorAll('select')) {
+    const selected = !select.disabled && Boolean(select.value) && select.value !== select.options[0]?.value;
+    select.toggleAttribute('data-active-filter',selected);
+    active ||= selected;
+  }
+  reset.toggleAttribute('data-filter-idle',!active);
+}
+
 function filterLibraryEntries(id, entries) {
   const controls = $(id);
   const fields = id === 'imported-lap-filters'
@@ -2052,6 +2063,7 @@ function renderComparisonLaps() {
   const imported = [...(settings.comparisonLaps ?? [])].reverse();
   const entries = filterLibraryEntries('imported-lap-filters', imported).filter(entry =>
     !compatibleReferencesOnly || entry.path === selected.path || matchesReferenceSession(entry));
+  updateListFilterState($('imported-lap-filters'),$('reset-imported-lap-filters'),compatibleReferencesOnly);
   $('imported-laps-empty').textContent = !imported.length ? 'No saved laps yet.' :
     compatibleReferencesOnly ? noCompatibleReferences : 'No saved laps match these filters.';
   $('imported-laps-table').hidden = !entries.length;
@@ -2150,6 +2162,7 @@ function beginCommunityOperation(operation) {
 function endCommunityOperation() {
   communityOperation = undefined;
   for (const control of communityFilters.elements) control.disabled = false;
+  updateListFilterState(communityFilters,$('clear-community-filters'));
   for (const button of communityList.querySelectorAll('button')) button.disabled = false;
   communityProgressBar.hidden = true;
 }
@@ -2497,6 +2510,7 @@ bindTabs('library-tabs', () => {
   if (communityTarget) {
     communityTarget = undefined;
     communityFilters.reset();
+    updateListFilterState(communityFilters,$('clear-community-filters'));
     communityQuery = {};
   }
 });
@@ -2518,12 +2532,14 @@ communityFilters.onchange = event => {
   communityTarget = undefined;
   if (event.target.name === 'track') communityFilters.elements.namedItem('layout').value = '';
   communityQuery = Object.fromEntries(new FormData(communityFilters));
+  updateListFilterState(communityFilters,$('clear-community-filters'));
   void loadCommunityPage(1);
 };
 $('clear-community-filters').onclick = () => {
   communityTarget = undefined;
   communityFilters.reset();
   communityQuery = {};
+  updateListFilterState(communityFilters,$('clear-community-filters'));
   void loadCommunityPage(1);
 };
 $('community-server-form').onsubmit = async event => {
@@ -4075,6 +4091,7 @@ function renderRecords(lastSession) {
   }
 
   const minimum = versionSelect.value;
+  updateListFilterState(recordsFilters,$('record-clear'),$('hide-friend-records').checked || compatibleReferencesOnly);
   if (locked && communityMinimumGameVersion === null) candidates.length = 0;
   renderRecordMedals();
   $('record-last-session').disabled = !sessions.length;
@@ -4154,7 +4171,7 @@ function renderRecords(lastSession) {
     const trackKey = JSON.stringify([track, layout]);
     if (previousTrack !== trackKey) {
       const group = node('tr', undefined, 'records-track-group');
-      const title = trackLabel('th',[track,layout !== track ? layout : ''].filter(Boolean).join(' · '),track);
+      const title = node('th',layout !== track ? track + ' · ' + layout : track);
       title.colSpan = 11;
       group.append(title);
       rows.push(group);
@@ -4442,13 +4459,13 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   const compatibleFilter = $('recent-session-filters').querySelector('.compatible-reference-filter input');
   compatibleFilter.checked = compatibleOnly;
   compatibleFilter.disabled = favouritesOnly;
-  $('reset-library-filters').disabled = favouritesOnly;
   const favouriteKeys = favouritesOnly ? new Set(settings.favouriteSessions ?? []) : null;
   const matches = filterLibraryEntries('recent-session-filters', recentEntries).filter(session =>
     (!ignoreZeroLapSessions || session.timed !== 0) &&
     (!favouriteKeys || favouriteKeys.has(favouriteSessionKey(session))) &&
     (!sessionType || session.session?.trim().toLowerCase().startsWith(sessionType)) &&
     (!compatibleOnly || session.path === selected.path || matchesReferenceSession(session)));
+  updateListFilterState($('recent-session-filters'),$('reset-library-filters'),favouritesOnly);
   const previousScroll = resetRecentSessions ? 0 : recentSessionTable.scrollTop;
   const rowCount = resetRecentSessions ? recentSessionBatchSize :
     Math.max(recentSessionBatchSize, recentSessionRows.rows.length);
@@ -12596,7 +12613,10 @@ $('reset-imported-lap-filters').onclick = () => {
 $('reset-library-filters').onclick = () => {
   favouriteSessionsFilter.setAttribute('aria-pressed','false');
   setCompatibleReferencesOnly(false);
-  for (const select of $('recent-session-filters').querySelectorAll('select')) select.value = '';
+  for (const select of $('recent-session-filters').querySelectorAll('select')) {
+    select.disabled = false;
+    select.value = '';
+  }
   renderLibrary({resetRecentSessions:true});
 };
 $('interface-colour-mode').onchange = event => {
