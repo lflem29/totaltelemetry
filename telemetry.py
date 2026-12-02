@@ -1339,16 +1339,13 @@ def practice_corner_times(payload):
 
 def load_lap(payload):
     start, finish = payload['start'], payload['end']
-    gps_only = payload.get('gpsOnly') is True
     with db(payload['path']) as con:
         clock_start = con.execute('SELECT first(value ORDER BY rowid) FROM "GPS Time"').fetchone()[0]
         channel_list = records(con, 'channelsList')
-        event_list = [] if gps_only else records(con, 'eventsList')
+        event_list = records(con, 'eventsList')
         channels = {}
         names = {row[0] for row in con.execute('SHOW TABLES').fetchall()}
         for name, frequency, unit in channel_list:
-            if gps_only and name not in ('GPS Latitude', 'GPS Longitude'):
-                continue
             if name not in names or not frequency or frequency <= 0:
                 continue
             lo = max(0, math.floor((start - clock_start) * frequency) - 1)

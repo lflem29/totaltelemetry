@@ -123,6 +123,8 @@ const countryNames = new Intl.DisplayNames('en-AU',{type:'region'});
 function trackCountryCode(track) {
   const name = trackCountryKey(track);
   if (/\b(?:barcelona|catalunya|catalonia)\b/.test(name)) return 'es';
+  if (/\b(?:cota|circuit of the americas)\b/.test(name)) return 'us';
+  if (/\b(?:lusail|losail)\b/.test(name)) return 'qa';
   const paulRicard = /\b(?:(?:circuit ?)?paul ?ricard|le ?castellet|circuit du castellet)\b/.test(name);
   return trackCountryCodes.get(paulRicard ? 'paul ricard' : name);
 }
@@ -3645,36 +3647,6 @@ function viewTrophyContest(record) {
   $('record-track').focus({preventScroll:true});
 }
 
-const trophyLayoutRoutes = new WeakMap();
-let trophyLayoutObserver;
-
-function trophyLayoutKey(track,layout) {
-  return JSON.stringify([track,layout].map(value => normaliseDriverName(value ?? '')));
-}
-
-function drawTrophyLayout(canvas, points) {
-  if (points.length < 3 || !canvas.isConnected) return;
-  const correction = Math.cos(points[0][1] * Math.PI / 180);
-  const east = points.map(point => point[0] * correction);
-  const north = points.map(point => point[1]);
-  const left = Math.min(...east), right = Math.max(...east);
-  const bottom = Math.min(...north), top = Math.max(...north);
-  const scale = Math.min((canvas.width - 8) / (right - left),(canvas.height - 8) / (top - bottom));
-  if (!Number.isFinite(scale) || scale <= 0) return;
-  const ctx = canvas.getContext('2d');
-  ctx.strokeStyle = getComputedStyle(canvas).color;
-  ctx.lineWidth = 3;
-  ctx.lineJoin = ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (let index = 0; index < points.length; index++) {
-    const x = canvas.width / 2 + (east[index] - (left + right) / 2) * scale;
-    const y = canvas.height / 2 - (north[index] - (bottom + top) / 2) * scale;
-    if (index === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
-  }
-  ctx.stroke();
-  canvas.hidden = false;
-}
-
 function showTrophyStandings({ownKey,standing,chance,trackTrophies,easyPoints,activity = []}) {
   renderTrophyActivity(activity,ownKey);
   $('trophy-content').hidden = !standing.length;
@@ -3720,33 +3692,6 @@ function showTrophyStandings({ownKey,standing,chance,trackTrophies,easyPoints,ac
   const trophyEmpty = $('trophy-by-track-empty');
   trophyEmpty.hidden = Boolean(ownKey);
   trophyEmpty.textContent = 'Confirm your driver name to see your trophies.';
-  trophyLayoutObserver?.disconnect();
-  const recordings = new Map();
-  for (const session of sessions) {
-    const layout = session.trackLayout || session.track;
-    if (!session.path || !layout) continue;
-    const key = trophyLayoutKey(session.trackName || session.track,layout);
-    if (recordings.has(key)) continue;
-    const lap = session.laps.find(item => item.kind === 'complete');
-    if (lap) recordings.set(key,{session,lap});
-  }
-  const sources = new Map();
-  trophyLayoutObserver = new IntersectionObserver((entries,observer) => {
-    for (const {target,isIntersecting} of entries) {
-      if (!isIntersecting || !target.isConnected) continue;
-      observer.unobserve(target);
-      const {session,lap} = sources.get(target);
-      if (!trophyLayoutRoutes.has(session)) {
-        const reading = lmu.lap(session.path,lap.id,true).then(channels => {
-          const points = route(prepare(lap,channels));
-          const step = Math.max(1,Math.ceil(points.length / 300));
-          return points.filter((_,index) => index % step === 0 || index === points.length - 1);
-        }).catch(() => []);
-        trophyLayoutRoutes.set(session,reading);
-      }
-      void trophyLayoutRoutes.get(session).then(points => drawTrophyLayout(target.lastElementChild,points));
-    }
-  },{root:$('trophy-by-track-table')});
   $('trophy-by-track-rows').replaceChildren(...trackTrophies.map(({record,medal:index,eligible,hasOwnRecord}) => {
     const medal = trophyMedals[index]?.name;
     const missing = !eligible ? 'Needs a Second Driver' : hasOwnRecord ? 'Not Earned' : 'No Shared Lap Yet';
@@ -3764,21 +3709,7 @@ function showTrophyStandings({ownKey,standing,chance,trackTrophies,easyPoints,ac
       cell.append(node('small',detail,'track-trophy-detail'));
     }
     const row = node('tr');
-    const layout = node('td');
-    const name = node('span',record.layout,'trophy-track-layout');
-    const source = recordings.get(trophyLayoutKey(record.track,record.layout));
-    if (source) {
-      const canvas = node('canvas');
-      canvas.width = 104;
-      canvas.height = 48;
-      canvas.hidden = true;
-      canvas.setAttribute('aria-hidden','true');
-      name.append(canvas);
-      sources.set(name,source);
-      trophyLayoutObserver.observe(name);
-    }
-    layout.append(name);
-    row.append(trackLabel('td',record.track),layout,recordClassCell(record),cell);
+    row.append(trackLabel('td',record.track),node('td',record.layout),recordClassCell(record),cell);
     bindOpenableRow(row,() => viewTrophyContest(record),'View Track Records');
     return row;
   }));
@@ -3809,7 +3740,12 @@ async function refreshTrophyStandings() {
     if (generation !== friendConnectionGeneration) return;
     const ownKey = normaliseDriverName(settings.primaryDriver);
     const {activityContests,...standings} = calculateTrophyStandings(records,ownKey);
-    trophySnapshot = {generation,ownKey,...standings,activityContests,activity:updateTrophyActivity(activityContests)};
+    const ownSharedRecords = ownKey ? records.filter(record =>
+      normaliseDriverName(record.driver) === ownKey && record.validity === 'official' &&
+      Number.isFinite(record.time) && record.time > 0) : [];
+    const ownRecordsChanged = JSON.stringify(ownSharedRecords) !== JSON.stringify(trophySnapshot?.ownSharedRecords ?? []);
+    trophySnapshot = {generation,ownKey,...standings,ownSharedRecords,activityContests,activity:updateTrophyActivity(activityContests)};
+    if (ownRecordsChanged) refreshRecordsFromScan();
     renderRecordMedals();
     for (const cell of $('record-rows').querySelectorAll('[data-trophy-contest]')) updateRecordTrophy(cell,activityContests);
     if (view === 'trophies') showTrophyStandings(trophySnapshot);
@@ -4036,6 +3972,14 @@ function renderRecords(lastSession) {
   const restoreNotifiedFocus = document.activeElement?.classList.contains('record-notification-target');
   const lastDimensions = lastSession && recordDimensions(lastSession);
   const candidates = localRecordCandidates();
+  if (trophySnapshot?.generation === friendConnectionGeneration &&
+      trophySnapshot.ownKey === normaliseDriverName(settings.primaryDriver)) {
+    for (const record of trophySnapshot.ownSharedRecords) {
+      const session = {...record,trackName:record.track,trackLayout:record.layout,trackLayoutVersion:record.layoutVersion};
+      const bestLap = {time:record.time,sectors:record.sectors,validity:record.validity};
+      candidates.push({session,bestLap,dimensions:recordDimensions(session),ownShared:true});
+    }
+  }
   const localBest = new Map();
   const recordedDrivers = new Set(sessions.map(session => normaliseDriverName(session.driver)));
   if (!$('hide-friend-records').checked) {
@@ -4113,7 +4057,7 @@ function renderRecords(lastSession) {
         localTelemetry.get(contest).push(row);
       }
     }
-    if (!row.friend && (!row.session.resultOnly || settings.primaryDriver || recordedDrivers.has(driverKey)) &&
+    if (!row.friend && !row.ownShared && (!row.session.resultOnly || settings.primaryDriver || recordedDrivers.has(driverKey)) &&
         recordMeetsMinimum(row.session,minimum) &&
         (!locked || communityMinimumGameVersion !== null) &&
         (!localBest.has(contest) || row.bestLap.time < localBest.get(contest).bestLap.time)) {
@@ -4171,7 +4115,7 @@ function renderRecords(lastSession) {
     const trackKey = JSON.stringify([track, layout]);
     if (previousTrack !== trackKey) {
       const group = node('tr', undefined, 'records-track-group');
-      const title = node('th',layout !== track ? track + ' · ' + layout : track);
+      const title = trackLabel('th',layout !== track ? track + ' · ' + layout : track,track);
       title.colSpan = 11;
       group.append(title);
       rows.push(group);

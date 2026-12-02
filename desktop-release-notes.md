@@ -1,2 +1,3 @@
-- Active filters are accented in Records, My Sessions, Imported Laps, and Browse Community Server. Reset Filters appears when needed without shifting the controls.
-- Records track headings display the track and layout names without country flags.
+- Records now includes your eligible server-only laps when opening a contest from Trophies.
+- Records track headings show country flags.
+- The Trophies table omits track maps.

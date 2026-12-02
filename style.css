@@ -1580,8 +1580,6 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 #trophy-standings #trophy-by-track-table :is(th,td):first-child{ text-align:left }
 #trophy-standings #trophy-by-track-table :is(th,td):nth-child(2),
 #trophy-standings #trophy-by-track-table :is(th,td):nth-child(3){text-align:center}
-.trophy-track-layout{display:inline-flex;align-items:center;justify-content:center;gap:8px}
-.trophy-track-layout canvas{width:52px;height:24px;flex:none;color:var(--muted)}
 #trophy-by-track-rows .session-row:is(:hover,:focus-visible){background:var(--panel)}
 #trophy-by-track-rows .session-row:focus-visible{outline-offset:-2px}
 .track-trophy{display:inline-flex;align-items:center;justify-content:flex-end;gap:7px;font-weight:700}
