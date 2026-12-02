@@ -370,10 +370,10 @@ function timeDeltaClass(seconds) {
   const milliseconds = Math.round(seconds * 1000);
   return milliseconds > 0 ? 'corner-loss' : milliseconds < 0 ? 'corner-gain' : undefined;
 }
-function timeGapLabel(seconds) {
+function timeGapLabel(seconds, includeUnit = true) {
   if (!Number.isFinite(seconds)) return '—';
   const rounded = Math.round(seconds * 1000) / 1000;
-  return (rounded > 0 ? '+' : '') + number(rounded, 3) + ' s';
+  return (rounded > 0 ? '+' : '') + number(rounded, 3) + (includeUnit ? ' s' : '');
 }
 function lapTime(seconds, decimals = 3) {
   if (!Number.isFinite(seconds)) return '—';
@@ -3951,7 +3951,7 @@ function recordTimingCell(milliseconds, benchmark, index) {
     return cell;
   }
   const seconds = milliseconds / 1000;
-  const time = node('span',index === 0 ? lapTime(seconds) : number(seconds,3) + ' s','record-time');
+  const time = node('span',index === 0 ? lapTime(seconds) : number(seconds,3),'record-time');
   reading.append(time);
   const label = recordTimingLabels[index];
   if (milliseconds === benchmark) {
@@ -3960,7 +3960,7 @@ function recordTimingCell(milliseconds, benchmark, index) {
     if (index === 0) time.prepend(uiIcon('watch'));
   }
   if (milliseconds > benchmark) {
-    const delta = node('span',timeGapLabel((milliseconds - benchmark) / 1000),'record-time-gap corner-loss');
+    const delta = node('span',timeGapLabel((milliseconds - benchmark) / 1000,index === 0),'record-time-gap corner-loss');
     delta.dataset.tooltip = 'Gap to Fastest ' + label;
     reading.append(delta);
   }

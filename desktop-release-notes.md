@@ -1,3 +1,1 @@
-- Records now includes your eligible server-only laps when opening a contest from Trophies.
-- Records track headings show country flags.
-- The Trophies table omits track maps.
+- Records sector times and gaps use a compact format under the S1, S2, and S3 headers.
