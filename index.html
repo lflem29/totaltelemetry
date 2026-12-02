@@ -134,13 +134,13 @@
   </section>
   <section id="aero" class="visualiser-window" hidden aria-labelledby="aero-title">
     <div class="visualiser-window-header">
-      <h1 id="aero-title">Aero Visualiser</h1>
+      <h1 id="aero-title">Aero Platform</h1>
       <button id="dock-aero" class="button-secondary" type="button" data-ui-icon="dock"
-        data-tooltip="Dock Aero Visualiser" aria-label="Dock Aero Visualiser"></button>
+        data-tooltip="Dock Aero Platform" aria-label="Dock Aero Platform"></button>
     </div>
     <div class="visualiser-laps"><p id="aero-loaded" class="selected-color"></p><p id="aero-reference" class="reference-color"></p></div>
     <div class="suspension-controls">
-      <label><input id="aero-show-reference" type="checkbox" checked> Show Reference in Aero</label>
+      <label><input id="aero-show-reference" type="checkbox" checked> Show Reference in Aero Platform</label>
       <span>Solid · Loaded / Dashed or hollow · Reference</span>
     </div>
     <div class="aero-controls">
@@ -155,6 +155,7 @@
       </label>
     </div>
     <div id="aero-layout">
+      <div id="aero-rake-speed"></div>
       <section class="suspension-plot aero-platform-card">
         <h3>Ride Height at Cursor</h3>
         <div class="aero-axles"><span>Rear</span><span>Front</span></div>
@@ -655,7 +656,7 @@
       </div>
       <button id="export-best-lap" class="viewer-toolbar-action" data-ui-icon="share" type="button" hidden disabled>Share Your Best Lap from This Session</button>
       <div class="viewer-toolbar-actions">
-        <button id="aero-tab" data-ui-icon="aero" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Aero Visualiser" data-tooltip="Pop Out Aero Visualiser">Aero</button>
+        <button id="aero-tab" data-ui-icon="aero" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Aero Platform" data-tooltip="Pop Out Aero Platform">Aero Platform</button>
         <button id="suspension-tab" data-ui-icon="suspension" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Suspension Visualiser" data-tooltip="Pop Out Suspension Visualiser">Suspension</button>
         <button id="viewer-open-results" class="viewer-toolbar-action" data-ui-icon="summary" type="button" hidden>Open Results</button>
       </div>

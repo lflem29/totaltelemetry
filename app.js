@@ -9770,6 +9770,77 @@ function aeroData(data) {
   return result;
 }
 
+function renderAeroRakeSpeed(laps, speedUnit) {
+  const host = $('aero-rake-speed');
+  host.replaceChildren();
+  const title = 'Dynamic Rake vs Speed';
+  const series = laps.map(data => {
+    const speed = data.channels['Ground Speed'];
+    const lateral = data.channels['G Force Lat'];
+    const brake = data.channels['Brake Pos'];
+    const bands = new Map();
+    if (!speed || !lateral || !brake) return bands;
+    for (const [position, front, time] of aeroData(data).heights[0]) {
+      if (position < range[0] || position > range[1]) continue;
+      const lateralG = sample(lateral,time)?.[0];
+      const brakePosition = sample(brake,time)?.[0];
+      if (!Number.isFinite(lateralG) || !Number.isFinite(brakePosition)) continue;
+      if (!(Math.abs(lateralG) <= .2) || !(brakePosition <= (brake.unit === '%' ? 5 : .05))) continue;
+      const kmh = sample(speed,time)?.[0];
+      const rake = aeroRideHeight(data,'RearRideHeight',time) - front;
+      if (!Number.isFinite(kmh) || kmh < 0 || !Number.isFinite(rake)) continue;
+      const band = Math.floor(kmh / 20);
+      if (!bands.has(band)) bands.set(band,[]);
+      bands.get(band).push(rake);
+    }
+    return new Map([...bands].filter(([,values]) => values.length >= 15).map(([band,values]) => {
+      values.sort((a,b) => a-b);
+      const quantile = fraction => {
+        const offset = (values.length-1)*fraction;
+        const lower = Math.floor(offset);
+        return values[lower] + (values[Math.ceil(offset)]-values[lower])*(offset-lower);
+      };
+      return [band,[.1,.5,.9].map(quantile)];
+    }));
+  });
+  const bands = [...new Set(series.flatMap(points => [...points.keys()]))].sort((a,b) => a-b);
+  if (!bands.length) {
+    const card = node('section',undefined,'suspension-plot');
+    card.append(node('h3',title),node('small','No qualifying straight-line samples.'));
+    host.append(card);
+    return;
+  }
+  const first = bands[0], last = bands.at(-1);
+  const values = series.flatMap(points => [...points.values()].flat());
+  const speedAt = kmh => convert('Ground Speed',kmh,'km/h');
+  const {svg,x,y,left,right} = suspensionPlot(host,title,480,185,'Ground speed ('+speedUnit+')',
+    [speedAt(first*20),speedAt((last+1)*20)],[Math.min(0,...values)-1,Math.max(0,...values)+1]);
+  suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(0),y2:y(0),class:'suspension-grid'});
+  suspensionSvg(svg,'text',{x:left,y:9},'Rear − front (mm)');
+  series.forEach((points,index) => {
+    const colour = index ? 'var(--reference)' : 'var(--accent)';
+    let segment = [];
+    const draw = () => {
+      if (!segment.length) return;
+      const coords = (point, percentile) => point[0]+','+y(point[1][percentile]);
+      if (segment.length > 1) {
+        const band = segment.map(point => coords(point,0)).concat([...segment].reverse().map(point => coords(point,2)));
+        suspensionSvg(svg,'polygon',{points:band.join(' '),fill:colour,opacity:.18});
+        suspensionSvg(svg,'polyline',{points:segment.map(point => coords(point,1)).join(' '),
+          fill:'none',stroke:colour,'stroke-width':2,'stroke-dasharray':index ? '5 4' : 'none'});
+      }
+      for (const [px, [,median]] of segment) suspensionSvg(svg,'circle',{cx:px,cy:y(median),r:2.5,fill:colour});
+      segment = [];
+    };
+    for (let band = first; band <= last; band++) {
+      if (points.has(band)) segment.push([x(speedAt(band*20+10)),points.get(band)]);
+      else draw();
+    }
+    draw();
+  });
+  svg.parentElement.append(node('small','Median and middle 80% · Brake ≤ 5% · Lateral acceleration ≤ 0.20 g'));
+}
+
 function renderAeroVisualiser() {
   const charts = $('aero-plots');
   const checkbox = $('aero-show-reference');
@@ -9783,6 +9854,7 @@ function renderAeroVisualiser() {
   if (key.some((value,index) => value !== aeroRenderKey[index])) {
     aeroRenderKey = key;
     charts.replaceChildren();
+    $('aero-rake-speed').replaceChildren();
     if (!primary) charts.append(node('p','Load a lap in Telemetry Viewer to show aero data.'));
     else {
       const laps = [primary,...(comparison ? [comparison] : [])];
@@ -9797,6 +9869,7 @@ function renderAeroVisualiser() {
           position:run.peak[0].toFixed(1)+(distanceAxis ? ' m' : ' s'),measurement:run.value.toFixed(2)+' mm'}));
       });
       const speedUnit = displayUnit('Ground Speed', 'km/h');
+      renderAeroRakeSpeed(laps,speedUnit);
       suspensionAlignedPlot(charts,'Front and Rear Ride Height (mm)',heights,events,range);
       suspensionAlignedPlot(charts,'Ground Speed ('+speedUnit+')',laps.map((data,index) =>
         ({points:aeroData(data).speed,reference:index===1,colour:index ? 'var(--reference)' : 'var(--accent)'})),[],range);

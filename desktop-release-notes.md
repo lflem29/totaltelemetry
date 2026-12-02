@@ -1,1 +1,3 @@
-- Records sector times and gaps use a compact format under the S1, S2, and S3 headers.
+- Renamed Aero Visualiser to Aero Platform.
+- Added Dynamic Rake vs Speed with median and middle 80% bands for loaded and reference laps.
+- Aligned the chart headings and moved Ride Height at Cursor below the new chart.

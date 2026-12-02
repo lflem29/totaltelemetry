@@ -1628,7 +1628,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
   }
   const panelTitles = {track:'Track View', channels:'Telemetry Channels', bookmarks:'Notes',
-    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Visualiser', suspension:'Suspension Visualiser'};
+    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser'};
   const popoutMinWidth = 360, popoutMinHeight = 260;
   function popoutPlacement(key) {
     const {width, height} = win.getBounds();
