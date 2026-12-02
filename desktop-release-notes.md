@@ -1,2 +1,1 @@
-- Records highlights the fastest lap in purple and displays other lap times in white. Fastest sector times match the fastest lap text size.
-- Updated the Driving, Engine, Fuel & Energy, Wheel Slip, Suspension, and Tyres & Brakes channel presets. Removed the standalone Hypercar Hybrid and Ride Height presets.
+- The desktop app goes greyscale when background activity is paused, with the yellow Paused indicator still in colour. The interface returns to full colour when activity resumes.

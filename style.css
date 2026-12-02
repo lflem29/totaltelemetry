@@ -1231,6 +1231,17 @@ button{text-transform:capitalize}
 #server-connection[data-state=paused] .server-light{background:#ffce40}
 .server-pause-mark,#server-connection[data-state=paused] .server-sync-icon > path:not(.server-pause-mark){display:none}
 #server-connection[data-state=paused] .server-pause-mark{display:inline}
+:root:has(#server-connection[data-state=paused]) body{background:oklch(from var(--bg) l 0 h)}
+:root:has(#server-connection[data-state=paused]) :is(
+  body > :not(.masthead),
+  .masthead > :not(.head-right),
+  .masthead .head-right > :not(#server-connection)
+){filter:grayscale(1)}
+:root:has(#server-connection[data-state=paused]) .masthead{
+  background:oklch(from var(--header,#131a16) l 0 h);
+  border-color:oklch(from var(--rule) l 0 h)
+}
+#server-connection[data-state=paused] .server-sync-icon{color:#ffce40}
 #server-events,#notification-list,#notification-history{padding-inline-start:1.5em;margin-block:12px}
 #server-events,.notification-feed{max-height:60vh;overflow:auto}
 .notification-feed section{border-top:1px solid var(--rule);margin-top:12px;padding-top:10px}
