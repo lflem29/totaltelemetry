@@ -3496,8 +3496,11 @@ function updateTrophyActivity(contests) {
       const newMedal = after && Object.hasOwn(after.medals,driver) ? after.medals[driver] : undefined;
       const fasterPlatinum = oldMedal?.medal === 0 && newMedal?.medal === 0 && newMedal.time < oldMedal.time;
       if (oldMedal?.medal === newMedal?.medal && !fasterPlatinum) continue;
+      // A solo leader has no awarded medal, but can move down when trophies unlock.
+      const from = oldMedal?.medal ?? (previousCount === 1 && before.participants[0] === driver &&
+        newMedal?.medal > 1 ? 1 : undefined);
       events.push({record,observed,participants:[driver],kind:fasterPlatinum ? 'platinum-improved' : 'medal',
-        name:(newMedal ?? oldMedal).name,from:oldMedal?.medal,to:newMedal?.medal,
+        name:(newMedal ?? oldMedal).name,from,to:newMedal?.medal,
         time:newMedal?.medal === 0 ? newMedal.time : undefined});
     }
   }

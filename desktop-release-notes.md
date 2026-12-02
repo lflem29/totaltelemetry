@@ -1,1 +1,1 @@
-- Fade to Greyscale When Paused is now optional and off by default. Enable it under Settings → System → Performance to fade over two seconds while the Paused badge stays yellow.
+- Trophy Activity describes a drop from the provisional Gold position to Silver or Bronze as a move when trophies unlock.
