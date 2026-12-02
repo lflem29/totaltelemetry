@@ -1,7 +1,7 @@
 :root{color-scheme:dark;--bg:#101513;--panel:#1a241e;--line:#34453a;--text:#f0f5ec;--muted:#b2c0b3;--accent:#c6f36c;font:15px/1.35 "Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text)}
-main{max-width:1600px;margin:auto;padding:22px 26px 26px}
+main{max-width:1600px;margin:auto;padding:22px 26px 16px}
 .server-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 .server-column{display:grid;gap:16px;min-width:0}
 #tpr-updates{grid-column:1/-1}
@@ -97,7 +97,7 @@ section p:last-child{margin:10px 0 0}
 #github-updates-form p{margin-block:4px}
 #github-updates-form button{padding-inline:7px}
 section[aria-labelledby="connection-title"] p:last-child{font-size:.9em;margin-top:6px}
-#server-release{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#server-release{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-block-start:6px}
 #server-release[hidden]{display:none}
 
 #listen-on[hidden]{display:none}

@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('communityHost', {
   onConfirmClose: callback => ipcRenderer.on('community-host-confirm-close',() => callback()),
   answerClose: confirmed => ipcRenderer.invoke('community-host-answer-close',confirmed),
   state: () => ipcRenderer.invoke('community-host-state'),
+  fitContent: height => ipcRenderer.invoke('community-host-fit-content',height),
   onProxyExit: callback => ipcRenderer.on('community-host-proxy-exit',(_,message) => callback(message)),
   start: options => ipcRenderer.invoke('community-host-start', options),
   stop: () => ipcRenderer.invoke('community-host-stop'),

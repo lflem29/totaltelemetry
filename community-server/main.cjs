@@ -318,6 +318,21 @@ else {
         return action(...args);
       });
     }
+    function fitContentHeight(height, growOnly = false) {
+      if (!Number.isSafeInteger(height) || height <= 0) return;
+      const [width,contentHeight] = window.getContentSize();
+      const bounds = window.getBounds();
+      const display = screen.getDisplayMatching(bounds);
+      const {maxHeight} = serverWindowLimits(display);
+      const frameHeight = bounds.height - contentHeight;
+      const fitted = Math.min(height,maxHeight - frameHeight);
+      if (growOnly && fitted <= contentHeight) return;
+      const {y,height:workHeight} = display.workArea;
+      const top = Math.max(y,Math.min(bounds.y,y + workHeight - fitted - frameHeight));
+      if (top !== bounds.y) window.setPosition(bounds.x,top);
+      if (fitted !== contentHeight) window.setContentSize(width,fitted);
+    }
+    handle('community-host-fit-content', height => fitContentHeight(height,true));
     handle('community-host-answer-close', confirmed => {
       if (!closePromptOpen) return;
       closePromptOpen = false;
@@ -469,10 +484,7 @@ else {
           'initialRender.then(() => Math.ceil(document.querySelector("main").getBoundingClientRect().height))'
         );
         if (window.isDestroyed()) return;
-        const [width,contentHeight] = window.getContentSize();
-        const frameHeight = window.getBounds().height - contentHeight;
-        const [,heightLimit] = window.getMaximumSize();
-        window.setContentSize(width, Math.min(height, heightLimit - frameHeight));
+        fitContentHeight(height);
       } catch (error) {
         console.error('Could not fit the Community Server window:', error.message);
       }

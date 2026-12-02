@@ -250,6 +250,18 @@ const initialRender = (async () => {
   setInterval(refreshRecordSummary,30_000);
 })();
 
+void initialRender.then(() => {
+  const main = document.querySelector('main');
+  let previousHeight = Math.ceil(main.getBoundingClientRect().height);
+  new ResizeObserver(() => {
+    const height = Math.ceil(main.getBoundingClientRect().height);
+    if (height > previousHeight && height > innerHeight) {
+      void communityHost.fitContent(height).catch(error => console.error('Could not fit the Community Server window:',error));
+    }
+    previousHeight = height;
+  }).observe(main,{box:'border-box'});
+});
+
 const trophyDiscordDialog = $('trophy-discord');
 const trophyDiscordOptions = $('trophy-discord-options');
 const trophyDiscordWebhook = $('trophy-discord-webhook');

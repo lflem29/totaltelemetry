@@ -667,7 +667,8 @@ function trophyEvents(previous, current, minimumGameVersion) {
     if (previousCount < 3 && count >= 3) add('platinum',trophyEventTypes.platinum);
     for (const driver of new Set([...(old?.medals.keys() ?? []),...(next?.medals.keys() ?? [])])) {
       const prior = old?.medals.get(driver), earned = next?.medals.get(driver);
-      const from = prior?.medal, to = earned?.medal;
+      const to = earned?.medal;
+      const from = prior?.medal ?? (previousCount === 1 && old.drivers.has(driver) && to > 1 ? 1 : undefined);
       const name = (earned ?? prior).record.driver;
       const time = to === 0 ? earned.record.time : undefined;
       if (from !== to) {
