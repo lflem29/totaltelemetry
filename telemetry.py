@@ -1694,7 +1694,20 @@ def evo_string(raw):
     return raw.split(b'\0', 1)[0].decode('utf-8', errors='replace').strip()
 
 
-def evo_native(path, sidecar=None, segment=None, viewer=False):
+def evo_summary_values(points):
+    first = last = peak = None
+    for value in points:
+        if not math.isfinite(value):
+            continue
+        if first is None:
+            first = peak = value
+        last = value
+        peak = max(peak, value)
+    if first is not None:
+        return {'peak': peak, 'finish': last, 'used': first - last}
+
+
+def evo_native(path, sidecar=None, segment=None, viewer=False, summary=None):
     size = path.stat().st_size
     with path.open('rb') as file:
         header = file.read(414)
@@ -1762,6 +1775,29 @@ def evo_native(path, sidecar=None, segment=None, viewer=False):
             track, layout = track[:-2].strip(), 'GP'
         metadata = {'name': path.stem, 'track': track, 'layout': layout, 'car': car, 'recorded': recorded,
                     'duration': duration, 'intervals': intervals}
+        if summary is not None:
+            result = {}
+            for label in summary:
+                if label not in channels:
+                    continue
+                offset, count, width, rate, shift, mul, scale, dec, code, unit = channels[label]
+                factor = 10**(-dec) / scale
+                decoder = struct.Struct('<' + code)
+
+                def readings(start, end):
+                    first = math.ceil(start * rate)
+                    stop = min(count, math.floor(end * rate) + 1)
+                    file.seek(offset + first * width)
+                    for index in range(first, stop, 8192):
+                        block = file.read(min(8192, stop - index) * width)
+                        for raw, in decoder.iter_unpack(block):
+                            yield (raw * factor + shift) * mul
+
+                # The first interval covers the whole recording. Use it only when there are no lap beacons.
+                laps = range(1 if len(intervals) > 1 else 0, len(intervals))
+                values = {str(i): evo_summary_values(readings(*intervals[i])) for i in laps}
+                result[label] = {'unit': unit, 'laps': {i: data for i, data in values.items() if data}}
+            return result
         if segment is None:
             file.seek(data_start)
             digest = hashlib.sha256()
@@ -1955,6 +1991,20 @@ def evo_file(payload):
             'fingerprint': hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
+def evo_summary(payload):
+    requested = set(payload['channels'])
+    if payload.get('archive'):
+        recording = evo_shared_lap(payload)
+    else:
+        path = Path(payload['path'])
+        if path.suffix.lower() == '.ld':
+            sidecar = Path(payload['sidecar']) if payload.get('sidecar') else None
+            return evo_native(path, sidecar, viewer=True, summary=requested)
+        recording = import_evo_lap(payload)
+    return {chart['name']: {'unit': chart['unit'], 'laps': {'0': evo_summary_values(point[1] for point in chart['points'])}}
+            for chart in recording['charts'] if chart['name'] in requested}
+
+
 def evo_shared_lap(payload):
     archive_path = Path(payload['archive'])
     if payload.get('source'):
@@ -2002,7 +2052,7 @@ if __name__ == '__main__':
     try:
         command = sys.argv[1]
         payload = json.loads(sys.stdin.buffer.read())
-        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'import-evo-lap': evo_file, 'evo-shared-lap': evo_shared_lap, 'evo-setup-values': evo_setup_values, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details, 'setup-ranges': recorded_setup_ranges}[command](payload)
+        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'import-evo-lap': evo_file, 'evo-summary': evo_summary, 'evo-shared-lap': evo_shared_lap, 'evo-setup-values': evo_setup_values, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details, 'setup-ranges': recorded_setup_ranges}[command](payload)
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True, allow_nan=False,
                                            separators=(',', ':')).encode('ascii'))
     except Exception as exc:

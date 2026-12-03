@@ -3754,6 +3754,15 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (entry.communityId) return backend('evo-shared-lap',{archive:entry.path});
     return backend('import-evo-lap', {path:entry.path, sidecar:entry.sidecar, segment, viewer:viewer === true});
   });
+  ipcMain.handle('evo-summary', (event,id,channels) => {
+    requireEvo(event);
+    if (!Array.isArray(channels) || channels.length > 4096 || channels.some(name => typeof name !== 'string' || name.length > 64)) {
+      throw new Error('Choose valid EVO summary channels.');
+    }
+    const entry = readEvoLibrary().find(item => item.id === id && item.kind === 'recording');
+    if (!entry) throw new Error('Recording is no longer in the EVO library.');
+    return backend('evo-summary', {path:entry.path, sidecar:entry.sidecar, archive:entry.communityId ? entry.path : undefined, channels});
+  });
   ipcMain.handle('trash-evo-recording', async (event,id,filename) => {
     requireEvo(event);
     if (event.senderFrame !== win.webContents.mainFrame || !enabledGames().includes('evo')) {

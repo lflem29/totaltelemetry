@@ -6074,12 +6074,16 @@ bestLapReplace.onclick = () => {
 
 function readLapTelemetry(session, lap, imported = session.imported) {
   if (session.evoId) {
+    const read = result => {
+      if (!session.evoChannelNames?.length) session.evoChannelNames = result.charts.map(chart => chart.name);
+      return evoViewerChannels(result);
+    };
     const cached = evoPreloadedTelemetry;
     if (cached?.id === session.evoId && cached.segment === lap.id) {
       evoPreloadedTelemetry = undefined;
-      return Promise.resolve(evoViewerChannels(cached.result));
+      return Promise.resolve(read(cached.result));
     }
-    return lmu.evoOpen(session.evoId,lap.id,true).then(evoViewerChannels);
+    return lmu.evoOpen(session.evoId,lap.id,true).then(read);
   }
   return imported ? lmu.comparisonLap(session.path) : lmu.lap(session.path, lap.id);
 }
@@ -6093,6 +6097,7 @@ async function readReferenceTelemetry({session, lap, imported}) {
 async function readPrimary() {
   const token = ++loadGeneration;
   const currentLap = lap;
+  const refreshEvoSummary = selected?.evoId && !selected.evoChannelNames?.length;
   ready = false;
   stop();
   primary = secondary = null;
@@ -6126,6 +6131,7 @@ async function readPrimary() {
     playTime = currentLap.start;
     cursor = graphPosition(primary, playTime);
     ready = true;
+    if (refreshEvoSummary) renderSessionSummary();
     updatePin();
     if (pendingSessionResults) loadResultsForOpenedSession();
     resetZoom();
@@ -6577,6 +6583,72 @@ function extraSummaryName(name) {
     return channel + (name === 'finishSpeed' ? ' at the Finish Line' : ' Time Active');
   }
   return name === 'Fuel Level' ? telemetryName(name, 'Fuel Used per Lap') : telemetryName(name);
+}
+
+const evoStandardSummary = [
+  ['tyres','Hottest Tyre Temperature',['C_SURF_TEMP_LF','C_SURF_TEMP_RF','C_SURF_TEMP_LR','C_SURF_TEMP_RR'],'peak'],
+  ['frontBrakes','Front Brake Temperature',['BRAKE_TEMP_LF','BRAKE_TEMP_RF'],'peak'],
+  ['rearBrakes','Rear Brake Temperature',['BRAKE_TEMP_LR','BRAKE_TEMP_RR'],'peak'],
+  ['air','Air temperature',['AIR_TEMP'],'finish'],
+  ['track','Track temperature',['ROAD_TEMP'],'finish'],
+  ['Ground Speed','Top Speed',['SPEED','Speed'],'peak'],
+  ['Fuel Level','Fuel Used per Lap',['FUEL'],'used']
+];
+let evoSummaryRead;
+
+function evoSummaryOptions(session) {
+  const names = new Set(session?.evoChannelNames ?? (session
+    ? [] : evoEntries.filter(entry => entry.kind === 'recording').flatMap(entry => entry.channelNames ?? [])));
+  const options = evoStandardSummary.map(([key,label,sources,metric]) =>
+    [key,label,sources.filter(name => names.has(name)),metric]).filter(([, ,sources]) => sources.length);
+  const represented = new Set(options.flatMap(([, ,sources]) => sources));
+  const chosen = new Set(viewChannelSetting('extraSummaryChannels'));
+  for (const source of [...names].sort((a,b) => a.localeCompare(b))) {
+    if (represented.has(source) || source === 'LAP_BEACON') continue;
+    const key = evoChannelKey(source);
+    const label = telemetryName(key,key);
+    options.push([key,label,[source],undefined,chosen.has(key)]);
+  }
+  return options;
+}
+
+function evoSummaryCharts(session,hidden) {
+  if (!session?.evoId) return [];
+  const options = evoSummaryOptions(session).filter(([key, , , ,enabled]) => enabled ?? !hidden.has(key));
+  const sources = [...new Set(options.flatMap(([, ,channels]) => channels))].sort();
+  if (!sources.length) return [];
+  const key = JSON.stringify([session.evoId,sources]);
+  if (evoSummaryRead?.key !== key) {
+    const request = {key};
+    evoSummaryRead = request;
+    lmu.evoSummary(session.evoId,sources).then(data => {
+      if (evoSummaryRead !== request) return;
+      request.data = data;
+      if (selected?.evoId === session.evoId && isEvoWorkspace()) renderSessionSummary();
+    }).catch(error => {
+      if (evoSummaryRead === request && selected === session && isEvoWorkspace()) {
+        notifySystem(error.message,{error:true});
+      }
+    });
+  }
+  const data = evoSummaryRead.data ?? {};
+  return options.map(([key,label,channels,metric]) => {
+    const readings = channels.map(name => data[name]).filter(item => item?.laps);
+    const channelUnit = readings[0]?.unit;
+    const heat = /^(c|°c|f|°f|k)$/i.test(channelUnit?.trim());
+    const speed = key === 'Ground Speed' && channelUnit === 'm/s';
+    const unit = speed ? 'km/h' : heat && /^c$/i.test(channelUnit) ? '°C' : channelUnit;
+    const field = metric ?? (heat || key === 'Engine RPM' || key.startsWith('TYRE_PRESS_') ? 'peak' : 'finish');
+    const values = {};
+    for (const {laps} of readings) {
+      for (const [id,lap] of Object.entries(laps)) {
+        if (!Number.isFinite(lap?.[field])) continue;
+        const value = convert(key,lap[field] * (speed ? 3.6 : 1),unit);
+        if (!(id in values) || value > values[id]) values[id] = value;
+      }
+    }
+    return [key,label,displayUnit(key,unit),values];
+  });
 }
 
 const summaryChartColours = {
@@ -8102,7 +8174,8 @@ function renderPracticeReview(request) {
     return {lap, stint:lapStints.get(lap.id),
       times:sample?.times ?? [], postCornerSpeeds:sample?.postCornerSpeeds ?? []};
   });
-  const measured = practiceComparisonLaps(allRows,session.sessionSummary?.peakTemperaturesByLap?.tyres,practiceColdThreshold);
+  const tyreTemperatures = request.tyreTemperatures ?? session.sessionSummary?.peakTemperaturesByLap?.tyres;
+  const measured = practiceComparisonLaps(allRows,tyreTemperatures,practiceColdThreshold);
   status.textContent = '';
 
   const lapStats = timingStats(measured.map(({lap}) => lap.time));
@@ -8116,6 +8189,7 @@ function renderPracticeReview(request) {
 
   const overview = node('section', undefined, 'practice-section practice-overview');
   const coldControl = node('label',undefined,'practice-cold-control');
+  coldControl.hidden = Boolean(session.evoId && !Object.keys(tyreTemperatures ?? {}).length);
   const cutoff = node('select');
   option(cutoff,'All Laps','');
   for (const celsius of trainerColdTemperatures) {
@@ -8158,7 +8232,8 @@ function renderPracticeReview(request) {
     }
     overview.append(list, practiceInterfaceTips('Select a corner to zoom in on the current lap.'));
   } else {
-    overview.append(node('p', 'Corner comparisons need at least two laps with recorded corner times.'));
+    overview.append(node('p',session.evoId ? 'Corner comparisons need recorded track position data.' :
+      'Corner comparisons need at least two laps with recorded corner times.'));
   }
 
   const speedHeading = node('h4', 'Largest Post-Corner Top Speed Spread');
@@ -8192,7 +8267,8 @@ function renderPracticeReview(request) {
     }
     overview.append(list);
   } else {
-    overview.append(node('p', 'Speed spreads need at least two laps with recorded speeds through the next braking point.'));
+    overview.append(node('p',session.evoId ? 'Post-corner speed comparisons need recorded track position data.' :
+      'Speed spreads need at least two laps with recorded speeds through the next braking point.'));
   }
 
   const consistency = renderConsistencySpreads(measured);
@@ -8225,6 +8301,20 @@ async function updatePracticeReview() {
   const finishLoading = beginLoad('driver-feedback','Checking lap times and tyre temperatures','viewer');
   const anchor = laps.reduce((best, lap) => lap.time < best.time ? lap : best);
   try {
+    if (session.evoId) {
+      const sources = evoStandardSummary[0][2];
+      const data = await lmu.evoSummary(session.evoId,sources).catch(() => ({}));
+      if (practiceRequest !== request || selected?.path !== session.path) return;
+      const tyreTemperatures = {};
+      for (const source of sources) {
+        for (const [id,readings] of Object.entries(data[source]?.laps ?? {})) {
+          if (Number.isFinite(readings?.peak)) tyreTemperatures[id] = Math.max(tyreTemperatures[id] ?? -Infinity,readings.peak);
+        }
+      }
+      Object.assign(request,{corners:[],samples:new Map(),tyreTemperatures});
+      if (summaryCategory === 'driver') renderPracticeReview(request);
+      return;
+    }
     let geometry;
     try {
       geometry = prepare(anchor, await lmu.lap(session.path, anchor.id));
@@ -8665,16 +8755,17 @@ function renderSessionSummary() {
     }
   }
   const hidden = hiddenSummaryChannels();
-  const chartOptions = [
+  const evo = isEvoWorkspace();
+  const chartOptions = evo ? evoSummaryCharts(selected,hidden) : [
     ...summaryTemperatureOptions.map(([key, label]) => [key, telemetryName(summaryChannelKeys[key] ?? key, label), displayUnit('','°C'),
       Object.fromEntries(Object.entries(summary?.peakTemperaturesByLap?.[key] ?? {}).map(([id,value]) => [id,convert('',value,'°C')])),
       (summary?.chartEndpoints?.[key] ?? summary?.temperatureEndpoints?.[key])?.map(value => convert('',value,'°C'))]),
     ['virtualEnergy', telemetryName('virtualEnergy'), '%', summary?.energyUsedByLap]
   ].filter(([key]) => !hidden.has(key));
-  chartOptions.push(...extraSummaryOptions(selected));
+  if (!evo) chartOptions.push(...extraSummaryOptions(selected));
   orderSummaryOptions(chartOptions, ([key]) => key);
   for (const {setting,key,channels,label} of summaryTemperaturePairs) {
-    if (!settings[setting] || channels.some(channel => hidden.has(channel))) continue;
+    if (!viewChannelSetting(setting) || channels.some(channel => !chartOptions.some(([key]) => key === channel))) continue;
     const [first,second] = channels.map(channel => chartOptions.findIndex(([key]) => key === channel));
     const [, , unit, firstValues] = chartOptions[first];
     const [, , , secondValues] = chartOptions[second];
@@ -9089,9 +9180,10 @@ function openDisplayPicker(title, key, options, apply) {
   list.classList.toggle('summary-channel-options', isSummary);
   $('graph-dialog-title').textContent = title;
   $('summary-channel-note').hidden = key !== 'hiddenSummary';
-  for (const {setting} of summaryTemperaturePairs) {
+  for (const {setting,channels} of summaryTemperaturePairs) {
     const input = $(setting);
-    input.parentElement.hidden = !isSummary;
+    input.parentElement.hidden = !isSummary || (isEvoWorkspace() &&
+      !channels.every(channel => options.some(([,key]) => key === channel)));
     input.checked = viewChannelSetting(setting) === true;
   }
   $('graph-options-search').value = '';
@@ -9284,11 +9376,16 @@ function openSummaryChannelPicker(event) {
   const owner = event?.currentTarget?.ownerDocument;
   if (dialog.open) return;
   if (owner && owner !== document) owner.body.append(dialog);
+  if (isEvoWorkspace()) {
+    const options = evoSummaryOptions(selected?.evoId ? selected : undefined).map(([key,label, , ,enabled]) => [label,key,enabled]);
+    openDisplayPicker('Select Summary Channels','hiddenSummary',orderSummaryOptions(options,([,key]) => key),renderSessionSummary);
+    return;
+  }
   const options = [
     ...summaryTemperatureOptions, ['virtualEnergy', 'Virtual Energy Usage per Lap']
   ].map(([key, label]) => [telemetryName(summaryChannelKeys[key] ?? key, label), key]);
   const chosen = new Set(viewChannelSetting('extraSummaryChannels'));
-  const names = availableSummaryChannels(isEvoWorkspace() ? (selected?.summaryChannels ?? [...evoSettingsChannels()]) : (selected?.summaryChannels ?? sessions.flatMap(session => session.summaryChannels ?? [])));
+  const names = availableSummaryChannels(selected?.summaryChannels ?? sessions.flatMap(session => session.summaryChannels ?? []));
   for (const name of [...names].filter(name => !defaultSummaryChannels.has(name)).sort((a, b) => a.localeCompare(b))) {
     options.push([extraSummaryName(name), name, chosen.has(name)]);
   }
@@ -14409,7 +14506,7 @@ function evoViewerSession(recording) {
   }
   return {evoId:recording.id,path:'evo:'+recording.id,imported:true,
     track:recording.track,trackName:recording.track,layout:recording.layout,trackLayout:recording.layout || recording.track,
-    evoClass:evoMetadataClass(recording.car,recording),
+    evoClass:evoMetadataClass(recording.car,recording),evoChannelNames:recording.channelNames,
     carClass:evoCarClass(recording.car),
     car:recording.car,driver:recording.driver,recorded:recording.recorded,communityId:recording.communityId,laps};
 }

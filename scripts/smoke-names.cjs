@@ -197,7 +197,7 @@ async function main() {
       },fixture);
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-system').click();
-      assert.equal(await page.locator('#enable-evo').isChecked(),true);
+      assert.equal(await page.getByRole('checkbox',{name:'Enable Assetto Corsa EVO (Beta)'}).isChecked(),true);
       await page.locator('#enable-evo').uncheck();
       await page.waitForFunction(() => !gameEnabled('evo'));
       assert.equal(await page.locator('#enable-lmu').isDisabled(),true);
@@ -230,6 +230,9 @@ async function main() {
       await page.locator('#evo-session-rows').getByRole('button',{name:'Open Telemetry'}).click();
       await page.waitForFunction(() => ready && selected?.evoId && primary?.channels['Ground Speed'] && primary?.channels['Throttle Pos']);
       assert.equal(await page.locator('#viewer').isVisible(),true);
+      await page.waitForFunction(() => evoSummaryRead?.data?.Speed?.laps['0']);
+      assert.equal(await page.locator('#session-charts .summary-chart').filter({hasText:'Top Speed'})
+        .locator('.summary-chart-empty').count(),0);
       await page.locator('[data-evo-tab=sessions]').click();
       assert.match(await page.locator('#evo-loaded-session').innerText(),/Road Atlanta/);
       const resultsFixture = path.join(profile,'261203-1400_Practice.sessionresults.json');
