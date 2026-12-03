@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.42</title>
+<title>Total Telemetry · v1.4.43</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -109,9 +109,31 @@
         </tr></thead><tbody id="evo-session-rows"></tbody></table>
       </div>
     </section>
-    <section id="evo-results" hidden>
-      <button id="import-evo-results" type="button" data-ui-icon="importLap" class="button-secondary">Import EVO Files</button>
-      <div id="evo-results-content"></div>
+    <section id="evo-results" class="results-overview" aria-labelledby="evo-results-title" hidden>
+      <header class="results-session-header">
+        <div class="results-session-identity">
+          <div class="results-title-row"><h2 id="evo-results-title">Results</h2></div>
+          <div class="results-session-meta">
+            <span id="evo-results-meta"></span>
+            <button id="evo-clear-results" class="button-secondary" data-ui-icon="close" type="button" hidden>Clear Loaded Session</button>
+          </div>
+        </div>
+        <div class="actions">
+          <select id="evo-results-session" aria-label="Results session" hidden></select>
+          <button id="import-evo-results" type="button" data-ui-icon="importLap" class="button-secondary">Import EVO Files</button>
+          <div id="evo-results-telemetry" class="actions"></div>
+        </div>
+      </header>
+      <div id="evo-results-empty" class="list-empty"><p role="status"></p></div>
+      <div class="results-classification-layout">
+        <div id="evo-results-table" class="table-wrap results-classification-table" role="region" aria-label="Session classification" tabindex="0" hidden>
+          <table aria-label="Session classification"><thead><tr>
+            <th scope="col">Pos.</th><th scope="col" class="classification-text">Driver</th><th scope="col" class="classification-text">Car</th>
+            <th scope="col">Laps</th><th scope="col">Total Time / Gap</th><th scope="col">Best Lap</th>
+            <th scope="col">S1</th><th scope="col">S2</th><th scope="col">S3</th>
+          </tr></thead><tbody id="evo-results-rows"></tbody></table>
+        </div>
+      </div>
     </section>
     <section id="evo-telemetry" hidden>
       <p id="evo-recording-title">Open a recording from Sessions.</p>
@@ -582,7 +604,7 @@
         </section>
         <p id="event-classification-status" role="status" hidden></p>
         <div class="results-classification-layout">
-          <div id="event-classification" class="table-wrap" role="region" aria-label="Session classification" tabindex="0" hidden>
+          <div id="event-classification" class="table-wrap results-classification-table" role="region" aria-label="Session classification" tabindex="0" hidden>
             <table aria-label="Session classification">
               <thead><tr>
                 <th scope="col" data-tooltip="Finishing position and places gained or lost">Pos.</th><th scope="col">Class</th>
@@ -1276,7 +1298,7 @@
       </section>
       <section class="settings-section" aria-labelledby="settings-updates-title" id="settings-updates" hidden>
         <h3 id="settings-updates-title">Updates</h3>
-        <label id="public-desktop-updates-row" class="check" hidden><input id="public-desktop-updates" type="checkbox"> Check for Public Updates From the Configured Community Server</label>
+        <label id="public-desktop-updates-row" class="check" hidden><input id="public-desktop-updates" type="checkbox"> Check for Desktop Updates From GitHub</label>
         <button id="check-tpr-update" data-ui-icon="update" type="button" hidden>Check for Total Telemetry Updates</button>
       </section>
       <section class="settings-section" aria-labelledby="settings-reset-title">

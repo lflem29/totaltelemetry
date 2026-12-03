@@ -1,2 +1,2 @@
-- Brings EVO Sessions closer to the LMU layout with shared top navigation, a Loaded Session card, and filters for track, layout, and car.
-- Opens imported recordings in EVO Telemetry directly from the Sessions table.
+- Brings EVO Results into the LMU results layout, with a session header, standings, sector times, and access to matched recordings.
+- Checks for TT desktop updates directly on GitHub, without a GitHub token or an HTTPS Community Server connection.

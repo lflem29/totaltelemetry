@@ -40,7 +40,7 @@ if (!tpr) {
   assert.ok(!manifest.defaultDiscordWebhook && !manifest.defaultTrophyDiscordWebhook);
 }
 const source = JSON.parse(fs.readFileSync(kind === 'server' ? 'community-server/package.json' : 'package.json','utf8'));
-assert.equal(source.version, kind === 'server' ? '1.4.6' : '1.4.42');
+assert.equal(source.version, kind === 'server' ? '1.4.6' : '1.4.43');
 manifest.version = source.version;
 if (kind === 'desktop') manifest.evoBetaBuild = source.evoBetaBuild === true;
 fs.writeFileSync(filename,JSON.stringify(manifest,null,2) + '\n');
@@ -48,8 +48,8 @@ JS
 
 if [[ "$APP_KIND" == desktop ]]; then
   makensis -V2 installer.nsi
-  built="Total-Telemetry-1.4.42-Setup.exe"
-  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.4.42-Setup.exe"; fi
+  built="Total-Telemetry-1.4.43-Setup.exe"
+  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.4.43-Setup.exe"; fi
   mv "$built" "packages/$asset"
   7z t "packages/$asset" >/dev/null
 else

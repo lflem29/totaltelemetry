@@ -1369,13 +1369,63 @@ function desktopUpdatesSupported() {
   return app.isPackaged && process.platform === 'win32' && [tprProduct, publicProduct].includes(app.getName());
 }
 
-function desktopUpdateEndpoint() {
-  return app.getName() === publicProduct ? '/v1/public-updates' : '/v1/tpr-updates';
+const tprUpdateEndpoint = '/v1/tpr-updates';
+const ttGithubRepository = 'lflem29/totaltelemetry';
+let cachedGithubUpdate;
+let githubUpdateCheckedAt = 0;
+
+async function availableGithubUpdate(signal) {
+  const timeout = AbortSignal.timeout(20_000);
+  const response = await fetch('https://api.github.com/repos/' + ttGithubRepository + '/releases/latest',{
+    headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'Total-Telemetry'},
+    redirect:'error',signal:signal ? AbortSignal.any([signal,timeout]) : timeout
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if (response.status === 404) return null;
+    if (response.status === 429 || response.headers.get('x-ratelimit-remaining') === '0') {
+      throw new Error('GitHub rate limited update checks. Try again later.');
+    }
+    throw new Error('GitHub could not check for updates (HTTP ' + response.status + ').');
+  }
+  const release = JSON.parse((await readCommunityBody(response,512 * 1024)).toString('utf8'));
+  const version = typeof release?.tag_name === 'string' && release.tag_name.startsWith('v')
+    ? release.tag_name.slice(1) : '';
+  if (release?.draft || release?.prerelease || !updateVersionPattern.test(version) ||
+      meetsMinimumGameVersion(app.getVersion(),version)) return null;
+  const filename = 'Total-Telemetry-' + version + '-Setup.exe';
+  const asset = Array.isArray(release.assets) && release.assets.find(item => item?.name === filename && item.state === 'uploaded');
+  if (!asset) return null;
+  const sha256 = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest)?.[1] ??
+    /^SHA-256:[ \t]*`?([a-f0-9]{64})`?[ \t]*$/im.exec(release.body ?? '')?.[1];
+  if (!sha256 || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > maxUpdateSize) {
+    throw new Error('The GitHub release is missing valid installer verification details.');
+  }
+  return {version,filename,sha256:sha256.toLowerCase(),size:asset.size};
 }
 
-function desktopUpdateFilename(version) {
-  const prefix = app.getName() === publicProduct ? 'Total-Telemetry' : 'Total-Telemetry-TPR-Edition';
-  return prefix + '-' + version + '-Setup.exe';
+function checkGithubDesktopUpdate() {
+  const now = Date.now();
+  // Focus and background timers can both request checks. Share those requests on GitHub’s anonymous quota.
+  if (!cachedGithubUpdate || now - githubUpdateCheckedAt >= 120_000) {
+    githubUpdateCheckedAt = now;
+    cachedGithubUpdate = availableGithubUpdate();
+  }
+  return cachedGithubUpdate;
+}
+
+async function fetchGithubInstaller(update,signal) {
+  const url = 'https://github.com/' + ttGithubRepository + '/releases/download/v' + update.version + '/' + update.filename;
+  const response = await fetch(url,{redirect:'manual',signal});
+  if (![301,302,303,307,308].includes(response.status)) return response;
+  const location = response.headers.get('location');
+  await response.body?.cancel();
+  const destination = location && URL.parse(location);
+  if (!destination || destination.username || destination.password ||
+      !['https://release-assets.githubusercontent.com','https://objects.githubusercontent.com'].includes(destination.origin)) {
+    throw new Error('GitHub returned an unexpected installer download location.');
+  }
+  return fetch(destination,{redirect:'error',signal});
 }
 
 function requireCompatibleUpdateServer(serverVersion,minimum) {
@@ -1390,7 +1440,7 @@ function requireCompatibleUpdateServer(serverVersion,minimum) {
 async function availableTprUpdate(server,signal) {
   if (!trustedUpdateTransport(server)) throw new Error('Use HTTPS in Community Server settings to check for remote updates.');
   const timeout = AbortSignal.timeout(20_000);
-  const response = await fetch(server.origin + desktopUpdateEndpoint(),{
+  const response = await fetch(server.origin + tprUpdateEndpoint,{
     headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:signal ? AbortSignal.any([signal,timeout]) : timeout
   });
   if (!response.ok) {
@@ -1406,7 +1456,7 @@ async function availableTprUpdate(server,signal) {
     return null;
   }
   if (!updateVersionPattern.test(update?.version ?? '') ||
-      update.filename !== desktopUpdateFilename(update.version) ||
+      update.filename !== 'Total-Telemetry-TPR-Edition-' + update.version + '-Setup.exe' ||
       !/^[a-f0-9]{64}$/.test(update.sha256 ?? '') ||
       !Number.isSafeInteger(update.size) || update.size <= 0 || update.size > maxUpdateSize) {
     throw new Error('The Community Server returned invalid update information.');
@@ -1416,7 +1466,7 @@ async function availableTprUpdate(server,signal) {
   return update;
 }
 
-async function installTprUpdate(server,update,progress,signal) {
+async function installDesktopUpdate(server,update,progress,signal) {
   const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(),'tt-tpr-update-'));
   const installer = path.join(directory,update.filename);
   const inactivity = new AbortController();
@@ -1431,22 +1481,25 @@ async function installTprUpdate(server,update,progress,signal) {
   let inactivityTimer;
   try {
     resetInactivityTimer();
-    const response = await fetch(server.origin + desktopUpdateEndpoint() + '/' + update.filename,{
+    const response = server ? await fetch(server.origin + tprUpdateEndpoint + '/' + update.filename,{
       headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:downloadSignal
-    });
-    if (response.status === 409) {
+    }) : await fetchGithubInstaller(update,downloadSignal);
+    if (server && response.status === 409) {
       const {blocked,serverVersion} = JSON.parse((await readCommunityBody(response,8192)).toString('utf8'));
       requireCompatibleUpdateServer(serverVersion,blocked?.minimumServerVersion);
     }
-    if (!response.ok || !response.body || Number(response.headers.get('content-length')) !== update.size) {
+    const length = response.headers.get('content-length');
+    if (!response.ok || !response.body || ((server || length !== null) && Number(length) !== update.size)) {
       await response.body?.cancel();
-      throw new Error('The installer is unavailable or changed on the server. Check for updates again.');
+      throw new Error('The installer is unavailable or changed. Check for updates again.');
     }
-    try {
-      requireCompatibleUpdateServer(response.headers.get('x-tt-server-version'),response.headers.get('x-tt-minimum-server-version'));
-    } catch (error) {
-      await response.body.cancel();
-      throw error;
+    if (server) {
+      try {
+        requireCompatibleUpdateServer(response.headers.get('x-tt-server-version'),response.headers.get('x-tt-minimum-server-version'));
+      } catch (error) {
+        await response.body.cancel();
+        throw error;
+      }
     }
     const hash = createHash('sha256');
     const file = await fs.promises.open(installer,'wx');
@@ -1572,6 +1625,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     title: app.getName() + ' · v' + app.getVersion(), backgroundColor: '#101513',
     webPreferences: {preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true}
   });
+  win.on('page-title-updated', event => event.preventDefault());
   app.on('second-instance', () => {
     if (win.isMinimized()) win.restore();
     win.focus();
@@ -1648,7 +1702,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     return {action:'allow', overrideBrowserWindowOptions:{
       ...popoutPlacement(frameName),
       icon: windowIcon,
-      title: 'Total Telemetry · ' + panelTitles[frameName],
+      title: app.getName() + ' · ' + panelTitles[frameName],
       backgroundColor:'#101513',
       webPreferences:{nodeIntegration:false, contextIsolation:true, sandbox:true}
     }};
@@ -1952,17 +2006,17 @@ if (primaryInstance) app.whenReady().then(async () => {
       activeUpdate.controller.abort();
       return true;
     }
-    if (app.getName() === publicProduct && config.publicDesktopUpdates !== true) return null;
-    if (!publicSettings().communityConfigured) return null;
-    if (action === 'check') return availableTprUpdate(configuredCommunity());
+    const github = app.getName() === publicProduct;
+    if (github ? config.publicDesktopUpdates !== true : !publicSettings().communityConfigured) return null;
+    if (action === 'check') return github ? checkGithubDesktopUpdate() : availableTprUpdate(configuredCommunity());
     if (action !== 'install' || activeUpdate) throw new Error('An update is already in progress or unavailable.');
     const controller = new AbortController();
     activeUpdate = {controller};
     try {
-      const server = configuredCommunity();
-      const update = await availableTprUpdate(server,controller.signal);
+      const server = github ? null : configuredCommunity();
+      const update = await (github ? availableGithubUpdate(controller.signal) : availableTprUpdate(server,controller.signal));
       if (!update || update.version !== expectedVersion) throw new Error('The available update changed. Check for updates again.');
-      await installTprUpdate(server,update,(percent,stage) => {
+      await installDesktopUpdate(server,update,(percent,stage) => {
         if (stage === 'installing') activeUpdate.controller = undefined;
         if (!sender.isDestroyed()) sender.send('tpr-update-progress',percent,stage);
       },controller.signal);
