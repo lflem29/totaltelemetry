@@ -20,8 +20,13 @@ jobs:
       APP_KIND: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@v4
-      - name: Build from verified Windows runtimes
-        run: bash scripts/package-names.sh
+      - name: Reuse the verified Windows packages
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.app }}-windows-names
+          path: packages
+          run-id: 47072961583
+          github-token: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.app }}-windows-names

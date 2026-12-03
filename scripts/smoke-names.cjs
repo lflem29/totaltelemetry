@@ -183,7 +183,9 @@ async function main() {
       },fixture);
       await page.locator('#game-selector summary').click();
       await page.locator('#switch-evo').click();
+      await page.locator('#evo-imported-title').click();
       await page.locator('#import-evo-lap').click();
+      await page.locator('#evo-sessions-title').click();
       await page.locator('#evo-session-rows tr').waitFor();
       await page.locator('#evo-session-filters select[name=track]').selectOption('Road Atlanta');
       assert.equal(await page.locator('#evo-session-rows tr').count(),1);
