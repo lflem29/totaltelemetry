@@ -1310,10 +1310,12 @@ function renderSetups() {
   $('setup-empty').hidden = Boolean(loadedSetup);
   $('setup-workspace').hidden = !loadedSetup;
   $('setup-identity').hidden = !loadedSetup;
+  $('setup-artwork').hidden = !loadedSetup;
   $('setup-comparison-legend').hidden = !comparisonSetup;
   $('setup-title').textContent = loadedSetup?.filename.replace(/\.svm$/i,'') ?? 'Setups';
   if (!loadedSetup) return;
   const vehicle = setupVehicle(loadedSetup);
+  setVisualiserCarProfile($('setup-car-profile'),vehicle,$('setup-placeholder-artwork'));
   $('setup-identity').replaceChildren(...[loadedSetup.track && trackLabel('span',loadedSetup.track),
     carLabel('span',vehicle.model),recordClassBadge(vehicle)].filter(Boolean));
   renderSetupValues($('setup-workspace'),loadedSetup,comparisonSetup);
@@ -9326,7 +9328,7 @@ const carProfileModels = [
   /^(lamborghini)?hurac[a]?n/, /^(astonmartin)?(v8)?vantage.*gte/,
   /^(chevrolet)?(corvette)?c8r/, /^(ferrari)?488/, /^(porsche)?911.*rsr/
 ];
-function carProfileRow(session) {
+function carProfileRow(session, allowPlaceholder = true) {
   const names = [session?.model,session?.car].map(carNameKey);
   const category = carNameKey(session?.carClass);
   if ((category === 'gte' || category === 'lmgte') && names.some(name => /^(astonmartin)?(v8)?vantage/.test(name)))
@@ -9335,19 +9337,22 @@ function carProfileRow(session) {
     const index = carProfileModels.findIndex(pattern => pattern.test(name));
     if (index !== -1) return index;
   }
+  if (!allowPlaceholder) return -1;
   if (names.some(name => /^(astonmartin)?(v8)?vantage/.test(name))) return 23;
   if (category.startsWith('lmp2')) return 15;
   return carProfileModels.length + (/^(hypercar|lmh|lmdh|lmp)/.test(category) ? 1 : 0);
 }
 
 const carProfileSessions = new WeakMap();
-function setVisualiserCarProfile(profile,session) {
+function setVisualiserCarProfile(profile,session,placeholderNote) {
   if (carProfileSessions.has(profile) && carProfileSessions.get(profile) === session) return;
   carProfileSessions.set(profile,session);
-  const row = carProfileRow(session);
+  const matchingRow = carProfileRow(session,false);
+  const placeholder = matchingRow < 0;
+  const row = placeholder ? carProfileRow(session) : matchingRow;
   const label = session?.model || session?.car || 'Unknown car';
-  profile.setAttribute('aria-label',row >= carProfileModels.length
-    ? label + ' · generic car silhouette' : label + ' · side profile');
+  profile.setAttribute('aria-label',label + (placeholder ? ' · placeholder artwork' : ' · side profile'));
+  placeholderNote.hidden = !placeholder;
   profile.style.setProperty('--car-profile-row', (row / (carProfileModels.length + 1)) * 100 + '%');
 }
 
@@ -9375,10 +9380,13 @@ const suspensionProfileCards = ['Loaded','Reference'].map((label,index) => {
   const front = axle(0);
   const rear = axle(2);
   const art = node('div',undefined,'suspension-profile-art');
+  const placeholderNote = node('small','Placeholder artwork');
+  placeholderNote.hidden = true;
+  caption.append(' ',placeholderNote);
   art.append(profile,caption);
   card.append(rear,art,front);
   $('suspension-profiles').append(card);
-  return {card,profile,readings};
+  return {card,profile,readings,placeholderNote};
 });
 
 function suspensionAtCursor(data) {
@@ -9397,10 +9405,10 @@ function updateSuspensionProfiles(comparison,baselines) {
     return;
   }
   for (const [index,data] of [primary,comparison].entries()) {
-    const {card,profile,readings} = suspensionProfileCards[index];
+    const {card,profile,readings,placeholderNote} = suspensionProfileCards[index];
     card.hidden = !data;
     if (!data) continue;
-    setVisualiserCarProfile(profile,index ? reference?.session : selected);
+    setVisualiserCarProfile(profile,index ? reference?.session : selected,placeholderNote);
     const values = suspensionAtCursor(data);
     if (!index) $('suspension-set-zero').disabled = !values.some(Number.isFinite);
     for (const [corner,reading] of readings.entries()) {
@@ -9927,9 +9935,12 @@ function renderAeroVisualiser() {
 
 const aeroPlatformLaps = [...$('aero-platform').children].map((lane,index) => {
   const output = $(index ? 'aero-reference-reading' : 'aero-loaded-reading');
+  const placeholderNote = node('small','Placeholder artwork');
+  placeholderNote.hidden = true;
+  lane.firstElementChild.append(' ',placeholderNote);
   return {
     lane,profile:lane.querySelector('.aero-platform-car'),body:lane.querySelector('.aero-car-body'),
-    output,readings:[...output.querySelectorAll('.fixed-reading')]
+    output,placeholderNote,readings:[...output.querySelectorAll('.fixed-reading')]
   };
 });
 
@@ -9937,10 +9948,10 @@ function updateAeroPlatform(comparison) {
   const visualHeight = value => Math.max(-10,Math.min(140,value));
   for (const [index,data] of [primary,comparison].entries()) {
     const state = aeroPlatformLaps[index];
-    const {lane,profile,body,output,readings} = state;
+    const {lane,profile,body,output,readings,placeholderNote} = state;
     lane.hidden = !data;
     output.hidden = index === 1 && !data;
-    if (data) setVisualiserCarProfile(profile,index ? reference?.session : selected);
+    if (data) setVisualiserCarProfile(profile,index ? reference?.session : selected,placeholderNote);
     const time = data && inGraphExtent(data,cursor) ? graphTime(data,cursor) : NaN;
     const front = Number.isFinite(time) ? aeroRideHeight(data,'FrontRideHeight',time) : NaN;
     const rear = Number.isFinite(time) ? aeroRideHeight(data,'RearRideHeight',time) : NaN;

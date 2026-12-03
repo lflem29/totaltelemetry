@@ -1,2 +1,2 @@
-- Aero Platform and Suspension Visualiser display higher-resolution side profiles for 34 cars, including the four GTE models.
-- Dynamic Rake vs Speed shows a straight trend line for each lap alongside the speed-band medians and shaded spread.
+- Setups shows the selected car’s high-resolution profile next to the setup details, including during comparisons.
+- Setups, Aero Platform, and Suspension Visualiser label placeholder artwork when a car has no matching profile.
