@@ -128,7 +128,7 @@ async function main() {
       });
       assert.deepEqual(pauseStyles,{defaultState:['paused','none',false],duration:2000,midpoint:'grayscale(0.5)',
         paused:['grayscale(1)','none','rgb(255, 206, 64)'],resumed:'none'});
-      assert.equal(await page.locator('.loaded-sessions > div').count(),3);
+      assert.equal(await page.locator('#library .loaded-sessions > div').count(),3);
       assert.equal(await page.locator('#fastest-shared-lap dt').textContent(),'Suggested Reference Lap');
       assert.equal(await page.locator('#event-show-race-chat').textContent(),'Race Chat');
       assert.equal(await page.locator('#compare-sessions').textContent(),'Compare Sessions');

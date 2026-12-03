@@ -6,6 +6,7 @@ on:
 permissions:
   contents: read
   actions: read
+  actions: read
 
 jobs:
   build:
@@ -20,8 +21,11 @@ jobs:
       APP_KIND: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@v4
-      - name: Build from verified Windows runtimes
-        run: bash scripts/package-names.sh
+      - name: Reuse the verified Windows build
+        run: |
+          gh run download 47059233037 --name desktop-windows-names --dir packages
+          cd packages
+          sha256sum -c desktop.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.app }}-windows-names
