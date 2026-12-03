@@ -896,6 +896,7 @@ button{text-transform:capitalize}
 }
 .record-class-badge[data-class="gte"]{--class-colour:#b93511}
 .record-class-badge[data-class="gt3"]{--class-colour:#007a38}
+.record-class-badge[data-class="single make"]{--class-colour:#60439b;white-space:nowrap}
 .record-class-badge:is([data-class="lmp2"],[data-class="lmp2 wec"],[data-class="lmp2 elms"]){--class-colour:#005398}
 .record-class-badge[data-class="lmp2 elms"]{position:relative;overflow:hidden}
 .record-class-badge[data-class="lmp2 elms"]::after{
@@ -1861,16 +1862,16 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .results-session-identity{min-width:0}
 :is(#event-results-title,#evo-results-title){margin:0 0 5px;font-size:calc(26px * var(--text-scale));line-height:1.15}
 .results-session-meta{display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px}
-#event-results-badges{display:contents}
-#event-results-badges time{color:var(--muted)}
+:is(#event-results-badges,#evo-results-meta){display:contents}
+:is(#event-results-badges,#evo-results-meta) time{color:var(--muted)}
 .results-classification-table{flex:1;min-height:0}
 #event-classification .session-row:focus-visible{outline-offset:-2px}
 .results-classification-table :is(th,td){
   text-align:center;white-space:nowrap;padding:6px 8px;font-size:calc(17px * var(--text-scale))
 }
 .results-classification-table th{position:sticky;top:0;z-index:1;box-shadow:0 1px var(--rule)}
-#event-classification :is(th,td):nth-child(3),
-#event-classification :is(th,td):nth-child(4),.results-classification-table .classification-text{text-align:left}
+:is(#event-classification,#evo-results-table) :is(th,td):is(:nth-child(3),:nth-child(4)),
+.results-classification-table .classification-text{text-align:left}
 .results-classification-table .classification-name{max-width:260px;overflow:hidden;text-overflow:ellipsis}
 #event-classification .race-driver-highlight{
   max-width:100%;padding:0 2px;overflow:hidden;text-overflow:ellipsis;
@@ -1886,15 +1887,17 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .classification-number{margin-right:6px;color:var(--muted)}
 .classification-fastest,.record-fastest{color:var(--fastest-lap,#c084fc);font-weight:700}
 .classification-lap-gap,.record-time-gap{font-size:.85em}
-#event-classification .classification-fastest svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-#event-classification td svg{width:1em;height:1em;vertical-align:-.15em;margin-right:4px}
+:is(#event-classification,#evo-results-table) .classification-fastest svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+:is(#event-classification,#evo-results-table) td svg{width:1em;height:1em;vertical-align:-.15em;margin-right:4px}
 #event-results-page:has(#event-race-summary[hidden]):has(#event-classification:not([hidden])){grid-template-rows:minmax(0,1fr)}
-#event-classification td svg{fill:currentColor}
-#event-classification .classification-place svg{margin:0}
-#event-classification .classification-place-change svg{fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+:is(#event-classification,#evo-results-table) td svg{fill:currentColor}
+:is(#event-classification,#evo-results-table) .classification-place svg{margin:0}
+:is(#event-classification,#evo-results-table) .classification-place-change svg{
+  fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round
+}
 
 .results-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:5px}
-#event-results .results-title-row h2{margin:0}
+:is(#event-results,#evo-results) .results-title-row h2{margin:0}
 .results-title-row select{padding:3px 6px}
 
 #event-race-length{font-size:calc(26px * var(--text-scale));line-height:1.15;color:var(--accent);white-space:nowrap}
@@ -1905,7 +1908,7 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 #driver-lap-times-content :is(th,td):last-child{text-align:right}
 
 .results-classification-layout{display:flex;flex:1;min-height:0;gap:10px}
-#event-classification{min-width:0}
+:is(#event-classification,#evo-results-table){min-width:0}
 #driver-lap-times-sidebar{
   flex:0 0 clamp(250px,20vw,340px);min-height:0;padding:10px;border:1px solid var(--rule);
   border-radius:8px;background:var(--panel)
@@ -1932,13 +1935,18 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 #evo-import-status{white-space:pre-line}
 
 #evo-sessions{min-height:100%}
-#evo-open-loaded{--button-fill:var(--telemetry-blue);--button-ink:#fff}
+#evo-open-loaded,#evo-results-telemetry button{--button-fill:var(--telemetry-blue);--button-ink:#fff}
 #evo-results{min-height:100%}
-#evo-results-meta{color:var(--muted)}
 #evo-results-table table{min-width:44em}
 
 #evo-sessions:has(#evo-sessions-title[aria-selected=false]) #evo-fastest-shared-lap{display:none}
 #evo-my-sessions,#evo-imported-laps{flex:auto}
+#evo-session-wrap table{
+  --session-action-width:calc(3 * max(36px,calc(41.65px * var(--text-scale))) + 36px);
+  min-width:calc(75em + var(--session-action-width))
+}
+#evo-session-wrap .session-action-buttons{grid-template-columns:repeat(3,max(36px,2.45em))}
+#evo-session-wrap .session-favourite{grid-column:3}
 #evo-folder-status{overflow-wrap:anywhere}
 
 #evo-workspace:has(#evo-schedule:not([hidden])){padding:0}

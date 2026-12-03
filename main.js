@@ -330,6 +330,28 @@ function trackRecordIdentity() {
     secret:safeStorage.decryptString(Buffer.from(config.trackRecordSecretEncrypted,'base64'))};
 }
 
+const evoCompetitionCarKey = value => String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g,"");
+const evoCompetitionClasses = new Map(Object.entries({
+  GT2:['Audi R8 LMS GT2','KTM X-Bow GT2','Maserati GT2','Mercedes-AMG GT2','Porsche 911 GT2 RS Clubsport Evo (991II)','Porsche 935'],
+  GT3:['Audi R8 LMS GT3 Evo II','BMW M4 GT3 Evo','Ferrari 296 GT3','Ford Mustang GT3','Porsche 911 GT3 R Rennsport (992) - GT3'],
+  GT4:['Audi R8 LMS GT4 Evo','KTM X-Bow GT4','Porsche 718 Cayman GT4 Clubsport'],
+  'F1 2004':['Ferrari F2004','Ferrari F2004 - Standard'],
+  'F1 2025':['Ferrari SF-25','Ferrari SF-25 - F1 2025']
+}).flatMap(([category,models]) => models.flatMap(model => {
+  const keys = [model];
+  if (/^GT[234]$/.test(category) && !model.endsWith(' - ' + category)) keys.push(model + ' - ' + category);
+  return keys.map(name => [evoCompetitionCarKey(name),category]);
+})));
+
+function evoCompetitionClass(car, reported) {
+  const known = evoCompetitionClasses.get(evoCompetitionCarKey(car));
+  if (known) return known;
+  const label = typeof reported === 'string' ? reported.trim() : '';
+  if (label && !/^(?:gt[234e]|race(?: car)?|road(?: car)?|track(?: car)?|single make|unknown|other)$/i.test(label)) return label;
+  // Keep single-make contests keyed by model.
+  return car;
+}
+
 function evoTrackRecords(library, primaryDriver) {
   const driverKey = primaryDriver?.trim().toLowerCase();
   const records = new Map();
@@ -347,7 +369,7 @@ function evoTrackRecords(library, primaryDriver) {
       const time = seconds(item.best_lap);
       const car = typeof item.car_name === 'string' ? item.car_name.trim() : '';
       if (!name || !time || !car || (driverKey && name.toLowerCase() !== driverKey)) continue;
-      const carClass = /\b(GT[234]|GTE)\b/i.exec(car)?.[1].toUpperCase() || car;
+      const carClass = evoCompetitionClass(car,item.car_class ?? item.carClass);
       const driver = driverKey ? primaryDriver.trim() : name;
       const layout = result.layout || result.track;
       const gameVersion = result.gameVersion || '';
@@ -2152,7 +2174,11 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (evoBetaBuild === true) {
       if (isSettingsObject(changes.evoChannelView)) {
-        const keys = ['enabled', 'presets', 'tyres', 'heights', 'hiddenGraphs', 'extraGraphChannels', 'graphOrder', 'graphPresets', 'chartOverlays', 'deltaChannels', 'hiddenSummary', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures'];
+        const keys = [
+          'enabled','presets','tyres','heights','hiddenGraphs','extraGraphChannels','graphOrder','graphPresets',
+          'chartOverlays','deltaChannels','hiddenSummary','extraSummaryChannels','summaryChannelOrder','summaryChartHeights',
+          'mergeSummaryBrakes','mergeSummaryEngineTemperatures','colors','speedActivations','cornerTimeLossOpen'
+        ];
         const fields = settingsFileFields.get('display');
         config.evoChannelView = Object.fromEntries(keys
           .filter(key => Object.hasOwn(changes.evoChannelView,key) && fields[key](changes.evoChannelView[key]))
@@ -2183,6 +2209,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (typeof changes.greyscaleWhenPaused === 'boolean') config.greyscaleWhenPaused = changes.greyscaleWhenPaused;
     if (typeof changes.analyseTrainingInBackground === 'boolean') config.analyseTrainingInBackground = changes.analyseTrainingInBackground;
+    if (typeof changes.trainingEnabled === 'boolean') config.trainingEnabled = changes.trainingEnabled;
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
     if (typeof changes.showAllTooltips === 'boolean') config.showAllTooltips = changes.showAllTooltips;
     if (typeof changes.rememberPopoutPlacement === 'boolean') config.rememberPopoutPlacement = changes.rememberPopoutPlacement;
@@ -2388,11 +2415,28 @@ if (primaryInstance) app.whenReady().then(async () => {
     return folder;
   }
 
-  ipcMain.handle('evo-setup-library',async (event) => {
+  ipcMain.handle('evo-setup-library',async (event,id) => {
     requireEvo(event);
     const root = await evoSetupRoot();
     const entries = await evoSetupFiles(root);
-    return {root, entries:[...entries.values()].map(({fullPath,...entry}) => entry).sort((a,b) =>
+    let values;
+    const selected = entries.get(id);
+    if (selected) {
+      try {
+        const [filename,stat] = await Promise.all([
+          fs.promises.realpath(selected.fullPath), fs.promises.lstat(selected.fullPath)
+        ]);
+        const relative = path.relative(root,filename);
+        if (relative.startsWith('..' + path.sep) || relative === '..' || path.isAbsolute(relative) ||
+            !stat.isFile() || stat.size > maxSetupBytes) {
+          throw new Error('The EVO setup file is unavailable.');
+        }
+        values = await backend('evo-setup-values',{path:filename});
+      } catch {
+        values = {};
+      }
+    }
+    return {root,values, entries:[...entries.values()].map(({fullPath,...entry}) => entry).sort((a,b) =>
       a.car.localeCompare(b.car) || a.track.localeCompare(b.track) || a.filename.localeCompare(b.filename))};
   });
 
@@ -2400,7 +2444,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
     if (!['list','upload','preview','download','remove'].includes(action)) throw new Error('Invalid community setup action.');
     const evo = game === 'evo';
-    if (evo && (!evoBetaBuild || action === 'preview')) throw new Error('This EVO setup action is unavailable.');
+    if (evo && !evoBetaBuild) throw new Error('This EVO setup action is unavailable.');
     const endpoint = evo ? evoCommunitySetupEndpoint : communitySetupEndpoint;
     const server = configuredCommunity();
     if (action === 'list') {
@@ -2493,6 +2537,12 @@ if (primaryInstance) app.whenReady().then(async () => {
         const digest = createHash('sha256').update(details.track.toLowerCase()).update('\0')
           .update(details.model.toLowerCase()).update('\0').update(bytes).digest('hex');
         if (digest !== value) throw new Error('The downloaded setup did not match the server listing.');
+        if (action === 'preview') {
+          const fields = await backend('evo-setup-values',{base64:bytes.toString('base64')});
+          if (!Object.keys(fields).length) throw new Error('Setup values are unavailable for this file.');
+          return {setup:{id:value,filename:details.filename,track:details.track,model:details.model,
+            car:details.model,vehicleClass:'',evo:true,fields}};
+        }
         const root = await evoSetupRoot();
         if (!root) throw new Error('Save a setup in EVO first so its Car Setups folder exists.');
         const location = await evoSetupDownloadFolder(root,details.model,details.track);
@@ -3547,7 +3597,18 @@ if (primaryInstance) app.whenReady().then(async () => {
         await discardCommunityBody(response);
       }
     }
-    return readSharedRecordStandings(endpoint);
+    const standings = await readSharedRecordStandings(endpoint);
+    const unique = new Map();
+    for (const record of standings.records) {
+      const carClass = evoCompetitionClass(record.car,record.carClass);
+      const key = JSON.stringify([record.driver,record.track,record.layout,record.car,record.gameVersion]
+        .map(value => String(value ?? '').trim().toLowerCase()));
+      const previous = unique.get(key);
+      if (!previous || record.time < previous.time || (record.time === previous.time && record.carClass === carClass)) {
+        unique.set(key,{...record,carClass});
+      }
+    }
+    return {...standings,records:[...unique.values()]};
   });
   ipcMain.handle('evo-local-track-records', (event) => {
     requireEvo(event);

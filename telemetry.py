@@ -1,4 +1,5 @@
 """Read LMU recordings, correlate session results, and prepare recordings for recycling."""
+import base64
 import bisect
 from contextlib import contextmanager
 import csv
@@ -1808,13 +1809,117 @@ def evo_native(path, sidecar=None, segment=None, viewer=False):
         return {**metadata, 'duration': end-start, 'charts': charts}
 
 
+def evo_setup_message(data):
+    """Read protobuf wire fields without interpreting opaque submessages."""
+    cursor = 0
+    fields = {}
+
+    def varint():
+        nonlocal cursor
+        value = 0
+        for shift in range(0, 70, 7):
+            if cursor == len(data):
+                break
+            byte = data[cursor]
+            cursor += 1
+            value |= (byte & 127) << shift
+            if byte < 128 and (shift < 63 or byte <= 1):
+                return value
+        raise ValueError('Invalid EVO setup encoding.')
+
+    while cursor < len(data):
+        field, wire = divmod(varint(), 8)
+        if not 0 < field < 2**29 or wire not in (0, 1, 2, 5):
+            raise ValueError('Invalid EVO setup encoding.')
+        if wire == 0:
+            value = varint()
+        else:
+            size = varint() if wire == 2 else 4 if wire == 5 else 8
+            end = cursor + size
+            if end > len(data):
+                raise ValueError('The EVO setup file is incomplete.')
+            value = data[cursor:end]
+            cursor = end
+        fields.setdefault(field, []).append((wire, value))
+    return fields
+
+
+def evo_setup_values(payload):
+    # Wire field meanings cross-checked against the Setup Ripple EVO map.
+    # https://github.com/jojojing-dev/setup-ripple/blob/main/setup-ripple.html
+    if 'base64' in payload:
+        data = base64.b64decode(payload['base64'], validate=True)
+    else:
+        with Path(payload['path']).open('rb') as file:
+            data = file.read(512 * 1024 + 1)
+    if not data or len(data) > 512 * 1024:
+        raise ValueError('Choose an EVO setup file of 512 KiB or smaller.')
+    root = evo_setup_message(data)
+    if not any(wire == 2 and b'_preset_' in value for wire, value in root.get(9, [])):
+        raise ValueError('This file does not contain a recognised EVO setup.')
+
+    def messages(parent, key):
+        return [evo_setup_message(value) for wire, value in parent.get(key, []) if wire == 2]
+
+    def message(parent, key):
+        return next(iter(messages(parent, key)), {})
+
+    fields = {}
+
+    def add(key, data, field, unit='', scale=1, digits=2, minimum=None):
+        values = data.get(field, [])
+        if len(values) != 1 or values[0][0] != 5:
+            return
+        value, = struct.unpack('<f', values[0][1])
+        if math.isfinite(value) and (minimum is None or value >= minimum):
+            label = f'{value * scale:.{digits}f}'
+            if digits:
+                label = label.rstrip('0').rstrip('.')
+            fields[key] = {'label': label + (unit if unit.startswith(':') else ' ' + unit if unit else '')}
+
+    chassis = message(root, 1)
+    bars = chassis.get(1, [])
+    if len(bars) == 1 and bars[0][0] == 2 and len(bars[0][1]) == 8:
+        for index, axle in enumerate(('front', 'rear')):
+            offset = index * 4
+            add(axle + 'Arb', {1: [(5, bars[0][1][offset:offset+4])]}, 1, 'kN/m', 0.001, minimum=0)
+    add('steeringRatio', chassis, 2, ':1', minimum=0)
+    add('brakeBias', message(chassis, 3), 1, '%', minimum=0)
+    add('diffPreload', message(chassis, 4), 3, 'Nm', minimum=0)
+    electronics = message(root, 5)
+    for field, key in ((1, 'tc1'), (2, 'tc2'), (3, 'abs')):
+        add(key, electronics, field, digits=0, minimum=0)
+    aero = message(root, 6)
+    add('frontRideHeight', aero, 2, 'mm', minimum=0)
+    add('rearRideHeight', aero, 3, 'mm', minimum=0)
+    add('rearWing', aero, 5, '°', minimum=0)
+    add('fuel', message(root, 7), 1, 'L', minimum=0)
+
+    for group in (2, 3, 4):
+        corners = messages(root, group)
+        if len(corners) != 4:
+            continue
+        for side, values in zip(('FL', 'FR', 'RL', 'RR'), corners):
+            if group == 2:
+                add(side + 'WheelRate', values, 1, 'kN/m', 0.001, minimum=0)
+                add(side + 'BumpStopRange', message(values, 2), 1, 'mm', 1000, minimum=0)
+            elif group == 3:
+                add(side + 'SlowBump', values, 1, minimum=0)
+                add(side + 'SlowRebound', values, 3, minimum=0)
+            else:
+                add(side + 'Pressure', values, 1, 'psi', minimum=0)
+                add(side + 'Camber', values, 2, '°')
+                add(side + 'Toe', values, 3, '°', digits=3)
+    return fields
+
+
 def evo_results(path):
     if path.stat().st_size > 20_000_000:
         raise ValueError('Choose an EVO session results file under 20 MB.')
     data = json.loads(path.read_text(encoding='utf-8-sig'))
     if not isinstance(data, dict) or not isinstance(data.get('drivers'), list) or not isinstance(data.get('track'), str):
         raise ValueError('Choose an Assetto Corsa EVO sessionresults.json file.')
-    fields = ('position', 'driver_name', 'driver_surname', 'car_name', 'laps', 'best_lap',
+    fields = ('position', 'driver_name', 'driver_surname', 'car_name', 'car_class', 'carClass', 'car_number', 'laps', 'best_lap',
               'splits', 'total_time', 'diff_first', 'penalties', 'is_current_driver')
     drivers = [{key: row[key] for key in fields if key in row} for row in data['drivers'] if isinstance(row, dict)]
     match = re.match(r'(\d{6}-\d{4})(?:_|$)', path.name)
@@ -1894,7 +1999,7 @@ if __name__ == '__main__':
     try:
         command = sys.argv[1]
         payload = json.loads(sys.stdin.buffer.read())
-        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'import-evo-lap': evo_file, 'evo-shared-lap': evo_shared_lap, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details, 'setup-ranges': recorded_setup_ranges}[command](payload)
+        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'import-evo-lap': evo_file, 'evo-shared-lap': evo_shared_lap, 'evo-setup-values': evo_setup_values, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details, 'setup-ranges': recorded_setup_ranges}[command](payload)
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True, allow_nan=False,
                                            separators=(',', ':')).encode('ascii'))
     except Exception as exc:

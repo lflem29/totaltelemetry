@@ -1,4 +1,6 @@
-- Adds Total Distance Driven, Favourite Car by Class and Favourite Track to EVO My Sessions using the LMU panel layout. Distance is estimated from completed laps on known layouts.
-- Matches the EVO Favourites Only button to LMU, including the selected yellow styling.
-- Adds EVO driver selection and automatic detection of the MoTeC, Results and Car Setups folders, with individual folder overrides.
-- Keeps EVO telemetry channel preferences and Training Achievements separate from LMU.
+- Improves EVO session matching and links official lap timing where the telemetry agrees.
+- Corrects EVO Records and Trophies grouping for known classes and single-make contests.
+- Displays EVO setup values, supports comparisons, and previews community setups before download.
+- Refines EVO Sessions and Results, adds EVO telemetry presets, and keeps folder controls usable during automatic scans.
+- Defaults Training to off for both games, with a shared setting to enable it.
+- Simplifies Compare Sessions headings and removes placeholder artwork and manufacturer badges from Setups.

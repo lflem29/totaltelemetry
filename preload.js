@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('lmu', {
   importEvoLap: () => ipcRenderer.invoke('import-evo-lap'),
   setupFile: (action, value) => ipcRenderer.invoke('setup-file',action,value),
   communitySetup: (action, value, game) => ipcRenderer.invoke('community-setup',action,value,game),
-  evoSetupLibrary: () => ipcRenderer.invoke('evo-setup-library'),
+  evoSetupLibrary: id => ipcRenderer.invoke('evo-setup-library',id),
   transferSettingsFile: (action, category) => ipcRenderer.invoke('transfer-settings-file', action, category),
   confirmPrimaryDriver: name => ipcRenderer.invoke('confirm-primary-driver',name),
   checkTprUpdate: () => ipcRenderer.invoke('tpr-update','check'),

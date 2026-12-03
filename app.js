@@ -37,6 +37,15 @@ const builtIn = {
   'Wheel Slip': ['Ground Speed','Wheel Speed','ABS','TC','TCLevel','TCCut','TCSlipAngle'],
   Suspension: ['Susp Pos','Front3rdDeflection','Rear3rdDeflection','FrontRideHeight','RideHeights','RearRideHeight']
 };
+const evoChannelPresets = {
+  Driving: ['Ground Speed','Throttle Pos','Brake Pos','Gear','Steering Pos','Engine RPM','Clutch Pos'],
+  'Tyres & Brakes': ['Brakes Temp','Brake Torque','TyresTempCentre','TyresPressure','Tyre Air Temp','Brake Pos'],
+  Engine: ['Engine RPM','Gear','Fuel Level','Throttle Pos'],
+  'G Forces': ['G Force Lat','G Force Long'],
+  Fuel: ['Fuel Level','Ground Speed','Throttle Pos'],
+  'Wheel Slip': ['Ground Speed','Wheel Speed','Wheel Slip Ratio','ABS','TC'],
+  Suspension: ['Susp Pos','Upper Bump Stop Travel','AERO_HEIGHT0','AERO_HEIGHT1','AERO_HEIGHT2','AERO_HEIGHT3']
+};
 const defaultTelemetryGraphScrollPercent = 30;
 let settings = {};
 let sessions = [], resultEvents = [], resultGameVersions = [], resultRecords = [];
@@ -73,7 +82,7 @@ const maxChartOverlays = 3;
 let mergeChoices = new Set();
 let mergeChart;
 const mergeColors = ['#c6f36c','#74d8ff','#ffb583','#d7a5ff','#70e4c0','#ff91ad','#f4dc72','#a2b4ff'];
-const graphColor = (key, fallback = palette[0]) => settings.colors?.[key] || fallback;
+const graphColor = (key, fallback = palette[0]) => viewChannelSetting('colors')?.[key] || fallback;
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -86,6 +95,8 @@ function trackCountryKey(name) {
     .replace(/[^a-z0-9]+/g,' ').trim();
 }
 const tracksByCountry = {
+  at: ['Red Bull Ring'],
+  au: ['Mount Panorama','Mount Panorama Circuit','Bathurst'],
   bh: ['Bahrain','Bahrain International','Bahrain International Circuit','Sakhir'],
   be: ['Spa','Spa-Francorchamps','Circuit de Spa-Francorchamps'],
   br: ['Interlagos','Autódromo José Carlos Pace','Autódromo de Interlagos'],
@@ -93,20 +104,24 @@ const tracksByCountry = {
     'Paul Ricard','Circuit Paul Ricard','Le Castellet'],
   it: ['Monza','Autodromo Nazionale Monza','Autodromo Nazionale di Monza',
     'Imola','Autodromo Enzo e Dino Ferrari','Autodromo Internazionale Enzo e Dino Ferrari'],
-  jp: ['Fuji','Fuji Speedway','Fuji International Speedway'],
+  jp: ['Fuji','Fuji Speedway','Fuji International Speedway','Suzuka','Suzuka Circuit'],
   pt: ['Algarve','Algarve International Circuit','Autódromo Internacional do Algarve','Portimão','Portimão Circuit'],
   qa: ['Qatar','Lusail','Lusail International','Lusail International Circuit','Losail International Circuit'],
   es: ['Barcelona','Catalunya','Circuit de Barcelona','Circuit de Catalunya','Circuit de Barcelona-Catalunya'],
-  gb: ['Silverstone','Silverstone Circuit','Silverstone International'],
+  gb: ['Silverstone','Silverstone Circuit','Silverstone International','Brands Hatch','Brands Hatch Circuit','Donington Park'],
   us: ['Sebring','Sebring International Raceway','COTA','Circuit of the Americas',
     'Daytona','Daytona International Speedway','Laguna Seca','WeatherTech Raceway Laguna Seca',
     'Road Atlanta','Michelin Raceway Road Atlanta','Long Beach','Grand Prix of Long Beach',
     'Streets of Long Beach','Streets of Long Beach Circuit'],
+  za: ['Kyalami','Kyalami Grand Prix Circuit'],
 };
 const trackCountryCodes = new Map(Object.entries(tracksByCountry).flatMap(([country,names]) =>
   names.map(name => [trackCountryKey(name),country])));
 // Public-domain PNGs from Flagpedia, embedded for offline use on Windows.
 const trackFlagImages = {
+  at: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbAQMAAAA03l8tAAAABlBMVEXIEC7///94b0yLAAAAEklEQVQI12NgIAv8BwGSSbIAADA3LNT5TsD+AAAAAElFTkSuQmCC',
+  au: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAdVBMVEUBIWn+/v8LKm8rRoLsS2lZa5sCI2rkACvAyNojP317jLGrtc2qtc3FzN1fc6FBWY/5w83ecIr+8vQRL3P5x9DY3ejU2OVeZpZLVIn709oYNndNZJacqcWLmrra3unVZ4Xy9Pj22uFEXJHIz94VM3XUZYPb3+rlcwqvAAAAz0lEQVQoz7WQyRKDIBBEB2STRHHfTdQs//+JQVxiSlNFDunLAPOomW4gycVnAHDi/KwLoyEJ4EjFgyQpXcBcY54C+IpmdAQNNmxavv8+C62sLyPEeVRGXTbelx72BF5BfqC16bpgB25lRnd6KucoKvuP0UaOdObT4CUkzEczNA3ItZheq2oxhKYUlMHmeNiK4ps3+7jXzFSN0W3g/jMgY5WSwS+i1BLcBrS4c6x+xrJpZGxDtgi1NpwSCAlls44rxG5vfEnxHozjvUFaw//0ApepC3HnUeodAAAAAElFTkSuQmCC',
+  za: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAhFBMVEUAd0ngPDEAFIkAAAD///+/3dH/uBwUfEUIe0+8pyf8/vw3lHBhjzcxIwXU6ODwtB7iRjwNII+SxbHpcWmhoCyIYg6DXg7XmxfSmBYrjmd6uKCYoM/87Ovm6PP1v7vl7u7osiBJV6vzsa3d7edMijuLwaxIiTyEvaerstheRAo7SqT87+6ZeG5DAAAAyElEQVQ4y63T2RaCIBAG4IkhKsvM9t0W29///YIsRByQi/7r/3yHZQZAZR3x/ajlDRRZDflrElJsRmEAJbr1oCB6nW+ze4v4yYnCUiQa7XtQwLkw0IsTBcS4gp4dqCxiFR1zEv0UMV6Iw1WjGSdSFBFnQkxLtF3Pr1hFqaCOiXqL+DDu9AdRnTEPOGPgrSWX5AHvaP/MJmW1EH+9ezJGFe3poThVtOZxd2R0rAl3cKpo7oyTU0W9hZzfU9ZYlFzm4XRRLrWXk3kD8dcRLMX+MrkAAAAASUVORK5CYII=',
   be: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAjBAMAAAAUF1WdAAAAD1BMVEXvM0AAAAD92iX4oi2okRgdxzYaAAAAGUlEQVQoz2MQBAMRJTAwYICAUcFRwWEhCADCrTMjCu9IjwAAAABJRU5ErkJggg==',
   bh: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAMAAAC/Wk/yAAAANlBMVEXaKRz52Nb98O/dOS3ysKvbLiH/+vn////odm7hU0n41NHfRjv75ePunJbqhn7voZvri4Tzt7OphiblAAAAaUlEQVQoz52TSw6AMAhES0tLsX7vf1kXJkY35OmsJ8ADJtmtqdcUyB7Ky2BGs9aRUdZCKh6e2IxNncKE4G8YQTB5c9RaK4SxeS8UJgL/Y6StOQxdz3UaZhR0QvwUOigMfdwPUYDhkjCuJ9MHCXu7EJvFAAAAAElFTkSuQmCC',
   br: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAcCAMAAAAkyw3kAAAAkFBMVEUAlED/ywAwJoEOlzwemjdQSI83oDHjxQZKpC2fthhGN3NAM3VZU5fywAjEmyQ/NYf5yQFoU101K4OVd0OvuRRzdKTSwQuOshx8ryFjqifCvQ+p0MFGP4y8w8q+0tKXrLjwyATrxwXltRC+lyhkXp+JdW12XlWkgji0uM+rqnXr8vDS593K4tmZflSJj7ROQ3x/jyqZAAAA70lEQVQ4y82T2RKCMAxFTaEKBSwUcQEUF9y3//87IwVxpEp9cbyPmTNZbpJO56/U7WphxghgZLRzVg9QPasFM20oZX9MOpmDFwaOE4QeLCbv08UAfUYKsT5AbKq5sY8ceQhJf6zyZIiNeawGmYeB4atThhxiPzsektku4i6SW8VQ0hOAtStE6kZZMkVyI2NPTpmDypOqMo2SLGVVdGA2QAchLtnLKWqAdemAins+eifzaaN0PUzICTYniurpWb2hwp6lQzjFjJzQnC5V9lSGr8ppXC5Wbwx/WeH1wwr1j+KLM9M/XPkKvs4r6D/Xz3QDO1IMs+uu/zEAAAAASUVORK5CYII=',
@@ -268,6 +283,7 @@ const uiIconPaths = {
   circuit: 'M4 15c0-2 2-3 3-5l2-4c1-2 4-2 5 0l1 3c.5 1 1 1 2 1h2a2 2 0 0 1 2 2v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-4Z',
   compare: 'M3 5h7v14H3zM14 5h7v14h-7zM6 9h1m-1 4h1m10-4h1m-1 4h1',
   summary: 'M9 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3M9 3h6v4H9Zm0 14v-3m3 3v-5m3 5v-7',
+  resultsList: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-8v.1',
   gauge: 'M4 18a9 9 0 1 1 16 0H4Zm8-3 4-5M6 13h1m5-6v1m5 5h1',
   save: 'M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v6h10V3M7 21v-7h10v7',
@@ -640,6 +656,7 @@ const navigationViews = {
   'setups-tab':'setups'
 };
 function setView(name, recordScope) {
+  if (name === 'trainer' && settings.trainingEnabled !== true) name = 'library';
   const changingView = name !== view;
   if (changingView) {
     if (view === 'records') notifiedRecord = undefined;
@@ -957,6 +974,10 @@ const evoTrackLengthsKm = {
   'road atlanta': {gp:4.088},
   suzuka: {gp:5.807}
 };
+function evoTrackLengthKm(track, layout) {
+  return evoTrackLengthsKm[trackCountryKey(track)]?.[trackCountryKey(layout).split(' ')[0]];
+}
+
 function evoDistanceReport() {
   const driver = normaliseDriverName(settings.evoDriver);
   const cars = new Map();
@@ -964,10 +985,9 @@ function evoDistanceReport() {
   let km = 0, laps = 0, uncounted = 0;
   for (const result of evoEntries) {
     if (result.kind !== 'results' || !driver) continue;
-    const layout = String(result.layout ?? '').trim().toLowerCase().split(/\s+/)[0];
-    const length = evoTrackLengthsKm[normaliseDriverName(result.track)]?.[layout];
+    const length = evoTrackLengthKm(result.track,result.layout);
     for (const row of result.drivers) {
-      const name = [row.driver_name,row.driver_surname].filter(Boolean).join(' ');
+      const name = evoDriverName(row);
       if (normaliseDriverName(name) !== driver || !Number.isInteger(row.laps) || row.laps <= 0) continue;
       if (!length) {
         uncounted += row.laps;
@@ -978,7 +998,7 @@ function evoDistanceReport() {
       laps += row.laps;
       tracks.set(result.track,(tracks.get(result.track) ?? 0) + distance);
       if (!row.car_name) continue;
-      const carClass = /\b(GT[234]|GTE)\b/i.exec(row.car_name)?.[1].toUpperCase() || 'Other';
+      const carClass = evoDisplayClass(evoMetadataClass(row.car_name,row),row.car_name) || 'Other';
       if (!cars.has(carClass)) cars.set(carClass,new Map());
       const group = cars.get(carClass);
       group.set(row.car_name,(group.get(row.car_name) ?? 0) + distance);
@@ -1013,7 +1033,7 @@ function renderResultsDistance() {
   const classDistance = preferred?.classDistanceKm ?? {};
   const rankedClasses = (evo ? Object.keys(classDistance) : carClasses).flatMap(carClass => carClass === 'LMP2'
     ? ['WEC','ELMS'].map(lmp2Variant => ({carClass,lmp2Variant})) : [{carClass}])
-    .map(category => ({category,label:recordClassLabel(category)}))
+    .map(category => ({category,label:evo ? category.carClass : recordClassLabel(category)}))
     .sort((a,b) => (classDistance[b.label] ?? 0) - (classDistance[a.label] ?? 0));
   $('favourite-car-classes').replaceChildren(...rankedClasses.flatMap(({category,label}) => {
     const favourites = preferred?.favouriteCars?.[label] ?? [];
@@ -1024,7 +1044,8 @@ function renderResultsDistance() {
       value.append(list);
     }
     const heading = node('dt');
-    heading.append(recordClassBadge(category,label) ?? label);
+    const badge = evo ? evoClassBadge(label) : recordClassBadge(category,label);
+    heading.append(badge ?? label);
     return [heading, value];
   }));
   const tracks = preferred?.favouriteTracks ?? [];
@@ -1243,6 +1264,7 @@ function matchesSetupComparison(entry, baseline = loadedSetup) {
   if (!baseline || entry.id === baseline.id || entry.track !== baseline.track) return false;
   const vehicle = setupVehicle(entry);
   const loaded = setupVehicle(baseline);
+  if (entry.evo || baseline.evo) return Boolean(entry.evo && baseline.evo && carNameKey(vehicle.model) === carNameKey(loaded.model));
   const classKey = (setup, car) => recordClassLabel(car) ?? setup.vehicleClass.toLowerCase();
   return vehicle.model.toLowerCase() === loaded.model.toLowerCase() &&
     classKey(entry,vehicle) === classKey(baseline,loaded);
@@ -1281,7 +1303,7 @@ function renderSetupLibrary() {
   }
   $('setup-clear-filters').disabled = setupBusy || !setupFilters.some(([select]) => select.value);
   renderSetupPicker($('setup-file-picker'),entries,loadedSetup,entries.length ? 'Choose a Setup' : 'No Setups Found');
-  const matches = isEvoWorkspace() ? [] : (setupLibrary?.entries ?? []).filter(entry => matchesSetupComparison(entry));
+  const matches = (setupLibrary?.entries ?? []).filter(entry => matchesSetupComparison(entry));
   renderSetupPicker($('setup-comparison-picker'),matches,comparisonSetup,
     loadedSetup && !matches.length ? 'No Matching Setups' : 'No Comparison');
   $('upload-community-setup').disabled = setupBusy || setupUploading || !loadedSetup;
@@ -1429,20 +1451,64 @@ function setupAxle(cardFor, axle, title, rows, thirdSpring = false) {
 
 function renderSetups() {
   $('setup-empty').hidden = Boolean(loadedSetup);
-  $('setup-workspace').hidden = !loadedSetup || loadedSetup.evo;
+  const hasValues = loadedSetup && (!loadedSetup.evo || Object.keys(loadedSetup.fields).length > 0);
+  $('setup-workspace').hidden = !hasValues;
   $('setup-identity').hidden = !loadedSetup;
-  $('setup-artwork').hidden = !loadedSetup;
+  $('setup-artwork').hidden = true;
   $('setup-comparison-legend').hidden = !comparisonSetup;
   $('setup-title').textContent = loadedSetup?.filename.replace(/\.(?:svm|carsetup)$/i,'') ?? 'Setups';
   if (!loadedSetup) return;
   const vehicle = setupVehicle(loadedSetup);
-  setVisualiserCarProfile($('setup-car-profile'),vehicle,$('setup-placeholder-artwork'));
+  if (carProfileRow(vehicle,false) >= 0) {
+    setVisualiserCarProfile($('setup-car-profile'),vehicle);
+    $('setup-artwork').hidden = false;
+  }
+  const badge = loadedSetup.evo
+    ? evoClassBadge(evoMetadataClass(vehicle.model),vehicle.model) : recordClassBadge(vehicle);
   $('setup-identity').replaceChildren(...[loadedSetup.track && trackLabel('span',loadedSetup.track),
-    carLabel('span',vehicle.model),recordClassBadge(vehicle)].filter(Boolean));
-  if (!loadedSetup.evo) renderSetupValues($('setup-workspace'),loadedSetup,comparisonSetup);
+    node('span',vehicle.model),badge].filter(Boolean));
+  if (hasValues) renderSetupValues($('setup-workspace'),loadedSetup,comparisonSetup);
+}
+
+function renderSetupSection(workspace, section, ...cards) {
+  const content = workspace.querySelector('[data-setup-section=' + section + ']');
+  const visible = cards.filter(Boolean);
+  content.replaceChildren(...visible);
+  content.parentElement.hidden = !visible.length;
+}
+
+function renderEvoSetupValues(workspace, setup, comparison) {
+  workspace.classList.toggle('comparing-setups',Boolean(comparison));
+  const card = (title, fields, headings) => setupCard(setup,comparison,title,fields,headings);
+  const corners = (title, rows) => ['Front','Rear'].map((axle,index) => {
+    const [left,right] = index === 0 ? ['FL','FR'] : ['RL','RR'];
+    const result = card(axle + ' ' + title,rows.map(([label,key]) => [label,left + key,right + key]),['Left','Right']);
+    result?.classList.add('setup-wide');
+    return result;
+  });
+  renderSetupSection(workspace,'basic',card('Fuel',[['Fuel Load','fuel']]),
+    card('Electronics',[['Traction Control 1','tc1'],['Traction Control 2','tc2'],['ABS','abs']]));
+  renderSetupSection(workspace,'powertrain',card('Differential',[['Preload','diffPreload']]));
+  renderSetupSection(workspace,'wheels',...corners('Wheels',[
+    ['Tyre Pressure','Pressure'],['Camber','Camber'],['Toe','Toe']
+  ]),card('Brakes',[['Brake Bias','brakeBias']]));
+  renderSetupSection(workspace,'suspension',...corners('Suspension',[
+    ['Wheel Rate','WheelRate'],['Bump Stop Range','BumpStopRange']
+  ]));
+  renderSetupSection(workspace,'dampers',...corners('Dampers',[
+    ['Slow Bump','SlowBump'],['Slow Rebound','SlowRebound']
+  ]));
+  renderSetupSection(workspace,'chassis',card('Chassis',[
+    ['Steering Ratio','steeringRatio'],['Front Anti-roll Bar Stiffness','frontArb'],
+    ['Rear Anti-roll Bar Stiffness','rearArb']
+  ]),card('Aero',[['Front Ride Height','frontRideHeight'],['Rear Ride Height','rearRideHeight'],['Rear Wing','rearWing']]));
 }
 
 function renderSetupValues(workspace, loadedSetup, comparisonSetup, notesLabels = ['Loaded','Comparison']) {
+  if (loadedSetup.evo) {
+    renderEvoSetupValues(workspace,loadedSetup,comparisonSetup);
+    return;
+  }
   workspace.classList.toggle('comparing-setups',Boolean(comparisonSetup));
   const card = (...args) => setupCard(loadedSetup,comparisonSetup,...args);
   const axle = (...args) => setupAxle(card,...args);
@@ -1451,12 +1517,7 @@ function renderSetupValues(workspace, loadedSetup, comparisonSetup, notesLabels 
   const energy = hasVirtualEnergy ? setupEnergy.filter(([,id]) => setups.some(setup =>
     setup?.fields[id] && setup.fields[id].label !== 'N/A')) : [['Fuel Carried','GENERAL.FuelSetting']];
   const energyTitle = hasVirtualEnergy ? 'Virtual Energy' : 'Fuel';
-  const render = (section,...cards) => {
-    const content = workspace.querySelector('[data-setup-section=' + section + ']');
-    const visible = cards.filter(Boolean);
-    content.replaceChildren(...visible);
-    content.parentElement.hidden = !visible.length;
-  };
+  const render = (section,...cards) => renderSetupSection(workspace,section,...cards);
   render('basic',setupColumn(card(energyTitle,energy.filter(([label]) => label !== 'Fuel Ratio')),
     card('Aero',[setupRearWing])),card('Electronics',[setupBrakeBias,setupAbs,...setupElectronics]));
   render('powertrain',setupColumn(card('Engine',[...energy,
@@ -1591,19 +1652,37 @@ async function setupFileAction(action,id) {
     }
   }
 }
+async function readEvoSetup(id) {
+  const {entries,values} = await lmu.evoSetupLibrary(id);
+  const entry = entries.find(item => item.id === id);
+  if (!entry || !Object.keys(values ?? {}).length) return;
+  return {...entry,evo:true,model:entry.car,vehicleClass:'',fields:values};
+}
+
 async function evoSetupFileAction(action,id) {
-  if (setupBusy || action === 'compare') return;
+  if (setupBusy) return;
   setupBusy = true;
   const status = $('setup-status');
   try {
-    const {root,entries} = await lmu.evoSetupLibrary();
+    if (action === 'compare') {
+      const setup = await readEvoSetup(id);
+      if (!isEvoWorkspace()) return;
+      if (!setup || !matchesSetupComparison(setup)) throw new Error('Choose a readable EVO setup for the same car and track.');
+      comparisonSetup = setup;
+      setStatus(status,'');
+      return;
+    }
+    const selectedId = id ?? loadedSetup?.id;
+    const {root,entries,values} = await lmu.evoSetupLibrary(selectedId);
     if (!isEvoWorkspace()) return;
     setupLibrary = {unavailable:!root,entries:entries.map(entry => ({...entry,evo:true,
       folder:entry.car+' / '+entry.track,model:entry.car,vehicleClass:/\bGT[234]\b/i.exec(entry.car)?.[0] ?? ''}))};
-    const previous = loadedSetup?.id;
-    loadedSetup = setupLibrary.entries.find(entry => entry.id === (id ?? previous));
+    const selected = setupLibrary.entries.find(entry => entry.id === selectedId);
+    loadedSetup = selected ? {...selected,fields:values ?? {}} : undefined;
+    if (comparisonSetup && !matchesSetupComparison(comparisonSetup)) comparisonSetup = undefined;
     if (loadedSetup && id) revealSetupInLibrary(loadedSetup);
-    setStatus(status,loadedSetup ? 'EVO setup file ready to share. Setup values are available in the game.' : '',{temporary:false});
+    setStatus(status,loadedSetup && !Object.keys(loadedSetup.fields).length ? 'Setup values are unavailable for this file.' : '',
+      {temporary:false});
   } catch (error) {
     if (isEvoWorkspace()) setStatus(status,error.message,{error:true,temporary:false});
   } finally {
@@ -1699,8 +1778,8 @@ function communitySetupRowAction(entry,action) {
 }
 
 async function previewCommunitySetup(entry) {
-  const preview = previewedSetup = {entry};
-  $('community-setup-preview-title').textContent = entry.filename.replace(/\.svm$/i,'');
+  const preview = previewedSetup = {entry,game:communitySetupGame};
+  $('community-setup-preview-title').textContent = entry.filename.replace(/\.(?:svm|carsetup)$/i,'');
   const vehicle = setupVehicle(entry);
   $('community-setup-preview-details').textContent = [vehicle.model,recordClassLabel(vehicle),entry.track,
     entry.driver && 'Uploaded by ' + entry.driver].filter(Boolean).join(' · ');
@@ -1711,7 +1790,7 @@ async function previewCommunitySetup(entry) {
   setStatus(communitySetupPreviewStatus,'Loading Setup Preview…',{temporary:false});
   communitySetupPreview.showModal();
   try {
-    const result = await lmu.communitySetup('preview',entry.id);
+    const result = await lmu.communitySetup('preview',entry.id,preview.game);
     if (previewedSetup !== preview || !communitySetupPreview.open) return;
     if (!result?.setup) throw new Error('This setup is no longer available on the community server.');
     preview.setup = result.setup;
@@ -1740,7 +1819,7 @@ communitySetupPreviewCompare.onchange = async ({target}) => {
   preview.comparing = true;
   target.disabled = true;
   try {
-    const local = await lmu.setupFile('load',id);
+    const local = preview.game === 'evo' ? {setup:await readEvoSetup(id)} : await lmu.setupFile('load',id);
     if (previewedSetup !== preview || !communitySetupPreview.open) return;
     if (local?.unavailable) {
       forgetLocalSetup(id);
@@ -1805,7 +1884,7 @@ function renderCommunitySetups() {
     preview.disabled = communitySetupBusy;
     preview.setAttribute('aria-label','Preview ' + entry.filename);
     preview.onclick = () => previewCommunitySetup(entry);
-    if (communitySetupGame === 'lmu') actions.append(preview);
+    actions.append(preview);
     const download = node('button','Download');
     download.type = 'button';
     download.dataset.setupAction = 'download';
@@ -2801,15 +2880,30 @@ function recordClassLabel({carClass,lmp2Variant}) {
 }
 
 function recordClassBadge(session, label = recordClassLabel(session)) {
+  if (session.evoId) return evoClassBadge(session.evoClass,session.car);
   if (!carClasses.includes(session.carClass)) return;
+  return classBadge(label);
+}
+
+function classBadge(label) {
   const badge = node('span', label, 'record-class-badge');
   badge.dataset.class = label.toLowerCase();
   return badge;
 }
 
+function evoClassBadge(category, car) {
+  const label = evoDisplayClass(category,car);
+  if (label !== 'GT3' && label !== 'Single Make') return;
+  const badge = classBadge(label);
+  if (category && category !== label) badge.dataset.tooltip = category;
+  return badge;
+}
+
 function recordClassCell(session) {
   const cell = node('td');
-  cell.append(recordClassBadge(session) ?? (recordClassLabel(session) || 'Unknown'));
+  const car = session.model || session.car;
+  const badge = isEvoWorkspace() ? evoClassBadge(evoMetadataClass(car,session),car) : recordClassBadge(session);
+  cell.append(badge ?? (recordClassLabel(session) || 'Unknown'));
   return cell;
 }
 
@@ -3716,7 +3810,7 @@ function trophyLocation(record, variantOnly = false) {
   const name = variantOnly ? record.layout || record.track :
     [record.track,record.layout !== record.track ? record.layout : ''].filter(Boolean).join(' · ');
   const label = trackLabel('span',name,record.track);
-  const badge = recordClassBadge(record);
+  const badge = isEvoWorkspace() ? evoClassBadge(evoMetadataClass(record.car,record),record.car) : recordClassBadge(record);
   if (badge) {
     badge.classList.add('trophy-location-class');
     label.append(' ',badge);
@@ -5128,7 +5222,11 @@ async function scan() {
     if (runningScanAgain) { runningScanAgain = false; void scan(); }
   }
 }
-const gameChannelKeys = new Set(['enabled', 'presets', 'tyres', 'heights', 'hiddenGraphs', 'extraGraphChannels', 'graphOrder', 'graphPresets', 'chartOverlays', 'deltaChannels', 'hiddenSummary', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures']);
+const gameChannelKeys = new Set([
+  'enabled','presets','tyres','heights','hiddenGraphs','extraGraphChannels','graphOrder','graphPresets',
+  'chartOverlays','deltaChannels','hiddenSummary','extraSummaryChannels','summaryChannelOrder','summaryChartHeights',
+  'mergeSummaryBrakes','mergeSummaryEngineTemperatures','colors','speedActivations','cornerTimeLossOpen'
+]);
 function viewChannelSetting(key) {
   return isEvoWorkspace() ? settings.evoChannelView?.[key] : settings[key];
 }
@@ -6261,9 +6359,11 @@ const defaultTelemetryNames = new Map([
   ['Rear3rdDeflection', 'Rear Third-Element Deflection'],
   ['virtualEnergy', 'Virtual Energy Usage per Lap']
 ]);
+const evoAeroHeightNames = new Map(Array.from({length:4},(_, index) =>
+  ['AERO_HEIGHT' + index,'Aero Height ' + index]));
 function telemetryName(key, fallback = defaultTelemetryNames.get(key) ?? key, evo = Boolean(selected?.evoId)) {
   const names = telemetryDisplaySetting('telemetryNames',evo);
-  return Object.hasOwn(names,key) ? names[key] : fallback;
+  return Object.hasOwn(names,key) ? names[key] : (evo ? evoAeroHeightNames.get(key) : undefined) ?? fallback;
 }
 function telemetryGraphName(key, fallback) {
   if (key !== 'tyres') return telemetryName(key, fallback);
@@ -7042,6 +7142,8 @@ function showDriverLapTimes(entry, trigger, driverChoice) {
 function renderEventClassification(entries, event, raceGaps = [], selectedClass) {
   const evo = event.evo === true;
   const table = $(evo ? 'evo-results-table' : 'event-classification');
+  const showRaceTime = !evo || event.race;
+  if (evo) $('evo-results-race-time').hidden = !showRaceTime;
   const place = value => Number(value) > 0 ? Number(value) : Infinity;
   const bestLap = entry => {
     const official = Number(entry.fields.BestLapTime);
@@ -7049,7 +7151,7 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     return entry.laps.reduce((best,lap) => lap.time > 0 && !lap.pit ? Math.min(best,lap.time) : best,Infinity);
   };
   const rows = entries.map(entry => ({
-    entry, classLabel:resultsClassLabel(entry), position:place(entry.fields.Position), best:bestLap(entry)
+    entry, classLabel:evo ? entry.category : resultsClassLabel(entry), position:place(entry.fields.Position), best:bestLap(entry)
   }));
   rows.sort((a,b) => a.position - b.position || a.best - b.best);
   const classes = new Map();
@@ -7092,7 +7194,8 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
       positionDisplay.prepend(cup);
     }
     const category = node('td');
-    category.append(recordClassBadge(carClass) ?? (classLabel || '—'));
+    const badge = evo ? evoClassBadge(classLabel,entry.car) : recordClassBadge(carClass);
+    category.append(badge ?? (classLabel || '—'));
     const driver = node('td',undefined,'classification-name');
     if (fields.CarNumber) driver.append(node('span','#' + fields.CarNumber,'classification-number'));
     if (entry.driver) {
@@ -7127,8 +7230,11 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     const ledCell = node('td');
     const timeCell = node('td');
     const lapCell = node('td');
-    row.append(positionCell,category,driver,car,node('td',fields.Laps ?? '—'),
-      ledCell,timeCell,lapCell,node('td',speed > 0 ? measurement(speed,'km/h',1) : '—'));
+    row.append(positionCell,category,driver,car,node('td',fields.Laps ?? '—'));
+    if (!evo) row.append(ledCell);
+    if (showRaceTime) row.append(timeCell);
+    row.append(lapCell);
+    if (!evo) row.append(node('td',speed > 0 ? measurement(speed,'km/h',1) : '—'));
     Object.assign(model,{row,positionLabel,placesChanged,ledCell,timeCell,lapCell,
       overallLed:timedPositions.length ? new Set(timedPositions.filter(lap => lap.position === 1).map(lap => lap.number)).size : '—',
       classLed:classPositions?.length ? classPositions.filter(([,position]) => position === 1).length : '—'});
@@ -7136,14 +7242,24 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
   const filter = $(evo ? 'evo-class-filter' : 'event-class-filter');
   const playerClass = raceIdentity(rows.find(({entry}) => isRaceDriver(entry,event))?.classLabel || recordClassLabel(event));
   if (!evo) eventRace.playerClass = playerClass;
+  const filterClasses = evo ? new Map() : classes;
+  if (evo) {
+    for (const row of rows) {
+      const label = evoDisplayClass(row.classLabel,row.entry.car);
+      if (!label) continue;
+      const key = raceIdentity(label);
+      if (!filterClasses.has(key)) filterClasses.set(key,{label,rows:[]});
+      filterClasses.get(key).rows.push(row);
+    }
+  }
   filter.replaceChildren();
   option(filter,'Overall','');
-  for (const [key,{label}] of [...classes].sort((a,b) => a[1].label.localeCompare(b[1].label))) option(filter,label,key);
-  filter.hidden = classes.size < 2;
+  for (const [key,{label}] of [...filterClasses].sort((a,b) => a[1].label.localeCompare(b[1].label))) option(filter,label,key);
+  filter.hidden = filterClasses.size < 2;
   filter.onchange = () => {
-    const group = classes.get(filter.value);
+    const group = filterClasses.get(filter.value);
     const scoped = group?.rows ?? rows;
-    const classRace = event.race && Boolean(group);
+    const classRace = event.race && Boolean(group) && !(evo && filter.value === 'single make');
     const leader = event.race ? scoped.find(row => (classRace ? row.classPlace : row.position) === 1)?.entry : undefined;
     const fastest = Math.min(...scoped.map(row => row.best));
     for (const model of scoped) {
@@ -7185,7 +7301,8 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
         lapCell.append(' ',delta);
       }
     }
-    const outside = rows.filter(row => group && raceIdentity(row.classLabel) !== filter.value);
+    const visible = new Set(scoped);
+    const outside = rows.filter(row => !visible.has(row));
     for (const {row} of scoped) row.hidden = false;
     for (const {row} of outside) row.hidden = true;
     tbody.replaceChildren(...scoped.map(({row}) => row),...outside.map(({row}) => row));
@@ -7196,8 +7313,8 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     table.scrollTop = 0;
     if (!evo) eventRace.render?.();
   };
-  if (selectedClass === '' || (!filter.hidden && classes.has(selectedClass))) filter.value = selectedClass;
-  else filter.value = event.race && !filter.hidden && classes.has(playerClass) ? playerClass : '';
+  if (selectedClass === '' || (!filter.hidden && filterClasses.has(selectedClass))) filter.value = selectedClass;
+  else filter.value = event.race && !filter.hidden && filterClasses.has(playerClass) ? playerClass : '';
   filter.onchange();
   if (!evo) updateRaceHighlightButtons();
   table.hidden = !rows.length;
@@ -8791,10 +8908,12 @@ function colorControl(label, key, fallback, onChange) {
   input.dataset.tooltip = label + ' colour';
   input.setAttribute('aria-label', input.dataset.tooltip);
   input.addEventListener('input', () => {
-    settings.colors = {...settings.colors,[key]:input.value};
+    const colors = {...viewChannelSetting('colors'),[key]:input.value};
+    if (isEvoWorkspace()) settings.evoChannelView = {...settings.evoChannelView,colors};
+    else settings.colors = colors;
     onChange();
   });
-  input.addEventListener('change', () => save({colors:settings.colors}));
+  input.addEventListener('change', () => save({colors:viewChannelSetting('colors')}));
   return input;
 }
 
@@ -8953,10 +9072,14 @@ function openGraphPicker(event) {
   if (owner !== document) owner.body.append(dialog);
   const chosen = new Set(viewChannelSetting('extraGraphChannels'));
   const hidden = new Set(viewChannelSetting('hiddenGraphs') ?? defaultHiddenGraphs);
-  const names = new Set([...chosen, ...(viewChannelSetting('graphOrder') ?? []).filter(name => name !== 'delta'), ...(isEvoWorkspace() ? evoSettingsChannels() : [...availableChannels(), ...sessions.flatMap(session => session.summaryChannels ?? [])])]);
+  const evo = isEvoWorkspace();
+  const recorded = evo ? evoSettingsChannels() : [...availableChannels(), ...sessions.flatMap(session => session.summaryChannels ?? [])];
+  const names = new Set([...chosen, ...(viewChannelSetting('graphOrder') ?? []).filter(name => name !== 'delta'), ...recorded]);
   const extra = [...names].filter(name => !builtInGraphKeys.has(name)).sort((a, b) => a.localeCompare(b))
     .map(name => [telemetryName(name), name, chosen.has(name) && !hidden.has(name)]);
-  const options = [[deltaTitle(),'delta'], ...chartSpecs.map(([label,key]) => [telemetryGraphName(key,label),key]), ...extra];
+  const supported = evo ? chartSpecs.filter(([,key]) =>
+    key === 'tyres' ? recorded.has(tyreName()) : recorded.has(key)) : chartSpecs;
+  const options = [[deltaTitle(),'delta'], ...supported.map(([label,key]) => [telemetryGraphName(key,label),key]), ...extra];
   const annotated = options.map(([label,key,checked]) => {
     const name = key === 'tyres' ? tyreName() : key;
     const hasData = key === 'delta' ? canPlotDelta() :
@@ -9072,7 +9195,8 @@ $('cancel-graphs').onclick=()=>$('graph-dialog').close();
 $('graph-form').onsubmit=event=>{
   event.preventDefault();
   const isSummary = displayPicker.key === 'hiddenSummary';
-  const hidden = isSummary ? hiddenSummaryChannels() : new Set();
+  const hidden = isSummary ? hiddenSummaryChannels() :
+    new Set(isEvoWorkspace() ? viewChannelSetting('hiddenGraphs') ?? defaultHiddenGraphs : []);
   const selectionKey = isSummary ? 'extraSummaryChannels' : 'extraGraphChannels';
   const chosen = new Set(isSummary ? viewChannelSetting(selectionKey) : []);
   const options = $('graph-options');
@@ -9087,7 +9211,7 @@ $('graph-form').onsubmit=event=>{
     for (const {setting} of summaryTemperaturePairs) changes[setting] = $(setting).checked;
     const colours = [...options.querySelectorAll('[data-summary-channel]')].filter(input => input.value !== input.defaultValue);
     if (colours.length) {
-      changes.colors = {...settings.colors};
+      changes.colors = {...viewChannelSetting('colors')};
       for (const input of colours) changes.colors['summary:' + input.dataset.summaryChannel] = input.value;
     }
   }
@@ -9111,7 +9235,7 @@ function speedActivationControls(controls, track = false) {
     const label = node('label', undefined, 'speed-activation');
     const checkbox = node('input');
     checkbox.type = 'checkbox';
-    checkbox.checked = !!settings.speedActivations?.[channel];
+    checkbox.checked = !!viewChannelSetting('speedActivations')?.[channel];
     checkbox.disabled = !hasActivationData(channel);
     controls.get(channel).push(checkbox);
     label.dataset.tooltip = checkbox.disabled ? channel + ' activation was not recorded'
@@ -9121,7 +9245,7 @@ function speedActivationControls(controls, track = false) {
     swatch.style.backgroundColor = elementColour(channel.toLowerCase(),colour);
     label.append(checkbox, swatch, channel);
     checkbox.onchange = () => {
-      save({speedActivations: {...settings.speedActivations, [channel]: checkbox.checked}});
+      save({speedActivations: {...viewChannelSetting('speedActivations'), [channel]: checkbox.checked}});
       for (const control of controls.get(channel)) control.checked = checkbox.checked;
       for (const chartRow of chartRows) if (chartRow.hasSpeedTrace) chartRow.cache = null;
       scheduleRender();
@@ -9648,7 +9772,7 @@ function setVisualiserCarProfile(profile,session,placeholderNote) {
   const row = placeholder ? carProfileRow(session) : matchingRow;
   const label = session?.model || session?.car || 'Unknown car';
   profile.setAttribute('aria-label',label + (placeholder ? ' · placeholder artwork' : ' · side profile'));
-  placeholderNote.hidden = !placeholder;
+  if (placeholderNote) placeholderNote.hidden = !placeholder;
   profile.style.setProperty('--car-profile-row', (row / (carProfileModels.length + 1)) * 100 + '%');
 }
 
@@ -10511,9 +10635,15 @@ function buildCharts() {
   const chosen = new Set(viewChannelSetting('extraGraphChannels'));
   const extra = [...chosen].filter(name => !builtInGraphKeys.has(name))
     .sort((a,b) => a.localeCompare(b)).map(name => [defaultTelemetryNames.get(name) ?? name,name]);
+  const evo = isEvoWorkspace();
   const specs = orderTelemetryGraphs([...(visibleReference && canPlotDelta(visibleReference)
     ? [[deltaTitle(),'delta']] : []), ...chartSpecs, ...extra]
-    .filter(([,key])=>key === 'delta' || !hidden.has(key)), ([,key]) => key);
+    .filter(([,key]) => {
+      if (key === 'delta') return true;
+      if (hidden.has(key)) return false;
+      const channel = key === 'tyres' ? tyreName() : key;
+      return !evo || graphHasLapData(primary,channel) || graphHasLapData(visibleReference,channel);
+    }), ([,key]) => key);
   const activationControls = new Map(speedActivations.map(([channel]) => [channel, []]));
   const widestDelta = usesDistanceAxis() ? Math.max(lap.end - lap.start, secondary ? secondary.lap.end - secondary.lap.start : 0)
     : convert('', Math.max(primary.extent[1], secondary?.extent[1] ?? 0), 'm');
@@ -10745,7 +10875,9 @@ function buildCharts() {
   });
   $('track-activations').replaceChildren(...speedActivationControls(activationControls, true));
   $('charts').replaceChildren(...fragments);
-  if (!fragments.length) $('charts').append(node('p', 'Use Active Graphs to show a chart.'));
+  if (!fragments.length) $('charts').append(node('p', evo
+    ? 'No active graphs for this lap. Use Active Graphs to choose a recorded channel.'
+    : 'Use Active Graphs to show a chart.'));
   scheduleRender();
 }
 function canvasContext(canvas) {
@@ -10846,7 +10978,7 @@ function paintDeltaHeadings(ctx, left, right, top, bottom, referenceLabel) {
   ctx.fillText((usesDistanceAxis() ? 'Gaining time compared to ' : 'Ahead of ') + opponent,
     left + inset, bottom - inset, maxWidth);
 }
-function* activationIntervals(data, name, enabled = settings.speedActivations?.[name]) {
+function* activationIntervals(data, name, enabled = viewChannelSetting('speedActivations')?.[name]) {
   const channel = data.channels[name];
   if (!enabled || !channel?.rows.length) return;
   for (let i = 0; i < channel.rows.length; i++) {
@@ -11971,7 +12103,7 @@ function compactTrackGeometry(points, correction) {
 }
 let compactMapCache;
 function paintTrackActivations(ctx, data, points, xy) {
-  if (points.length < 2 || !speedActivations.some(([name]) => settings.speedActivations?.[name])) return;
+  if (points.length < 2 || !speedActivations.some(([name]) => viewChannelSetting('speedActivations')?.[name])) return;
   const times = points.map(point => point[2]);
   ctx.save();
   ctx.lineWidth = 3.5;
@@ -12473,6 +12605,30 @@ const builtInGraphPresets = {
     heights:{}
   }
 };
+const evoGraphPresets = {
+  'Lap Comparison': builtInGraphPresets['Lap Comparison'],
+  'Braking & Corner Entry': builtInGraphPresets['Braking & Corner Entry'],
+  'Corner Exit & Traction': builtInGraphPresets['Corner Exit & Traction'],
+  'Tyres & Brakes': {
+    graphOrder:['TyresPressure','tyres','Brakes Temp','Brake Torque','Ground Speed'],
+    heights:{TyresPressure:195,tyres:195,'Brakes Temp':195}
+  },
+  'G Forces': {graphOrder:evoChannelPresets['G Forces'],heights:{}},
+  Fuel: {graphOrder:evoChannelPresets.Fuel,heights:{}},
+  'Wheel Slip': {
+    graphOrder:['Ground Speed','Wheel Speed','Wheel Slip Ratio'],
+    heights:{},activations:['ABS','TC']
+  },
+  Suspension: {graphOrder:evoChannelPresets.Suspension,heights:{}}
+};
+
+function activeChannelPresets() {
+  return isEvoWorkspace() ? evoChannelPresets : builtIn;
+}
+
+function activeGraphPresets() {
+  return isEvoWorkspace() ? evoGraphPresets : builtInGraphPresets;
+}
 
 const builtInColourPresets = {
   'Classic Green': {interfaceColourMode:'green'},
@@ -12520,7 +12676,7 @@ function populatePresets(target, selection = presetControls[target].select.value
   const {select, remove} = presetControls[target];
   select.replaceChildren();
   option(select,'Choose Preset','');
-  const defaults = {presets:builtIn, graphPresets:builtInGraphPresets, colourPresets:builtInColourPresets}[target];
+  const defaults = {presets:activeChannelPresets(), graphPresets:activeGraphPresets(), colourPresets:builtInColourPresets}[target];
   for (const label of Object.keys(defaults)) option(select,label,'builtin:'+label);
   for(const label of Object.keys(viewChannelSetting(target) || {}))option(select,label,'saved:'+label);
   select.value = [...select.options].some(entry => entry.value === selection) ? selection : '';
@@ -12534,7 +12690,7 @@ $('preset').addEventListener('change',()=>{
   $('remove-preset').disabled = !key.startsWith('saved:');
   if(!key)return;
   if(key.startsWith('builtin:')){
-    enabled=new Set(builtIn[key.slice(8)]);
+    enabled=new Set(activeChannelPresets()[key.slice(8)]);
     save({enabled:[...enabled]});
   }else{
     const preset=viewChannelSetting('presets')[key.slice(6)];
@@ -12557,12 +12713,13 @@ $('graph-preset').onchange=()=>{
   if(!key)return;
   cornerTimeLossOpen = key === 'builtin:Lap Comparison';
   if (key.startsWith('builtin:')) {
-    const {graphOrder, heights, activations = []} = builtInGraphPresets[key.slice(8)];
+    const {graphOrder, heights, activations = []} = activeGraphPresets()[key.slice(8)];
     save({
       graphOrder, heights, cornerTimeLossOpen, chartOverlays:{delta:[]},
       extraGraphChannels:graphOrder.filter(name => name !== 'delta' && !builtInGraphKeys.has(name)),
       hiddenGraphs:chartSpecs.map(([,name]) => name).filter(name => !graphOrder.includes(name)),
-      ...(activations.length ? {speedActivations:{...settings.speedActivations,
+      ...(isEvoWorkspace() && graphOrder.includes('tyres') ? {tyres:'TyresTempCentre'} : {}),
+      ...(activations.length ? {speedActivations:{...viewChannelSetting('speedActivations'),
         ...Object.fromEntries(activations.map(channel => [channel,true]))}} : {})
     });
   } else {
@@ -12692,7 +12849,7 @@ $('preset-form').addEventListener('submit',e=>{
     chartOverlays:{delta:chartOverlayChannels('delta'),...viewChannelSetting('chartOverlays')}
   };
   const preset = presetTarget === 'graphPresets' ? graphLayout : {
-    ...graphLayout, enabled:[...enabled], tyres:tyreName(), colors:{...settings.colors},
+    ...graphLayout, enabled:[...enabled], tyres:tyreName(), colors:{...viewChannelSetting('colors')},
     deltaChannels:viewChannelSetting('deltaChannels') || [], hiddenSummary:viewChannelSetting('hiddenSummary') ?? defaultHiddenSummary
   };
   const savingGraphPreset = presetTarget === 'graphPresets';
@@ -13095,6 +13252,7 @@ function isEvoWorkspace() {
 }
 const sharedEvoViews = new Set(['trainer','records','trophies','setups']);
 const gameTrainingFocus = {lmu:0,evo:2};
+const gameCornerTimeLossOpen = {};
 let evoLocalRecords = [];
 let evoSharedRecords = [];
 let evoTrophySnapshot;
@@ -13190,12 +13348,31 @@ function updateGameSelector() {
   $('lmu-default-logo').hidden = enabled;
   $('settings-tab-evo').hidden = !enabled;
   if (!enabled) selectGame(false);
+  updateTrainingAvailability();
+}
+
+function updateTrainingAvailability() {
+  const enabled = settings.trainingEnabled === true;
+  $('training-enabled').checked = enabled;
+  $('analyse-training-in-background').disabled = !enabled;
+  $('trainer-tab').hidden = !enabled;
+  $('evo-tabs').querySelector('[data-evo-tab="trainer"]').hidden = !enabled;
+  if (enabled) return;
+  if (view === 'trainer') {
+    $('trainer-trophy-dialog').close();
+    setView('library');
+  }
+  if (evoCurrentTab === 'trainer') {
+    if (isEvoWorkspace()) showEvoTab('sessions');
+    else evoCurrentTab = 'sessions';
+  }
 }
 function selectGame(evo, {restore = true} = {}) {
   if (evo && settings.evoBetaBuild !== true) return;
   const root = document.documentElement;
   const changed = root.hasAttribute('data-active-evo') !== evo;
   if (changed) {
+    gameCornerTimeLossOpen[evo ? 'lmu' : 'evo'] = cornerTimeLossOpen;
     gameTrainingFocus[evo ? 'lmu' : 'evo'] = trainerFocus;
     setTrainingFocus(gameTrainingFocus[evo ? 'evo' : 'lmu']);
     setupGames[evo ? 'lmu' : 'evo'] = {setupLibrary,loadedSetup,comparisonSetup};
@@ -13215,8 +13392,10 @@ function selectGame(evo, {restore = true} = {}) {
   }
   root.toggleAttribute('data-active-evo',evo);
   if (changed) {
-    enabled = new Set(viewChannelSetting('enabled') || builtIn.Driving);
-    setupPresets();
+    cornerTimeLossOpen = gameCornerTimeLossOpen[evo ? 'evo' : 'lmu'] ?? (viewChannelSetting('cornerTimeLossOpen') !== false);
+    enabled = new Set(viewChannelSetting('enabled') || activeChannelPresets().Driving);
+    populatePresets('presets','');
+    populatePresets('graphPresets','');
     evaluateTrainerTrophies();
   }
   root.toggleAttribute('data-evo-telemetry',evo && evoCurrentTab === 'telemetry');
@@ -13248,6 +13427,7 @@ function selectGame(evo, {restore = true} = {}) {
     renderSetupLibrary();
   }
   if (evo) {
+    if (changed && evoCurrentTab === 'sessions') showEvoTab('sessions');
     if (changed && evoCurrentTab === 'telemetry') {
       if (restore && evoLoadedRecording) void openEvoRecording(evoLoadedRecording,undefined,evoLapId);
       else setView('viewer');
@@ -13298,6 +13478,7 @@ const seenEvoTelemetryIds = new Set();
 const pendingEvoTelemetry = new Map();
 
 function showEvoTab(tab) {
+  if (tab === 'trainer' && settings.trainingEnabled !== true) tab = 'sessions';
   evoCurrentTab = tab;
   if (tab !== 'telemetry') stop();
   document.documentElement.toggleAttribute('data-evo-telemetry',tab === 'telemetry');
@@ -13345,23 +13526,51 @@ function evoAction(label, handler) {
   return button;
 }
 function evoMatchingResult(recording, results) {
-  if (!recording.recorded || !recording.track || !recording.car || !recording.layout) return null;
-  const normal = value => String(value ?? '').trim().toLowerCase();
-  const candidates = results.filter(result => {
-    const delay = Date.parse(result.recorded) - Date.parse(recording.recorded);
-    return delay >= 0 && delay <= 5 * 60000 && normal(result.track) === normal(recording.track)
-      && normal(result.layout).split(' ')[0] === normal(recording.layout)
-      && result.drivers.some(driver => normal(driver.car_name) === normal(recording.car));
-  });
-  return candidates.length === 1 ? candidates[0] : null;
+  const start = Date.parse(recording.recorded);
+  if (recording.communityId || !Number.isFinite(start) || !recording.track || !recording.car || !recording.layout) return null;
+  const end = start + Math.max(0,recording.duration || 0) * 1000;
+  const lapTimes = recording.intervals.slice(1).map(([from,to]) => to-from);
+  const driver = normaliseDriverName(recording.driver || settings.evoDriver);
+  const candidates = [];
+  for (const result of results) {
+    const time = Date.parse(result.recorded);
+    if (!(time >= start - 60000 && time <= end + 300000)
+      || trackCountryKey(result.track) !== trackCountryKey(recording.track)
+      || trackCountryKey(result.layout).split(' ')[0] !== trackCountryKey(recording.layout)) continue;
+    const entrants = result.drivers.filter(row => carNameKey(row.car_name) === carNameKey(recording.car)
+      && (!driver || normaliseDriverName(evoDriverName(row)) === driver));
+    if (!entrants.length) continue;
+    const confirmed = entrants.filter(row => lapTimes.some(lap => Math.abs(lap - evoResultSeconds(row.best_lap)) <= 0.05));
+    if (confirmed.length === 1 || Math.abs(time - start) <= 300000 || Math.abs(time - end) <= 300000) {
+      candidates.push({result,confirmed:confirmed.length === 1});
+    }
+  }
+  const confirmed = candidates.filter(candidate => candidate.confirmed);
+  if (confirmed.length === 1) return confirmed[0].result;
+  if (candidates.length === 1) return candidates[0].result;
+  return null;
 }
 const evoSessionFilters = $('evo-session-filters');
-const evoSessionFields = [
-  ['track','All Tracks', recording => recording.track],
-  ['layout','All Layouts', recording => recording.layout],
-  ['class','All Classes', recording => evoCarClass(recording.car)],
-  ['car','All Cars', recording => recording.car]
-];
+function evoSessionFields(readCar = entry => entry.car, readClass = entry => evoDisplayClass(evoMetadataClass(entry.car,entry),entry.car)) {
+  return [
+    ['track','All Tracks', entry => entry.track],
+    ['layout','All Layouts', entry => entry.layout],
+    ['class','All Classes',readClass],
+    ['car','All Cars', readCar]
+  ];
+}
+
+function evoDriverName(entry) {
+  return [entry?.driver_name,entry?.driver_surname].filter(value => typeof value === 'string').join(' ').trim();
+}
+
+function evoResultsDriver(result, driver) {
+  const matching = result.drivers.filter(entry => driver
+    ? normaliseDriverName(evoDriverName(entry)) === driver
+    : entry.is_current_driver === true);
+  if (matching.length === 1) return matching[0];
+  if (!driver && result.drivers.length === 1) return result.drivers[0];
+}
 
 function renderEvoLoadedSession() {
   const recording = evoLoadedRecording;
@@ -13376,6 +13585,8 @@ function renderEvoLoadedSession() {
   const title = [recording.track, recording.layout].filter(Boolean).join(' · ') || recording.name;
   const description = [recording.car,evoDate(recording.recorded)].filter(Boolean).join(' · ');
   details.append(trackLabel('strong',title,recording.track));
+  const badge = evoClassBadge(evoMetadataClass(recording.car,recording),recording.car);
+  if (badge) details.append(' ',badge);
   if (description) details.append(node('span',description,'loaded-session-line'));
 }
 
@@ -13456,88 +13667,97 @@ function evoReferenceButton(recording,lapId) {
   return referenceControl(action,referenceUnavailableReason(session,Boolean(target)));
 }
 
-function evoRecordingRow(recording, imported, match) {
+function evoRecordingRow(recording, imported, result, driver) {
   const row = node('tr');
   row.dataset.focusKey = recording.id;
-  if (recording.kind === 'results') {
-    const openResults = () => {
-      clearEvoLoadedRecording();
-      evoResultId = recording.id;
+  const resultsOnly = recording.kind === 'results';
+  const openTelemetry = () => openEvoRecording(recording);
+  const loadTelemetry = () => openEvoRecording(recording,undefined,undefined,{showViewer:false});
+  const loadResults = () => {
+    if (resultsOnly) clearEvoLoadedRecording(result.id);
+    else {
+      evoResultId = result.id;
       renderEvoLibrary();
-      showEvoTab('results');
-    };
-    bindOpenableRow(row,openResults,'Show Detailed Results');
-    const track = node('td',undefined,'recent-session-track');
-    const venue = [recording.track,recording.layout].filter(Boolean).join(' · ');
-    track.append(trackLabel('strong',venue,recording.track),
-      node('small','Results Only','results-only-label'));
-    if (evoResultId === recording.id) track.append(node('small','Loaded','loaded-lap-label'));
-    const button = evoAction('Show Detailed Results',openResults);
-    addButtonIcon(button,'summary');
-    button.classList.add('button-secondary','session-open-results');
-    const actions = node('td',undefined,'session-actions');
-    const buttons = node('div',undefined,'session-action-buttons');
-    buttons.append(button,sessionFavouriteButton('evoFavouriteSessions',recording.id,showEvoFavourites,
-      renderEvoLibrary,evoFavouritesOnly));
-    actions.append(buttons);
-    row.append(sessionDateCell(recording.recorded),track,recentSessionTypeCell(recording.session),
-      ...Array.from({length:4},() => node('td','—','numeric-cell')),
-      node('td','—','session-comparison'),actions);
-    return row;
-  }
-  const open = () => openEvoRecording(recording);
-  const loadHere = () => openEvoRecording(recording,undefined,undefined,{showViewer:false});
+    }
+  };
   const openResults = () => {
-    evoResultId = match.id;
+    loadResults();
     showEvoTab('results');
-    renderEvoLibrary();
+    $('evo-results-title').focus();
   };
   const rowAction = settings.sessionRowAction ?? 'load';
   const telemetryLoadsHere = !imported && rowAction === 'telemetry';
-  if (!imported && rowAction === 'load') bindOpenableRow(row,loadHere,'Load Session');
-  else if (!imported && match && rowAction === 'results') bindOpenableRow(row,openResults,'Show Detailed Results');
-  else bindOpenableRow(row,open);
+  if (!imported && rowAction === 'load') {
+    bindOpenableRow(row,resultsOnly ? loadResults : loadTelemetry,'Load Session');
+  } else if (resultsOnly || (!imported && result && rowAction === 'results')) {
+    bindOpenableRow(row,openResults,'Show Detailed Results');
+  } else bindOpenableRow(row,openTelemetry);
   const venue = [recording.track,recording.layout].filter(Boolean).join(' · ') || recording.name;
   const actions = node('td',undefined,'session-actions');
   const buttons = node('div',undefined,'session-action-buttons');
   actions.append(buttons);
-  function action(label,icon,className,handler) {
+  function action(label,icon,className,handler,tooltip = label) {
     const button = node('button',undefined,'button-secondary '+className);
     button.type = 'button';
     button.setAttribute('aria-label',label);
-    button.dataset.tooltip = label;
+    button.dataset.tooltip = tooltip;
     addButtonIcon(button,icon);
     button.onclick = handler;
     buttons.append(button);
-    return button;
   }
-  action(telemetryLoadsHere ? 'Load Session' : 'Open Telemetry','wave','session-open-telemetry',
-    telemetryLoadsHere ? loadHere : open);
-  if (match) action('Possible match','summary','session-open-results',openResults);
+  if (!resultsOnly) {
+    action(telemetryLoadsHere ? 'Load Session' : 'Open Telemetry','wave','session-open-telemetry',
+      telemetryLoadsHere ? loadTelemetry : openTelemetry);
+  }
+  if (result) {
+    const label = 'Show Detailed Results';
+    action(label,'resultsList','session-open-results',openResults,
+      resultsOnly ? label : label + ' · Possible Telemetry Match');
+  }
+  const timed = resultsOnly ? [] : evoViewerSession(recording).laps.filter(entry => entry.time);
+  const reference = node('td',undefined,'session-comparison');
+  reference.append(resultsOnly ? '—' : evoReferenceButton(recording));
   if (imported) {
-    const best = Math.min(...evoViewerSession(recording).laps.filter(entry => entry.time).map(entry => entry.time));
-    const reference = node('td',undefined,'session-comparison');
-    reference.append(evoReferenceButton(recording));
+    const best = Math.min(...timed.map(entry => entry.time));
     row.append(...referenceLapCells(recording.driver,recording.track,recording.layout,recording.car,best),reference,actions);
     return row;
   }
+  const car = recording.car || driver?.car_name;
+  const carClass = resultsOnly ? evoMetadataClass(car,driver) : evoMetadataClass(car,recording);
+  const driverName = recording.driver || evoDriverName(driver);
   const track = node('td',undefined,'recent-session-track');
   track.append(trackLabel('strong',venue,recording.track));
+  const parts = [evoClassBadge(carClass,car) ?? carClass,car && carLabel('span',car,car),driverName].filter(Boolean);
   const details = node('small');
-  if (recording.car) details.append(carLabel('span',recording.car,recording.car),' · ');
-  const intervals = Math.max(0,recording.intervals.length - 1);
-  details.append(lapTime(recording.duration) + (intervals ? ' · '+intervals+' beacon '+(intervals === 1 ? 'interval' : 'intervals') : ''));
-  track.append(details);
-  if (evoLoadedRecording?.id === recording.id) track.append(node('small','Loaded','loaded-lap-label'));
+  for (const [index,part] of parts.entries()) {
+    if (index) details.append(' · ');
+    details.append(part);
+  }
+  if (parts.length) track.append(details);
+  if (resultsOnly ? evoResultId === recording.id : evoLoadedRecording?.id === recording.id) {
+    track.append(node('small','Loaded','loaded-lap-label'));
+  }
   buttons.append(sessionFavouriteButton('evoFavouriteSessions',recording.id,showEvoFavourites,
     renderEvoLibrary,evoFavouritesOnly));
-  const reference = node('td',undefined,'session-comparison');
-  reference.append(evoReferenceButton(recording));
-  const timed = evoViewerSession(recording).laps.filter(entry => entry.time);
-  const best = timed.length ? lapTime(Math.min(...timed.map(entry => entry.time))) : '—';
-  row.append(sessionDateCell(recording.recorded),track,recentSessionTypeCell(match?.session),
-    node('td','—','numeric-cell'),node('td',best,'numeric-cell session-best'),
-    node('td',timed.length || '—','numeric-cell'),node('td','—','numeric-cell'),reference,actions);
+  const position = driver?.position;
+  const finish = node('td',undefined,'numeric-cell');
+  if (Number.isInteger(position) && position >= 0) finish.append(node('strong',racePositionLabel(position + 1)));
+  else finish.textContent = '—';
+  const officialBest = evoResultSeconds(driver?.best_lap);
+  const best = timed.length ? Math.min(...timed.map(entry => entry.time)) : officialBest;
+  const reportedLaps = driver?.laps;
+  const laps = resultsOnly
+    ? (Number.isInteger(reportedLaps) && reportedLaps >= 0 ? reportedLaps : undefined)
+    : timed.length || undefined;
+  const length = evoTrackLengthKm(recording.track,recording.layout);
+  const distance = node('td','—','session-metric numeric-cell');
+  if (length && laps !== undefined) {
+    distance.textContent = measurement(length * laps,'km',0);
+    distance.dataset.tooltip = 'Estimated from completed laps and circuit length';
+  }
+  row.append(sessionDateCell(recording.recorded),track,recentSessionTypeCell(result?.session || recording.session),
+    finish,node('td',best > 0 ? lapTime(best) : '—','session-metric session-best numeric-cell'),
+    node('td',laps ?? '—','session-metric numeric-cell'),distance,reference,actions);
   return row;
 }
 
@@ -13546,18 +13766,27 @@ function renderEvoSessions(recordings, results) {
   renderEvoReferenceCard();
   if (isEvoWorkspace()) refreshEvoReferenceSuggestion();
   const resultMatches = new Map(recordings.map(recording => [recording.id,evoMatchingResult(recording,results)]));
+  const resultFor = entry => entry.kind === 'results' ? entry : resultMatches.get(entry.id);
+  const primaryDriver = normaliseDriverName(settings.evoDriver);
+  const resultDrivers = new Map(results.map(result => [result.id,evoResultsDriver(result,primaryDriver)]));
   const favourites = new Set(settings.evoFavouriteSessions ?? []);
   const favouritesOnly = showEvoFavourites();
   const importedRecordings = recordings.filter(recording => recording.manualImport ?? !recording.sourceStamp);
   const linkedResults = new Set([...resultMatches.values()].map(result => result?.id));
   const recent = [...recordings,...results.filter(result => !linkedResults.has(result.id))]
     .sort((a,b) => (b.recorded || '').localeCompare(a.recorded || '') || a.name.localeCompare(b.name));
-  const fields = [...evoSessionFields, ['session','All Session Types',recording => recording.session || resultMatches.get(recording.id)?.session]];
+  const readCar = entry => entry.car || resultDrivers.get(entry.id)?.car_name;
+  const readClass = entry => {
+    const car = readCar(entry);
+    return evoDisplayClass(evoMetadataClass(car,resultDrivers.get(entry.id) ?? entry),car);
+  };
+  const fields = [...evoSessionFields(readCar,readClass),
+    ['session','All Session Types',entry => resultFor(entry)?.session || entry.session]];
   for (const select of evoSessionFilters.querySelectorAll('select[name]')) select.disabled = favouritesOnly;
   for (const [id,entries,controls,panelFields,imported] of [
     ['evo-session',recent,evoSessionFilters,fields,false],
     ['evo-imported',importedRecordings,$('evo-imported-filters'),
-      [...evoSessionFields,['driver','All Drivers',recording => recording.driver]],true]
+      [...evoSessionFields(),['driver','All Drivers',recording => recording.driver]],true]
   ]) {
     const filtered = filterLibraryEntries(controls.id,entries,panelFields);
     const referenceFilter = controls.querySelector('.compatible-reference-filter input');
@@ -13577,7 +13806,13 @@ function renderEvoSessions(recordings, results) {
     updateListFilterState(controls,$('reset-'+id+'-filters'),useFavourites || Boolean(compatibleOnly));
     const body = $(id+'-rows');
     const restoreFocus = restoreTableFocusAfterUpdate(body,$(imported ? 'evo-imported-title' : 'evo-sessions-title'));
-    body.replaceChildren(...matches.map(recording => evoRecordingRow(recording,imported,resultMatches.get(recording.id))));
+    body.replaceChildren(...matches.map(entry => {
+      const result = resultFor(entry);
+      const driver = resultDrivers.get(result?.id);
+      const sameCar = !entry.car || carNameKey(entry.car) === carNameKey(driver?.car_name);
+      const sameDriver = !entry.driver || normaliseDriverName(entry.driver) === normaliseDriverName(evoDriverName(driver));
+      return evoRecordingRow(entry,imported,result,sameCar && sameDriver ? driver : undefined);
+    }));
     $(imported ? 'evo-imported-table' : 'evo-session-wrap').hidden = !matches.length;
     $(imported ? 'evo-imported-guide' : 'evo-load-guide').hidden = !matches.length;
     if (!imported) $('evo-load-guide').textContent = (settings.sessionRowAction ?? 'load') === 'load'
@@ -13630,8 +13865,8 @@ function renderEvoResults(recordings, results) {
   $('evo-clear-results').hidden = false;
   const date = node('time',dateLabel(result.recorded));
   date.dateTime = result.recorded;
-  $('evo-results-meta').replaceChildren(...[date,recentSessionTypeCell(result.session).firstChild,result.layout,
-    $('evo-clear-results')].filter(Boolean));
+  $('evo-results-meta').replaceChildren(...[date,recentSessionTypeCell(result.session).firstChild,
+    result.layout && node('span',result.layout)].filter(Boolean));
   const actions = $('evo-results-telemetry');
   actions.replaceChildren();
   const matches = recordings.filter(recording => evoMatchingResult(recording,results)?.id === result.id);
@@ -13642,16 +13877,23 @@ function renderEvoResults(recordings, results) {
     actions.append(button);
   }
   actions.hidden = !matches.length;
+  const player = evoResultsDriver(result,normaliseDriverName(settings.evoDriver));
   const entries = result.drivers.map(driver => ({
-    driver:[driver.driver_name,driver.driver_surname].filter(Boolean).join(' '),
+    driver:evoDriverName(driver),
     car:driver.car_name,
+    category:evoMetadataClass(driver.car_name,driver),
     fields:{Position:Number.isInteger(driver.position) && driver.position >= 0 ? driver.position + 1 : undefined,
-      Laps:driver.laps,BestLapTime:evoResultSeconds(driver.best_lap)},
+      CarNumber:driver.car_number,Laps:driver.laps,BestLapTime:evoResultSeconds(driver.best_lap)},
     finishTime:driver.diff_first || driver.total_time,
     bestSplits:Array.isArray(driver.splits) ? driver.splits.slice(0,3) : [],
     laps:[]
   }));
-  renderEventClassification(entries,{evo:true,race:/^race/i.test(result.session)});
+  const filter = $('evo-class-filter');
+  const activeClass = filter.dataset.resultId === result.id ? filter.value : '';
+  filter.dataset.resultId = result.id;
+  renderEventClassification(entries,{
+    evo:true,race:/^race/i.test(result.session),driver:evoDriverName(player),car:player?.car_name
+  },[],activeClass);
 }
 
 function renderEvoLibrary() {
@@ -13719,6 +13961,11 @@ const evoWheelChannels = {
   L_SURF_TEMP:'TyresTempLeft', C_SURF_TEMP:'TyresTempCentre', R_SURF_TEMP:'TyresTempRight',
   WHEEL_SPEED:'Wheel Speed'
 };
+const evoAdditionalWheelChannels = {
+  BRAKE_TORQUE:'Brake Torque', TYRE_TAIR:'Tyre Air Temp',
+  BUMPSTOPUP_TRAVEL:'Upper Bump Stop Travel', WHEEL_SR:'Wheel Slip Ratio'
+};
+const evoWheelGroups = Object.entries({...evoWheelChannels,...evoAdditionalWheelChannels});
 
 function evoChannelKey(name) {
   return Object.hasOwn(evoViewerNames,name) ? evoViewerNames[name] : name;
@@ -13729,11 +13976,11 @@ function evoSettingsChannels() {
   for (const entry of evoEntries) {
     if (entry.kind !== 'recording') continue;
     const names = new Set(entry.channelNames ?? []);
-    for (const [prefix,key] of Object.entries(evoWheelChannels)) {
+    for (const [prefix,key] of evoWheelGroups) {
       const corners = ['LF','RF','LR','RR'].map(corner => prefix+'_'+corner);
       if (corners.every(name => names.has(name))) {
         channels.add(key);
-        for (const name of corners) names.delete(name);
+        if (Object.hasOwn(evoWheelChannels,prefix)) for (const name of corners) names.delete(name);
       }
     }
     for (const name of names) channels.add(evoChannelKey(name));
@@ -13751,7 +13998,7 @@ function evoViewerChannels(result) {
       ? {unit,origin,rate:1 / step,rows:points.map(point => point.slice(1))}
       : {unit,rows:points};
   }
-  for (const [prefix,name] of Object.entries(evoWheelChannels)) {
+  for (const [prefix,name] of evoWheelGroups) {
     const names = ['LF','RF','LR','RR'].map(corner => prefix+'_'+corner);
     const group = names.map(label => traces.get(label));
     const first = group[0];
@@ -13760,7 +14007,7 @@ function evoViewerChannels(result) {
     const convert = name === 'Wheel Speed' && first.unit === 'm/s';
     add(name,convert ? 'km/h' : first.unit,first.points.map(([time],index) =>
       [time,...group.map(trace => trace.points[index][1] * (convert ? 3.6 : 1))]));
-    for (const label of names) traces.delete(label);
+    if (Object.hasOwn(evoWheelChannels,prefix)) for (const label of names) traces.delete(label);
   }
   for (const {name,unit,points} of traces.values()) {
     const acceleration = /^G_(LAT|LON)$/.test(name) && unit === 'm/s2';
@@ -13788,6 +14035,94 @@ function evoPreferredSegment(recording) {
   return recording.intervals.length > 1 ? 1 : 0;
 }
 
+// Model and variant categories from the EVO dedicated-server car catalogue.
+// https://github.com/zino1337/acevo-server/blob/585d5a46fce3e6933c978debcb560ce0c9caabcb/scripts/mappings/cars.json
+const evoClassesByModel = new Map(Object.entries({
+  "Academy": [
+    "Caterham Academy", "Caterham Academy - Academy",
+  ],
+  "F1 2004": [
+    "Ferrari F2004", "Ferrari F2004 - Standard",
+  ],
+  "F1 2025": [
+    "Ferrari SF-25", "Ferrari SF-25 - F1 2025",
+  ],
+  "Ferrari Challenge": [
+    "Ferrari 488 Challenge Evo", "Ferrari 488 Challenge Evo - Ferrari Challenge",
+  ],
+  "GT2": [
+    "Audi R8 LMS GT2", "Audi R8 LMS GT2 - GT2", "KTM X-Bow GT2",
+    "KTM X-Bow GT2 - GT2", "Maserati GT2", "Maserati GT2 - GT2",
+    "Mercedes-AMG GT2", "Mercedes-AMG GT2 - GT2", "Porsche 911 GT2 RS Clubsport Evo (991II)",
+    "Porsche 911 GT2 RS Clubsport Evo (991II) - GT2", "Porsche 935", "Porsche 935 - GT2",
+  ],
+  "GT3": [
+    "Audi R8 LMS GT3 Evo II", "Audi R8 LMS GT3 Evo II - GT3", "BMW M4 GT3 Evo",
+    "BMW M4 GT3 Evo - GT3", "Ferrari 296 GT3", "Ferrari 296 GT3 - GT3",
+    "Ford Mustang GT3", "Ford Mustang GT3 - GT3", "Porsche 911 GT3 R Rennsport (992) - GT3",
+  ],
+  "GT4": [
+    "Audi R8 LMS GT4 Evo", "Audi R8 LMS GT4 Evo - GT4", "KTM X-Bow GT4",
+    "KTM X-Bow GT4 - GT4", "Porsche 718 Cayman GT4 Clubsport", "Porsche 718 Cayman GT4 Clubsport - GT4",
+  ],
+  "Race car": [
+    "Alfa Romeo Giulia Sprint GTA", "BMW M2 CS Racing",
+    "Ferrari F40 LM", "Mazda MX-5 ND Cup", "Porsche 911 GT3 Cup (992)",
+    "Porsche 911 GT3 R Rennsport (992)",
+  ],
+  "Road": [
+    "Abarth 695 Biposto", "Alfa Romeo 75 Turbo Evoluzione", "Alfa Romeo Giulia GTAm",
+    "Alfa Romeo Junior", "Alpine A110 S", "Alpine A290 Beta",
+    "Audi R8 V10 performance quattro", "Audi RS 3 Sportback", "Audi RS 6 Avant",
+    "Audi Sport quattro", "BMW M2 Coupe", "BMW M3 E30 Sport Evo (Evolution III)",
+    "BMW M3 E46 CSL", "BMW M4 CSL", "BMW M8 Competition",
+    "Caterham 485 CSR", "Chevrolet Camaro ZL1", "Dallara Stradale",
+    "Datsun 240Z (S30)", "Ferrari 288 GTO", "Ferrari 296 GTB",
+    "Ferrari Daytona SP3", "Ford Escort RS Cosworth", "Honda NSX-R 92R",
+    "Honda S2000 AP1", "Hyundai i30 N Hatchback", "Lamborghini Countach LP5000 QV",
+    "Lamborghini Huracán STO", "Lancia Delta HF integrale Evoluzione II", "Lotus Emira",
+    "Lotus Exige V6 Cup", "Mazda MX-5 NA", "Mazda RX-7 FD Spirit R",
+    "Mercedes-Benz 190E 2.5-16 Evo II", "Mini John Cooper S", "Peugeot 205 T16",
+    "Porsche 718 Cayman GT4 RS", "Porsche 911 GT3 RS (992)", "Porsche 911 Turbo 3.6 (964)",
+    "Renault 5 GT Turbo", "Toyota GR86", "Toyota Sprinter Trueno 1600GT-Apex (AE86)",
+    "Toyota Supra MKIV", "Volkswagen Golf 8 GTI", "Volkswagen Golf 8 R",
+    "Volkswagen Golf GTI Mk1",
+  ],
+  "Super Trofeo": [
+    "Lamborghini Huracán ST EVO2", "Lamborghini Huracán ST EVO2 - Super Trofeo",
+  ],
+  "Track car": [
+    "Dallara EXP",
+  ],
+}).flatMap(([label,models]) => models.map(model => [trackCountryKey(model),label])));
+const evoClassesByPreset = new Map([
+  ["preset_992ren_mech_1", "GT3"],
+]);
+const evoSingleMakeClasses = new Set([
+  '', 'unknown','unclassified','other','road','road car','race','race car','track','track car',
+  'single make','one make','academy','ferrari challenge','super trofeo'
+]);
+const evoSingleMakeModels = new Set([
+  'BMW M2 CS Racing','BMW M2 CS Racing - 350','BMW M2 CS Racing - 450',
+  'Mazda MX-5 ND Cup','Mazda MX-5 ND Cup - Global Cup ND1','Mazda MX-5 ND Cup - Global Cup ND2',
+  'Porsche 911 GT3 Cup (992)','Porsche 911 GT3 Cup (992) - ABS',
+  'Porsche 911 GT3 Cup (992) - ABS TC','Porsche 911 GT3 Cup (992) - No ABS No TC'
+].map(trackCountryKey));
+
+function evoDisplayClass(category, car) {
+  const key = trackCountryKey(category);
+  if (!key && !trackCountryKey(car)) return;
+  if (evoSingleMakeClasses.has(key) || evoSingleMakeModels.has(trackCountryKey(car))) return 'Single Make';
+  return /^gt[234]$/.test(key) ? key.toUpperCase() : category;
+}
+
+function evoMetadataClass(car, source) {
+  const reported = source?.car_class ?? (source?.communityId ? undefined : source?.carClass);
+  if (typeof reported === 'string' && reported.trim()) return reported.trim();
+  const preset = /(?:^|_)(preset_[a-z0-9]+_mech_\d+)(?=_|$)/i.exec(source?.name ?? '')?.[1].toLowerCase();
+  return evoClassesByPreset.get(preset) ?? evoClassesByModel.get(trackCountryKey(car));
+}
+
 function evoCarClass(car) {
   return /\b(GT[234]|GTE)\b/i.exec(car ?? '')?.[1].toUpperCase() || car;
 }
@@ -13800,8 +14135,22 @@ function evoViewerSession(recording) {
     id,number:id || (recording.communityId ? 1 : null),start:0,end:end-start,kind:id || recording.communityId ? 'complete' : 'Recording',
     time:id || recording.communityId ? end-start : null,validity:'unconfirmed',sectors:[null,null,null]
   }));
+  const result = recording.communityId ? null : evoMatchingResult(recording,evoEntries.filter(entry => entry.kind === 'results'));
+  const matching = result?.drivers.filter(row => carNameKey(row.car_name) === carNameKey(recording.car)
+    && (!(recording.driver || settings.evoDriver) || normaliseDriverName(evoDriverName(row)) ===
+      normaliseDriverName(recording.driver || settings.evoDriver)));
+  const driver = matching?.length === 1 ? matching[0] : undefined;
+  const best = evoResultSeconds(driver?.best_lap);
+  const exact = laps.filter(item => item.time && Math.round(item.time * 1000) === Math.round(best * 1000));
+  if (exact.length === 1) {
+    exact[0].validity = 'official';
+    const sectors = Array.isArray(driver.splits) ? driver.splits.slice(0,3).map(evoResultSeconds) : undefined;
+    if (sectors?.length === 3 && sectors.every(value => value > 0)
+        && Math.abs(sectors.reduce((sum,value) => sum + value,0) - best) <= 0.003) exact[0].sectors = sectors;
+  }
   return {evoId:recording.id,path:'evo:'+recording.id,imported:true,
     track:recording.track,trackName:recording.track,layout:recording.layout,trackLayout:recording.layout || recording.track,
+    evoClass:evoMetadataClass(recording.car,recording),
     carClass:evoCarClass(recording.car),
     car:recording.car,driver:recording.driver,recorded:recording.recorded,communityId:recording.communityId,laps};
 }
@@ -13821,10 +14170,10 @@ async function openEvoRecording(recording, loadedResult, segment = evoPreferredS
   renderEvoLibrary();
 }
 $('evo-open-loaded').onclick = () => showEvoTab('telemetry');
-function clearEvoLoadedRecording() {
+function clearEvoLoadedRecording(resultId) {
   ++evoChartRequest;
   evoLoadedRecording = undefined;
-  evoResultId = undefined;
+  evoResultId = resultId;
   evoLapId = undefined;
   if (selected?.evoId) clearLoadedSession();
   renderEvoLibrary();
@@ -13866,7 +14215,7 @@ function renderEvoDriverSettings() {
   for (const result of evoEntries) {
     if (result.kind !== 'results') continue;
     for (const driver of result.drivers) {
-      const name = [driver.driver_name,driver.driver_surname].filter(value => typeof value === 'string').join(' ').trim();
+      const name = evoDriverName(driver);
       if (name) names.set(normaliseDriverName(name),name);
     }
   }
@@ -13878,7 +14227,7 @@ function renderEvoDriverSettings() {
 }
 $('evo-primary-driver').onchange = event => {
   save({evoDriver:event.target.value});
-  if (isEvoWorkspace()) renderResultsDistance();
+  renderEvoLibrary();
   evoTrophySnapshot = undefined;
   void refreshEvoRecords(true);
 };
@@ -13887,20 +14236,27 @@ $('evo-share-track-records').onchange = event => {
   void refreshEvoRecords(true);
 };
 for (const button of document.querySelectorAll('[data-evo-folder]')) {
-  button.onclick = () => refreshEvoFolder(button.dataset.evoFolder,button.hasAttribute('data-evo-reset'));
+  button.onclick = () => refreshEvoFolder({kind:button.dataset.evoFolder,reset:button.hasAttribute('data-evo-reset')});
 }
-let evoFolderBusy = false;
-async function refreshEvoFolder(choose = false, reset = false) {
-  if (settings.evoBetaBuild !== true || evoFolderBusy) return;
-  evoFolderBusy = true;
+let evoFolderRequest;
+async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}) {
+  if (settings.evoBetaBuild !== true || evoFolderRequest?.manual || (!manual && evoFolderRequest)) return;
+  const interruptedScan = Boolean(evoFolderRequest);
+  const request = {manual};
+  evoFolderRequest = request;
+  let resumeScan = false;
   const status = $('evo-folder-status');
   const previous = status.textContent;
-  for (const button of evoFolderButtons) button.disabled = true;
-  if (choose || !evoScanFolder) status.textContent = 'Looking for EVO recordings and results…';
+  if (manual) {
+    for (const button of evoFolderButtons) button.disabled = true;
+  }
+  if (manual || !evoScanFolder) status.textContent = 'Looking for EVO recordings and results…';
   try {
-    const result = await (choose ? lmu.evoChooseFolder(choose,reset) : lmu.evoDiscover());
+    const result = await (kind ? lmu.evoChooseFolder(kind,reset) : lmu.evoDiscover());
+    if (evoFolderRequest !== request) return;
     if (!result) {
       status.textContent = previous;
+      resumeScan = interruptedScan;
       return;
     }
     const changed = JSON.stringify(evoEntries) !== JSON.stringify(result.entries);
@@ -13920,14 +14276,19 @@ async function refreshEvoFolder(choose = false, reset = false) {
       'EVO folder not found. Choose your EVO folder or import files manually.';
     await autoLoadNewEvoTelemetry(result.recordings, folders);
   } catch (error) {
-    status.textContent = error.message;
+    if (evoFolderRequest === request) status.textContent = error.message;
   } finally {
-    evoFolderBusy = false;
-    for (const button of evoFolderButtons) button.disabled = false;
+    if (evoFolderRequest === request) {
+      evoFolderRequest = undefined;
+      if (manual) {
+        for (const button of evoFolderButtons) button.disabled = false;
+      }
+      if (resumeScan) void refreshEvoFolder();
+    }
   }
 }
-$('evo-choose-folder').onclick = () => refreshEvoFolder('root');
-$('evo-refresh-files').onclick = () => refreshEvoFolder();
+$('evo-choose-folder').onclick = () => refreshEvoFolder({kind:'root'});
+$('evo-refresh-files').onclick = () => refreshEvoFolder({manual:true});
 const evoImportButtons = [$('import-evo-lap')];
 async function importEvoFiles() {
   const status = $('evo-import-status');
@@ -13959,6 +14320,11 @@ for (const button of evoImportButtons) button.onclick = importEvoFiles;
 $('greyscale-when-paused').onchange = ({target}) => {
   save({greyscaleWhenPaused:target.checked});
   applyPausedAppearance();
+};
+$('training-enabled').onchange = ({target}) => {
+  save({trainingEnabled:target.checked});
+  updateTrainingAvailability();
+  if (trainingAnalysisAllowed()) loadDriverTrainer();
 };
 $('analyse-training-in-background').onchange = event => {
   save({analyseTrainingInBackground:event.target.checked});
@@ -14016,9 +14382,9 @@ for (const button of settingsFileButtons) {
       if (action === 'import') {
         settings = result.settings;
         if (category === 'display') {
-          cornerTimeLossOpen = settings.cornerTimeLossOpen !== false;
+          cornerTimeLossOpen = viewChannelSetting('cornerTimeLossOpen') !== false;
           applySessionDetailsPin(settings.sessionDetailsPinned === true);
-          enabled = new Set(viewChannelSetting('enabled') ?? builtIn.Driving);
+          enabled = new Set(viewChannelSetting('enabled') ?? activeChannelPresets().Driving);
           setupPresets();
           if (Number.isFinite(settings.summaryHeight)) setSummaryHeight(settings.summaryHeight);
           else {
@@ -14895,14 +15261,14 @@ document.addEventListener('visibilitychange', scheduleRender);
     finishStartup();
   }
   refreshTrainerColdThreshold();
-  cornerTimeLossOpen = settings.cornerTimeLossOpen !== false;
+  cornerTimeLossOpen = viewChannelSetting('cornerTimeLossOpen') !== false;
   applySessionDetailsPin(settings.sessionDetailsPinned === true);
   loadRecordNotifications();
   communityMinimumGameVersion = settings.communityMinimumGameVersion ?? null;
   if (Number.isFinite(settings.summaryHeight)) setSummaryHeight(settings.summaryHeight);
   applySidebarWidth(settings.telemetrySidebarWidth);
   applyAppearance();
-  enabled=new Set(viewChannelSetting('enabled') || builtIn.Driving);
+  enabled=new Set(viewChannelSetting('enabled') || activeChannelPresets().Driving);
   setupPresets();
   renderRecordNotifications();
   showTelemetrySidebar('track');
@@ -15095,6 +15461,7 @@ function activeTrainingRecordings(source = activeTrainingHistory()) {
 }
 
 function evaluateTrainerTrophies() {
+  if (settings.trainingEnabled !== true) return;
   const awarded = new Map();
   const confirmedStints = [];
   const recordings = [...activeTrainingRecordings()].sort((a,b) => (b.recorded ?? '').localeCompare(a.recorded ?? ''));
@@ -15158,10 +15525,11 @@ function trainerRecording(session) {
 }
 
 function trainingAnalysisAllowed() {
-  return view === 'trainer' || settings.analyseTrainingInBackground !== false;
+  return settings.trainingEnabled === true && (view === 'trainer' || settings.analyseTrainingInBackground !== false);
 }
 
 function loadDriverTrainer() {
+  if (settings.trainingEnabled !== true) return;
   trainerComparisonSessions = isEvoWorkspace() ? [] : recentStintSessions(selected,session =>
     trainerNormalize(session.driver) === trainerNormalize(selected.driver) &&
     trainerNormalize(session.car) === trainerNormalize(selected.car));

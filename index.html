@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.47</title>
+<title>Total Telemetry · v1.4.48</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -29,7 +29,7 @@
       <button id="library-tab" aria-pressed="true" data-ui-icon="folder" class="active">Sessions</button>
       <button id="results-tab" data-ui-icon="summary" type="button" aria-controls="event-results" aria-pressed="false">Results</button>
       <button id="viewer-tab" aria-pressed="false" data-ui-icon="wave">Telemetry</button>
-      <button id="trainer-tab" aria-pressed="false" data-ui-icon="wheel" type="button">Training</button>
+      <button id="trainer-tab" aria-pressed="false" data-ui-icon="wheel" type="button" hidden>Training</button>
       <button id="records-tab" aria-pressed="false" data-ui-icon="watch" type="button">Records</button>
       <button id="open-trophy-standings" class="icon-button trophy-nav-button" type="button" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
       <button id="setups-tab" data-ui-icon="sliders" type="button" aria-controls="setups" aria-pressed="false">Setups</button>
@@ -37,9 +37,9 @@
     </nav>
     <nav id="evo-tabs" aria-label="EVO Views" hidden>
       <button type="button" data-evo-tab="sessions" data-ui-icon="folder" aria-pressed="true" aria-controls="evo-sessions" class="active">Sessions</button>
-      <button type="button" data-evo-tab="results" data-ui-icon="summary" aria-pressed="false" aria-controls="evo-results event-results-empty">Results</button>
+      <button type="button" data-evo-tab="results" data-ui-icon="resultsList" aria-pressed="false" aria-controls="evo-results event-results-empty">Results</button>
       <button type="button" data-evo-tab="telemetry" data-ui-icon="wave" aria-pressed="false" aria-controls="viewer viewer-empty">Telemetry</button>
-      <button type="button" data-evo-tab="trainer" data-ui-icon="wheel" aria-pressed="false" aria-controls="trainer">Training</button>
+      <button type="button" data-evo-tab="trainer" data-ui-icon="wheel" aria-pressed="false" aria-controls="trainer" hidden>Training</button>
       <button type="button" data-evo-tab="records" data-ui-icon="watch" aria-pressed="false" aria-controls="records">Records</button>
       <button type="button" class="icon-button trophy-nav-button" data-evo-tab="trophies" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
       <button type="button" data-evo-tab="setups" data-ui-icon="sliders" aria-pressed="false" aria-controls="setups">Setups</button>
@@ -131,7 +131,7 @@
         <div class="table-wrap lap-list-table recent-session-table" id="evo-session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden>
           <table aria-labelledby="evo-sessions-title"><thead><tr>
             <th scope="col">Date and Time</th><th scope="col">Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th>
-            <th scope="col" class="numeric-cell">Best Lap</th><th scope="col" class="numeric-cell">Timed Laps</th><th scope="col" class="numeric-cell">Distance Driven</th>
+            <th scope="col" class="numeric-cell">Best Lap</th><th scope="col" class="numeric-cell">Laps</th><th scope="col" class="numeric-cell">Distance Driven</th>
             <th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th>
           </tr></thead><tbody id="evo-session-rows"></tbody></table>
         </div>
@@ -168,7 +168,7 @@
             <select id="evo-class-filter" aria-label="Filter Results by Class" hidden></select>
           </div>
           <div class="results-session-meta">
-            <span id="evo-results-meta"></span>
+            <div id="evo-results-meta"></div>
             <button id="evo-clear-results" class="button-secondary" data-ui-icon="close" type="button" hidden>Clear Loaded Session</button>
           </div>
         </div>
@@ -181,8 +181,8 @@
         <div id="evo-results-table" class="table-wrap results-classification-table" role="region" aria-label="Session classification" tabindex="0" hidden>
           <table aria-label="Session classification"><thead><tr>
             <th scope="col">Pos.</th><th scope="col">Class</th><th scope="col" class="classification-text">Driver</th>
-            <th scope="col" class="classification-text">Car</th><th scope="col">Laps</th><th scope="col">Led</th>
-            <th scope="col">Total Time / Gap</th><th scope="col">Best Lap</th><th scope="col">Top Speed</th>
+            <th scope="col" class="classification-text">Car</th><th scope="col">Laps</th>
+            <th scope="col" id="evo-results-race-time" hidden>Total Time / Gap</th><th scope="col">Best Lap</th>
           </tr></thead><tbody id="evo-results-rows"></tbody></table>
         </div>
       </div>
@@ -561,7 +561,6 @@
         </div>
         <div id="setup-artwork" hidden>
           <div id="setup-car-profile" class="visualiser-car-profile" role="img"></div>
-          <small id="setup-placeholder-artwork" hidden>Placeholder artwork</small>
         </div>
       </div>
       <p id="setup-comparison-legend" hidden>Loaded value on top · Comparison below · Difference on the right</p>
@@ -967,21 +966,21 @@
               <div class="stint-compare-results stint-compare-metrics"><table aria-label="Stint metrics">
                 <thead><tr>
                   <th scope="col">Metric</th>
-                  <th scope="col" class="selected-color">Current Stint</th>
-                  <th scope="col" class="reference-color">Comparison Stint</th>
-                  <th scope="col">Difference</th>
+                  <th scope="col" class="selected-color">Current</th>
+                  <th scope="col" class="reference-color">Reference</th>
+                  <th scope="col" aria-label="Difference">+/-</th>
                 </tr></thead>
                 <tbody id="stint-compare-metrics"></tbody>
               </table></div>
               <p id="stint-compare-status" role="status" hidden></p>
               <h3 id="stint-telemetry-comparison-title">Stint Telemetry</h3>
               <div class="stint-compare-results"><table aria-labelledby="stint-telemetry-comparison-title">
-                <thead><tr><th scope="col">Timed Lap Metric</th><th scope="col">Current Stint</th><th scope="col">Comparison Stint</th></tr></thead>
+                <thead><tr><th scope="col">Timed Lap Metric</th><th scope="col">Current</th><th scope="col">Reference</th></tr></thead>
                 <tbody id="stint-telemetry-comparison"></tbody>
               </table></div>
               <h3 id="session-compare-conditions-title">Session Conditions</h3>
               <div class="stint-compare-results"><table aria-labelledby="session-compare-conditions-title">
-                <thead><tr><th scope="col">Condition</th><th scope="col">Current Session</th><th scope="col">Comparison Session</th></tr></thead>
+                <thead><tr><th scope="col">Condition</th><th scope="col">Current</th><th scope="col">Reference</th></tr></thead>
                 <tbody id="session-compare-conditions"></tbody>
               </table></div>
             </section>
@@ -1387,7 +1386,10 @@
           <p id="greyscale-when-paused-help">Fade the app to greyscale while background activity is paused. The Paused badge stays in colour.</p>
         </div>
         <div class="settings-option">
-          <label class="check"><input id="analyse-training-in-background" type="checkbox" aria-describedby="background-training-help" checked> Analyse Training in Background</label>
+          <label class="check"><input id="training-enabled" type="checkbox"> Enable Training</label>
+        </div>
+        <div class="settings-option">
+          <label class="check"><input id="analyse-training-in-background" type="checkbox" aria-describedby="background-training-help" checked disabled> Analyse Training in Background</label>
           <p id="background-training-help">Analyse sessions and save Training data while you use other tabs. Training waits for Telemetry and Results to load and pauses when the app loses focus. Turn this off to limit analysis and cache writes to the Training tab.</p>
         </div>
       </section>
