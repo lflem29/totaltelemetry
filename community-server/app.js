@@ -27,7 +27,7 @@ function render() {
     !state ? 'Unavailable' : running ? 'Running' : 'Stopped';
   $('server-state').dataset.state = busy ? 'busy' : running ? 'running' : 'stopped';
   $('server-settings').disabled = busy || !state || running;
-  for (const id of ['minimum-game-version','minimum-evo-game-version']) $(id).disabled = $('server-settings').disabled;
+  for (const id of ['minimum-game-version','minimum-evo-record-date']) $(id).disabled = $('server-settings').disabled;
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
   document.documentElement.toggleAttribute('data-public-edition',publicUpdates);
   if (state?.displayName) {
@@ -68,14 +68,21 @@ function render() {
   $('address-label').htmlFor = hasChoices ? address.id : addressText.id;
 }
 
+function renderLmuVersionOptions(versions, selected) {
+  const select = $('minimum-game-version');
+  const values = [...new Set([...versions,selected].filter(Boolean))];
+  select.replaceChildren(new Option('No minimum',''),...values.map(version => new Option(version,version)));
+  select.value = selected;
+}
+
 function loadSettings() {
   $('port').value = state.port;
   $('https-settings').hidden = !state.caddyAvailable;
   $('enable-https').checked = state.httpsEnabled && state.caddyAvailable;
   $('https-hostname').value = state.httpsHostname ?? '';
   renderConnectionMode();
-  $('minimum-game-version').value = state.minimumGameVersion ?? '';
-  $('minimum-evo-game-version').value = state.minimumEvoGameVersion ?? '';
+  renderLmuVersionOptions([],state.minimumGameVersion ?? '');
+  $('minimum-evo-record-date').value = state.minimumEvoRecordDate ?? '';
   $('scope').value = state.scope;
   $('directory').value = state.directory;
   $('key').value = state.key;
@@ -118,7 +125,7 @@ communityHost.onProxyExit?.(async message => {
 });
 $('server-form').onsubmit = event => {
   event.preventDefault();
-  const options = {port:$('port').valueAsNumber, scope:$('scope').value, directory:$('directory').value, key:$('key').value, ownerPassword:$('owner-password').value, minimumGameVersion:$('minimum-game-version').value, minimumEvoGameVersion:$('minimum-evo-game-version').value,
+  const options = {port:$('port').valueAsNumber, scope:$('scope').value, directory:$('directory').value, key:$('key').value, ownerPassword:$('owner-password').value, minimumGameVersion:$('minimum-game-version').value, minimumEvoRecordDate:$('minimum-evo-record-date').value,
     httpsEnabled:$('enable-https').checked, httpsHostname:$('https-hostname').value};
   void changeServer(() => communityHost.start(options), 'Community connections are ready.');
 };
@@ -234,11 +241,12 @@ async function refreshRecordSummary() {
   const game = $('activity-game').value;
   const request = ++summaryRequest;
   try {
-    const {records,telemetry,setups,drivers} = await communityHost.recordSummary(game);
+    const {records,telemetry,setups,drivers,gameVersions = []} = await communityHost.recordSummary(game);
     if (request !== summaryRequest) return;
-    const current = JSON.stringify([game,records,telemetry,setups,drivers]);
+    const current = JSON.stringify([game,records,telemetry,setups,drivers,gameVersions]);
     if (lastSummary === current) return;
     lastSummary = current;
+    if (game === 'lmu') renderLmuVersionOptions(gameVersions,$('minimum-game-version').value);
     $('shared-record-count').textContent = records.toLocaleString();
     $('shared-telemetry-count').textContent = telemetry.toLocaleString();
     $('shared-setup-count').textContent = setups.toLocaleString();

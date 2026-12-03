@@ -1,4 +1,4 @@
-- Added LMU Auto Detect buttons for Telemetry, Session Results and Setups.
-- Added a matching loading indicator for My Sessions in both games. Existing rows stay visible during a refresh.
-- Fixed long EVO session types overlapping the Session Result column.
-- Matched the Imported Laps table columns and actions across LMU and EVO. Removing an EVO import leaves the original telemetry file on disk.
+- Fixed EVO Compare Sessions to use MoTeC fuel, temperature and speed data. Removed Virtual Energy and game-version fields from the EVO views where they do not apply.
+- Matched empty Results and Telemetry screens in LMU and EVO. My Sessions shows its loading indicator during the initial scan only.
+- Removed EVO Telemetry side-profile artwork. Added Open Folder for LMU Secondary Telemetry and changed LMU Schedule to RaceControl.
+- EVO Track Records use the Community Server date cutoff when connected.

@@ -237,15 +237,15 @@ function loadSettings() {
   const publicEdition = Boolean(publicUpdatesDirectory());
   const defaults = {port:publicEdition ? 8788 : communityDefaults.port, scope:publicEdition ? 'local' : 'network',
     httpsEnabled:!publicEdition && hasCaddy(), httpsHostname:publicEdition ? '' : tprHostname,
-    minimumGameVersion:'', minimumEvoGameVersion:'', directory:path.join(app.getPath('userData'), 'laps'),
+    minimumGameVersion:'', minimumEvoRecordDate:'', directory:path.join(app.getPath('userData'), 'laps'),
     key:publicEdition ? randomBytes(24).toString('hex') : communityDefaults.key, ownerPassword:randomBytes(24).toString('hex')};
   try {
-    const {protectedKey, protectedOwnerPassword, port, scope, directory, minimumGameVersion, minimumEvoGameVersion, httpsEnabled, httpsHostname} = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'server-settings.json'), 'utf8'));
+    const {protectedKey, protectedOwnerPassword, port, scope, directory, minimumGameVersion, minimumEvoRecordDate, httpsEnabled, httpsHostname} = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'server-settings.json'), 'utf8'));
     const decrypt = (encrypted, fallback) => {
       try { return safeStorage.decryptString(Buffer.from(encrypted, 'base64')); } catch { return fallback; }
     };
     return {port, scope, directory, httpsEnabled:httpsEnabled ?? defaults.httpsEnabled,
-      httpsHostname:httpsHostname ?? defaults.httpsHostname, minimumGameVersion:minimumGameVersion ?? '', minimumEvoGameVersion:minimumEvoGameVersion ?? '', key:decrypt(protectedKey, defaults.key),
+      httpsHostname:httpsHostname ?? defaults.httpsHostname, minimumGameVersion:minimumGameVersion ?? '', minimumEvoRecordDate:minimumEvoRecordDate ?? '', key:decrypt(protectedKey, defaults.key),
       ownerPassword:decrypt(protectedOwnerPassword, defaults.ownerPassword)};
   } catch {
     return defaults;
@@ -444,7 +444,7 @@ else {
     });
     handle('community-host-bundled-key', () => publicUpdatesDirectory() ? undefined : communityDefaults.key);
     handle('community-host-generate-key', () => randomBytes(24).toString('hex'));
-    handle('community-host-start', async ({port, scope, directory, key, ownerPassword, minimumGameVersion, minimumEvoGameVersion, httpsEnabled, httpsHostname}) => {
+    handle('community-host-start', async ({port, scope, directory, key, ownerPassword, minimumGameVersion, minimumEvoRecordDate, httpsEnabled, httpsHostname}) => {
       if (pending || server) throw new Error('The server is already running or changing state.');
       if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port from 1 to 65535.');
       if (!['network','local'].includes(scope) || typeof directory !== 'string' || !path.isAbsolute(directory)) {
@@ -462,7 +462,7 @@ else {
       }
       const next = {port, scope, directory, key, ownerPassword, httpsEnabled:useHttps, httpsHostname:hostname,
         minimumGameVersion:String(minimumGameVersion ?? '').trim(),
-        minimumEvoGameVersion:String(minimumEvoGameVersion ?? '').trim()};
+        minimumEvoRecordDate:String(minimumEvoRecordDate ?? '').trim()};
       pending = true;
       let listener;
       try {

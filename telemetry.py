@@ -1696,6 +1696,7 @@ def evo_string(raw):
 
 def evo_summary_values(points):
     first = last = peak = None
+    total = count = 0
     for value in points:
         if not math.isfinite(value):
             continue
@@ -1703,8 +1704,11 @@ def evo_summary_values(points):
             first = peak = value
         last = value
         peak = max(peak, value)
+        total += value
+        count += 1
     if first is not None:
-        return {'peak': peak, 'finish': last, 'used': first - last}
+        return {'peak': peak, 'start': first, 'finish': last, 'used': first - last,
+                'average': total / count}
 
 
 def evo_native(path, sidecar=None, segment=None, viewer=False, summary=None):

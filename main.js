@@ -358,7 +358,7 @@ function splitEvoResultLayout(value) {
   return match ? {layout:match[1],sessionMode:match[2]} : {layout};
 }
 
-function evoTrackRecords(library, primaryDriver) {
+function evoTrackRecords(library, primaryDriver, minimumRecordedDate = '') {
   const driverKey = primaryDriver?.trim().toLowerCase();
   const records = new Map();
   function seconds(raw) {
@@ -369,7 +369,8 @@ function evoTrackRecords(library, primaryDriver) {
     return value > 0 && value <= 86400 ? value : null;
   }
   for (const result of library) {
-    if (result.kind !== 'results' || !result.track || !Number.isFinite(Date.parse(result.recorded))) continue;
+    if (result.kind !== 'results' || !result.track || !Number.isFinite(Date.parse(result.recorded)) ||
+        (minimumRecordedDate && result.recorded.slice(0,10) < minimumRecordedDate)) continue;
     for (const item of result.drivers) {
       const name = [item.driver_name,item.driver_surname].filter(value => typeof value === 'string').join(' ').trim();
       const time = seconds(item.best_lap);
@@ -1985,7 +1986,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
 
   const scheduleSources = {
-    lmu:{url:new URL('https://lmuportal.com/'),partition:'persist:lmu-schedule',name:'LMU Portal'},
+    lmu:{url:new URL('https://www.racecontrol.gg/'),partition:'persist:lmu-schedule',name:'RaceControl'},
     evo:{url:new URL('https://acevo.gg/daily-races'),partition:'persist:evo-schedule',name:'EVO Daily Racing'}
   };
   const schedulePages = new Map();
@@ -2063,11 +2064,6 @@ if (primaryInstance) app.whenReady().then(async () => {
         if (destination?.origin === source.url.origin) return;
         if (game === 'evo') {
           if (destination?.origin === 'https://steamcommunity.com' || destination?.origin === 'https://login.steampowered.com') return;
-        } else {
-          if (destination?.origin === 'https://discord.com') return;
-          if (destination?.origin === 'https://db.lmuportal.space' &&
-              (destination.pathname === '/auth/v1/callback' ||
-               (destination.pathname === '/auth/v1/authorize' && destination.searchParams.get('provider') === 'discord'))) return;
         }
         event.preventDefault();
       };
@@ -2778,7 +2774,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('open-game-folder', async ({sender,senderFrame}, game, type) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
     let folder;
-    if (game === 'lmu' && ['telemetry','results','setups'].includes(type)) {
+    if (game === 'lmu' && ['telemetry','secondaryTelemetry','results','setups'].includes(type)) {
       folder = type === 'setups' ? await findSetupRoot(config) : config[type];
     } else if (game === 'evo' && enabledGames().includes('evo') && Object.hasOwn(evoFolderNames,type)) {
       folder = (await resolveEvoFolders())[type];
@@ -3109,7 +3105,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   async function readSharedRecordStandings(endpoint) {
     const server = configuredCommunity();
     const records = new Map();
-    let epoch = null, cursor = 0, minimumGameVersion = '';
+    let epoch = null, cursor = 0, minimumGameVersion = '', minimumRecordedDate = '';
     let more;
     do {
       const response = await communityFetch(server,'',{
@@ -3128,8 +3124,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       }
       ({epoch,cursor,more} = page);
       minimumGameVersion = typeof page.minimumGameVersion === 'string' ? page.minimumGameVersion : '';
+      minimumRecordedDate = typeof page.minimumRecordedDate === 'string' ? page.minimumRecordedDate : '';
     } while (more);
-    return {records:[...records.values()],minimumGameVersion};
+    return {records:[...records.values()],minimumGameVersion,minimumRecordedDate};
   }
   const recordRequestDownloads = new Set();
   const recordRequestUploads = new Set();
@@ -3668,10 +3665,11 @@ if (primaryInstance) app.whenReady().then(async () => {
     requireEvo(event);
     if (!publicSettings().communityConfigured) throw new Error('Connect a Community Server to see shared EVO records.');
     const endpoint = '/v1/evo/track-records';
+    let standings = await readSharedRecordStandings(endpoint);
     const driver = config.evoDriver;
     if (shareTrackRecords() && enabledGames().includes('evo') && driver) {
       const server = configuredCommunity();
-      const candidates = evoTrackRecords(readEvoLibrary(), driver);
+      const candidates = evoTrackRecords(readEvoLibrary(),driver,standings.minimumRecordedDate);
       let identity;
       for (let offset = 0; offset < candidates.length; offset += 200) {
         if (!shareTrackRecords() || !enabledGames().includes('evo') || config.evoDriver !== driver) break;
@@ -3683,8 +3681,8 @@ if (primaryInstance) app.whenReady().then(async () => {
         },endpoint);
         await discardCommunityBody(response);
       }
+      if (identity) standings = await readSharedRecordStandings(endpoint);
     }
-    const standings = await readSharedRecordStandings(endpoint);
     const unique = new Map();
     for (const record of standings.records) {
       const carClass = evoCompetitionClass(record.car,record.carClass);
@@ -3698,9 +3696,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     return {...standings,records:[...unique.values()]};
   });
-  ipcMain.handle('evo-local-track-records', (event) => {
+  ipcMain.handle('evo-local-track-records', (event,minimumRecordedDate) => {
     requireEvo(event);
-    return evoTrackRecords(readEvoLibrary(),config.evoDriver);
+    return evoTrackRecords(readEvoLibrary(),config.evoDriver,
+      /^\d{4}-\d{2}-\d{2}$/.test(minimumRecordedDate) ? minimumRecordedDate : '');
   });
   const evoLapCache = path.join(app.getPath('userData'),'evo-shared-laps');
   const evoLapTransfers = new Set();

@@ -50,7 +50,7 @@ contextBridge.exposeInMainWorld('lmu', {
   trackRecordRequest: (action,id,lapKey,shareWithCommunity) => ipcRenderer.invoke('track-record-request',action,id,lapKey,shareWithCommunity),
   readTrophyStandings: () => ipcRenderer.invoke('read-trophy-standings'),
   syncEvoTrackRecords: () => ipcRenderer.invoke('sync-evo-track-records'),
-  evoLocalTrackRecords: () => ipcRenderer.invoke('evo-local-track-records'),
+  evoLocalTrackRecords: cutoff => ipcRenderer.invoke('evo-local-track-records',cutoff),
   syncTrackRecords: () => ipcRenderer.invoke('sync-track-records'),
   listCommunityLaps: (filters,game) => ipcRenderer.invoke('list-community-laps', filters,game),
   evoCommunityLap: (action,id,segment) => ipcRenderer.invoke('evo-community-lap',action,id,segment),

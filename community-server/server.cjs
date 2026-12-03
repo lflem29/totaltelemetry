@@ -762,7 +762,11 @@ function trophyDiscordEmbeds(events) {
   });
 }
 
-function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
+function trackRecordsStore(root, minimumGameVersion, onRecordsChanged, minimumRecordedDate = '') {
+  const eligible = record => minimumRecordedDate
+    ? Boolean(record && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(record.recorded) &&
+      Number.isFinite(Date.parse(record.recorded)) && record.recorded.slice(0,10) >= minimumRecordedDate)
+    : meetsMinimumGameVersion(record?.gameVersion ?? '',minimumGameVersion);
   const filename = path.join(root,'track-records.json');
   let store;
   let queue = Promise.resolve();
@@ -775,8 +779,9 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
         });
         store = migrateTrackRecords(loaded);
         if (!store.exactLapGrouping) store = {...store,exactLapGrouping:true,epoch:randomUUID()};
-        if ((store.minimumGameVersion ?? '') !== minimumGameVersion) {
-          store = {...store,minimumGameVersion,epoch:randomUUID()};
+        if ((store.minimumGameVersion ?? '') !== minimumGameVersion ||
+            (store.minimumRecordedDate ?? '') !== minimumRecordedDate) {
+          store = {...store,minimumGameVersion,minimumRecordedDate,epoch:randomUUID()};
         }
         if (store !== loaded) await persist(store);
       }
@@ -819,8 +824,9 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
         if (!action.startsWith('owner-') && !ownsRecordIdentity(store.identities?.[client],request.headers['x-tt-record-secret'])) {
           return reply(response,403,{error:'Private Track Records access requires a verified installation.'});
         }
-        if (action === 'request' && !meetsMinimumGameVersion(store.records[id]?.record.gameVersion ?? '', minimumGameVersion)) {
-          return reply(response,404,{error:'Record unavailable for the minimum game version.'});
+        if (action === 'request' && !eligible(store.records[id]?.record)) {
+          return reply(response,404,{error:minimumRecordedDate ? 'Record unavailable for the session date cutoff.'
+            : 'Record unavailable for the minimum game version.'});
         }
         const next = await trackRecordRequest(request,response,root,store,client,action,id);
         if (next) {
@@ -871,10 +877,10 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
       let revision = store.revision;
       for (const record of verified ? data.records : []) {
         if (record.driver !== identity.driver || (!record.lapKey && !record.resultOnly)) continue;
-        if (record.validity !== 'official' || !meetsMinimumGameVersion(record.gameVersion, minimumGameVersion)) continue;
+        if (record.validity !== 'official' || !eligible(record)) continue;
         const key = sharedRecordId(data.client,record);
         const previous = changes[key] ?? store.records[key];
-        if (!previous || !meetsMinimumGameVersion(previous.record.gameVersion, minimumGameVersion) || previous.record.time > record.time ||
+        if (!previous || !eligible(previous.record) || previous.record.time > record.time ||
             (previous.record.time === record.time && (previous.record.resultOnly || previous.telemetryUnavailable) && record.lapKey)) {
           changes[key] = {client:data.client,revision:++revision,record};
         }
@@ -902,14 +908,14 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
         data.cursor < 0 || data.cursor > store.revision;
       const changed = trackRecordGroups(store.records).flatMap(group => {
         if (verified && group.some(([,value]) => value.client === data.client)) return [];
-        const visible = group.filter(([,value]) => meetsMinimumGameVersion(value.record.gameVersion,minimumGameVersion));
+        const visible = group.filter(([,value]) => eligible(value.record));
         if (!visible.length) return [];
         const newest = visible.reduce((latest,entry) => entry[1].revision > latest[1].revision ? entry : latest);
         return reset || newest[1].revision > data.cursor ? [newest] : [];
       }).sort((a,b) => a[1].revision - b[1].revision);
       const page = changed.slice(0,500);
       const more = changed.length > page.length;
-      reply(response,200,{epoch:store.epoch,reset,more,minimumGameVersion,
+      reply(response,200,{epoch:store.epoch,reset,more,minimumGameVersion,minimumRecordedDate,
         cursor:more ? page.at(-1)[1].revision : store.revision,
         records:page.map(([id,value]) => value.removed ? {id,removed:true} : {id,...value.record,
           requestable:Boolean(!value.telemetryUnavailable && value.record.lapKey && store.identities?.[value.client])})});
@@ -1094,15 +1100,18 @@ async function serve(request, response, {root, setupRoot, evoSetupRoot, evoLapRo
   reply(response, 404, {error:'Lap or route is unavailable.'});
 }
 
-function createCommunityServer({directory, key, ownerPassword, minimumGameVersion = '', minimumEvoGameVersion = '', updatesDirectory, publicUpdatesDirectory, serverVersion, onRecordsChanged, onError = console.error}) {
+function createCommunityServer({directory, key, ownerPassword, minimumGameVersion = '', minimumEvoRecordDate = '', updatesDirectory, publicUpdatesDirectory, serverVersion, onRecordsChanged, onError = console.error}) {
   if (typeof key !== 'string' || !validKey.test(key)) throw new Error('Enter an access key of 24–256 characters without spaces.');
   if (ownerPassword && (typeof ownerPassword !== 'string' || !/^[!-~]{12,256}$/.test(ownerPassword) || ownerPassword === key)) {
     throw new Error('Enter a separate owner password of 12–256 characters without spaces.');
   }
-  for (const [game,minimum] of [['LMU',minimumGameVersion],['EVO',minimumEvoGameVersion]]) {
-    if (typeof minimum !== 'string' || (minimum && !/^\d{1,9}(\.\d{1,9}){1,5}$/.test(minimum))) {
-      throw new Error(`Enter a ${game} minimum game version such as 1.1.2 or leave it blank.`);
-    }
+  if (typeof minimumGameVersion !== 'string' || (minimumGameVersion && !/^\d{1,9}(\.\d{1,9}){1,5}$/.test(minimumGameVersion))) {
+    throw new Error('Enter a LMU minimum game version such as 1.1.2 or leave it blank.');
+  }
+  if (minimumEvoRecordDate && (typeof minimumEvoRecordDate !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(minimumEvoRecordDate) || !Number.isFinite(Date.parse(minimumEvoRecordDate)) ||
+      new Date(minimumEvoRecordDate).toISOString().slice(0,10) !== minimumEvoRecordDate)) {
+    throw new Error('Choose a valid EVO session date or leave it blank.');
   }
   const root = path.resolve(directory);
   const setupRoot = path.join(root,'.setups');
@@ -1124,7 +1133,7 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
     return result;
   };
   const options = {root,setupRoot,evoSetupRoot,evoLapRoot,serveUpdates,servePublicUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
-    syncEvoTrackRecords:trackRecordsStore(evoRecordRoot, minimumEvoGameVersion),
+    syncEvoTrackRecords:trackRecordsStore(evoRecordRoot, '', undefined, minimumEvoRecordDate),
     expected:Buffer.from('Bearer ' + key),owner:ownerPassword ? Buffer.from(ownerPassword) : null};
   return http.createServer({requestTimeout:120_000}, (request, response) => {
     serve(request, response, options).catch(error => {
@@ -1173,7 +1182,9 @@ async function sharedLapSummary(directory,onError = console.error,game = 'lmu') 
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  return {records:records.length,telemetry:shared.length + requested.length,setups,
+  const gameVersions = evo ? [] : [...new Set(records.map(({record}) => record.gameVersion)
+    .filter(version => /^\d{1,9}(\.\d{1,9}){1,5}$/.test(version)))].sort((a,b) => b.localeCompare(a,undefined,{numeric:true}));
+  return {records:records.length,telemetry:shared.length + requested.length,setups,gameVersions,
     drivers:[...drivers.values()].sort((a,b) => a.name.localeCompare(b.name))};
 }
 
@@ -1189,7 +1200,7 @@ if (require.main === module) {
     updatesDirectory:process.env.TT_TPR_UPDATES_DIRECTORY,
     publicUpdatesDirectory:process.env.TT_PUBLIC_UPDATES_DIRECTORY,
     key:process.env.TT_COMMUNITY_KEY, ownerPassword:process.env.TT_COMMUNITY_OWNER_PASSWORD, minimumGameVersion:process.env.TT_COMMUNITY_MINIMUM_GAME_VERSION,
-    minimumEvoGameVersion:process.env.TT_COMMUNITY_MINIMUM_EVO_GAME_VERSION
+    minimumEvoRecordDate:process.env.TT_COMMUNITY_MINIMUM_EVO_RECORD_DATE
   });
   server.listen(port, host, () => console.log('Total Telemetry Community Server listening on ' + host + ':' + port));
 }

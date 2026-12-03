@@ -1,1 +1,2 @@
-- Rebuilds the TT Community Server alongside TT Desktop 1.4.47. This package carries forward the server features and configuration from 1.4.11.
+- Added an optional calendar cutoff for EVO Track Records. The selected date is inclusive. The old EVO minimum version is replaced by a blank date setting.
+- Added an LMU minimum-version dropdown based on versions present in the server's stored Track Records.

@@ -101,10 +101,10 @@
             <select id="activity-game"><option value="lmu">Le Mans Ultimate</option><option value="evo">Assetto Corsa EVO</option></select>
           </label>
           <label id="minimum-lmu-label">Minimum Game Version for Track Records
-            <input id="minimum-game-version" form="server-form" maxlength="59" placeholder="No minimum" autocomplete="off" spellcheck="false">
+            <select id="minimum-game-version" form="server-form"><option value="">No minimum</option></select>
           </label>
-          <label id="minimum-evo-label" hidden>Minimum Game Version for Track Records
-            <input id="minimum-evo-game-version" form="server-form" maxlength="59" placeholder="No minimum" autocomplete="off" spellcheck="false">
+          <label id="minimum-evo-label" hidden>Earliest Eligible Session Date
+            <input id="minimum-evo-record-date" type="date" form="server-form">
           </label>
         </div>
         <div class="shared-counts">

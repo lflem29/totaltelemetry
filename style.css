@@ -350,6 +350,7 @@ main{min-width:0;grid-area:2/1}
   clip-path:polygon(20% 0,80% 0,80% 20%,100% 20%,100% 80%,80% 80%,80% 100%,20% 100%,20% 80%,0 80%,0 20%,20% 20%);
 }
 .session-list-loading:not([hidden]){display:flex;align-items:center;justify-content:center;gap:12px;padding:24px 8px}
+:is(#recent-sessions-panel,#evo-my-sessions):has(> .recent-session-table:not([hidden])) > .session-list-loading{display:none}
 .session-list-loading .telemetry-load-lights{display:grid;grid-template-columns:repeat(6,10px);gap:4px;padding:5px;border:1px solid #555d67;border-radius:4px;background:#181b1f;--lens-highlight:2px}
 :is(#recent-sessions-panel,#evo-my-sessions)[data-sessions-loading] > :is(#recent-empty-state,#empty,#evo-sessions-empty){display:none}
 .telemetry-load-lights i::after{
@@ -1682,6 +1683,7 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .masthead-actions nav :is(#records-tab,[data-evo-tab="records"]){--view-fill:#991f24}
 .masthead-actions nav .trophy-nav-button{--view-fill:#f0bd38;--view-ink:#221803}
 .masthead-actions nav :is(#schedule-tab,[data-evo-tab="schedule"]){--view-fill:#644292}
+.masthead-actions nav #schedule-tab{text-transform:none}
 .masthead-actions nav :is(#setups-tab,[data-evo-tab="setups"]){--view-fill:#0f626c}
 .masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab,[data-evo-tab]){
   background:var(--view-fill);color:var(--view-ink,#fff)
@@ -1984,3 +1986,5 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 #evo-workspace:has(#evo-schedule:not([hidden])) #evo-import-status{display:none}
 
 #evo-library-content:has(> #evo-sessions[hidden]){display:none}
+
+:root[data-active-evo] .lmu-version-field{display:none}
