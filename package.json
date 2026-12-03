@@ -1,14 +1,20 @@
 {
   "name": "total-telemetry",
   "productName": "Total Telemetry",
-  "version": "1.4.43",
+  "version": "1.4.44",
   "description": "Local Le Mans Ultimate telemetry viewer",
   "main": "main.js",
   "communityDefaults": {
-    "host": "127.0.0.1",
+    "host": "",
     "port": 8787,
     "https": false,
     "key": ""
+  },
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "42.0.0"
   },
   "evoBetaBuild": true
 }

@@ -1,3 +1,2 @@
-- Shows Total Telemetry Community Server in the Windows title bar and server heading.
-- Preserves the existing app identity and saved-data folder.
-- Public GitHub update checks and downloads work without a token.
+- Adds a dedicated Assetto Corsa EVO catalog for sharing and downloading `.carsetup` files.
+

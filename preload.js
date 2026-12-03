@@ -4,7 +4,7 @@ ipcRenderer.on('taskbar-overlap', (_, overlap) => {
 });
 contextBridge.exposeInMainWorld('lmu', {
   focusPanel: key => ipcRenderer.invoke('focus-panel', key),
-  showSchedule: top => ipcRenderer.invoke('show-schedule', top),
+  showSchedule: (top, game) => ipcRenderer.invoke('show-schedule', top, game),
   dockPanel: key => ipcRenderer.invoke('dock-panel', key),
   onWindowFocus: callback => { ipcRenderer.on('window-focus', (_, focus) => callback(focus)); },
   onConfirmation: callback => { ipcRenderer.on('app-confirmation',(_,id,options) => callback(id,options)); },
@@ -12,10 +12,13 @@ contextBridge.exposeInMainWorld('lmu', {
   settings: () => ipcRenderer.invoke('settings'),
   save: changes => ipcRenderer.invoke('save-settings', changes),
   evoLibrary: () => ipcRenderer.invoke('evo-library'),
+  evoDiscover: () => ipcRenderer.invoke('evo-discover'),
+  evoChooseFolder: () => ipcRenderer.invoke('evo-choose-folder'),
   evoOpen: (id, segment) => ipcRenderer.invoke('evo-open', id, segment),
   importEvoLap: () => ipcRenderer.invoke('import-evo-lap'),
   setupFile: (action, value) => ipcRenderer.invoke('setup-file',action,value),
-  communitySetup: (action, value) => ipcRenderer.invoke('community-setup',action,value),
+  communitySetup: (action, value, game) => ipcRenderer.invoke('community-setup',action,value,game),
+  evoSetupLibrary: () => ipcRenderer.invoke('evo-setup-library'),
   transferSettingsFile: (action, category) => ipcRenderer.invoke('transfer-settings-file', action, category),
   confirmPrimaryDriver: name => ipcRenderer.invoke('confirm-primary-driver',name),
   checkTprUpdate: () => ipcRenderer.invoke('tpr-update','check'),

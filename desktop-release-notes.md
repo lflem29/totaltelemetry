@@ -1,2 +1,5 @@
-- Brings EVO Results into the LMU results layout, with a session header, standings, sector times, and access to matched recordings.
-- Checks for TT desktop updates directly on GitHub, without a GitHub token or an HTTPS Community Server connection.
+- Aligns EVO Sessions with the LMU layout and adds dedicated AC EVO settings.
+- Discovers EVO sessions and recordings automatically and opens EVO Telemetry when it loads a new recording.
+- Adds EVO Schedule with persistent Steam sign-in.
+- Adds EVO setup discovery and community sharing. Sharing requires TT Community Server 1.4.9 or later.
+

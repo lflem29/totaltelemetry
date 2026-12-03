@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.43</title>
+<title>Total Telemetry · v1.4.44</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -39,6 +39,8 @@
       <button type="button" data-evo-tab="sessions" data-ui-icon="folder" aria-pressed="true" aria-controls="evo-sessions" class="active">Sessions</button>
       <button type="button" data-evo-tab="results" data-ui-icon="summary" aria-pressed="false" aria-controls="evo-results">Results</button>
       <button type="button" data-evo-tab="telemetry" data-ui-icon="wave" aria-pressed="false" aria-controls="evo-telemetry">Telemetry</button>
+      <button type="button" data-evo-tab="setups" data-ui-icon="sliders" aria-pressed="false" aria-controls="evo-setups">Setups</button>
+      <button type="button" data-evo-tab="schedule" data-ui-icon="calendar" aria-pressed="false" aria-controls="evo-schedule">Schedule</button>
     </nav>
   </div>
   <div class="head-right"><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
@@ -87,27 +89,60 @@
           </dd>
           <dd id="evo-loaded-session">No session loaded</dd>
         </div>
+        <div><dt>Loaded Reference Lap</dt><dd class="loaded-session-value">No reference lap loaded</dd></div>
+        <div><dt>Suggested Reference Lap</dt><dd class="loaded-session-value">No reference suggestion</dd></div>
       </dl>
-      <h2 id="evo-sessions-title" class="evo-sessions-title">My Sessions</h2>
-      <div id="evo-session-filters" class="filter-bar library-filter-bar">
-        <label>Track<select name="track"></select></label>
-        <label>Track Layout<select name="layout"></select></label>
-        <label>Car<select name="car"></select></label>
-        <label>Sort By<select name="sort">
-          <option value="">Newest First</option><option value="track">Track</option><option value="car">Car</option>
-        </select></label>
-        <div class="filter-actions">
-          <button id="import-evo-lap" type="button" data-ui-icon="importLap" class="button-secondary">Import EVO Files</button>
-          <div class="list-result-actions"><span id="evo-session-count" class="list-count" role="status" hidden></span><button id="reset-evo-session-filters" data-filter-idle type="button" class="button-secondary">Reset Filters</button></div>
+      <div id="evo-session-tabs" class="view-tabs session-library-tabs" role="tablist" aria-label="Session Library Views">
+        <button id="evo-sessions-title" data-ui-icon="folder" type="button" role="tab" aria-selected="true" aria-controls="evo-my-sessions">My Sessions</button>
+        <button id="evo-imported-title" data-ui-icon="importLap" type="button" role="tab" aria-selected="false" aria-controls="evo-imported-laps" tabindex="-1">Imported Laps</button>
+        <button data-ui-icon="globe" class="community-library-tab button-secondary" type="button" disabled title="Community sharing is unavailable in EVO">Browse Community Server</button>
+      </div>
+      <section id="evo-my-sessions" class="library-sessions" role="tabpanel" aria-labelledby="evo-sessions-title" tabindex="0">
+        <div id="evo-session-filters" class="filter-bar library-filter-bar recent-session-filters">
+          <button id="evo-favourites-only" data-ui-icon="star" class="button-secondary favourite-toggle" type="button" aria-pressed="false">Favourites Only</button>
+          <label>Session Type<select name="session"></select></label>
+          <label>Track<select name="track"></select></label>
+          <label>Track Layout<select name="layout"></select></label>
+          <label>Class<select disabled><option>All Classes</option></select></label>
+          <label>Car<select name="car"></select></label>
+          <label>Sort By<select name="sort">
+            <option value="">Newest First</option><option value="track">Track</option><option value="car">Car</option>
+          </select></label>
+          <div class="filter-actions">
+            <p id="evo-load-guide" class="table-load-guide" hidden>Click a session row to open it in the Telemetry Viewer.</p>
+            <div class="list-result-actions"><span id="evo-session-count" class="list-count" role="status" hidden></span><button id="reset-evo-session-filters" data-filter-idle type="button" class="button-secondary">Reset Filters</button></div>
+          </div>
         </div>
-      </div>
-      <div id="evo-sessions-empty" class="list-empty"><p role="status"></p></div>
-      <div class="table-wrap lap-list-table" id="evo-session-wrap" role="region" aria-label="EVO Sessions Table" tabindex="0" hidden>
-        <table aria-labelledby="evo-sessions-title"><thead><tr>
-          <th scope="col">Date and Time</th><th scope="col">Track</th><th scope="col" class="numeric-cell">Recording Length</th>
-          <th scope="col" class="numeric-cell">Beacon Intervals</th><th scope="col">Results</th><th scope="col" class="session-actions">Actions</th>
-        </tr></thead><tbody id="evo-session-rows"></tbody></table>
-      </div>
+        <div id="evo-sessions-empty" class="list-empty"><p role="status"></p></div>
+        <div class="table-wrap lap-list-table recent-session-table" id="evo-session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden>
+          <table aria-labelledby="evo-sessions-title"><thead><tr>
+            <th scope="col">Date and Time</th><th scope="col">Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th>
+            <th scope="col" class="numeric-cell">Best Lap</th><th scope="col" class="numeric-cell">Timed Laps</th><th scope="col" class="numeric-cell">Distance Driven</th>
+            <th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th>
+          </tr></thead><tbody id="evo-session-rows"></tbody></table>
+        </div>
+      </section>
+      <section id="evo-imported-laps" class="library-sessions" role="tabpanel" aria-labelledby="evo-imported-title" tabindex="0" hidden>
+        <div class="actions imported-laps-actions">
+          <button id="import-evo-lap" type="button" data-ui-icon="importLap" class="button-secondary">Import a Locally Saved Lap File</button>
+        </div>
+        <div id="evo-imported-filters" class="filter-bar library-filter-bar">
+          <label>Track<select name="track"></select></label>
+          <label>Track Layout<select name="layout"></select></label>
+          <label>Class<select disabled><option>All Classes</option></select></label>
+          <label>Car<select name="car"></select></label>
+          <label>Driver<select disabled><option>All Drivers</option></select></label>
+          <label>Sort By<select name="sort"><option value="">Newest First</option><option value="track">Track</option><option value="car">Car</option></select></label>
+          <div class="filter-actions">
+            <p id="evo-imported-guide" class="table-load-guide" hidden>Click a lap row to open it in the Telemetry Viewer.</p>
+            <div class="list-result-actions"><span id="evo-imported-count" class="list-count" role="status" hidden></span><button id="reset-evo-imported-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
+          </div>
+        </div>
+        <div id="evo-imported-empty" class="list-empty"><p role="status"></p></div>
+        <div id="evo-imported-table" class="table-wrap lap-list-table" role="region" aria-label="Imported Laps Table" tabindex="0" hidden>
+          <table aria-labelledby="evo-imported-title"><thead><tr><th scope="col">Driver</th><th scope="col">Track</th><th scope="col">Layout</th><th scope="col">Car</th><th scope="col" class="numeric-cell">Best Lap</th><th scope="col">Game Version</th><th scope="col">Actions</th></tr></thead><tbody id="evo-imported-rows"></tbody></table>
+        </div>
+      </section>
     </section>
     <section id="evo-results" class="results-overview" aria-labelledby="evo-results-title" hidden>
       <header class="results-session-header">
@@ -139,6 +174,21 @@
       <p id="evo-recording-title">Open a recording from Sessions.</p>
       <label id="evo-interval-control" hidden>Recording interval <select id="evo-interval"></select></label>
       <div id="evo-charts"></div>
+    </section>
+    <section id="evo-setups" aria-label="EVO Setups" hidden>
+      <div class="actions">
+        <button id="browse-evo-community-setups" data-ui-icon="globe" type="button">Community Setups Browser</button>
+        <button id="refresh-evo-setups" class="button-secondary" type="button">Refresh</button>
+      </div>
+      <p id="evo-setup-status" role="status"></p>
+      <div id="evo-setup-table" class="table-wrap" hidden>
+        <table><thead><tr><th>Setup</th><th>Car</th><th>Track</th><th>Actions</th></tr></thead>
+          <tbody id="evo-setup-rows"></tbody></table>
+      </div>
+    </section>
+    <section id="evo-schedule" aria-label="EVO Schedule" hidden>
+      <p id="evo-schedule-status" role="status"></p>
+      <button id="evo-schedule-retry" type="button" hidden>Retry</button>
     </section>
   </section>
   <section id="trophy-standings" aria-labelledby="trophy-standings-title" hidden>
@@ -387,13 +437,13 @@
             <dd id="fastest-shared-lap-details" role="status">No reference suggestion</dd>
           </div>
         </dl>
-        <div id="library-tabs" class="view-tabs" role="tablist" aria-label="Session Library Views">
+        <div id="library-tabs" class="view-tabs session-library-tabs" role="tablist" aria-label="Session Library Views">
           <button id="recent-sessions-title" data-ui-icon="folder" type="button" role="tab" aria-selected="true" aria-controls="recent-sessions-panel">My Sessions</button>
           <button id="comparison-laps-title" data-ui-icon="importLap" type="button" role="tab" aria-selected="false" aria-controls="comparison-laps" tabindex="-1">Imported Laps</button>
-          <button id="browse-community-laps" data-ui-icon="globe" type="button" role="tab" aria-selected="false" aria-controls="community-laps-panel" tabindex="-1">Browse Community Server</button>
+          <button id="browse-community-laps" class="community-library-tab" data-ui-icon="globe" type="button" role="tab" aria-selected="false" aria-controls="community-laps-panel" tabindex="-1">Browse Community Server</button>
         </div>
         <section id="recent-sessions-panel" role="tabpanel" aria-labelledby="recent-sessions-title" tabindex="0">
-          <div id="recent-session-filters" class="filter-bar library-filter-bar">
+          <div id="recent-session-filters" class="filter-bar library-filter-bar recent-session-filters">
             <button id="show-favourite-sessions" data-ui-icon="star" class="button-secondary favourite-toggle" type="button" aria-pressed="false">Favourites Only</button>
             <label>Session Type<select id="recent-session-type">
               <option value="">All Session Types</option>
@@ -427,7 +477,7 @@
             </figure>
             <button id="empty-folders">Choose Folder</button>
           </div>
-          <div class="table-wrap lap-list-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th>Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Timed Laps</th><th class="numeric-cell" data-tooltip="Estimated from recorded speed over time">Distance Driven</th><th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
+          <div class="table-wrap lap-list-table recent-session-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th>Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Timed Laps</th><th class="numeric-cell" data-tooltip="Estimated from recorded speed over time">Distance Driven</th><th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
           <details id="issues" hidden><summary>Files That Did Not Import</summary><ul id="issue-list"></ul>
             <button type="button" class="button-secondary" id="trash-failed-imports" hidden>Clean Up Files That Did Not Import</button>
             <p id="trash-failed-imports-status" role="status"></p>
@@ -1036,8 +1086,8 @@
     <div id="settings-tabs" role="tablist" aria-label="Settings Sections">
       <button id="settings-tab-general" type="button" role="tab" aria-controls="settings-panel-general" aria-selected="false" tabindex="-1">General</button>
       <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
-      <button id="settings-tab-telemetry" type="button" role="tab" aria-controls="settings-panel-telemetry" aria-selected="false" tabindex="-1">Telemetry</button>
-      <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU &amp; Driver</button>
+      <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU</button>
+      <button id="settings-tab-evo" type="button" role="tab" aria-controls="settings-panel-evo" aria-selected="false" tabindex="-1" hidden>AC EVO</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
     </div>
@@ -1154,12 +1204,65 @@
       </div>
       <p id="display-settings-file-status" role="status"></p>
     </div>
-    <div id="settings-panel-telemetry" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-telemetry" tabindex="0" hidden>
-      <div id="settings-telemetry-tabs" role="tablist" aria-label="Telemetry Settings">
-        <button id="settings-tab-telemetry-data" type="button" role="tab" aria-controls="settings-panel-telemetry-data" aria-selected="true">Channels</button>
+    <div id="settings-panel-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-folders" tabindex="0" hidden>
+      <div id="settings-telemetry-tabs" role="tablist" aria-label="LMU Settings">
+        <button id="settings-tab-lmu-folders" type="button" role="tab" aria-controls="settings-panel-lmu-folders" aria-selected="true">Driver &amp; Folders</button>
+        <button id="settings-tab-telemetry-data" type="button" role="tab" aria-controls="settings-panel-telemetry-data" aria-selected="false" tabindex="-1">Channels</button>
         <button id="settings-tab-temperatures" type="button" role="tab" aria-controls="settings-panel-temperatures" aria-selected="false" tabindex="-1">Temperature Warning Thresholds</button>
       </div>
-      <div id="settings-panel-telemetry-data" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-telemetry-data" tabindex="0">
+      <div id="settings-panel-lmu-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-lmu-folders" tabindex="0">
+        <section class="settings-section" aria-labelledby="settings-driver-title">
+          <h3 id="settings-driver-title">Driver</h3>
+          <div class="actions">
+            <p>Primary Driver <strong id="settings-primary-driver">Awaiting Confirmation</strong></p>
+            <button id="settings-confirm-driver" type="button" hidden>Confirm Your Driver</button>
+          </div>
+          <label>Previous Driver Name <select id="previous-stats-driver" aria-describedby="previous-stats-driver-note"></select></label>
+          <p id="previous-stats-driver-note">Includes this name in your local driving stats. Sharing uses your primary driver.</p>
+          <p id="previous-stats-driver-status" role="status"></p>
+        </section>
+        <section class="settings-section" aria-labelledby="settings-folders-title">
+          <h3 id="settings-folders-title">Game Folders</h3>
+          <p>Choose the game installation to fill both paths, or select each folder separately.</p>
+          <button type="button" data-folder="installation">Choose LMU Installation</button>
+          <div class="folder-item">
+            <div><strong>Telemetry</strong><p id="telemetry-path"></p></div>
+            <div class="actions">
+              <button type="button" data-folder="telemetry">Choose Folder</button>
+              <button type="button" class="button-secondary" data-open-lmu-folder="telemetry" aria-label="Open Telemetry Folder">Open Folder</button>
+            </div>
+          </div>
+          <div class="folder-item">
+            <div><strong>Secondary Telemetry (Optional)</strong><p id="secondaryTelemetry-path"></p>
+              <p>Store additional recordings on another drive and see them in My Recent Sessions.</p></div>
+            <div class="actions"><button type="button" data-folder="secondaryTelemetry" aria-label="Choose Secondary Telemetry Folder">Choose Folder</button>
+              <button type="button" id="remove-secondary-telemetry" class="button-secondary" data-folder="remove-secondary-telemetry" hidden>Remove</button></div>
+          </div>
+          <div class="folder-item">
+            <div><strong>Session Results</strong><p id="results-path"></p></div>
+            <div class="actions">
+              <button type="button" data-folder="results">Choose Folder</button>
+              <button type="button" class="button-secondary" data-open-lmu-folder="results" aria-label="Open Results Folder">Open Folder</button>
+            </div>
+          </div>
+          <div class="folder-item">
+            <strong>Setups</strong>
+            <button type="button" class="button-secondary" data-open-lmu-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
+          </div>
+          <p id="folder-selection-status" role="status"></p>
+        </section>
+        <section class="settings-section" aria-labelledby="telemetry-maintenance-title">
+          <h3 id="telemetry-maintenance-title">Maintenance</h3>
+          <p>Move recordings from the main telemetry folder to the secondary folder. Close Le Mans Ultimate before moving files.</p>
+          <button type="button" class="button-secondary" id="move-telemetry">Move All Telemetry to Secondary Folder</button>
+          <progress id="telemetry-move-progress" aria-label="Telemetry move progress" hidden></progress>
+          <p id="telemetry-move-status" role="status"></p>
+          <ul id="telemetry-move-issues" hidden></ul>
+          <button type="button" class="button-secondary" id="maintenance-trash-failed-imports" disabled>Clean Up Files That Did Not Import</button>
+          <p id="maintenance-trash-failed-imports-status" role="status"></p>
+        </section>
+      </div>
+      <div id="settings-panel-telemetry-data" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-telemetry-data" tabindex="0" hidden>
         <form id="telemetry-names-form">
           <input id="telemetry-names-search" type="search" placeholder="Find a channel" aria-label="Find a telemetry channel">
           <div class="telemetry-data-grid telemetry-data-headings" aria-hidden="true"><div class="telemetry-display-row"><strong>Channel</strong><strong>Display Name</strong><strong>Decimal Places</strong></div><div class="telemetry-display-row"><strong>Channel</strong><strong>Display Name</strong><strong>Decimal Places</strong></div></div>
@@ -1185,56 +1288,17 @@
         <p id="temperatures-settings-file-status" role="status"></p>
       </div>
     </div>
-    <div id="settings-panel-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-folders" tabindex="0" hidden>
-      <section class="settings-section" aria-labelledby="settings-driver-title">
-        <h3 id="settings-driver-title">Driver</h3>
-        <div class="actions">
-          <p>Primary Driver <strong id="settings-primary-driver">Awaiting Confirmation</strong></p>
-          <button id="settings-confirm-driver" type="button" hidden>Confirm Your Driver</button>
-        </div>
-        <label>Previous Driver Name <select id="previous-stats-driver" aria-describedby="previous-stats-driver-note"></select></label>
-        <p id="previous-stats-driver-note">Includes this name in your local driving stats. Sharing uses your primary driver.</p>
-        <p id="previous-stats-driver-status" role="status"></p>
-      </section>
-      <section class="settings-section" aria-labelledby="settings-folders-title">
-        <h3 id="settings-folders-title">Game Folders</h3>
-        <p>Choose the game installation to fill both paths, or select each folder separately.</p>
-        <button type="button" data-folder="installation">Choose LMU Installation</button>
+    <div id="settings-panel-evo" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-evo-folders-title">
+        <h3 id="settings-evo-folders-title">Game Folders</h3>
+        <p>TT scans the EVO folder for MoTeC recordings and session results.</p>
         <div class="folder-item">
-          <div><strong>Telemetry</strong><p id="telemetry-path"></p></div>
+          <div><strong>AC EVO Folder</strong><p id="evo-folder-status" role="status">Folder detection runs when you open EVO.</p></div>
           <div class="actions">
-            <button type="button" data-folder="telemetry">Choose Folder</button>
-            <button type="button" class="button-secondary" data-open-lmu-folder="telemetry" aria-label="Open Telemetry Folder">Open Folder</button>
+            <button id="evo-choose-folder" type="button" data-ui-icon="folder">Choose Folder</button>
+            <button id="evo-refresh-files" type="button" data-ui-icon="update" class="button-secondary">Refresh Sessions</button>
           </div>
         </div>
-        <div class="folder-item">
-          <div><strong>Secondary Telemetry (Optional)</strong><p id="secondaryTelemetry-path"></p>
-            <p>Store additional recordings on another drive and see them in My Recent Sessions.</p></div>
-          <div class="actions"><button type="button" data-folder="secondaryTelemetry" aria-label="Choose Secondary Telemetry Folder">Choose Folder</button>
-            <button type="button" id="remove-secondary-telemetry" class="button-secondary" data-folder="remove-secondary-telemetry" hidden>Remove</button></div>
-        </div>
-        <div class="folder-item">
-          <div><strong>Session Results</strong><p id="results-path"></p></div>
-          <div class="actions">
-            <button type="button" data-folder="results">Choose Folder</button>
-            <button type="button" class="button-secondary" data-open-lmu-folder="results" aria-label="Open Results Folder">Open Folder</button>
-          </div>
-        </div>
-        <div class="folder-item">
-          <strong>Setups</strong>
-          <button type="button" class="button-secondary" data-open-lmu-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
-        </div>
-        <p id="folder-selection-status" role="status"></p>
-      </section>
-      <section class="settings-section" aria-labelledby="telemetry-maintenance-title">
-        <h3 id="telemetry-maintenance-title">Maintenance</h3>
-        <p>Move recordings from the main telemetry folder to the secondary folder. Close Le Mans Ultimate before moving files.</p>
-        <button type="button" class="button-secondary" id="move-telemetry">Move All Telemetry to Secondary Folder</button>
-        <progress id="telemetry-move-progress" aria-label="Telemetry move progress" hidden></progress>
-        <p id="telemetry-move-status" role="status"></p>
-        <ul id="telemetry-move-issues" hidden></ul>
-        <button type="button" class="button-secondary" id="maintenance-trash-failed-imports" disabled>Clean Up Files That Did Not Import</button>
-        <p id="maintenance-trash-failed-imports-status" role="status"></p>
       </section>
     </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>

@@ -305,7 +305,7 @@ async function storedSetup(root,id,onError) {
       if (!directory) return null;
       throw new Error('Setup metadata is missing.');
     }
-    const file = await files.stat(path.join(root,id,'setup.svm'));
+    const file = await files.stat(path.join(root,id,setupStorageName(entry)));
     if (!file.isFile() || !file.size || file.size > maxSetupBytes) throw new Error('Invalid setup file.');
     return entry;
   } catch (error) {
@@ -344,9 +344,65 @@ async function listSetups(root,params,onError) {
   return {setups:setups.slice((page-1)*pageSize,page*pageSize),page,pageCount,total:setups.length,filterOptions};
 }
 
-function setupUploadMetadata(header, bytes) {
-  if (typeof header !== 'string' || header.length > 4096 || bytes.includes(0)) throw new Error('Invalid setup.');
-  const {filename,track,driver} = JSON.parse(Buffer.from(header,'base64url').toString('utf8'));
+function setupStorageName(entry) {
+  return /\.carsetup$/i.test(entry.filename) ? 'setup.carsetup' : 'setup.svm';
+}
+
+function evoSetupVehicle(bytes) {
+  // EVO writes a protobuf envelope. The car preset identifier is field 9.
+  let offset = 0;
+  let vehicle;
+  let hasSettings = false;
+  function readVarint() {
+    let value = 0;
+    for (let shift = 0; shift < 35 && offset < bytes.length; shift += 7) {
+      const byte = bytes[offset++];
+      value += (byte & 127) * 2 ** shift;
+      if (byte < 128) return value;
+    }
+    throw new Error('Invalid EVO setup field.');
+  }
+  while (offset < bytes.length) {
+    const tag = readVarint();
+    const field = Math.floor(tag / 8);
+    const type = tag % 8;
+    if (!field) throw new Error('Invalid EVO setup field.');
+    if (type === 0) readVarint();
+    else if (type === 1) offset += 8;
+    else if (type === 5) offset += 4;
+    else if (type === 2) {
+      const length = readVarint();
+      const end = offset + length;
+      if (end > bytes.length) throw new Error('Truncated EVO setup.');
+      if (field === 1 && length) hasSettings = true;
+      if (field === 9) {
+        if (vehicle) throw new Error('Duplicate EVO vehicle identifier.');
+        vehicle = bytes.toString('latin1',offset,end);
+        if (!/^ks_[a-z0-9_]{1,157}$/i.test(vehicle)) throw new Error('Invalid EVO vehicle identifier.');
+      }
+      offset = end;
+    } else throw new Error('Unsupported EVO setup field.');
+    if (offset > bytes.length) throw new Error('Truncated EVO setup.');
+  }
+  if (!hasSettings || !vehicle) throw new Error('EVO setup metadata is missing.');
+}
+
+function safeEvoSetupName(value) {
+  return typeof value === 'string' && value.length <= 160 && /^[^<>:"/\\|?*\x00-\x1f\x7f]+$/.test(value) &&
+    value === value.trim() && !value.endsWith('.') && !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(value);
+}
+
+function setupUploadMetadata(header, bytes, evo) {
+  if (typeof header !== 'string' || header.length > 4096) throw new Error('Invalid setup.');
+  const {filename,track,driver,car} = JSON.parse(Buffer.from(header,'base64url').toString('utf8'));
+  if (evo) {
+    if (!safeEvoSetupName(filename) || !/\.carsetup$/i.test(filename) ||
+        !safeEvoSetupName(car) || !safeEvoSetupName(track)) throw new Error('Invalid EVO setup paths.');
+    evoSetupVehicle(bytes);
+    const uploader = typeof driver === 'string' ? driver.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,160) : '';
+    return {filename,track,model:car,vehicleClass:'',driver:uploader};
+  }
+  if (bytes.includes(0)) throw new Error('Invalid setup.');
   if (typeof filename !== 'string' || filename.length > 200 ||
       !/^[^<>:"/\\|?*\x00-\x1f]+\.svm$/i.test(filename) || filename === '..svm') throw new Error('Invalid setup filename.');
   let text;
@@ -374,7 +430,7 @@ function setupUploadMetadata(header, bytes) {
   return {filename,track:clean(track),driver:clean(driver),model,vehicleClass};
 }
 
-async function uploadSetup(request,response,root,onError) {
+async function uploadSetup(request,response,root,onError,evo) {
   const size = Number(request.headers['content-length']);
   if (!Number.isInteger(size) || size < 1 || size > maxSetupBytes) {
     return reply(response,413,{error:'Setup files must be 512 KiB or smaller.'});
@@ -389,12 +445,14 @@ async function uploadSetup(request,response,root,onError) {
   if (total !== size) return reply(response,400,{error:'Incomplete setup upload.'});
   const bytes = Buffer.concat(chunks,total);
   let details;
-  try { details = setupUploadMetadata(request.headers['x-tt-setup'],bytes); }
-  catch { return reply(response,400,{error:'Choose a valid Le Mans Ultimate .svm setup.'}); }
-  const id = createHash('sha256').update(details.track.toLowerCase()).update('\0').update(bytes).digest('hex');
+  try { details = setupUploadMetadata(request.headers['x-tt-setup'],bytes,evo); }
+  catch { return reply(response,400,{error:evo ? 'Choose a valid Assetto Corsa EVO .carsetup.' : 'Choose a valid Le Mans Ultimate .svm setup.'}); }
+  const hash = createHash('sha256').update(details.track.toLowerCase()).update('\0');
+  if (evo) hash.update(details.model.toLowerCase()).update('\0');
+  const id = hash.update(bytes).digest('hex');
   const temporary = await files.mkdtemp(path.join(root,'.upload-'));
   try {
-    await files.writeFile(path.join(temporary,'setup.svm'),bytes);
+    await files.writeFile(path.join(temporary,setupStorageName(details)),bytes);
     await files.writeFile(path.join(temporary,'details.json'),JSON.stringify({...details,id,uploadedAt:new Date().toISOString()}));
     try { await files.rename(temporary,path.join(root,id)); }
     catch (error) {
@@ -428,7 +486,7 @@ async function downloadSetup(response,root,id,onError) {
   const details = await storedSetup(root,id,onError);
   if (!details) return reply(response,404,{error:'Setup is unavailable.'});
   let bytes;
-  try { bytes = await files.readFile(path.join(root,id,'setup.svm')); }
+  try { bytes = await files.readFile(path.join(root,id,setupStorageName(details))); }
   catch (error) {
     if (error.code === 'ENOENT') return reply(response,404,{error:'Setup is unavailable.'});
     throw error;
@@ -928,7 +986,7 @@ function desktopUpdates(directory,serverVersion,publicEdition = false) {
   };
 }
 
-async function serve(request, response, {root, setupRoot, expected, owner, replacingLaps, publish, minimumGameVersion, syncTrackRecords, serveUpdates, servePublicUpdates, serverVersion, onError}) {
+async function serve(request, response, {root, setupRoot, evoSetupRoot, expected, owner, replacingLaps, publish, minimumGameVersion, syncTrackRecords, serveUpdates, servePublicUpdates, serverVersion, onError}) {
   const supplied = Buffer.from(request.headers.authorization || '');
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
     reply(response, 401, {error:'Incorrect community access key.'});
@@ -958,14 +1016,16 @@ async function serve(request, response, {root, setupRoot, expected, owner, repla
   const recordRequest = /^\/v1\/track-records\/requests\/(request|accept|deny|upload|download)\/([a-f0-9-]{36}|[a-f0-9]{64})$/.exec(url.pathname);
   if (recordRequest && request.method === (recordRequest[1] === 'download' ? 'GET' : 'POST'))
     return syncTrackRecords(request,response,recordRequest.slice(1));
-  if (url.pathname === '/v1/setups') {
-    if (request.method === 'POST' && !url.search) return uploadSetup(request,response,setupRoot,onError);
-    if (request.method === 'GET') return reply(response,200,{...await listSetups(setupRoot,url.searchParams,onError),ownerActions:Boolean(owner)});
+  const evoSetup = url.pathname === '/v1/evo/setups' || url.pathname.startsWith('/v1/evo/setups/');
+  const setupDirectory = evoSetup ? evoSetupRoot : setupRoot;
+  if (url.pathname === '/v1/setups' || url.pathname === '/v1/evo/setups') {
+    if (request.method === 'POST' && !url.search) return uploadSetup(request,response,setupDirectory,onError,evoSetup);
+    if (request.method === 'GET') return reply(response,200,{...await listSetups(setupDirectory,url.searchParams,onError),ownerActions:Boolean(owner)});
   }
-  const setupId = /^\/v1\/setups\/([a-f0-9]{64})$/.exec(url.pathname)?.[1];
-  if (setupId && request.method === 'GET') return downloadSetup(response,setupRoot,setupId,onError);
+  const setupId = /^\/v1\/(?:evo\/)?setups\/([a-f0-9]{64})$/.exec(url.pathname)?.[1];
+  if (setupId && request.method === 'GET') return downloadSetup(response,setupDirectory,setupId,onError);
   if (setupId && request.method === 'DELETE') {
-    if (ownerCanRemove(request,response,owner)) return removeCommunityItem(response,setupRoot,setupId,'Setup');
+    if (ownerCanRemove(request,response,owner)) return removeCommunityItem(response,setupDirectory,setupId,'Setup');
     return;
   }
   if (url.pathname === '/v1/laps') {
@@ -1028,7 +1088,9 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
   }
   const root = path.resolve(directory);
   const setupRoot = path.join(root,'.setups');
+  const evoSetupRoot = path.join(root,'.evo-setups');
   fs.mkdirSync(setupRoot,{recursive:true});
+  fs.mkdirSync(evoSetupRoot,{recursive:true});
   if (updatesDirectory) fs.mkdirSync(updatesDirectory,{recursive:true});
   if (publicUpdatesDirectory) fs.mkdirSync(publicUpdatesDirectory,{recursive:true});
   const serveUpdates = updatesDirectory ? desktopUpdates(updatesDirectory,serverVersion) : null;
@@ -1039,7 +1101,7 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
     publication = result.catch(() => {});
     return result;
   };
-  const options = {root,setupRoot,serveUpdates,servePublicUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
+  const options = {root,setupRoot,evoSetupRoot,serveUpdates,servePublicUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
     expected:Buffer.from('Bearer ' + key),owner:ownerPassword ? Buffer.from(ownerPassword) : null};
   return http.createServer({requestTimeout:120_000}, (request, response) => {
     serve(request, response, options).catch(error => {

@@ -162,11 +162,12 @@ function emitCommunityActivity(event) {
 }
 
 const communitySetupEndpoint = '/v1/setups';
+const evoCommunitySetupEndpoint = '/v1/evo/setups';
 const communityResponses = new WeakMap();
 const maxSetupBytes = 512 * 1024;
 
 async function communityFetch(server, route, options = {}, endpoint = '/v1/laps') {
-  const setup = endpoint === communitySetupEndpoint;
+  const setup = endpoint === communitySetupEndpoint || endpoint === evoCommunitySetupEndpoint;
   const id = randomUUID();
   const action = setup ? ({POST:'Uploading Setup',DELETE:'Removing Setup'})[options.method] ??
     (route.startsWith('/') ? 'Downloading Setup' : 'Checking Community Setups') : endpoint === '/v1/track-records' ? 'Syncing Track Records' :
@@ -1195,13 +1196,13 @@ async function matchingRecordedSetupRanges(document, track) {
 }
 
 async function suggestedSetupFilename(filename,edited = true) {
-  const {dir,name} = path.parse(filename);
+  const {dir,name,ext} = path.parse(filename);
   const base = edited ? name.replace(/ - Edited(?: \d+)?$/i,'') + ' - Edited' : name;
   const names = await fs.promises.readdir(dir).catch(() => []);
   const normalize = process.platform === 'win32' ? value => value.toLowerCase() : value => value;
   const existing = new Set(names.map(normalize));
-  let candidate = base + '.svm';
-  for (let index = 2; existing.has(normalize(candidate)); index++) candidate = `${base} ${index}.svm`;
+  let candidate = base + ext;
+  for (let index = 2; existing.has(normalize(candidate)); index++) candidate = `${base} ${index}${ext}`;
   return path.join(dir,candidate);
 }
 
@@ -1900,13 +1901,15 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
   });
 
-  const scheduleURL = new URL('https://lmuportal.com/');
-  const scheduleAuthOrigin = 'https://db.lmuportal.space';
-  const discordOrigin = 'https://discord.com';
+  const scheduleSources = {
+    lmu:{url:new URL('https://lmuportal.com/'),partition:'persist:lmu-schedule',name:'LMU Portal'},
+    evo:{url:new URL('https://acevo.gg/daily-races'),partition:'persist:evo-schedule',name:'EVO Daily Racing'}
+  };
+  const schedulePages = new Map();
+  let scheduleGame;
   let scheduleView;
   let scheduleReady = false;
   let scheduleRequested = false;
-  let schedulePage = scheduleURL.href;
   function closeSchedule() {
     scheduleReady = scheduleRequested = false;
     if (!scheduleView) return;
@@ -1916,29 +1919,34 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
   win.on('closed', closeSchedule);
   win.webContents.on('did-start-navigation', closeSchedule);
-  ipcMain.handle('show-schedule', async ({sender, senderFrame}, top) => {
-    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
+  ipcMain.handle('show-schedule', async ({sender, senderFrame}, top, game = 'lmu') => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        !['lmu','evo'].includes(game) || (game === 'evo' && evoBetaBuild !== true)) return;
     if (top === false) {
       closeSchedule();
       return;
     }
+    if (scheduleView && scheduleGame !== game) closeSchedule();
     if (!Number.isInteger(top) || top < 0) {
       scheduleRequested = false;
       scheduleView?.setVisible(false);
       return;
     }
+    const source = scheduleSources[game];
     scheduleRequested = true;
     if (!scheduleView) {
+      scheduleGame = game;
       scheduleView = new WebContentsView({webPreferences:{
-        partition:'persist:lmu-schedule', nodeIntegration:false, contextIsolation:true, sandbox:true
+        partition:source.partition, nodeIntegration:false, contextIsolation:true, sandbox:true
       }});
       scheduleView.setVisible(false);
       scheduleView.setBackgroundColor('#00000000');
       const contents = scheduleView.webContents;
       const rememberSchedulePage = (_, url) => {
         const destination = URL.parse(url);
-        if (destination?.origin === scheduleURL.origin && !destination.searchParams.has('code') &&
-            !new URLSearchParams(destination.hash.slice(1)).has('access_token')) schedulePage = destination.href;
+        if (destination?.origin === source.url.origin && !destination.searchParams.has('code') &&
+            !destination.pathname.startsWith('/users/auth/') &&
+            !new URLSearchParams(destination.hash.slice(1)).has('access_token')) schedulePages.set(game,destination.href);
       };
       contents.on('did-navigate', rememberSchedulePage);
       contents.on('did-navigate-in-page', (event,url,isMainFrame) => {
@@ -1950,10 +1958,15 @@ if (primaryInstance) app.whenReady().then(async () => {
       const allowScheduleNavigation = (event, url, _, isMainFrame) => {
         if ((event.isMainFrame ?? isMainFrame) === false) return;
         const destination = URL.parse(event.url ?? url);
-        if (destination?.origin === scheduleURL.origin || destination?.origin === discordOrigin) return;
-        if (destination?.origin === scheduleAuthOrigin &&
-            (destination.pathname === '/auth/v1/callback' ||
-             (destination.pathname === '/auth/v1/authorize' && destination.searchParams.get('provider') === 'discord'))) return;
+        if (destination?.origin === source.url.origin) return;
+        if (game === 'evo') {
+          if (destination?.origin === 'https://steamcommunity.com' || destination?.origin === 'https://login.steampowered.com') return;
+        } else {
+          if (destination?.origin === 'https://discord.com') return;
+          if (destination?.origin === 'https://db.lmuportal.space' &&
+              (destination.pathname === '/auth/v1/callback' ||
+               (destination.pathname === '/auth/v1/authorize' && destination.searchParams.get('provider') === 'discord'))) return;
+        }
         event.preventDefault();
       };
       contents.on('will-navigate', allowScheduleNavigation);
@@ -1967,17 +1980,17 @@ if (primaryInstance) app.whenReady().then(async () => {
     const current = scheduleView;
     if (!current.webContents.getURL() && !current.webContents.isLoadingMainFrame()) {
       try {
-        await current.webContents.loadURL(schedulePage);
+        await current.webContents.loadURL(schedulePages.get(game) ?? source.url.href);
         if (scheduleView === current) {
           scheduleReady = true;
           current.setVisible(scheduleRequested);
         }
       } catch (error) {
         if (scheduleView !== current) return;
-        console.warn('LMU Portal load failed:', error.code ?? error.message);
+        console.warn(source.name + ' load failed:', error.code ?? error.message);
         closeSchedule();
-        schedulePage = scheduleURL.href;
-        throw new Error('LMU Portal could not be loaded.');
+        schedulePages.delete(game);
+        throw new Error(source.name + ' could not be loaded.');
       }
     }
   });
@@ -2062,6 +2075,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (Array.isArray(changes.favouriteSessions)) {
       config.favouriteSessions = [...new Set(changes.favouriteSessions.filter(key => typeof key === 'string' && key))];
+    }
+    if (evoBetaBuild === true && Array.isArray(changes.evoFavouriteSessions)) {
+      config.evoFavouriteSessions = [...new Set(changes.evoFavouriteSessions.filter(key => typeof key === 'string' && key))];
     }
     if (Array.isArray(changes.telemetryBookmarks)) {
       config.telemetryBookmarks = changes.telemetryBookmarks.filter(validTelemetryNote);
@@ -2234,9 +2250,72 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   const communitySetupTransfers = new Set();
-  ipcMain.handle('community-setup',async ({sender,senderFrame},action,value) => {
+  async function evoSetupRoot() {
+    const candidates = [config.evoFolder && path.join(config.evoFolder,'Car Setups'),
+      path.join(app.getPath('home'),'Saved Games','ACE','Car Setups'),
+      path.join(app.getPath('documents'),'ACE','Car Setups')].filter(Boolean);
+    for (const candidate of candidates) {
+      const root = await fs.promises.realpath(candidate).catch(() => undefined);
+      if (root && (await fs.promises.stat(root).catch(() => null))?.isDirectory()) return root;
+    }
+  }
+
+  function safeEvoSetupName(value) {
+    return typeof value === 'string' && value.length <= 160 && /^[^<>:"/\\|?*\x00-\x1f\x7f]+$/.test(value) &&
+      value === value.trim() && !value.endsWith('.') && !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(value);
+  }
+
+  async function evoSetupFiles(root) {
+    const entries = new Map();
+    if (!root) return entries;
+    async function list(folder) {
+      return fs.promises.readdir(folder,{withFileTypes:true}).catch(error => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+    }
+    for (const car of await list(root)) {
+      if (!car.isDirectory() || !safeEvoSetupName(car.name)) continue;
+      const carFolder = path.join(root,car.name);
+      for (const track of await list(carFolder)) {
+        if (!track.isDirectory() || !safeEvoSetupName(track.name)) continue;
+        const trackFolder = path.join(carFolder,track.name);
+        for (const file of await list(trackFolder)) {
+          if (!file.isFile() || !safeEvoSetupName(file.name) || !/\.carsetup$/i.test(file.name)) continue;
+          const fullPath = path.join(trackFolder,file.name);
+          const id = setupFileId(fullPath);
+          entries.set(id,{id,fullPath,filename:file.name,car:car.name,track:track.name});
+        }
+      }
+    }
+    return entries;
+  }
+
+  async function evoSetupDownloadFolder(root, ...components) {
+    let folder = root;
+    for (const component of components) {
+      folder = path.join(folder,component);
+      await fs.promises.mkdir(folder).catch(error => { if (error.code !== 'EEXIST') throw error; });
+      const stat = await fs.promises.lstat(folder);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Choose a regular EVO setup folder.');
+    }
+    return folder;
+  }
+
+  ipcMain.handle('evo-setup-library',async (event) => {
+    requireEvo(event);
+    const root = await evoSetupRoot();
+    const entries = await evoSetupFiles(root);
+    return {root, entries:[...entries.values()].map(({fullPath,...entry}) => entry).sort((a,b) =>
+      a.car.localeCompare(b.car) || a.track.localeCompare(b.track) || a.filename.localeCompare(b.filename))};
+  });
+
+  ipcMain.handle('community-setup',async ({sender,senderFrame},action,value,game) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
     if (!['list','upload','preview','download','remove'].includes(action)) throw new Error('Invalid community setup action.');
+    const evo = game === 'evo';
+    if (evo && (!evoBetaBuild || action === 'preview')) throw new Error('This EVO setup action is unavailable.');
+    const endpoint = evo ? evoCommunitySetupEndpoint : communitySetupEndpoint;
     const server = configuredCommunity();
     if (action === 'list') {
       const params = new URLSearchParams({page:Number.isSafeInteger(value?.page) ? String(Math.max(1,value.page)) : '1'});
@@ -2245,7 +2324,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       for (const key of filters) {
         if (typeof value?.[key] === 'string' && value[key].trim()) params.set(key,value[key].trim().slice(0,160));
       }
-      const data = await readSetupReply(await communityFetch(server,'?' + params,{},communitySetupEndpoint));
+      const data = await readSetupReply(await communityFetch(server,'?' + params,{},endpoint));
       if (!Array.isArray(data?.setups) || ![data.page,data.pageCount,data.total].every(Number.isSafeInteger)) {
         throw new Error('The server returned an invalid setup catalog.');
       }
@@ -2260,11 +2339,29 @@ if (primaryInstance) app.whenReady().then(async () => {
         ownerActions:data.ownerActions === true && Boolean(config.communityOwnerEncrypted)};
     }
     if (typeof value !== 'string' || !communityId.test(value)) throw new Error('Invalid setup.');
-    const transfer = action + ':' + value;
+    const transfer = endpoint + ':' + action + ':' + value;
     if (communitySetupTransfers.has(transfer)) throw new Error('This setup action is already in progress.');
     communitySetupTransfers.add(transfer);
     try {
       if (action === 'upload') {
+        if (evo) {
+          const root = await evoSetupRoot();
+          const entry = (await evoSetupFiles(root)).get(value);
+          if (!entry) return {unavailable:true};
+          const real = await fs.promises.realpath(entry.fullPath);
+          if (path.relative(root,real).startsWith('..' + path.sep) || path.isAbsolute(path.relative(root,real))) {
+            throw new Error('Choose a setup from the EVO setup library.');
+          }
+          const stat = await fs.promises.stat(real);
+          if (!stat.isFile() || !stat.size || stat.size > maxSetupBytes) throw new Error('Choose a setup file of 512 KiB or smaller.');
+          const bytes = await fs.promises.readFile(real);
+          const {filename,car,track} = entry;
+          const headers = {'content-type':'application/octet-stream',
+            'x-tt-setup':Buffer.from(JSON.stringify({filename,car,track,driver:config.primaryDriver})).toString('base64url')};
+          const result = await readSetupReply(await communityFetch(server,'',{method:'POST',headers,body:bytes},endpoint));
+          if (!communityId.test(result?.id ?? '')) throw new Error('The server did not confirm the setup upload.');
+          return result;
+        }
         const filename = await listedSetupFilename(value);
         if (!filename) {
           setupLibraryFiles.delete(value);
@@ -2278,7 +2375,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         if (!entry) throw new Error('This setup is no longer in the local library.');
         const headers = {'content-type':'application/octet-stream',
           'x-tt-setup':Buffer.from(JSON.stringify({filename:entry.filename,track:entry.track,driver:config.primaryDriver})).toString('base64url')};
-        const result = await readSetupReply(await communityFetch(server,'',{method:'POST',headers,body:bytes},communitySetupEndpoint));
+        const result = await readSetupReply(await communityFetch(server,'',{method:'POST',headers,body:bytes},endpoint));
         if (!communityId.test(result?.id ?? '')) throw new Error('The server did not confirm the setup upload.');
         return result;
       }
@@ -2288,11 +2385,11 @@ if (primaryInstance) app.whenReady().then(async () => {
           detail:'This removes the setup from the Community Server. Anyone who already saved a copy keeps it.',
           action:'Remove Setup'})) return;
         const password = safeStorage.decryptString(Buffer.from(config.communityOwnerEncrypted,'base64'));
-        const result = await communityFetch(server,'/' + value,{method:'DELETE',headers:{'x-tt-owner-password':password}},communitySetupEndpoint);
+        const result = await communityFetch(server,'/' + value,{method:'DELETE',headers:{'x-tt-owner-password':password}},endpoint);
         await discardCommunityBody(result);
         return {removed:true};
       }
-      const response = await communityFetch(server,'/' + value,{},communitySetupEndpoint);
+      const response = await communityFetch(server,'/' + value,{},endpoint);
       const bytes = await readCommunityBody(response,maxSetupBytes).catch(error => {
         if (error instanceof TypeError || ['AbortError','TimeoutError'].includes(error.name)) {
           throw new Error(action === 'preview' ? 'The setup preview was interrupted. Select Preview to try again.'
@@ -2302,6 +2399,21 @@ if (primaryInstance) app.whenReady().then(async () => {
       });
       const header = response.headers.get('x-tt-setup') ?? '';
       const details = JSON.parse(Buffer.from(header,'base64url').toString('utf8') || '{}');
+      if (evo) {
+        if (details.id !== value || !safeEvoSetupName(details.filename) || !/\.carsetup$/i.test(details.filename) ||
+            !safeEvoSetupName(details.track) || !safeEvoSetupName(details.model)) {
+          throw new Error('The server returned invalid EVO setup details.');
+        }
+        const digest = createHash('sha256').update(details.track.toLowerCase()).update('\0')
+          .update(details.model.toLowerCase()).update('\0').update(bytes).digest('hex');
+        if (digest !== value) throw new Error('The downloaded setup did not match the server listing.');
+        const root = await evoSetupRoot();
+        if (!root) throw new Error('Save a setup in EVO first so its Car Setups folder exists.');
+        const location = await evoSetupDownloadFolder(root,details.model,details.track);
+        const filename = await suggestedSetupFilename(path.join(location,details.filename),false);
+        await writeSetupCopy(filename,bytes);
+        return {filename:path.basename(filename),track:details.track};
+      }
       if (details.id !== value || typeof details.filename !== 'string' || details.filename.length > 200 ||
           typeof details.track !== 'string' || !/^[^<>:"/\\|?*\x00-\x1f]+\.svm$/i.test(details.filename)) {
         throw new Error('The server returned invalid setup details.');
@@ -2317,7 +2429,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     } catch (error) {
       if (action !== 'upload' && error.code === 'COMMUNITY_NOT_FOUND') return {unavailable:true};
       if (action === 'upload' && ['ENOENT','ENOTDIR'].includes(error.code)) {
-        setupLibraryFiles.delete(value);
+        if (!evo) setupLibraryFiles.delete(value);
         return {unavailable:true};
       }
       throw error;
@@ -3317,17 +3429,12 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     return backend('import-evo-lap', {path:entry.path, sidecar:entry.sidecar, segment});
   });
-  ipcMain.handle('import-evo-lap', async event => {
-    requireEvo(event);
-    const result = await dialog.showOpenDialog(win, {
-      title:'Import Assetto Corsa EVO Files', properties:['openFile','multiSelections'],
-      filters:[{name:'EVO telemetry and results', extensions:['ld','ldx','csv','json']}]
-    });
-    if (result.canceled) return null;
+  async function importEvoFiles(filePaths,{discovery = false} = {}) {
     const errors = [];
     const imported = [];
-    const sidecars = result.filePaths.filter(file => path.extname(file).toLowerCase() === '.ldx');
-    const sources = result.filePaths.filter(file => path.extname(file).toLowerCase() !== '.ldx');
+    const existing = discovery ? new Map(readEvoLibrary().map(entry => [entry.path,entry])) : null;
+    const sidecars = filePaths.filter(file => path.extname(file).toLowerCase() === '.ldx');
+    const sources = filePaths.filter(file => path.extname(file).toLowerCase() !== '.ldx');
     for (const sidecar of sidecars) {
       if (sources.some(source => path.extname(source).toLowerCase() === '.ld' && evoStem(source) === evoStem(sidecar))) continue;
       const folder = path.dirname(sidecar);
@@ -3346,15 +3453,21 @@ if (primaryInstance) app.whenReady().then(async () => {
           const sibling = fs.readdirSync(folder).find(file => path.extname(file).toLowerCase() === '.ldx' && evoStem(file) === evoStem(source));
           sidecar = sidecars.find(file => evoStem(file) === evoStem(source)) || (sibling && path.join(folder,sibling));
         }
+        const sourceStamp = discovery ? await evoSourceStamp(source,sidecar) : undefined;
+        if (discovery && (!sourceStamp || existing.get(source)?.sourceStamp === sourceStamp)) continue;
         const metadata = await backend('import-evo-lap', {path:source, sidecar});
-        imported.push({...metadata, kind, id:kind+'-'+metadata.fingerprint, path:source, sidecar});
+        if (discovery && sourceStamp !== await evoSourceStamp(source,sidecar)) continue;
+        imported.push({...metadata, kind, id:kind+'-'+metadata.fingerprint, path:source, sidecar, sourceStamp});
       } catch (error) {
         errors.push(path.basename(source) + ' · ' + error.message);
       }
     }
     const library = new Map(readEvoLibrary().map(entry => [entry.id,entry]));
     for (const item of imported) {
+      const replaced = existing?.get(item.path);
+      if (replaced && replaced.id !== item.id && library.get(replaced.id)?.path === item.path) library.delete(replaced.id);
       const previous = library.get(item.id);
+      if (item.kind === 'recording') item.manualImport = !discovery || Boolean(previous && (previous.manualImport ?? !previous.sourceStamp));
       const sidecarUsable = previous?.sidecar && fs.existsSync(previous.sidecar);
       if (!item.sidecar && sidecarUsable && fs.existsSync(previous.path)) continue;
       library.set(item.id, !item.sidecar && sidecarUsable ? {...previous,path:item.path} : item);
@@ -3365,6 +3478,97 @@ if (primaryInstance) app.whenReady().then(async () => {
       fs.renameSync(evoLibraryPath+'.tmp',evoLibraryPath);
     }
     return {entries,errors,imported:imported.length};
+  }
+
+  async function evoSourceStamp(source,sidecar) {
+    const files = sidecar ? [source,sidecar] : [source];
+    const stats = await Promise.all(files.map(file => fs.promises.lstat(file)));
+    if (stats.some(stat => !stat.isFile() || !stat.size || stat.mtimeMs > Date.now() - 3000)) return null;
+    return JSON.stringify(stats.map((stat,index) => [files[index],stat.size,stat.mtimeMs]));
+  }
+
+  async function scanEvoFolders(customFolder) {
+    const roots = customFolder ? [customFolder] : [...new Set([
+      path.join(app.getPath('home'),'Saved Games','ACE'),
+      path.join(app.getPath('documents'),'ACE')
+    ])];
+    const folders = [];
+    const sources = [];
+    const folderErrors = [];
+    async function scan(folder,recursive) {
+      try {
+        for (const entry of await fs.promises.readdir(folder,{withFileTypes:true})) {
+          const filename = path.join(folder,entry.name);
+          if (entry.isDirectory() && recursive) await scan(filename,true);
+          else if (entry.isFile() && /(?:\.ld|\.sessionresults\.json)$/i.test(entry.name)) sources.push(filename);
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') folderErrors.push(folder + ' · ' + error.message);
+      }
+    }
+    for (const folder of roots) {
+      let entries;
+      try {
+        entries = await fs.promises.readdir(folder,{withFileTypes:true});
+      } catch (error) {
+        if (error.code === 'ENOENT') continue;
+        folderErrors.push(folder + ' · ' + error.message);
+        break;
+      }
+      folders.push(folder);
+      const gameFolders = entries.filter(entry => entry.isDirectory() && /^(motec|results)$/i.test(entry.name));
+      if (customFolder && !gameFolders.length) await scan(folder,true);
+      else {
+        for (const entry of gameFolders) await scan(path.join(folder,entry.name),true);
+        if (customFolder) await scan(folder,false);
+      }
+      break;
+    }
+    const imported = await importEvoFiles(sources,{discovery:true});
+    const sourcePaths = new Set(sources);
+    const recordings = imported.entries.filter(entry =>
+      entry.kind === 'recording' && entry.sourceStamp && sourcePaths.has(entry.path)
+    ).sort((a,b) => (b.recorded || '').localeCompare(a.recorded || '') || a.name.localeCompare(b.name));
+    return {...imported, recordings, folders, errors:[...folderErrors,...imported.errors]};
+  }
+
+  let pendingEvoScan;
+  let pendingEvoFolder;
+  function discoverEvoFiles() {
+    const folder = config.evoFolder;
+    if (pendingEvoScan && pendingEvoFolder === folder) return pendingEvoScan;
+    const previous = pendingEvoScan;
+    pendingEvoFolder = folder;
+    const scan = Promise.resolve(previous).catch(() => {}).then(() => scanEvoFolders(folder));
+    pendingEvoScan = scan;
+    const clear = () => { if (pendingEvoScan === scan) pendingEvoScan = undefined; };
+    void scan.then(clear,clear);
+    return scan;
+  }
+
+  ipcMain.handle('evo-discover',event => {
+    requireEvo(event);
+    return discoverEvoFiles();
+  });
+  ipcMain.handle('evo-choose-folder',async event => {
+    requireEvo(event);
+    const result = await dialog.showOpenDialog(win,{
+      title:'Choose an Assetto Corsa EVO Folder',defaultPath:config.evoFolder || app.getPath('home'),properties:['openDirectory']
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const next = {...config,evoFolder:result.filePaths[0]};
+    save(next);
+    config = next;
+    return discoverEvoFiles();
+  });
+
+  ipcMain.handle('import-evo-lap', async event => {
+    requireEvo(event);
+    const result = await dialog.showOpenDialog(win, {
+      title:'Import Assetto Corsa EVO Files', properties:['openFile','multiSelections'],
+      filters:[{name:'EVO telemetry and results', extensions:['ld','ldx','csv','json']}]
+    });
+    return result.canceled ? null : importEvoFiles(result.filePaths);
   });
   ipcMain.handle('import-comparison-laps', async () => {
     const result = await dialog.showOpenDialog(win, {
