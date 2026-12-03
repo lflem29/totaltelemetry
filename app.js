@@ -2961,7 +2961,7 @@ function classBadge(label) {
 
 function evoClassBadge(category, car) {
   const label = evoDisplayClass(category,car);
-  if (label !== 'GT3' && label !== 'Single Make') return;
+  if (label !== 'GT2' && label !== 'GT3' && label !== 'Single Make') return;
   const badge = classBadge(label);
   if (category && category !== label) badge.dataset.tooltip = category;
   return badge;
@@ -4823,7 +4823,7 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   appendRecentSessionRows(rowCount);
   recentSessionTable.scrollTop = previousScroll;
   restoreFocus();
-  if (sessionDataDialog.open) {
+  if (sessionDataDialog.open && !evoSessionData) {
     sessionDataSession = recentEntries.find(session => recentSessionKey(session) === sessionDataRowKey);
     renderSessionData();
   }
@@ -4841,7 +4841,7 @@ function updateViewerResultsShortcut() {
 }
 
 const sessionDataDialog = $('session-data-dialog');
-let sessionDataSession, sessionDataRowKey;
+let sessionDataSession, sessionDataRowKey, evoSessionData;
 function recentSessionKey(session) {
   return JSON.stringify([session.path,session.resultsOnly ? session.session : null]);
 }
@@ -4886,14 +4886,33 @@ function sessionDataChecks(session, event) {
   return [telemetry,results,records];
 }
 
+function sessionDataButton(trackTitle, recorded, checks, open) {
+  const info = node('button',undefined,'button-secondary session-data-button');
+  addButtonIcon(info,'info');
+  info.type = 'button';
+  info.setAttribute('aria-label','Session Data for ' + trackTitle + ' · ' + dateLabel(recorded));
+  info.setAttribute('aria-haspopup','dialog');
+  info.dataset.tooltipDefault = '';
+  info.dataset.tooltip = info.dataset.tooltipHeading = 'Session Data';
+  tooltipRows.set(info,checks);
+  info.dataset.attention = String(checks.some(check => !check.available));
+  info.onclick = () => {
+    open();
+    setStatus($('session-data-status'),'');
+    renderSessionData();
+    sessionDataDialog.showModal();
+  };
+  return info;
+}
+
 function renderSessionData() {
   const session = sessionDataSession;
-  const event = session && resultForSession(session);
-  const checks = session ? sessionDataChecks(session,event) : [];
-  $('session-data-details').textContent = session
+  const event = !evoSessionData && session && resultForSession(session);
+  const checks = evoSessionData?.checks ?? (session ? sessionDataChecks(session,event) : []);
+  $('session-data-details').textContent = evoSessionData?.details ?? (session
     ? [...new Set([session.trackName || session.track,session.trackLayout || session.track])].filter(Boolean)
       .concat([session.session,session.driver,dateLabel(session.recorded)].filter(Boolean)).join(' · ')
-    : 'This session is no longer in My Recent Sessions.';
+    : 'This session is no longer in My Recent Sessions.');
   $('session-data-summary').replaceChildren(...checks.map(({title,status,detail,available}) => {
     const section = node('div',undefined,'session-data-check');
     const badge = node('strong',status,'session-data-badge');
@@ -4903,9 +4922,10 @@ function renderSessionData() {
     section.append(node('dt',title),explanation);
     return section;
   }));
-  $('session-data-open-results').hidden = !event;
-  $('session-data-open-telemetry').hidden = !session || session.resultsOnly || !session.laps.length;
-  $('session-data-open-folder').hidden = !session?.resultsOnly || !settings.telemetry || !lmu.openGameFolder;
+  $('session-data-open-results').hidden = evoSessionData ? !evoSessionData.openResults : !event;
+  $('session-data-open-telemetry').hidden = evoSessionData ? !evoSessionData.openTelemetry : !session || session.resultsOnly || !session.laps.length;
+  $('session-data-open-folder').hidden = !lmu.openGameFolder || (evoSessionData
+    ? !evoSessionData.openFolder : !session?.resultsOnly || !settings.telemetry);
   $('session-data-add-note').hidden = !session;
   const notes = session ? telemetryNotesFor(session).filter(note => note.scope === 'session') : [];
   $('session-data-notes').hidden = !notes.length;
@@ -4920,20 +4940,30 @@ for (const [button,view] of [['session-data-open-results','event-results'],['ses
   $(button).onclick = () => {
     const session = sessionDataSession;
     if (!session) return;
+    const open = view === 'viewer' ? evoSessionData?.openTelemetry : evoSessionData?.openResults;
     sessionDataDialog.close();
-    void openRecentSession(session,view);
+    if (evoSessionData) open?.();
+    else void openRecentSession(session,view);
   };
 }
 $('session-data-open-folder').onclick = async () => {
   setStatus($('session-data-status'),'');
   try {
-    await lmu.openGameFolder('lmu','telemetry');
+    await (evoSessionData ? lmu.openGameFolder('evo','motec') : lmu.openGameFolder('lmu','telemetry'));
   } catch (error) {
     setStatus($('session-data-status'),requestErrorText(error),{error:true,temporary:false});
   }
 };
 sessionDataDialog.addEventListener('close',() => {
-  if (view !== 'library' || sessionDataDialog.open) return;
+  if (sessionDataDialog.open) return;
+  if (evoSessionData) {
+    evoSessionData = undefined;
+    if (!isEvoWorkspace() || evoCurrentTab !== 'sessions') return;
+    const replacement = [...$('evo-session-rows').rows].find(row => row.dataset.focusKey === sessionDataRowKey);
+    (replacement?.querySelector('.session-data-button') ?? $('evo-sessions-title')).focus({preventScroll:true});
+    return;
+  }
+  if (view !== 'library') return;
   const replacement = [...recentSessionRows.rows].find(row => row.dataset.focusKey === sessionDataRowKey);
   (replacement?.querySelector('.session-data-button') ?? $('library-tab')).focus({preventScroll:true});
 });
@@ -5055,24 +5085,11 @@ function recentSessionRow(session) {
   }
   actions.append(sessionFavouriteButton('favouriteSessions',favouriteSessionKey(session),
     showFavouriteSessions,renderLibrary,favouriteSessionsFilter));
-  const info = node('button',undefined,'button-secondary session-data-button');
-  addButtonIcon(info,'info');
-  info.type = 'button';
-  info.setAttribute('aria-label','Session Data for ' + trackTitle + ' · ' + dateLabel(session.recorded));
-  info.setAttribute('aria-haspopup','dialog');
-  const checks = sessionDataChecks(session,event);
-  info.dataset.tooltipDefault = '';
-  info.dataset.tooltip = info.dataset.tooltipHeading = 'Session Data';
-  tooltipRows.set(info,checks);
-  info.dataset.attention = String(checks.some(check => !check.available));
-  info.onclick = () => {
+  actions.append(sessionDataButton(trackTitle,session.recorded,sessionDataChecks(session,event),() => {
+    evoSessionData = undefined;
     sessionDataSession = session;
     sessionDataRowKey = row.dataset.focusKey;
-    setStatus($('session-data-status'),'');
-    renderSessionData();
-    sessionDataDialog.showModal();
-  };
-  actions.append(info);
+  }));
   row.append(
     timestamp,
     track,
@@ -13645,6 +13662,7 @@ let evoLoadedRecording = null;
 let evoResultId = null;
 let evoChartRequest = 0;
 let evoScanFolder;
+let detectedEvoFolders;
 const seenEvoTelemetryPaths = new Set();
 const seenEvoTelemetryIds = new Set();
 const pendingEvoTelemetry = new Map();
@@ -13849,6 +13867,37 @@ function evoReferenceButton(recording,lapId) {
   return referenceControl(action,referenceUnavailableReason(session,Boolean(target)));
 }
 
+function evoSessionDataChecks(recording, result, driver, timedLaps) {
+  const hasTelemetry = recording.kind === 'recording';
+  const best = evoResultSeconds(driver?.best_lap);
+  const official = Boolean(result?.track && Number.isFinite(Date.parse(result.recorded)) &&
+    evoDriverName(driver) && driver?.car_name?.trim() && best > 0 && best <= 86400);
+  const minimum = settings.shareTrackRecords && settings.communityConfigured && evoTrophySnapshot?.minimumGameVersion;
+  const gameVersion = result?.gameVersion;
+  const checks = [
+    {title:'Telemetry',available:hasTelemetry && timedLaps > 0,
+      status:hasTelemetry ? (timedLaps ? 'Available' : 'No timed laps') : 'No match found',
+      detail:hasTelemetry ? `${timedLaps} timed ${timedLaps === 1 ? 'lap' : 'laps'} in the MoTeC recording.`
+        : 'No matching MoTeC recording was found for this result.'},
+    {title:'Results',available:Boolean(result),status:result ? 'Available' : 'No match found',
+      detail:result ? 'The EVO results file provides session classification and lap times.'
+        : 'No matching EVO session results file was found for this recording.'}
+  ];
+  let status = 'Official timing available';
+  let detail = 'The results provide an official lap time that can qualify for Track Records.';
+  let available = official;
+  if (!official) {
+    status = 'No official timed lap';
+    detail = 'Track Records require a timed lap from the EVO results file.';
+  } else if (minimum && !recordMeetsMinimum({gameVersion},minimum)) {
+    available = false;
+    status = gameVersion ? 'Below server minimum' : 'Game version unknown';
+    detail = `The Community Server requires game version ${minimum} or newer.`;
+  }
+  checks.push({title:'Track Records',status,detail,available});
+  return checks;
+}
+
 function evoRecordingRow(recording, imported, result, driver) {
   const row = node('tr');
   row.dataset.focusKey = recording.id;
@@ -13926,6 +13975,19 @@ function evoRecordingRow(recording, imported, result, driver) {
   }
   buttons.append(sessionFavouriteButton('evoFavouriteSessions',recording.id,showEvoFavourites,
     renderEvoLibrary,evoFavouritesOnly));
+  const checks = evoSessionDataChecks(recording,result,driver,timed.length);
+  buttons.append(sessionDataButton(venue,recording.recorded,checks,() => {
+    sessionDataSession = {path:'evo:'+recording.id};
+    sessionDataRowKey = row.dataset.focusKey;
+    evoSessionData = {
+      checks,
+      details:[venue,evoSessionLabel(result) || recording.session,recording.driver || evoDriverName(driver),
+        dateLabel(recording.recorded)].filter(Boolean).join(' · '),
+      openResults:result && openResults,
+      openTelemetry:!resultsOnly && recording.intervals.length && openTelemetry,
+      openFolder:resultsOnly && detectedEvoFolders?.motec
+    };
+  }));
   const position = driver?.position;
   const finish = node('td',undefined,'numeric-cell');
   if (Number.isInteger(position) && position >= 0) finish.append(node('strong',racePositionLabel(position + 1)));
@@ -14247,9 +14309,10 @@ const evoClassesByModel = new Map(Object.entries({
   ],
   "GT2": [
     "Audi R8 LMS GT2", "Audi R8 LMS GT2 - GT2", "KTM X-Bow GT2",
-    "KTM X-Bow GT2 - GT2", "Maserati GT2", "Maserati GT2 - GT2",
-    "Mercedes-AMG GT2", "Mercedes-AMG GT2 - GT2", "Porsche 911 GT2 RS Clubsport Evo (991II)",
-    "Porsche 911 GT2 RS Clubsport Evo (991II) - GT2", "Porsche 935", "Porsche 935 - GT2",
+    "KTM X-Bow GT2 - GT2", "Maserati GT2", "Maserati GT2 (2023)", "Maserati GT2 - GT2",
+    "Mercedes-AMG GT2", "Mercedes-AMG GT2 (2023)", "Mercedes-AMG GT2 - GT2",
+    "Porsche 911 GT2 RS Clubsport Evo (991II)", "Porsche 911 GT2 RS Clubsport Evo (991II) - GT2",
+    "Porsche 991II GT2 RS Clubsport Evo", "Porsche 935", "Porsche 935 - GT2",
   ],
   "GT3": [
     "Audi R8 LMS GT3 Evo II", "Audi R8 LMS GT3 Evo II - GT3", "BMW M4 GT3 Evo",
@@ -14456,6 +14519,7 @@ async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}
     }
     const changed = JSON.stringify(evoEntries) !== JSON.stringify(result.entries);
     evoEntries = result.entries;
+    detectedEvoFolders = result.detected;
     if (changed) {
       renderEvoLibrary();
       if ($('settings-tab-evo').getAttribute('aria-selected') === 'true' && !telemetryNameFields.childElementCount) renderTelemetryData();

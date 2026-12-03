@@ -2,3 +2,5 @@
 - Improved EVO session matching for track layouts and session names. Session results determine lap validity and record eligibility. Added a delete action for EVO telemetry in My Sessions.
 - Both games are enabled by default for new settings, with LMU as the default launch game. Track Records display preferences are saved per game, and background training analysis is off by default.
 - Improved telemetry and results buttons, sync status, and the session comparison layout. Added more manufacturer badges for EVO.
+- Added a GT2 class badge to EVO and a Session Data button at the right of each EVO My Sessions row. The dialog shows which telemetry and results were found and whether the results can contribute to Track Records.
+- Renamed the LMU My Sessions column from Timed Laps to Laps.

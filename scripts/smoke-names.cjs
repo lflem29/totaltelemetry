@@ -213,6 +213,13 @@ async function main() {
       await page.locator('#evo-session-rows tr').waitFor();
       await page.locator('#evo-session-filters select[name=track]').selectOption('Road Atlanta');
       assert.equal(await page.locator('#evo-session-rows tr').count(),1);
+      await page.locator('#evo-session-rows').getByRole('button',{name:/Session Data for/}).click();
+      const sessionData = page.getByRole('dialog',{name:'Session Data'});
+      await sessionData.waitFor();
+      assert.match(await sessionData.innerText(),/MoTeC recording/);
+      await sessionData.getByRole('button',{name:'Close'}).click();
+      await sessionData.waitFor({state:'hidden'});
+      assert.equal(await page.locator('#session-wrap thead th').nth(5).textContent(),'Laps');
       await page.locator('#evo-session-rows').getByRole('button',{name:'Open Telemetry'}).click();
       await page.waitForFunction(() => ready && selected?.evoId && primary?.channels['Ground Speed'] && primary?.channels['Throttle Pos']);
       assert.equal(await page.locator('#viewer').isVisible(),true);

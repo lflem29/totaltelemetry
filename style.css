@@ -897,6 +897,7 @@ button{text-transform:capitalize}
   background:var(--class-colour);color:#fff;font-size:.85em;font-weight:700;line-height:1.2
 }
 .record-class-badge[data-class="gte"]{--class-colour:#b93511}
+.record-class-badge[data-class="gt2"]{--class-colour:#00687d}
 .record-class-badge[data-class="gt3"]{--class-colour:#007a38}
 .record-class-badge[data-class="single make"]{--class-colour:#60439b;white-space:nowrap}
 .record-class-badge:is([data-class="lmp2"],[data-class="lmp2 wec"],[data-class="lmp2 elms"]){--class-colour:#005398}
