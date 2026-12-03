@@ -4,3 +4,4 @@
 - Improved telemetry and results buttons, sync status, and the session comparison layout. Added more manufacturer badges for EVO.
 - Added a GT2 class badge to EVO and a Session Data button at the right of each EVO My Sessions row. The dialog shows which telemetry and results were found and whether the results can contribute to Track Records.
 - Renamed the LMU My Sessions column from Timed Laps to Laps.
+- Matched the EVO Telemetry and Results empty screens. Both open My Sessions, and file import is available from Imported Laps.

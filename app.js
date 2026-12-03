@@ -716,9 +716,13 @@ function setView(name, recordScope) {
   $('viewer').hidden = !showTelemetry;
   $('viewer-empty').hidden = name !== 'viewer' || showTelemetry;
   if (!$('viewer-empty').hidden) {
-    $('viewer-empty-title').textContent = eventRace.event ? 'No Telemetry Available' : 'No Session Loaded';
-    $('viewer-empty-description').textContent = eventRace.event ? 'Only XML results are available for this session.' :
-      'Open a session or import a lap to view its telemetry.';
+    const evo = isEvoWorkspace();
+    const resultsOnly = evo ? Boolean(evoResultId) : Boolean(eventRace.event);
+    $('viewer-empty-title').textContent = resultsOnly ? 'No Telemetry Available' : 'No Session Loaded';
+    $('viewer-empty-description').textContent = resultsOnly
+      ? (evo ? 'This session has no linked telemetry.' : 'Only XML results are available for this session.')
+      : evo ? 'Open a session from My Sessions to view its telemetry.' : 'Open a session or import a lap to view its telemetry.';
+    $('viewer-import-lap').hidden = evo;
   }
   $('records').hidden = name !== 'records';
   trophySection.hidden = name !== 'trophies';
@@ -13044,12 +13048,6 @@ $('viewer-open-recent').onclick = $('results-open-recent').onclick = () => {
   $('recent-sessions-title').focus();
 };
 $('viewer-import-lap').onclick = () => {
-  if (document.documentElement.hasAttribute('data-active-evo')) {
-    showEvoTab('sessions');
-    $('evo-imported-title').click();
-    $('import-evo-lap').click();
-    return;
-  }
   setView('library');
   $('comparison-laps-title').click();
   importComparisonButton.focus();

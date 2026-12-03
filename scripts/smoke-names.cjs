@@ -207,6 +207,13 @@ async function main() {
       await page.locator('#folders').evaluate(dialog => dialog.close());
       await page.locator('#game-selector summary').click();
       await page.locator('#switch-evo').click();
+      await page.locator('[data-evo-tab=telemetry]').click();
+      const emptyTelemetry = page.locator('#viewer-empty');
+      await emptyTelemetry.waitFor();
+      assert.match(await emptyTelemetry.innerText(),/No Session Loaded/);
+      assert.equal(await emptyTelemetry.getByRole('button').count(),1);
+      await emptyTelemetry.getByRole('button',{name:'Open a Recent Session'}).click();
+      await page.locator('#evo-sessions-title[aria-selected=true]').waitFor();
       await page.locator('#evo-imported-title').click();
       await page.locator('#import-evo-lap').click();
       await page.locator('#evo-sessions-title').click();
