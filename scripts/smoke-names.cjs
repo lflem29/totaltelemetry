@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = server ? '1.4.12' : '1.4.50';
+  const version = server ? '1.4.12' : '1.4.51';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +41,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.4.50', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.4.51', autoUploadFastestTelemetryPromptSeen: true,
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
       }));
@@ -100,8 +100,8 @@ async function main() {
       await page.locator('#start:enabled').waitFor();
       await assert.rejects(fetch('http://127.0.0.1:' + port + '/v1/setups'));
     } else {
-      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.4.50');
-      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.4.50');
+      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.4.51');
+      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.4.51');
       assert.equal(await page.locator('#app-version').isVisible(),false);
       const updateSettings = await page.evaluate(() => lmu.settings());
       assert.equal(updateSettings.appVersion,version);
@@ -216,6 +216,11 @@ async function main() {
       await page.locator('#evo-sessions-title[aria-selected=true]').waitFor();
       await page.locator('#evo-imported-title').click();
       await page.locator('#import-evo-lap').click();
+      const imported = page.locator('#evo-imported-rows tr').first();
+      await imported.waitFor();
+      assert.deepEqual(await page.locator('#evo-imported-table th').allTextContents(),
+        await page.locator('#imported-laps-table th').allTextContents());
+      assert.equal(await imported.getByRole('button',{name:/Delete This Lap from My Database/}).count(),1);
       await page.locator('#evo-sessions-title').click();
       await page.locator('#evo-session-rows tr').waitFor();
       await page.locator('#evo-session-filters select[name=track]').selectOption('Road Atlanta');
@@ -259,8 +264,8 @@ async function main() {
       await app.evaluate(() => {
         const original = globalThis.fetch;
         globalThis.fetch = (url,options) => String(url) === 'https://api.github.com/repos/lflem29/totaltelemetry/releases/latest'
-          ? Promise.resolve(Response.json({tag_name:'v1.4.51',assets:[
-            {name:'Total-Telemetry-1.4.51-Setup.exe',state:'uploaded',size:42,digest:'sha256:'+'a'.repeat(64)}
+          ? Promise.resolve(Response.json({tag_name:'v1.4.52',assets:[
+            {name:'Total-Telemetry-1.4.52-Setup.exe',state:'uploaded',size:42,digest:'sha256:'+'a'.repeat(64)}
           ]})) : original(url,options);
       });
       await page.evaluate(async () => {
@@ -268,7 +273,7 @@ async function main() {
         settings.desktopUpdateSource = saved.desktopUpdateSource;
         await checkTprUpdate(true);
       });
-      assert.match(await page.locator('#tpr-update-status').innerText(),/Total Telemetry 1.4.51 is ready to download/);
+      assert.match(await page.locator('#tpr-update-status').innerText(),/Total Telemetry 1.4.52 is ready to download/);
       await delay(400);
     }
     assert.deepEqual(errors, []);

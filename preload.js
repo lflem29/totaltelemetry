@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('lmu', {
   evoChooseFolder: (kind,reset) => ipcRenderer.invoke('evo-choose-folder',kind,reset),
   evoOpen: (id, segment, viewer) => ipcRenderer.invoke('evo-open', id, segment, viewer),
   evoSummary: (id, channels) => ipcRenderer.invoke('evo-summary', id, channels),
+  removeEvoImportedLap: (id,path) => ipcRenderer.invoke('remove-evo-imported-lap',id,path),
   importEvoLap: () => ipcRenderer.invoke('import-evo-lap'),
   setupFile: (action, value) => ipcRenderer.invoke('setup-file',action,value),
   communitySetup: (action, value, game) => ipcRenderer.invoke('community-setup',action,value,game),

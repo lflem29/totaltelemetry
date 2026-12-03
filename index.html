@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.50</title>
+<title>Total Telemetry · v1.4.51</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -127,7 +127,11 @@
             <div class="list-result-actions"><span id="evo-session-count" class="list-count" role="status" hidden></span><button id="reset-evo-session-filters" data-filter-idle type="button" class="button-secondary">Reset Filters</button></div>
           </div>
         </div>
-        <div id="evo-sessions-empty" class="list-empty"><p role="status"></p></div>
+        <div id="evo-sessions-empty" class="list-empty"><p role="status">No EVO sessions found. Check the game folder in Settings → AC EVO.</p></div>
+        <div id="evo-sessions-loading" class="session-list-loading" role="status" hidden>
+          <span class="telemetry-load-lights" data-sweep aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          Loading Sessions…
+        </div>
         <div class="table-wrap lap-list-table recent-session-table" id="evo-session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden>
           <table aria-labelledby="evo-sessions-title"><thead><tr>
             <th scope="col">Date and Time</th><th scope="col">Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th>
@@ -146,16 +150,17 @@
           <label>Class<select name="class"></select></label>
           <label>Car<select name="car"></select></label>
           <label>Driver<select name="driver"></select></label>
-          <label>Sort By<select name="sort"><option value="">Newest First</option><option value="track">Track</option><option value="class">Class</option><option value="car">Car</option></select></label>
-          <div class="filter-actions">
-            <p id="evo-imported-guide" class="table-load-guide" hidden>Click a lap row to open it in the Telemetry Viewer.</p>
+          <label>Sort By<select name="sort"><option value="">Newest First</option><option value="track">Track</option><option value="class">Class</option><option value="car">Car</option><option value="driver">Driver</option></select></label>
+          <div id="evo-imported-list-toolbar" class="filter-actions">
+            <p id="evo-imported-guide" class="table-load-guide" hidden>Click a lap row to open it in the Telemetry Viewer. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
             <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label>
-            <div class="list-result-actions"><span id="evo-imported-count" class="list-count" role="status" hidden></span><button id="reset-evo-imported-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
+            <div id="evo-imported-list-actions" class="list-result-actions"><span id="evo-imported-count" class="list-count" role="status" hidden></span><button id="reset-evo-imported-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
           </div>
         </div>
-        <div id="evo-imported-empty" class="list-empty"><p role="status"></p></div>
-        <div id="evo-imported-table" class="table-wrap lap-list-table" role="region" aria-label="Imported Laps Table" tabindex="0" hidden>
-          <table aria-labelledby="evo-imported-title"><thead><tr><th scope="col">Driver</th><th scope="col">Track</th><th scope="col">Layout</th><th scope="col">Car</th><th scope="col" class="numeric-cell">Best Lap</th><th scope="col">Game Version</th><th scope="col" class="session-comparison">Reference</th><th scope="col">Actions</th></tr></thead><tbody id="evo-imported-rows"></tbody></table>
+        <p id="evo-imported-action-status" role="status"></p>
+        <div id="evo-imported-empty-state" class="list-empty"><p id="evo-imported-empty" role="status"></p></div>
+        <div id="evo-imported-table" class="table-wrap lap-list-table imported-lap-table" role="region" aria-label="Imported Laps Table" tabindex="0" hidden>
+          <table aria-labelledby="evo-imported-title"><thead><tr><th scope="col">Driver</th><th scope="col">Track</th><th scope="col">Layout</th><th scope="col">Car</th><th scope="col" class="numeric-cell">Best Lap</th><th scope="col">Game Version</th><th scope="col">Actions</th></tr></thead><tbody id="evo-imported-rows"></tbody></table>
         </div>
       </section>
     </section>
@@ -465,7 +470,7 @@
             </div>
           </div>
           <div id="recent-empty-state" class="list-empty"><p id="recent-sessions-no-matches" role="status" hidden>No recent sessions match these filters.</p></div>
-          <div id="recent-sessions-loading" role="status" hidden>
+          <div id="recent-sessions-loading" class="session-list-loading" role="status" hidden>
             <span class="telemetry-load-lights" data-sweep aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
             Loading Sessions…
           </div>
@@ -504,7 +509,7 @@
           </div>
           <p id="comparison-import-status" role="status"></p>
           <div id="imported-empty-state" class="list-empty"><p id="imported-laps-empty" hidden>No saved laps yet.</p></div>
-          <div class="table-wrap lap-list-table" id="imported-laps-table" role="region" aria-label="Imported Laps Table" tabindex="0" hidden>
+          <div class="table-wrap lap-list-table imported-lap-table" id="imported-laps-table" role="region" aria-label="Imported Laps Table" tabindex="0" hidden>
             <table aria-labelledby="comparison-laps-title">
               <thead><tr><th>Driver</th><th>Track</th><th>Layout</th><th>Car</th><th class="numeric-cell">Best Lap</th><th>Game Version</th><th>Actions</th></tr></thead>
               <tbody id="comparison-lap-list"></tbody>
@@ -1231,6 +1236,7 @@
             <div class="actions">
               <button type="button" data-folder="telemetry" aria-label="Choose Telemetry Folder">Choose Folder</button>
               <button type="button" class="button-secondary" data-open-lmu-folder="telemetry" aria-label="Open Telemetry Folder">Open Folder</button>
+              <button type="button" class="button-secondary" data-folder="detect-telemetry" aria-label="Detect Telemetry Folder">Auto Detect</button>
             </div>
           </div>
           <div class="folder-item">
@@ -1244,11 +1250,15 @@
             <div class="actions">
               <button type="button" data-folder="results" aria-label="Choose Session Results Folder">Choose Folder</button>
               <button type="button" class="button-secondary" data-open-lmu-folder="results" aria-label="Open Results Folder">Open Folder</button>
+              <button type="button" class="button-secondary" data-folder="detect-results" aria-label="Detect Session Results Folder">Auto Detect</button>
             </div>
           </div>
           <div class="folder-item">
-            <strong>Setups</strong>
-            <button type="button" class="button-secondary" data-open-lmu-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
+            <div><strong>Setups</strong></div>
+            <div class="actions">
+              <button type="button" class="button-secondary" data-open-lmu-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
+              <button type="button" class="button-secondary" data-folder="detect-setups" aria-label="Detect Setups Folder">Auto Detect</button>
+            </div>
           </div>
           <p id="folder-selection-status" role="status"></p>
         </section>

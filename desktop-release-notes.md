@@ -1,9 +1,4 @@
-- Added an EVO setup viewer with Tyres, Electronics, Fuel & Strategy, Suspension, Dampers, Aero and Notes tabs. It shows values available in each saved setup and supports comparisons. The viewer leaves out car artwork.
-- Improved EVO session matching for track layouts and session names. Session results determine lap validity and record eligibility. Added a delete action for EVO telemetry in My Sessions.
-- Both games are enabled by default for new settings, with LMU as the default launch game. Track Records display preferences are saved per game, and background training analysis is off by default.
-- Improved telemetry and results buttons, sync status, and the session comparison layout. Added more manufacturer badges for EVO.
-- Added a GT2 class badge to EVO and a Session Data button at the right of each EVO My Sessions row. The dialog shows which telemetry and results were found and whether the results can contribute to Track Records.
-- Renamed the LMU My Sessions column from Timed Laps to Laps.
-- Matched the EVO Telemetry and Results empty screens. Both open My Sessions, and file import is available from Imported Laps.
-- Fixed EVO Vehicle Performance charts and the channel picker to use the MoTeC recording. Driver Performance now shows lap and tyre feedback from EVO.
-- Labelled Assetto Corsa EVO as Beta in Settings → System → Games.
+- Added LMU Auto Detect buttons for Telemetry, Session Results and Setups.
+- Added a matching loading indicator for My Sessions in both games. Existing rows stay visible during a refresh.
+- Fixed long EVO session types overlapping the Session Result column.
+- Matched the Imported Laps table columns and actions across LMU and EVO. Removing an EVO import leaves the original telemetry file on disk.

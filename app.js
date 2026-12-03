@@ -2374,6 +2374,43 @@ function bindOpenableRow(row, open, title = 'Open in Telemetry Viewer') {
   };
 }
 
+function importedLapRow(entry,open,referenceAction,remove) {
+  const row = node('tr');
+  row.dataset.focusKey = entry.path;
+  bindOpenableRow(row,open);
+  const cells = referenceLapCells(entry.driver,entry.trackName || entry.track,entry.trackLayout || entry.track,
+    entry.car,entry.lap?.time,entry.gameVersion);
+  addLoadedLapLabel(cells[0],entry.path,entry.lap?.id);
+  const actions = node('td');
+  const controls = node('div',undefined,'imported-lap-actions');
+  controls.append(referenceAction,remove);
+  actions.append(controls);
+  addLoadedReferenceLabel(actions,entry.path,entry.lap?.id);
+  row.append(...cells,actions);
+  return row;
+}
+
+function importedLapRemoveButton(entry,description,removeEntry,status) {
+  const remove = node('button','Delete This Lap from My Database','button-secondary delete-imported-lap');
+  addButtonIcon(remove,'trash');
+  remove.type = 'button';
+  remove.setAttribute('aria-label','Delete This Lap from My Database: ' + entry.car + ' at ' + entry.track);
+  remove.onclick = async () => {
+    const details = [entry.driver || 'Unknown Driver',entry.trackName || entry.track,lapTime(entry.lap?.time)].join(' · ');
+    if (!await confirmInApp(document,{title:'Delete Imported Lap?',
+      detail:description + '\n\n' + details,action:'Delete Lap'})) return;
+    remove.disabled = true;
+    try {
+      setStatus(status,'');
+      await removeEntry();
+    } catch (error) {
+      setStatus(status,requestErrorText(error),{error:true,temporary:false});
+      remove.disabled = false;
+    }
+  };
+  return remove;
+}
+
 function renderComparisonLaps() {
   const imported = [...(settings.comparisonLaps ?? [])].reverse();
   const entries = filterLibraryEntries('imported-lap-filters', imported).filter(entry =>
@@ -2387,42 +2424,18 @@ function renderComparisonLaps() {
   $('imported-laps-empty').hidden = Boolean(entries.length);
   positionListActions('imported',!entries.length);
   $('comparison-lap-list').replaceChildren(...entries.map(entry => {
-    const row = node('tr');
-    const actions = node('td');
-    bindOpenableRow(row,() => openImportedLap(entry));
     const add = node('button', useAsReferenceLabel, 'reference-add');
     addButtonIcon(add, 'bookmark');
     const unavailable = referenceUnavailableReason(entry,entry.lap.kind === 'complete',selected?.path === entry.path);
     add.type = 'button';
     add.setAttribute('aria-pressed', String(referenceSessionPath === entry.path));
     add.onclick = () => selectReferenceSession(entry.path);
-    const remove = node('button', 'Delete This Lap from My Database', 'button-secondary delete-imported-lap');
-    addButtonIcon(remove, 'trash');
-    remove.type = 'button';
-    remove.setAttribute('aria-label', 'Delete This Lap from My Database: ' + entry.car + ' at ' + entry.track);
-    remove.onclick = async () => {
-      const details = [entry.driver || 'Unknown Driver', entry.trackName || entry.track, lapTime(entry.lap.time)].join(' · ');
-      if (!await confirmInApp(document,{title:'Delete Imported Lap?',
-        detail:'This deletes your saved copy.\n\n' + details,action:'Delete Lap'})) return;
-      remove.disabled = true;
-      const status = $('comparison-import-status');
-      try {
-        settings.comparisonLaps = await lmu.removeComparisonLap(entry.path);
-        status.textContent = '';
-        if (referenceSessionPath === entry.path) selectReferenceSession(undefined);
-        else renderLibrary();
-      } catch (error) {
-        status.textContent = error.message;
-        remove.disabled = false;
-      }
-    };
-    actions.append(referenceControl(add,unavailable), remove);
-    addLoadedReferenceLabel(actions, entry.path, entry.lap.id);
-    const cells = referenceLapCells(entry.driver, entry.trackName || entry.track, entry.trackLayout || entry.track,
-      entry.car, entry.lap.time, entry.gameVersion);
-    addLoadedLapLabel(cells[0],entry.path,entry.lap.id);
-    row.append(...cells,actions);
-    return row;
+    const remove = importedLapRemoveButton(entry,'This deletes your saved copy.',async () => {
+      settings.comparisonLaps = await lmu.removeComparisonLap(entry.path);
+      if (referenceSessionPath === entry.path) selectReferenceSession(undefined);
+      else renderLibrary();
+    },$('comparison-import-status'));
+    return importedLapRow(entry,() => openImportedLap(entry),referenceControl(add,unavailable),remove);
   }));
 }
 
@@ -4805,12 +4818,12 @@ function renderLibrary({resetRecentSessions = false} = {}) {
     Math.max(recentSessionBatchSize, recentSessionRows.rows.length);
   recentSessionMatches = matches;
   const noMatches = $('recent-sessions-no-matches');
-  noMatches.hidden = libraryLoading || !recentEntries.length || !!matches.length;
+  noMatches.hidden = !recentEntries.length || !!matches.length;
   noMatches.textContent = favouriteKeys && !favouriteKeys.size ? 'No favourite sessions yet.' :
     compatibleOnly ? 'No compatible reference sessions match your filters. Uncheck Show Compatible Reference Sessions Only to include other sessions.'
       : 'No recent sessions match these filters.';
   positionListActions('recent',!noMatches.hidden);
-  $('empty').hidden = libraryLoading || recentEntries.length > 0;
+  $('empty').hidden = recentEntries.length > 0;
   const telemetryPaths = [settings.telemetry,settings.secondaryTelemetry].filter(Boolean);
   $('empty-recording-guide').hidden = scanKey === undefined || !telemetryPaths.length || recentEntries.length > 0;
   recentSessionTable.hidden = !matches.length;
@@ -5128,10 +5141,20 @@ function recentSessionTypeCell(value) {
   return cell;
 }
 let libraryLoading = false;
-function showLibraryLoading(loading) {
-  libraryLoading = loading;
-  $('recent-sessions-loading').hidden = !loading;
-  if (loading) $('empty').hidden = $('recent-sessions-no-matches').hidden = true;
+function beginSessionListLoading(panel, indicator, table, immediate) {
+  const show = () => {
+    $(panel).toggleAttribute('data-sessions-loading',true);
+    $(indicator).hidden = false;
+    $(table).setAttribute('aria-busy','true');
+  };
+  const timer = immediate ? undefined : setTimeout(show,350);
+  if (immediate) show();
+  return () => {
+    clearTimeout(timer);
+    $(panel).removeAttribute('data-sessions-loading');
+    $(indicator).hidden = true;
+    $(table).removeAttribute('aria-busy');
+  };
 }
 let scannedTelemetryFolder;
 function telemetryFolderKey() {
@@ -5206,7 +5229,9 @@ async function scan() {
   scanBusy = true;
   const telemetryFolder = telemetryFolderKey();
   const resultsFolder = settings.results;
-  if (initialScan) showLibraryLoading(true);
+  libraryLoading = initialScan;
+  const finishSessionList = beginSessionListLoading('recent-sessions-panel','recent-sessions-loading',
+    'session-wrap',initialScan && !scanFailed);
   updateRecordsLoading();
   const finishLoading = initialScan ? beginLoad('session-index','Loading session recordings','records') : undefined;
   try {
@@ -5219,6 +5244,7 @@ async function scan() {
       return;
     }
     if (response.unchanged) {
+      finishSessionList();
       if (!distanceReport?.data) refreshResultsDistance();
       void refreshFriendRecords();
       await autoLoadNewTelemetry(sessions,telemetryFolder);
@@ -5226,12 +5252,13 @@ async function scan() {
     }
     const recovered = scanFailed;
     scanFailed = false;
-    if (initialScan) showLibraryLoading(false);
+    libraryLoading = false;
     const {indexRevision,...snapshot} = response;
     scanRevision = indexRevision;
     refreshResultsDistance();
     const nextKey = JSON.stringify(snapshot);
     if (!recovered && scanKey === nextKey) {
+      finishSessionList();
       void refreshFriendRecords();
       await autoLoadNewTelemetry(response.sessions,telemetryFolder);
       return;
@@ -5273,6 +5300,7 @@ async function scan() {
     syncTelemetryMaintenanceButtons();
     $('issue-list').replaceChildren(...response.errors.map(error => node('li', error)));
     renderLibrary();
+    finishSessionList();
     if (await autoLoadNewTelemetry(sessions,telemetryFolder)) return;
     if (!gameEnabled('lmu') || windowFocus === 'background' || isEvoWorkspace()) return;
     if (!selected && eventRace.event?.telemetryPath) {
@@ -5310,7 +5338,7 @@ async function scan() {
     loadDriverTrainer();
   } catch (error) {
     if (initialScan) {
-      showLibraryLoading(false);
+      libraryLoading = false;
       renderLibrary();
     }
     if (!scanFailed) notifySystem('Folder scan failed', {error:true});
@@ -5321,7 +5349,8 @@ async function scan() {
     $('issue-list').replaceChildren(node('li', error.message));
   } finally {
     scanBusy = false;
-    showLibraryLoading(false);
+    libraryLoading = false;
+    finishSessionList();
     updateRecordsLoading();
     finishLoading?.();
     if (runningScanAgain) { runningScanAgain = false; void scan(); }
@@ -13993,7 +14022,30 @@ function evoSessionDataChecks(recording, result, driver, timedLaps) {
   return checks;
 }
 
-function evoRecordingRow(recording, imported, result, driver) {
+function evoImportedLapRow(recording) {
+  const session = evoViewerSession(recording);
+  const chosen = session.laps.filter(lap => lap.kind === 'complete' && lap.time > 0)
+    .reduce((best,lap) => !best || lap.time < best.time ? lap : best,undefined);
+  const entry = {...session,lap:chosen,gameVersion:recording.gameVersion};
+  const remove = importedLapRemoveButton(entry,'This removes the import from your database. Your original telemetry file stays on disk.',
+    async () => {
+      if (!evoFolderRequest?.manual) {
+        evoFolderRequest?.finishSessionList();
+        evoFolderRequest = undefined;
+      }
+      evoEntries = await lmu.removeEvoImportedLap(recording.id,recording.path);
+      if (!evoEntries.some(item => item.id === recording.id)) {
+        pendingEvoTelemetry.delete(recording.path);
+        if (evoLoadedRecording?.id === recording.id) clearEvoLoadedRecording(evoResultId);
+        if (referenceSessionPath === session.path || reference?.session.path === session.path) selectReferenceSession(undefined);
+      }
+      renderEvoLibrary();
+      $('evo-imported-title').focus();
+    },$('evo-imported-action-status'));
+  return importedLapRow(entry,() => openEvoRecording(recording,undefined,chosen?.id),evoReferenceButton(recording,chosen?.id),remove);
+}
+
+function evoRecordingRow(recording, result, driver) {
   const row = node('tr');
   row.dataset.focusKey = recording.id;
   const resultsOnly = recording.kind === 'results';
@@ -14012,10 +14064,10 @@ function evoRecordingRow(recording, imported, result, driver) {
     $('evo-results-title').focus();
   };
   const rowAction = settings.sessionRowAction ?? 'load';
-  const telemetryLoadsHere = !imported && rowAction === 'telemetry';
-  if (!imported && rowAction === 'load') {
+  const telemetryLoadsHere = rowAction === 'telemetry';
+  if (rowAction === 'load') {
     bindOpenableRow(row,resultsOnly ? loadResults : loadTelemetry,'Load Session');
-  } else if (resultsOnly || (!imported && result && rowAction === 'results')) {
+  } else if (resultsOnly || (result && rowAction === 'results')) {
     bindOpenableRow(row,openResults,'Show Detailed Results');
   } else bindOpenableRow(row,openTelemetry);
   const venue = [recording.track,recording.layout].filter(Boolean).join(' · ') || recording.name;
@@ -14043,11 +14095,6 @@ function evoRecordingRow(recording, imported, result, driver) {
   const timed = resultsOnly ? [] : evoViewerSession(recording).laps.filter(entry => entry.time);
   const reference = node('td',undefined,'session-comparison');
   reference.append(resultsOnly ? '—' : evoReferenceButton(recording));
-  if (imported) {
-    const best = Math.min(...timed.map(entry => entry.time));
-    row.append(...referenceLapCells(recording.driver,recording.track,recording.layout,recording.car,best),reference,actions);
-    return row;
-  }
   const car = recording.car || driver?.car_name;
   const carClass = resultsOnly ? evoMetadataClass(car,driver) : evoMetadataClass(car,recording);
   const track = node('td',undefined,'recent-session-track');
@@ -14151,11 +14198,12 @@ function renderEvoSessions(recordings, results) {
     const body = $(id+'-rows');
     const restoreFocus = restoreTableFocusAfterUpdate(body,$(imported ? 'evo-imported-title' : 'evo-sessions-title'));
     body.replaceChildren(...matches.map(entry => {
+      if (imported) return evoImportedLapRow(entry);
       const result = resultFor(entry);
       const driver = resultDrivers.get(result?.id);
       const sameCar = !entry.car || carNameKey(entry.car) === carNameKey(driver?.car_name);
       const sameDriver = !entry.driver || normaliseDriverName(entry.driver) === normaliseDriverName(evoDriverName(driver));
-      return evoRecordingRow(entry,imported,result,sameCar && sameDriver ? driver : undefined);
+      return evoRecordingRow(entry,result,sameCar && sameDriver ? driver : undefined);
     }));
     $(imported ? 'evo-imported-table' : 'evo-session-wrap').hidden = !matches.length;
     $(imported ? 'evo-imported-guide' : 'evo-load-guide').hidden = !matches.length;
@@ -14163,10 +14211,11 @@ function renderEvoSessions(recordings, results) {
       ? 'Click a session row to load it.' : 'Click a session row to open it.';
     const empty = $(imported ? 'evo-imported-empty' : 'evo-sessions-empty');
     empty.hidden = Boolean(matches.length);
-    empty.querySelector('p').textContent = !imported && favouritesOnly && !favourites.size ? 'No favourite sessions yet.' :
+    (imported ? empty : empty.querySelector('p')).textContent = !imported && favouritesOnly && !favourites.size ? 'No favourite sessions yet.' :
       compatibleOnly ? noCompatibleReferences : entries.length ? (imported ? 'No saved laps match these filters.' : 'No recent sessions match these filters.') :
       imported ? 'No saved laps yet.' : 'No EVO sessions found. Check the game folder in Settings → AC EVO.';
     setListCount(id+'-count',matches.length,entries.length,imported ? 'Lap' : 'Session');
+    if (imported) positionListActions('evo-imported',!matches.length);
     restoreFocus();
   }
 }
@@ -14590,12 +14639,16 @@ $('evo-primary-driver').onchange = event => {
 for (const button of document.querySelectorAll('[data-evo-folder]')) {
   button.onclick = () => refreshEvoFolder({kind:button.dataset.evoFolder,reset:button.hasAttribute('data-evo-reset')});
 }
-let evoFolderRequest;
+let evoFolderRequest, evoSessionScanStarted = false;
 async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}) {
   if (!gameEnabled('evo') || (deletingSession && sessionToDelete?.evoId) ||
       evoFolderRequest?.manual || (!manual && evoFolderRequest)) return;
   const interruptedScan = Boolean(evoFolderRequest);
-  const request = {manual};
+  evoFolderRequest?.finishSessionList();
+  const finishSessionList = beginSessionListLoading('evo-my-sessions','evo-sessions-loading',
+    'evo-session-wrap',!evoSessionScanStarted && !kind);
+  evoSessionScanStarted = true;
+  const request = {manual,finishSessionList};
   evoFolderRequest = request;
   let resumeScan = false;
   const status = $('evo-folder-status');
@@ -14621,6 +14674,7 @@ async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}
       if ((settings.shareTrackRecords === true && automaticBackgroundWorkAllowed()) ||
           (isEvoWorkspace() && sharedEvoViews.has(evoCurrentTab))) void refreshEvoRecords(true);
     }
+    finishSessionList();
     for (const key of ['motec','results','setups']) {
       $('evo-folder-'+key).textContent = result.detected?.[key] || 'Folder not set';
     }
@@ -14635,6 +14689,7 @@ async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}
   } finally {
     if (evoFolderRequest === request) {
       evoFolderRequest = undefined;
+      finishSessionList();
       if (manual) {
         for (const button of evoFolderButtons) button.disabled = false;
       }
@@ -14942,7 +14997,10 @@ deleteSessionButton.onclick = async () => {
   syncTelemetryMaintenanceButtons();
   try {
     if (session.evoId) {
-      if (!evoFolderRequest?.manual) evoFolderRequest = undefined;
+      if (!evoFolderRequest?.manual) {
+        evoFolderRequest?.finishSessionList();
+        evoFolderRequest = undefined;
+      }
       pendingEvoTelemetry.delete(session.sourcePath);
       ++evoChartRequest;
       evoEntries = await lmu.trashEvoRecording(session.evoId,session.sourcePath);
@@ -15068,21 +15126,27 @@ for (const button of document.querySelectorAll('[data-folder]')) button.onclick 
   choosingLmuFolder = true;
   const settingsDialog = $('folders');
   const status = $('folder-selection-status');
+  const type = button.dataset.folder;
+  const detect = type.startsWith('detect-');
   setStatus(status, '');
-  settingsDialog.close();
+  if (!detect) settingsDialog.close();
   try {
     const telemetry = telemetryFolderKey();
     const {results} = settings;
-    Object.assign(settings, await lmu.folder(button.dataset.folder));
+    const {detectedFolder,...updated} = await lmu.folder(type);
+    Object.assign(settings,updated);
     settingsFields();
+    if (detectedFolder) setStatus(status, 'Detected ' + detectedFolder, {temporary:false});
     if (telemetryFolderKey() !== telemetry || settings.results !== results) void scan();
   } catch (error) {
     setStatus(status, error.message, {error:true,temporary:false});
   } finally {
     choosingLmuFolder = false;
-    if (!settingsDialog.open) settingsDialog.showModal();
-    if (button.hidden) document.querySelector('[data-folder="secondaryTelemetry"]').focus();
-    else button.focus();
+    if (!detect && !settingsDialog.open) settingsDialog.showModal();
+    if (settingsDialog.open) {
+      if (button.hidden) document.querySelector('[data-folder="secondaryTelemetry"]').focus();
+      else button.focus();
+    }
   }
 };
 for (const button of document.querySelectorAll('[data-open-lmu-folder],[data-open-evo-folder]')) button.onclick = async () => {

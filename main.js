@@ -1165,15 +1165,20 @@ function setupDocumentTrack(document, entry) {
   return entry?.track ?? (path.basename(path.dirname(directory)).toLowerCase() === 'settings' ? path.basename(directory) : undefined);
 }
 
-function setupDirectoryCandidates({lmuUserData,telemetry,results}) {
-  if (lmuUserData) return [path.join(lmuUserData,'player','Settings')];
+function lmuUserDataCandidates({lmuUserData,telemetry,results}) {
   const folders = [];
+  if (lmuUserData) folders.push(lmuUserData);
   if (path.basename(telemetry ?? '').toLowerCase() === 'telemetry') folders.push(path.dirname(telemetry));
   if (path.basename(results ?? '').toLowerCase() === 'results' && path.basename(path.dirname(results)).toLowerCase() === 'log') {
     folders.push(path.dirname(path.dirname(results)));
   }
   folders.push(path.join(defaultInstallation,'UserData'));
-  return [...new Set(folders.map(folder => path.join(folder,'player','Settings')))];
+  return [...new Set(folders)];
+}
+
+function setupDirectoryCandidates(settings) {
+  const folders = settings.lmuUserData ? [settings.lmuUserData] : lmuUserDataCandidates(settings);
+  return folders.map(folder => path.join(folder,'player','Settings'));
 }
 
 async function findSetupRoot(settings) {
@@ -2723,13 +2728,28 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('folder', async (_, type) => {
     if (movingTelemetry) throw new Error('Wait for the telemetry move to finish.');
     const automatic = type === 'first-run-installation';
-    if (!automatic && !['installation', 'telemetry', 'secondaryTelemetry', 'remove-secondary-telemetry', 'results'].includes(type)) return publicSettings();
+    const detection = /^detect-(telemetry|results|setups)$/.exec(type)?.[1];
+    if (!automatic && !detection && !['installation', 'telemetry', 'secondaryTelemetry', 'remove-secondary-telemetry', 'results'].includes(type)) return publicSettings();
     if (automatic && (process.platform !== 'win32' || config.telemetry || config.secondaryTelemetry || config.results)) return publicSettings();
     let folder;
     const userData = automatic
       ? await fs.promises.stat(path.join(defaultInstallation, 'UserData')).catch(() => null)
       : null;
-    if (type === 'remove-secondary-telemetry') {
+    if (detection === 'setups') {
+      const detectedFolder = await findSetupRoot(config);
+      if (!detectedFolder) throw new Error('LMU Setups folder not found. Choose the LMU installation to locate it.');
+      return {...publicSettings(),detectedFolder};
+    } else if (detection) {
+      const suffix = detection === 'telemetry' ? ['Telemetry'] : ['Log','Results'];
+      for (const root of lmuUserDataCandidates(config)) {
+        const candidate = path.join(root,...suffix);
+        if ((await fs.promises.stat(candidate).catch(() => null))?.isDirectory()) {
+          folder = candidate;
+          break;
+        }
+      }
+      if (!folder) throw new Error('LMU folder not found. Choose the installation or select the folder manually.');
+    } else if (type === 'remove-secondary-telemetry') {
       config.secondaryTelemetry = '';
     } else if (userData?.isDirectory()) {
       folder = defaultInstallation;
@@ -2747,13 +2767,13 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.telemetry = path.join(root, 'Telemetry');
       config.results = path.join(root, 'Log', 'Results');
     } else if (folder) {
-      config[type] = folder;
+      config[detection ?? type] = folder;
     }
     generation++;
     failedImports = [];
     watchFolders(win, windowFocus);
     save();
-    return publicSettings();
+    return detection ? {...publicSettings(),detectedFolder:folder} : publicSettings();
   });
   ipcMain.handle('open-game-folder', async ({sender,senderFrame}, game, type) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
@@ -3763,6 +3783,22 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!entry) throw new Error('Recording is no longer in the EVO library.');
     return backend('evo-summary', {path:entry.path, sidecar:entry.sidecar, archive:entry.communityId ? entry.path : undefined, channels});
   });
+  ipcMain.handle('remove-evo-imported-lap', (event,id,filename) => {
+    requireEvo(event);
+    if (event.senderFrame !== win.webContents.mainFrame || !enabledGames().includes('evo')) {
+      throw new Error('EVO imported laps are unavailable.');
+    }
+    const entries = readEvoLibrary();
+    const index = entries.findIndex(item => item.id === id && item.path === filename &&
+      item.kind === 'recording' && (item.manualImport ?? !item.sourceStamp));
+    if (index < 0) throw new Error('This lap is no longer in Imported Laps.');
+    const entry = entries[index];
+    if (entry.sourceStamp) entries[index] = {...entry,manualImport:false};
+    else entries.splice(index,1);
+    fs.writeFileSync(evoLibraryPath+'.tmp',JSON.stringify(entries));
+    fs.renameSync(evoLibraryPath+'.tmp',evoLibraryPath);
+    return entries;
+  });
   ipcMain.handle('trash-evo-recording', async (event,id,filename) => {
     requireEvo(event);
     if (event.senderFrame !== win.webContents.mainFrame || !enabledGames().includes('evo')) {
@@ -3837,10 +3873,16 @@ if (primaryInstance) app.whenReady().then(async () => {
       const replaced = existing?.get(item.path);
       if (replaced && replaced.id !== item.id && library.get(replaced.id)?.path === item.path) library.delete(replaced.id);
       const previous = library.get(item.id);
-      if (item.kind === 'recording') item.manualImport = !discovery || Boolean(previous && (previous.manualImport ?? !previous.sourceStamp));
+      if (item.kind === 'recording') {
+        item.manualImport = !discovery || Boolean(previous && (previous.manualImport ?? !previous.sourceStamp));
+        if (!discovery && previous?.path === item.path) item.sourceStamp = previous.sourceStamp;
+      }
       const sidecarUsable = previous?.sidecar && fs.existsSync(previous.sidecar);
-      if (!item.sidecar && sidecarUsable && fs.existsSync(previous.path)) continue;
-      library.set(item.id, !item.sidecar && sidecarUsable ? {...previous,path:item.path} : item);
+      if (!item.sidecar && sidecarUsable && fs.existsSync(previous.path)) {
+        if (!discovery) library.set(item.id,{...previous,manualImport:true});
+        continue;
+      }
+      library.set(item.id, !item.sidecar && sidecarUsable ? {...previous,path:item.path,manualImport:item.manualImport} : item);
     }
     const entries = [...library.values()];
     if (imported.length) {
