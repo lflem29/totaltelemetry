@@ -62,24 +62,34 @@ async function main() {
       await page.locator('#key').fill(key);
       await page.locator('#owner-password').fill('isolated-windows-smoke-owner-password');
       await page.locator('#start').click();
-      await page.locator('#server-state.running').waitFor();
+      await page.locator('#server-state[data-state="running"]').waitFor();
       const catalog = await fetch('http://127.0.0.1:' + port + '/v1/setups', {
         headers: {Authorization: 'Bearer ' + key}, signal: AbortSignal.timeout(10_000),
       });
       assert.equal(catalog.status, 200);
       assert.equal((await catalog.json()).total, 0);
+      assert.equal(await page.locator('#server-edition-title').textContent(),'Public Community Server');
+      assert.equal(await page.locator('#github-updates-form').isVisible(),true);
+      const updates = await fetch('http://127.0.0.1:' + port + '/v1/public-updates', {
+        headers:{Authorization:'Bearer ' + key}, signal:AbortSignal.timeout(10_000)
+      });
+      assert.deepEqual(await updates.json(),{update:null,serverVersion:version});
       await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].close());
       const close = page.getByRole('dialog',{name:'Stop Hosting and Close?'});
       await close.waitFor();
       await close.getByRole('button',{name:'Keep Running'}).click();
       await close.waitFor({state:'hidden'});
-      await page.locator('#server-state.running').waitFor();
+      await page.locator('#server-state[data-state="running"]').waitFor();
       await page.locator('#stop').click();
       await page.locator('#start:enabled').waitFor();
       await assert.rejects(fetch('http://127.0.0.1:' + port + '/v1/setups'));
     } else {
       await page.locator('#app-version:not([hidden])').waitFor();
       assert.equal(await page.locator('#app-version').textContent(), 'v' + version);
+      await page.locator('#game-selector').waitFor();
+      const updateSettings = await page.evaluate(() => lmu.settings());
+      assert.equal(updateSettings.desktopUpdatesSupported,true);
+      assert.notEqual(updateSettings.publicDesktopUpdates,true);
       await page.locator('#setups-tab').waitFor();
       await page.locator('#viewer-tab').waitFor();
       await page.emulateMedia({reducedMotion:'no-preference'});
