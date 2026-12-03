@@ -5,7 +5,7 @@ const {randomUUID, randomBytes, createHash, createHmac} = require('node:crypto')
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const {defaultDiscordWebhook, communityDefaults} = require('./package.json');
+const {defaultDiscordWebhook, communityDefaults, evoBetaBuild = false} = require('./package.json');
 const windowIcon = path.join(__dirname, 'total-telemetry-icon.png');
 const defaultInstallation = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Le Mans Ultimate';
 
@@ -896,10 +896,10 @@ function publicSettings() {
     previousRecordDriver, trackRecordDriverProfiles, ...preferences} = config;
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
-  return {...preferences, communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
+  return {...preferences, evoBetaBuild:evoBetaBuild === true, communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
     discordWebhookConfigured:Boolean(discordWebhookEncrypted ?? defaultDiscordWebhook),
     communityConfigured:Boolean(communityKeyEncrypted || communityUsesBundledKey),
-    communityOwnerConfigured:Boolean(communityOwnerEncrypted), tprUpdatesSupported:tprUpdatesSupported()};
+    communityOwnerConfigured:Boolean(communityOwnerEncrypted), desktopUpdatesSupported:desktopUpdatesSupported(), publicDesktopEdition:app.getName() === publicProduct};
 }
 
 async function writeSetupCopy(filename,bytes) {
@@ -1360,13 +1360,22 @@ async function storeComparisonLap(source, migrate = false, sourceKey = source, c
   }
 }
 
-const updateEndpoint = '/v1/tpr-updates';
+const publicProduct = 'Total Telemetry';
 const tprProduct = 'Total Telemetry TPR Edition';
 const maxUpdateSize = 1024 * 1024 * 1024;
 const updateVersionPattern = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 
-function tprUpdatesSupported() {
-  return app.isPackaged && process.platform === 'win32' && app.getName() === tprProduct;
+function desktopUpdatesSupported() {
+  return app.isPackaged && process.platform === 'win32' && [tprProduct, publicProduct].includes(app.getName());
+}
+
+function desktopUpdateEndpoint() {
+  return app.getName() === publicProduct ? '/v1/public-updates' : '/v1/tpr-updates';
+}
+
+function desktopUpdateFilename(version) {
+  const prefix = app.getName() === publicProduct ? 'Total-Telemetry' : 'Total-Telemetry-TPR-Edition';
+  return prefix + '-' + version + '-Setup.exe';
 }
 
 function requireCompatibleUpdateServer(serverVersion,minimum) {
@@ -1381,7 +1390,7 @@ function requireCompatibleUpdateServer(serverVersion,minimum) {
 async function availableTprUpdate(server,signal) {
   if (!trustedUpdateTransport(server)) throw new Error('Use HTTPS in Community Server settings to check for remote updates.');
   const timeout = AbortSignal.timeout(20_000);
-  const response = await fetch(server.origin + updateEndpoint,{
+  const response = await fetch(server.origin + desktopUpdateEndpoint(),{
     headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:signal ? AbortSignal.any([signal,timeout]) : timeout
   });
   if (!response.ok) {
@@ -1397,7 +1406,7 @@ async function availableTprUpdate(server,signal) {
     return null;
   }
   if (!updateVersionPattern.test(update?.version ?? '') ||
-      update.filename !== 'Total-Telemetry-TPR-Edition-' + update.version + '-Setup.exe' ||
+      update.filename !== desktopUpdateFilename(update.version) ||
       !/^[a-f0-9]{64}$/.test(update.sha256 ?? '') ||
       !Number.isSafeInteger(update.size) || update.size <= 0 || update.size > maxUpdateSize) {
     throw new Error('The Community Server returned invalid update information.');
@@ -1422,7 +1431,7 @@ async function installTprUpdate(server,update,progress,signal) {
   let inactivityTimer;
   try {
     resetInactivityTimer();
-    const response = await fetch(server.origin + updateEndpoint + '/' + update.filename,{
+    const response = await fetch(server.origin + desktopUpdateEndpoint() + '/' + update.filename,{
       headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:downloadSignal
     });
     if (response.status === 409) {
@@ -1937,12 +1946,13 @@ if (primaryInstance) app.whenReady().then(async () => {
   let activeUpdate;
   win.once('closed',() => activeUpdate?.controller?.abort());
   ipcMain.handle('tpr-update',async ({sender,senderFrame}, action, expectedVersion) => {
-    if (sender !== win.webContents || senderFrame !== sender.mainFrame || !tprUpdatesSupported()) return null;
+    if (sender !== win.webContents || senderFrame !== sender.mainFrame || !desktopUpdatesSupported()) return null;
     if (action === 'cancel') {
       if (!activeUpdate?.controller) return false;
       activeUpdate.controller.abort();
       return true;
     }
+    if (app.getName() === publicProduct && config.publicDesktopUpdates !== true) return null;
     if (!publicSettings().communityConfigured) return null;
     if (action === 'check') return availableTprUpdate(configuredCommunity());
     if (action !== 'install' || activeUpdate) throw new Error('An update is already in progress or unavailable.');
@@ -2009,6 +2019,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (changes.colourSchemePromptVersion === app.getVersion()) config.colourSchemePromptVersion = app.getVersion();
     if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
+    if (app.getName() === publicProduct && typeof changes.publicDesktopUpdates === 'boolean') {
+      config.publicDesktopUpdates = changes.publicDesktopUpdates;
+    }
     if (typeof changes.greyscaleWhenPaused === 'boolean') config.greyscaleWhenPaused = changes.greyscaleWhenPaused;
     if (typeof changes.analyseTrainingInBackground === 'boolean') config.analyseTrainingInBackground = changes.analyseTrainingInBackground;
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
@@ -3219,6 +3232,85 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (path.extname(result.filePath).toLowerCase() !== '.png') throw new Error('Choose a .png filename for the export.');
     await fs.promises.writeFile(result.filePath, Buffer.from(png));
     return path.basename(result.filePath);
+  });
+  const evoLibraryPath = path.join(app.getPath('userData'), 'evo-library-v1.json');
+  function readEvoLibrary() {
+    try {
+      return JSON.parse(fs.readFileSync(evoLibraryPath, 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+  function requireEvo(event) {
+    if (event.sender !== win.webContents || evoBetaBuild !== true) {
+      throw new Error('Assetto Corsa EVO support is unavailable in this build.');
+    }
+  }
+  const evoStem = filename => path.basename(filename, path.extname(filename)).replace(/\s+/g, ' ').toLowerCase();
+  ipcMain.handle('evo-library', event => {
+    requireEvo(event);
+    return readEvoLibrary();
+  });
+  ipcMain.handle('evo-open', (event, id, segment) => {
+    requireEvo(event);
+    const entry = readEvoLibrary().find(item => item.id === id && item.kind === 'recording');
+    if (!entry || !Number.isInteger(segment) || segment < 0 || segment >= entry.intervals.length) {
+      throw new Error('Choose an imported recording and interval.');
+    }
+    if (!fs.existsSync(entry.path) || (entry.sidecar && !fs.existsSync(entry.sidecar))) {
+      throw new Error('The source file moved or was deleted. Import it again from its current location.');
+    }
+    return backend('import-evo-lap', {path:entry.path, sidecar:entry.sidecar, segment});
+  });
+  ipcMain.handle('import-evo-lap', async event => {
+    requireEvo(event);
+    const result = await dialog.showOpenDialog(win, {
+      title:'Import Assetto Corsa EVO Files', properties:['openFile','multiSelections'],
+      filters:[{name:'EVO telemetry and results', extensions:['ld','ldx','csv','json']}]
+    });
+    if (result.canceled) return null;
+    const errors = [];
+    const imported = [];
+    const sidecars = result.filePaths.filter(file => path.extname(file).toLowerCase() === '.ldx');
+    const sources = result.filePaths.filter(file => path.extname(file).toLowerCase() !== '.ldx');
+    for (const sidecar of sidecars) {
+      if (sources.some(source => path.extname(source).toLowerCase() === '.ld' && evoStem(source) === evoStem(sidecar))) continue;
+      const folder = path.dirname(sidecar);
+      const sibling = fs.readdirSync(folder).find(file => path.extname(file).toLowerCase() === '.ld' && evoStem(file) === evoStem(sidecar));
+      const stored = readEvoLibrary().find(entry => entry.kind === 'recording' && evoStem(entry.path) === evoStem(sidecar));
+      if (sibling) sources.push(path.join(folder,sibling));
+      else if (stored && fs.existsSync(stored.path)) sources.push(stored.path);
+      else errors.push(path.basename(sidecar) + ' · Select its matching .ld recording.');
+    }
+    for (const source of new Set(sources)) {
+      try {
+        const kind = source.toLowerCase().endsWith('.sessionresults.json') ? 'results' : 'recording';
+        let sidecar;
+        if (path.extname(source).toLowerCase() === '.ld') {
+          const folder = path.dirname(source);
+          const sibling = fs.readdirSync(folder).find(file => path.extname(file).toLowerCase() === '.ldx' && evoStem(file) === evoStem(source));
+          sidecar = sidecars.find(file => evoStem(file) === evoStem(source)) || (sibling && path.join(folder,sibling));
+        }
+        const metadata = await backend('import-evo-lap', {path:source, sidecar});
+        imported.push({...metadata, kind, id:kind+'-'+metadata.fingerprint, path:source, sidecar});
+      } catch (error) {
+        errors.push(path.basename(source) + ' · ' + error.message);
+      }
+    }
+    const library = new Map(readEvoLibrary().map(entry => [entry.id,entry]));
+    for (const item of imported) {
+      const previous = library.get(item.id);
+      const sidecarUsable = previous?.sidecar && fs.existsSync(previous.sidecar);
+      if (!item.sidecar && sidecarUsable && fs.existsSync(previous.path)) continue;
+      library.set(item.id, !item.sidecar && sidecarUsable ? {...previous,path:item.path} : item);
+    }
+    const entries = [...library.values()];
+    if (imported.length) {
+      fs.writeFileSync(evoLibraryPath+'.tmp', JSON.stringify(entries));
+      fs.renameSync(evoLibraryPath+'.tmp',evoLibraryPath);
+    }
+    return {entries,errors,imported:imported.length};
   });
   ipcMain.handle('import-comparison-laps', async () => {
     const result = await dialog.showOpenDialog(win, {

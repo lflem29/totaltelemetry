@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import struct
 import sys
 import tempfile
 import zipfile
@@ -1609,11 +1610,238 @@ def import_comparison_lap(payload):
     return result
 
 
+def import_evo_lap(payload):
+    path = Path(payload['path'])
+    if path.suffix.lower() != '.csv' or path.stat().st_size > 50_000_000:
+        raise ValueError('Choose a MoTeC i2 CSV export under 50 MB.')
+    aliases = {
+        'speed': 'Speed', 'groundspeed': 'Speed', 'vehiclespeed': 'Speed', 'gpsspeed': 'Speed',
+        'throttle': 'Throttle', 'throttlepos': 'Throttle', 'throttleposition': 'Throttle',
+        'brake': 'Brake', 'brakepos': 'Brake', 'brakeposition': 'Brake', 'brakepressure': 'Brake',
+        'steering': 'Steering', 'steeringangle': 'Steering',
+        'enginerpm': 'Engine RPM', 'rpm': 'Engine RPM', 'enginespeed': 'Engine RPM', 'gear': 'Gear',
+    }
+
+    def key(value):
+        return ''.join(char for char in value.casefold() if char.isalnum())
+
+    def number(value):
+        try:
+            result = float(value)
+            return result if math.isfinite(result) else None
+        except ValueError:
+            return None
+
+    metadata = {}
+    with path.open(encoding='utf-8-sig', newline='') as file:
+        reader = csv.reader(file)
+        for row in reader:
+            if row and key(row[0]) in ('time', 'times') and len(row) > 1:
+                break
+            if len(row) >= 2:
+                metadata[key(row[0])] = row[1]
+        else:
+            raise ValueError('The CSV needs a Time column from a MoTeC i2 export.')
+        units = next(reader, [])
+        first_sample = units if units and number(units[0]) is not None else None
+        if not first_sample and units and key(units[0]) not in ('', 's', 'sec', 'seconds'):
+            raise ValueError('Export the Time column in seconds.')
+        channels = {}
+        for index, heading in enumerate(row[1:], 1):
+            name = aliases.get(key(heading))
+            if name and name not in channels:
+                channels[name] = (index, units[index] if not first_sample and index < len(units) else '', [])
+        if not channels:
+            raise ValueError('Export at least one supported channel, such as Speed, Brake or Throttle.')
+        start = last = None
+        rows = chain((first_sample,), reader) if first_sample else reader
+        for sample in rows:
+            time = number(sample[0]) if sample else None
+            if time is None:
+                continue
+            if last is not None and time <= last:
+                raise ValueError('Export one lap with increasing timestamps.')
+            if start is None:
+                start = time
+            last = time
+            if time - start > 3600:
+                raise ValueError('Export a single lap under one hour.')
+            for index, _, points in channels.values():
+                value = number(sample[index]) if index < len(sample) else None
+                if value is not None:
+                    points.append([time - start, value])
+        charts = []
+        for name, (_, unit, points) in channels.items():
+            if len(points) < 2:
+                continue
+            stride = max(1, math.ceil(len(points) / 5000))
+            charts.append({'name': name, 'unit': unit, 'points': points[::stride],
+                           'bounds': [min(point[1] for point in points), max(point[1] for point in points)]})
+        if not charts:
+            raise ValueError('The export has no usable lap samples.')
+        return {'name': path.stem, 'track': metadata.get('venue', ''), 'car': metadata.get('vehicle', ''),
+                'duration': last - start, 'charts': charts}
+
+EVO_DESCRIPTOR = struct.Struct('<IIIIHHHHhhhh32s8s12s')
+EVO_CHANNELS = {
+    'SPEED': 'Speed', 'THROTTLE': 'Throttle', 'BRAKE': 'Brake',
+    'STEERANGLE': 'Steering', 'RPMS': 'Engine RPM', 'GEAR': 'Gear',
+}
+
+
+def evo_string(raw):
+    return raw.split(b'\0', 1)[0].decode('utf-8', errors='replace').strip()
+
+
+def evo_native(path, sidecar=None, segment=None):
+    size = path.stat().st_size
+    with path.open('rb') as file:
+        header = file.read(414)
+        if len(header) < 414 or header[:4] != b'\x40\0\0\0':
+            raise ValueError('This file is not a supported MoTeC recording.')
+        pointer, data_start = struct.unpack_from('<II', header, 8)
+        if not 414 <= pointer < data_start < size:
+            raise ValueError('The MoTeC channel table is invalid.')
+        channels = {}
+        visited = set()
+        while pointer:
+            if pointer in visited or len(visited) >= 4096 or not 414 <= pointer <= data_start - EVO_DESCRIPTOR.size:
+                raise ValueError('The MoTeC channel table is invalid.')
+            visited.add(pointer)
+            file.seek(pointer)
+            _, pointer, offset, count, _, kind, width, rate, shift, mul, scale, dec, name, _, unit = EVO_DESCRIPTOR.unpack(file.read(EVO_DESCRIPTOR.size))
+            label = EVO_CHANNELS.get(evo_string(name))
+            format_char = {(7, 2): 'e', (7, 4): 'f', (8, 8): 'd'}.get((kind, width))
+            if kind in (0, 3, 5):
+                format_char = {2: 'h', 4: 'i'}.get(width)
+            if not label or not format_char or not rate or count < 2:
+                continue
+            if offset < data_start or offset + count * width > size or not scale or not -20 <= dec <= 20:
+                raise ValueError(f'The MoTeC {label} channel has invalid sample data.')
+            channels[label] = (offset, count, width, rate, shift, mul, scale, dec, format_char, evo_string(unit))
+        if not channels:
+            raise ValueError('The recording has no supported driving channels.')
+        duration = max((count-1)/rate for _, count, _, rate, *_ in channels.values())
+        beacons = []
+        if sidecar:
+            if sidecar.stat().st_size > 2_000_000:
+                raise ValueError('The MoTeC sidecar exceeds 2 MB.')
+            for group in ET.parse(sidecar).iter('MarkerGroup'):
+                if group.get('Name') != 'Beacons':
+                    continue
+                for marker in group.findall('Marker'):
+                    if marker.get('ClassName') == 'BCN':
+                        time = float(marker.get('Time', 'nan')) / 1_000_000
+                        if 0 <= time <= duration:
+                            beacons.append(time)
+        beacons = sorted(set(beacons))
+        intervals = [[0, duration], *[list(pair) for pair in zip(beacons, beacons[1:])]]
+        date = evo_string(header[94:110])
+        clock = evo_string(header[126:142])
+        try:
+            recorded = datetime.strptime(f'{date} {clock}', '%d/%m/%Y %H:%M:%S').isoformat()
+        except ValueError:
+            recorded = ''
+        match = re.fullmatch(r'(.+?)_preset_.+_([^_]+)_(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) .+', path.stem)
+        car = evo_string(header[222:286])
+        track = evo_string(header[350:414])
+        if match:
+            car = car or match[1]
+            if not track or track.casefold() == 'empty':
+                track = match[2]
+        layout = ''
+        if track.endswith('GP') and len(track) > 2:
+            track, layout = track[:-2].strip(), 'GP'
+        metadata = {'name': path.stem, 'track': track, 'layout': layout, 'car': car, 'recorded': recorded,
+                    'duration': duration, 'intervals': intervals}
+        if segment is None:
+            file.seek(data_start)
+            digest = hashlib.sha256()
+            for block in iter(lambda: file.read(1024 * 1024), b''):
+                digest.update(block)
+            return {**metadata, 'fingerprint': digest.hexdigest()}
+        if not isinstance(segment, int) or not 0 <= segment < len(intervals):
+            raise ValueError('Choose a valid recording interval.')
+        start, end = intervals[segment]
+        charts = []
+        for label in EVO_CHANNELS.values():
+            if label not in channels:
+                continue
+            offset, count, width, rate, shift, mul, scale, dec, code, unit = channels[label]
+            first = math.ceil(start * rate)
+            last = min(count - 1, math.floor(end * rate))
+            stride = max(1, math.ceil((last-first+1) / 5000))
+            if first >= last:
+                continue
+            factor = 10**(-dec) / scale
+            if label == 'Speed' and unit == 'm/s':
+                unit = 'km/h'
+                conversion = 3.6
+            else:
+                conversion = 1
+            samples = struct.Struct('<' + code)
+            points = []
+            # Read in blocks so long recordings require bounded memory.
+            for index in range(first, last+1, stride*256):
+                stop = min(last+1, index+stride*256)
+                file.seek(offset + index*width)
+                block = file.read((stop-index)*width) if stride <= 64 else None
+                for sample in range(index, stop, stride):
+                    if block is None:
+                        file.seek(offset + sample*width)
+                        raw, = samples.unpack(file.read(width))
+                    else:
+                        raw, = samples.unpack_from(block, (sample-index)*width)
+                    value = (raw * factor + shift) * mul * conversion
+                    if math.isfinite(value):
+                        points.append([(sample/rate) - start, value])
+            if len(points) >= 2:
+                values = [point[1] for point in points]
+                charts.append({'name': label, 'unit': unit, 'points': points, 'bounds': [min(values), max(values)]})
+        return {**metadata, 'duration': end-start, 'charts': charts}
+
+
+def evo_results(path):
+    if path.stat().st_size > 20_000_000:
+        raise ValueError('Choose an EVO session results file under 20 MB.')
+    data = json.loads(path.read_text(encoding='utf-8-sig'))
+    if not isinstance(data, dict) or not isinstance(data.get('drivers'), list) or not isinstance(data.get('track'), str):
+        raise ValueError('Choose an Assetto Corsa EVO sessionresults.json file.')
+    fields = ('position', 'driver_name', 'driver_surname', 'car_name', 'laps', 'best_lap',
+              'splits', 'total_time', 'diff_first', 'penalties', 'is_current_driver')
+    drivers = [{key: row[key] for key in fields if key in row} for row in data['drivers'] if isinstance(row, dict)]
+    match = re.match(r'(\d{6}-\d{4})(?:_|$)', path.name)
+    recorded = ''
+    if match:
+        try:
+            recorded = datetime.strptime(match[1], '%y%m%d-%H%M').isoformat()
+        except ValueError:
+            pass
+    return {'name': path.name, 'track': data['track'], 'layout': data.get('layout', ''),
+            'session': data.get('session', ''), 'recorded': recorded, 'drivers': drivers,
+            'fingerprint': hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()}
+
+
+def evo_file(payload):
+    path = Path(payload['path'])
+    if path.name.lower().endswith('.sessionresults.json'):
+        return evo_results(path)
+    if path.suffix.lower() == '.ld':
+        sidecar = Path(payload['sidecar']) if payload.get('sidecar') else None
+        return evo_native(path, sidecar, payload.get('segment'))
+    result = import_evo_lap(payload)
+    if 'segment' in payload:
+        return result
+    result.pop('charts')
+    return {**result, 'intervals': [[0, result['duration']]],
+            'fingerprint': hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
 if __name__ == '__main__':
     try:
         command = sys.argv[1]
         payload = json.loads(sys.stdin.buffer.read())
-        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details, 'setup-ranges': recorded_setup_ranges}[command](payload)
+        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'import-evo-lap': evo_file, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details, 'setup-ranges': recorded_setup_ranges}[command](payload)
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True, allow_nan=False,
                                            separators=(',', ':')).encode('ascii'))
     except Exception as exc:

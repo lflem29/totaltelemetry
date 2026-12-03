@@ -660,13 +660,15 @@ function trophyEvents(previous, current, minimumGameVersion) {
       const lap = Number.isFinite(milliseconds)
         ? ' · ' + Math.floor(milliseconds / 60000) + ':' + ((milliseconds % 60000) / 1000).toFixed(3).padStart(6,'0')
         : '';
-      events.push({type,platinumAward:medal === 0 && (type === 'earned' || type === 'moved'),title:('🏆 ' + title).slice(0,256),description:description + lap,color:colours[medal] ?? colours[0]});
+      events.push({key,type,platinumAward:medal === 0 && (type === 'earned' || type === 'moved'),
+        contest:description,title:('🏆 ' + title).slice(0,256),lap,color:colours[medal] ?? colours[0]});
     };
     if (previousCount < 2 && count >= 2) add('contest',trophyEventTypes.contest);
     if (previousCount < 3 && count >= 3) add('platinum',trophyEventTypes.platinum);
     for (const driver of new Set([...(old?.medals.keys() ?? []),...(next?.medals.keys() ?? [])])) {
       const prior = old?.medals.get(driver), earned = next?.medals.get(driver);
-      const from = prior?.medal, to = earned?.medal;
+      const to = earned?.medal;
+      const from = prior?.medal ?? (previousCount === 1 && old.drivers.has(driver) && to > 1 ? 1 : undefined);
       const name = (earned ?? prior).record.driver;
       const time = to === 0 ? earned.record.time : undefined;
       if (from !== to) {
@@ -677,6 +679,29 @@ function trophyEvents(previous, current, minimumGameVersion) {
     }
   }
   return events;
+}
+
+function trophyDiscordEmbeds(events) {
+  const contests = new Map();
+  for (const event of events) {
+    if (!contests.has(event.key)) contests.set(event.key,[]);
+    contests.get(event.key).push(event);
+  }
+  return Array.from(contests.values(),group => {
+    const [first] = group;
+    const title = ('🏆 ' + first.contest).slice(0,256);
+    const lines = group.map(event => event.title.slice('🏆 '.length) + event.lap);
+    let description = '';
+    for (const [index,line] of lines.entries()) {
+      const remaining = lines.length - index;
+      if (description.length + line.length + 1 > 4040) {
+        description += '… and ' + remaining + ' more trophy changes';
+        break;
+      }
+      description += line + '\n';
+    }
+    return {title,description:description.trimEnd(),color:first.color};
+  });
 }
 
 function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
@@ -838,22 +863,26 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged) {
 const releaseVersionPattern = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 const installerPattern = /^Total-Telemetry-TPR-Edition-(\d{1,9}\.\d{1,9}\.\d{1,9})-Requires-Server-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
 const installerRequestPattern = /^Total-Telemetry-TPR-Edition-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
+const publicInstallerPattern = /^Total-Telemetry-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
 const maxInstallerBytes = 1024 * 1024 * 1024;
 const compareReleaseVersions = (a,b) => a.localeCompare(b,'en',{numeric:true});
 const supportsDesktopUpdate = (serverVersion,minimum) =>
   typeof serverVersion === 'string' && releaseVersionPattern.test(serverVersion) &&
   compareReleaseVersions(serverVersion,minimum) >= 0;
 
-function tprUpdates(directory,serverVersion) {
+function desktopUpdates(directory,serverVersion,publicEdition = false) {
+  const sourcePattern = publicEdition ? publicInstallerPattern : installerPattern;
+  const requestPattern = publicEdition ? publicInstallerPattern : installerRequestPattern;
+  const prefix = publicEdition ? 'Total-Telemetry' : 'Total-Telemetry-TPR-Edition';
   let cached;
   return async (response, filename) => {
-    const requestedVersion = filename && installerRequestPattern.exec(filename)?.[1];
+    const requestedVersion = filename && requestPattern.exec(filename)?.[1];
     if (filename && !requestedVersion) return reply(response,404,{error:'Update unavailable.'});
     const entries = await files.readdir(directory,{withFileTypes:true});
     const releases = entries.flatMap(entry => {
-      const match = installerPattern.exec(entry.name);
+      const match = sourcePattern.exec(entry.name);
       if (!match || !entry.isFile() || (requestedVersion && match[1] !== requestedVersion)) return [];
-      const [,version,minimumServerVersion] = match;
+      const [,version,minimumServerVersion = '1.4.0'] = match;
       return [{sourceName:entry.name,version,minimumServerVersion}];
     });
     releases.sort((a,b) => compareReleaseVersions(b.version,a.version) ||
@@ -893,13 +922,13 @@ function tprUpdates(directory,serverVersion) {
       void digest.catch(() => { if (cached === entry) cached = undefined; });
     }
     return reply(response,200,{serverVersion,update:{
-      version,minimumServerVersion,filename:'Total-Telemetry-TPR-Edition-' + version + '-Setup.exe',
+      version,minimumServerVersion,filename:prefix + '-' + version + '-Setup.exe',
       size:stat.size,sha256:await cached.digest
     }});
   };
 }
 
-async function serve(request, response, {root, setupRoot, expected, owner, replacingLaps, publish, minimumGameVersion, syncTrackRecords, serveUpdates, serverVersion, onError}) {
+async function serve(request, response, {root, setupRoot, expected, owner, replacingLaps, publish, minimumGameVersion, syncTrackRecords, serveUpdates, servePublicUpdates, serverVersion, onError}) {
   const supplied = Buffer.from(request.headers.authorization || '');
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
     reply(response, 401, {error:'Incorrect community access key.'});
@@ -909,6 +938,10 @@ async function serve(request, response, {root, setupRoot, expected, owner, repla
   const updateRoute = /^\/v1\/tpr-updates(?:\/([^/]+))?$/.exec(url.pathname);
   if (serveUpdates && updateRoute && request.method === 'GET') {
     return serveUpdates(response,updateRoute[1]);
+  }
+  const publicUpdateRoute = /^\/v1\/public-updates(?:\/([^/]+))?$/.exec(url.pathname);
+  if (servePublicUpdates && publicUpdateRoute && request.method === 'GET') {
+    return servePublicUpdates(response,publicUpdateRoute[1]);
   }
   const recordOwnerRoute = /^\/v1\/track-records\/owner(?:\/(remove|revoke)\/([a-f0-9-]{36}|[a-f0-9]{64}))?$/.exec(url.pathname);
   if (recordOwnerRoute && request.method === (recordOwnerRoute[1] ? 'DELETE' : 'GET')) {
@@ -985,7 +1018,7 @@ async function serve(request, response, {root, setupRoot, expected, owner, repla
   reply(response, 404, {error:'Lap or route is unavailable.'});
 }
 
-function createCommunityServer({directory, key, ownerPassword, minimumGameVersion = '', updatesDirectory, serverVersion, onRecordsChanged, onError = console.error}) {
+function createCommunityServer({directory, key, ownerPassword, minimumGameVersion = '', updatesDirectory, publicUpdatesDirectory, serverVersion, onRecordsChanged, onError = console.error}) {
   if (typeof key !== 'string' || !validKey.test(key)) throw new Error('Enter an access key of 24–256 characters without spaces.');
   if (ownerPassword && (typeof ownerPassword !== 'string' || !/^[!-~]{12,256}$/.test(ownerPassword) || ownerPassword === key)) {
     throw new Error('Enter a separate owner password of 12–256 characters without spaces.');
@@ -997,14 +1030,16 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
   const setupRoot = path.join(root,'.setups');
   fs.mkdirSync(setupRoot,{recursive:true});
   if (updatesDirectory) fs.mkdirSync(updatesDirectory,{recursive:true});
-  const serveUpdates = updatesDirectory ? tprUpdates(updatesDirectory,serverVersion) : null;
+  if (publicUpdatesDirectory) fs.mkdirSync(publicUpdatesDirectory,{recursive:true});
+  const serveUpdates = updatesDirectory ? desktopUpdates(updatesDirectory,serverVersion) : null;
+  const servePublicUpdates = publicUpdatesDirectory ? desktopUpdates(publicUpdatesDirectory,serverVersion,true) : null;
   let publication = Promise.resolve();
   const publish = operation => {
     const result = publication.then(operation);
     publication = result.catch(() => {});
     return result;
   };
-  const options = {root,setupRoot,serveUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
+  const options = {root,setupRoot,serveUpdates,servePublicUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
     expected:Buffer.from('Bearer ' + key),owner:ownerPassword ? Buffer.from(ownerPassword) : null};
   return http.createServer({requestTimeout:120_000}, (request, response) => {
     serve(request, response, options).catch(error => {
@@ -1054,7 +1089,7 @@ async function sharedLapSummary(directory,onError = console.error) {
     drivers:[...drivers.values()].sort((a,b) => a.name.localeCompare(b.name))};
 }
 
-module.exports = {trophyEventTypes,trophyEvents,createCommunityServer,sharedLapSummary,installerPattern,maxInstallerBytes,supportsDesktopUpdate};
+module.exports = {trophyEventTypes,trophyEvents,trophyDiscordEmbeds,createCommunityServer,sharedLapSummary,installerPattern,publicInstallerPattern,maxInstallerBytes,supportsDesktopUpdate};
 
 if (require.main === module) {
   const host = process.env.TT_COMMUNITY_BIND || '127.0.0.1';
@@ -1064,6 +1099,7 @@ if (require.main === module) {
     directory:process.env.TT_COMMUNITY_DATA || path.join(__dirname, 'data'),
     serverVersion:require('./package.json').version,
     updatesDirectory:process.env.TT_TPR_UPDATES_DIRECTORY,
+    publicUpdatesDirectory:process.env.TT_PUBLIC_UPDATES_DIRECTORY,
     key:process.env.TT_COMMUNITY_KEY, ownerPassword:process.env.TT_COMMUNITY_OWNER_PASSWORD, minimumGameVersion:process.env.TT_COMMUNITY_MINIMUM_GAME_VERSION
   });
   server.listen(port, host, () => console.log('Total Telemetry Community Server listening on ' + host + ':' + port));

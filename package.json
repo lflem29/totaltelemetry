@@ -1,7 +1,7 @@
 {
   "name": "total-telemetry",
   "productName": "Total Telemetry",
-  "version": "1.4.39",
+  "version": "1.4.40",
   "description": "Local Le Mans Ultimate telemetry viewer",
   "main": "main.js",
   "communityDefaults": {
@@ -9,5 +9,6 @@
     "port": 8787,
     "https": false,
     "key": ""
-  }
+  },
+  "evoBetaBuild": true
 }

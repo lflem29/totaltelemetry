@@ -6,7 +6,7 @@ const {randomBytes, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {createCommunityServer, sharedLapSummary, trophyEventTypes, trophyEvents} = require('./server.cjs');
+const {createCommunityServer, sharedLapSummary, trophyEventTypes, trophyEvents, trophyDiscordEmbeds} = require('./server.cjs');
 const {createReleasePuller} = require('./github-updates.cjs');
 const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json');
 
@@ -70,12 +70,17 @@ function queueTrophyPosts(previous, current, minimumGameVersion) {
     const url = config.useBundledWebhook ? bundledTrophyWebhook() :
       discordWebhook(safeStorage.decryptString(Buffer.from(config.protectedWebhook,'base64')));
     if (!url) return;
-    for (let offset = 0; offset < events.length && trophyDiscord === config; offset += 8) {
-      const embeds = events.slice(offset,offset + 8).map(({title,description,color}) => ({title,description,color}));
-      const response = await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15_000),
-        headers:{'Content-Type':'application/json'},body:JSON.stringify({embeds,allowed_mentions:{parse:[]}})});
-      await response.body?.cancel();
-      if (!response.ok) throw new Error();
+    for (const embed of trophyDiscordEmbeds(events)) {
+      for (let attempt = 0; ; attempt++) {
+        if (trophyDiscord !== config) return;
+        const response = await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15_000),
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({embeds:[embed],allowed_mentions:{parse:[]}})});
+        await response.body?.cancel();
+        if (response.ok) break;
+        const retryAfter = response.status === 429 ? Number(response.headers.get('Retry-After')) : 0;
+        if (attempt || !(retryAfter > 0 && retryAfter <= 60)) throw new Error();
+        await new Promise(resolve => setTimeout(resolve,Math.ceil(retryAfter * 1000)));
+      }
       trophyDiscordStatus = 'Trophy activity posted to Discord.';
     }
   }).catch(() => {
@@ -142,13 +147,18 @@ function updatesDirectory() {
     ? path.join(path.dirname(process.execPath),'TPR Updates') : undefined;
 }
 
+function publicUpdatesDirectory() {
+  return app.getName() === 'Total Telemetry Community Server'
+    ? path.join(app.getPath('userData'),'Public Updates') : undefined;
+}
+
 function addresses() {
   return [...new Set(Object.values(os.networkInterfaces()).flat()
     .filter(link => link.family === 'IPv4' && !link.internal).map(link => link.address))];
 }
 
 function snapshot() {
-  return {...settings, version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
+  return {...settings, version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
 }
 
 function protectKey(key) {
@@ -176,7 +186,7 @@ async function checkGithubUpdates(serverDownload) {
     reportGithubUpdate(githubStatus);
   } : reportGithubUpdate;
   report(serverDownload?.extractRoot ? 'Preparing server installation…' :
-    serverDownload ? 'Preparing server download…' : 'Checking GitHub for TPR releases…');
+    serverDownload ? 'Preparing server download…' : 'Checking GitHub for ' + (publicUpdatesDirectory() ? 'Public' : 'TPR') + ' releases…');
   let status;
   try {
     let token;
@@ -215,9 +225,11 @@ function saveSettings(value) {
 }
 
 function loadSettings() {
-  const defaults = {port:communityDefaults.port, scope:'network', httpsEnabled:hasCaddy(),
-    httpsHostname:tprHostname, minimumGameVersion:'', directory:path.join(app.getPath('userData'), 'laps'),
-    key:communityDefaults.key, ownerPassword:randomBytes(24).toString('hex')};
+  const publicEdition = Boolean(publicUpdatesDirectory());
+  const defaults = {port:publicEdition ? 8788 : communityDefaults.port, scope:publicEdition ? 'local' : 'network',
+    httpsEnabled:!publicEdition && hasCaddy(), httpsHostname:publicEdition ? '' : tprHostname,
+    minimumGameVersion:'', directory:path.join(app.getPath('userData'), 'laps'),
+    key:publicEdition ? randomBytes(24).toString('hex') : communityDefaults.key, ownerPassword:randomBytes(24).toString('hex')};
   try {
     const {protectedKey, protectedOwnerPassword, port, scope, directory, minimumGameVersion, httpsEnabled, httpsHostname} = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'server-settings.json'), 'utf8'));
     const decrypt = (encrypted, fallback) => {
@@ -258,8 +270,9 @@ else {
   app.whenReady().then(() => {
     settings = loadSettings();
     trophyDiscord = loadTrophyDiscord();
-    if (updatesDirectory()) {
-      githubPuller = createReleasePuller(updatesDirectory(),undefined,undefined,app.getVersion());
+    const updateFolder = updatesDirectory() || publicUpdatesDirectory();
+    if (updateFolder) {
+      githubPuller = createReleasePuller(updateFolder,undefined,undefined,app.getVersion(),Boolean(publicUpdatesDirectory()));
       try {
         const saved = JSON.parse(fs.readFileSync(githubConfigPath(),'utf8'));
         if (typeof saved.protectedToken === 'string') {
@@ -272,9 +285,9 @@ else {
     Menu.setApplicationMenu(null);
     const {maxWidth,maxHeight} = serverWindowLimits(screen.getPrimaryDisplay());
     window = new BrowserWindow({
-      width:Math.min(1480,maxWidth),height:Math.min(860,maxHeight),
+      width:Math.min(1680,maxWidth),height:Math.min(1000,maxHeight),
       minWidth:Math.min(640,maxWidth),minHeight:Math.min(420,maxHeight),maxWidth,maxHeight,
-      maximizable:false,fullscreenable:false,show:false,backgroundColor:'#101513',
+      maximizable:false,fullscreenable:false,show:false,backgroundColor:publicUpdatesDirectory() ? '#191213' : '#101513',
       title:'Total Telemetry Community Server', webPreferences:{preload:path.join(__dirname, 'preload.cjs'),
         sandbox:true, contextIsolation:true, nodeIntegration:false}});
     function fitDisplay() {
@@ -313,6 +326,21 @@ else {
         return action(...args);
       });
     }
+    function fitContentHeight(height, growOnly = false) {
+      if (!Number.isSafeInteger(height) || height <= 0) return;
+      const [width,contentHeight] = window.getContentSize();
+      const bounds = window.getBounds();
+      const display = screen.getDisplayMatching(bounds);
+      const {maxHeight} = serverWindowLimits(display);
+      const frameHeight = bounds.height - contentHeight;
+      const fitted = Math.min(height,maxHeight - frameHeight);
+      if (growOnly && fitted <= contentHeight) return;
+      const {y,height:workHeight} = display.workArea;
+      const top = Math.max(y,Math.min(bounds.y,y + workHeight - fitted - frameHeight));
+      if (top !== bounds.y) window.setPosition(bounds.x,top);
+      if (fitted !== contentHeight) window.setContentSize(width,fitted);
+    }
+    handle('community-host-fit-content', height => fitContentHeight(height,true));
     handle('community-host-answer-close', confirmed => {
       if (!closePromptOpen) return;
       closePromptOpen = false;
@@ -361,7 +389,7 @@ else {
       return checkGithubUpdates({version:serverRelease,directory:downloads,extractRoot});
     });
     handle('community-host-github-save', async ({enabled, token, remove}) => {
-      if (!githubPuller) throw new Error('GitHub updates are available in the packaged TPR server.');
+      if (!githubPuller) throw new Error('GitHub updates are unavailable in this server build.');
       if (pending) throw new Error('Wait for the server to finish changing state.');
       if (typeof token !== 'string' || token.length > 512 || /\s/.test(token)) throw new Error('Enter a valid GitHub access token.');
       let protectedToken = remove ? undefined : githubConfig.protectedToken;
@@ -396,8 +424,8 @@ else {
       return result.canceled ? null : result.filePaths[0];
     });
     handle('community-host-open-updates', async () => {
-      const folder = updatesDirectory();
-      if (!folder) throw new Error('TPR Updates are available in the packaged TPR server.');
+      const folder = updatesDirectory() || publicUpdatesDirectory();
+      if (!folder) throw new Error('The desktop updates folder is unavailable.');
       await fs.promises.mkdir(folder,{recursive:true});
       const error = await shell.openPath(folder);
       if (error) throw new Error(error);
@@ -405,7 +433,7 @@ else {
     handle('community-host-copy', text => {
       if (typeof text === 'string' && text.length <= 256) clipboard.writeText(text);
     });
-    handle('community-host-bundled-key', () => communityDefaults.key);
+    handle('community-host-bundled-key', () => publicUpdatesDirectory() ? undefined : communityDefaults.key);
     handle('community-host-generate-key', () => randomBytes(24).toString('hex'));
     handle('community-host-start', async ({port, scope, directory, key, ownerPassword, minimumGameVersion, httpsEnabled, httpsHostname}) => {
       if (pending || server) throw new Error('The server is already running or changing state.');
@@ -429,7 +457,7 @@ else {
       let listener;
       try {
         listener = createCommunityServer({...next, serverVersion:app.getVersion(),
-          updatesDirectory:updatesDirectory(), onRecordsChanged:queueTrophyPosts, onError:message => console.error(message)});
+          updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), onRecordsChanged:queueTrophyPosts, onError:message => console.error(message)});
         await listen(listener, port, useHttps || scope === 'local' ? '127.0.0.1' : '0.0.0.0');
         if (useHttps) await startCaddy(hostname,port);
         saveSettings(next);
@@ -458,7 +486,18 @@ else {
         pending = false;
       }
     });
-    window.once('ready-to-show',() => window.show());
+    window.once('ready-to-show', async () => {
+      try {
+        const height = await window.webContents.executeJavaScript(
+          'initialRender.then(() => Math.ceil(document.querySelector("main").getBoundingClientRect().height))'
+        );
+        if (window.isDestroyed()) return;
+        fitContentHeight(height);
+      } catch (error) {
+        console.error('Could not fit the Community Server window:', error.message);
+      }
+      if (!window.isDestroyed()) window.show();
+    });
     void window.loadFile(path.join(__dirname, 'index.html'));
   });
 }

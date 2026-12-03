@@ -824,8 +824,10 @@ function applyPausedAppearance() {
 }
 
 function settingsFields() {
-  $('check-tpr-update').hidden = !settings.tprUpdatesSupported;
-  $('settings-updates').hidden = !settings.tprUpdatesSupported;
+  $('public-desktop-updates-row').hidden = !settings.publicDesktopEdition;
+  $('public-desktop-updates').checked = settings.publicDesktopUpdates === true;
+  $('check-tpr-update').hidden = settings.publicDesktopEdition && settings.publicDesktopUpdates !== true;
+  $('settings-updates').hidden = !settings.desktopUpdatesSupported;
   $('settings-primary-driver').textContent = settings.primaryDriver || 'Awaiting Confirmation';
   $('settings-confirm-driver').hidden = !lmu.confirmPrimaryDriver || (!settings.primaryDriver && !primaryDriverChoices.length);
   $('settings-confirm-driver').textContent = settings.primaryDriver ? 'Change Primary Driver' : 'Confirm Your Driver';
@@ -855,6 +857,7 @@ function settingsFields() {
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
   $('allow-background-activity').checked = settings.allowBackgroundActivity === true;
   $('greyscale-when-paused').checked = settings.greyscaleWhenPaused === true;
+  updateGameSelector();
   applyPausedAppearance();
   $('analyse-training-in-background').checked = settings.analyseTrainingInBackground !== false;
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
@@ -12781,6 +12784,213 @@ $('allow-background-activity').onchange = event => {
   renderServerStatus();
   if (workTimersStarted) scheduleWorkTimers();
 };
+function updateGameSelector() {
+  const enabled = settings.evoBetaBuild === true;
+  $('game-selector').hidden = !enabled;
+  $('lmu-default-logo').hidden = enabled;
+  if (!enabled) selectGame(false);
+}
+function selectGame(evo) {
+  if (evo && settings.evoBetaBuild !== true) return;
+  if (evo) stop();
+  document.documentElement.toggleAttribute('data-active-evo',evo);
+  $('evo-workspace').hidden = !evo;
+  const image = $('active-game-logo');
+  image.src = evo ? 'evo-game-logo.svg' : 'lmu-game-logo.png';
+  image.alt = evo ? 'Assetto Corsa EVO' : 'Le Mans Ultimate';
+  $('switch-lmu').setAttribute('aria-pressed',String(!evo));
+  $('switch-evo').setAttribute('aria-pressed',String(evo));
+  $('game-selector').open = false;
+  if (evo) loadEvoLibrary();
+  else scheduleRender();
+}
+$('game-selector').addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !$('game-selector').open) return;
+  event.stopPropagation();
+  $('game-selector').open = false;
+  $('game-selector').querySelector('summary').focus();
+});
+document.addEventListener('pointerdown', event => {
+  if (!$('game-selector').contains(event.target)) $('game-selector').open = false;
+});
+$('switch-lmu').onclick = () => selectGame(false);
+$('switch-evo').onclick = () => selectGame(true);
+let evoEntries = [];
+let evoRecording = null;
+let evoResultId = null;
+let evoChartRequest = 0;
+let evoLibraryRequest = 0;
+
+function showEvoTab(tab) {
+  for (const button of $('evo-tabs').querySelectorAll('button')) {
+    const selected = button.dataset.evoTab === tab;
+    button.setAttribute('aria-pressed', String(selected));
+    $('evo-'+button.dataset.evoTab).hidden = !selected;
+  }
+}
+for (const button of $('evo-tabs').querySelectorAll('button')) {
+  button.onclick = () => showEvoTab(button.dataset.evoTab);
+}
+function evoDate(value) {
+  const time = new Date(value);
+  return Number.isFinite(+time) ? time.toLocaleString([], {dateStyle:'medium',timeStyle:'short'}) : '';
+}
+function evoAction(label, handler) {
+  const button = node('button', label);
+  button.type = 'button';
+  button.onclick = handler;
+  return button;
+}
+function evoTable(container, headers, rows) {
+  const table = node('table');
+  table.className = 'evo-table';
+  const heading = table.createTHead().insertRow();
+  for (const label of headers) {
+    const cell = node('th',label);
+    cell.scope = 'col';
+    heading.append(cell);
+  }
+  const body = table.createTBody();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    for (const value of row) {
+      const cell = tr.insertCell();
+      if (value instanceof Node) cell.append(value);
+      else cell.textContent = value ?? '—';
+    }
+  }
+  container.append(table);
+}
+function evoMatchingResult(recording, results) {
+  if (!recording.recorded || !recording.track || !recording.car || !recording.layout) return null;
+  const normal = value => String(value ?? '').trim().toLowerCase();
+  const candidates = results.filter(result => {
+    const delay = Date.parse(result.recorded) - Date.parse(recording.recorded);
+    return delay >= 0 && delay <= 5 * 60000 && normal(result.track) === normal(recording.track)
+      && normal(result.layout).split(' ')[0] === normal(recording.layout)
+      && result.drivers.some(driver => normal(driver.car_name) === normal(recording.car));
+  });
+  return candidates.length === 1 ? candidates[0] : null;
+}
+function renderEvoLibrary() {
+  const sessions = $('evo-sessions');
+  const resultsPanel = $('evo-results');
+  const sorted = [...evoEntries].sort((a,b) => (b.recorded || '').localeCompare(a.recorded || '') || a.name.localeCompare(b.name));
+  const recordings = sorted.filter(entry => entry.kind === 'recording');
+  const results = sorted.filter(entry => entry.kind === 'results');
+  sessions.replaceChildren();
+  resultsPanel.replaceChildren();
+  if (!recordings.length) sessions.append(node('p','Import a MoTeC .ld recording or CSV export. Select its .ldx file as well if it is in a different folder.'));
+  else evoTable(sessions, ['Track', 'Car', 'Recorded', 'Beacon intervals', 'Results', ''], recordings.map(recording => {
+    const match = evoMatchingResult(recording, results);
+    return [[recording.track,recording.layout].filter(Boolean).join(' · ') || recording.name,
+      recording.car || '—', evoDate(recording.recorded) || '—', recording.intervals.length - 1,
+      match ? evoAction('Possible match', () => {
+        evoResultId = match.id;
+        renderEvoLibrary();
+        showEvoTab('results');
+      }) : '—', evoAction('Open Telemetry', () => openEvoRecording(recording))];
+  }));
+  if (!results.length) {
+    resultsPanel.append(node('p','Import an EVO .sessionresults.json file to view standings and sector times.'));
+    return;
+  }
+  const result = results.find(entry => entry.id === evoResultId) || results[0];
+  const select = node('select');
+  select.setAttribute('aria-label','Results session');
+  for (const entry of results) {
+    const option = node('option',[entry.track, entry.layout, entry.session, evoDate(entry.recorded)].filter(Boolean).join(' · '));
+    option.value = entry.id;
+    select.append(option);
+  }
+  select.value = result.id;
+  select.onchange = () => {
+    evoResultId = select.value;
+    renderEvoLibrary();
+    resultsPanel.querySelector('select').focus();
+  };
+  resultsPanel.append(select);
+  const matches = recordings.filter(recording => evoMatchingResult(recording, results)?.id === result.id);
+  for (const recording of matches) {
+    const link = evoAction('Open Possible Recording Match', () => openEvoRecording(recording));
+    link.className = 'evo-result-link';
+    resultsPanel.append(link);
+  }
+  const drivers = [...result.drivers].sort((a,b) => Number(a.position)-Number(b.position));
+  if (!drivers.length) resultsPanel.append(node('p','This session has no driver results.'));
+  else evoTable(resultsPanel, ['Pos', 'Driver', 'Car', 'Laps', 'Best Lap', 'S1', 'S2', 'S3', 'Gap'], drivers.map(driver => {
+    const splits = Array.isArray(driver.splits) ? driver.splits : [];
+    return [Number.isInteger(driver.position) && driver.position >= 0 ? driver.position+1 : '—',
+      [driver.driver_name,driver.driver_surname].filter(Boolean).join(' ') || '—',
+      driver.car_name, driver.laps, driver.best_lap || '—', splits[0] || '—',
+      splits[1] || '—', splits[2] || '—', driver.diff_first || '—'];
+  }));
+}
+async function loadEvoLibrary() {
+  const request = ++evoLibraryRequest;
+  try {
+    const entries = await lmu.evoLibrary();
+    if (request !== evoLibraryRequest) return;
+    evoEntries = entries;
+    renderEvoLibrary();
+  } catch (error) {
+    $('evo-import-status').textContent = error.message;
+  }
+}
+function openEvoRecording(recording) {
+  evoRecording = recording;
+  const select = $('evo-interval');
+  select.replaceChildren();
+  recording.intervals.forEach(([start,end],index) => {
+    const option = node('option', (index ? 'Beacon interval '+index : 'Whole recording') + ' · ' + lapTime(end-start));
+    option.value = index;
+    select.append(option);
+  });
+  $('evo-interval-control').hidden = recording.intervals.length <= 1;
+  showEvoTab('telemetry');
+  drawEvoRecording();
+}
+async function drawEvoRecording() {
+  const request = ++evoChartRequest;
+  const title = $('evo-recording-title');
+  const charts = $('evo-charts');
+  charts.replaceChildren();
+  title.textContent = 'Loading recording…';
+  try {
+    const result = await lmu.evoOpen(evoRecording.id, Number($('evo-interval').value));
+    if (request !== evoChartRequest) return;
+    title.textContent = [result.car,result.track,lapTime(result.duration)].filter(Boolean).join(' · ');
+    for (const {name,unit,points,bounds} of result.charts) {
+      const padding = bounds[0] === bounds[1] ? 1 : (bounds[1] - bounds[0]) * .05;
+      const {svg,x,y} = suspensionPlot(charts,unit ? name+' ('+unit+')' : name,480,185,'Elapsed Time (s)',
+        [0,result.duration],[bounds[0]-padding,bounds[1]+padding]);
+      suspensionSvg(svg,'polyline',{points:points.map(([time,value]) => x(time)+','+y(value)).join(' '),
+        fill:'none',stroke:'var(--accent)','stroke-width':1.5});
+    }
+  } catch (error) {
+    if (request === evoChartRequest) title.textContent = error.message;
+  }
+}
+$('evo-interval').onchange = drawEvoRecording;
+$('import-evo-lap').onclick = async () => {
+  const button = $('import-evo-lap');
+  const status = $('evo-import-status');
+  button.disabled = true;
+  try {
+    const result = await lmu.importEvoLap();
+    if (!result) return;
+    ++evoLibraryRequest;
+    evoEntries = result.entries;
+    renderEvoLibrary();
+    if (result.imported) showEvoTab(evoEntries.some(entry => entry.kind === 'recording') ? 'sessions' : 'results');
+    status.textContent = [result.imported ? 'Imported '+result.imported+' source file'+(result.imported === 1 ? '.' : 's.') : '',
+      ...result.errors].filter(Boolean).join('\n');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
 $('greyscale-when-paused').onchange = ({target}) => {
   save({greyscaleWhenPaused:target.checked});
   applyPausedAppearance();
@@ -12886,7 +13096,7 @@ const installUpdateButton = $('install-tpr-update');
 const cancelUpdateButton = $('cancel-tpr-update');
 
 async function checkTprUpdate(interactive = false) {
-  if (!settings.tprUpdatesSupported || updateInProgress || (!interactive && (updateDialog.open || !automaticBackgroundWorkAllowed()))) return;
+  if (!settings.desktopUpdatesSupported || (settings.publicDesktopEdition && settings.publicDesktopUpdates !== true) || updateInProgress || (!interactive && (updateDialog.open || !automaticBackgroundWorkAllowed()))) return;
   updateInProgress = true;
   installUpdateButton.hidden = true;
   const finishLoading = interactive ? beginLoad('check-update','Checking for updates') : undefined;
@@ -12896,6 +13106,7 @@ async function checkTprUpdate(interactive = false) {
   }
   try {
     availableUpdate = await lmu.checkTprUpdate();
+    if (settings.publicDesktopEdition && settings.publicDesktopUpdates !== true) availableUpdate = undefined;
     if (availableUpdate && lastAnnouncedUpdateVersion !== availableUpdate.version) {
       lastAnnouncedUpdateVersion = availableUpdate.version;
       if (settings.notificationSound === true) playNotificationChime();
@@ -12903,8 +13114,9 @@ async function checkTprUpdate(interactive = false) {
     $('tpr-update-available').hidden = !availableUpdate;
     installUpdateButton.hidden = !availableUpdate;
     installUpdateButton.textContent = 'Install and Restart';
-    updateStatus.textContent = availableUpdate ? 'TPR Edition ' + availableUpdate.version + ' is ready to download.' :
-      'No newer TPR installer is available from the Community Server.';
+    const edition = settings.publicDesktopEdition ? 'Total Telemetry' : 'TPR Edition';
+    updateStatus.textContent = availableUpdate ? edition + ' ' + availableUpdate.version + ' is ready to download.' :
+      'No newer installer is available from the configured Community Server.';
   } catch (error) {
     availableUpdate = undefined;
     $('tpr-update-available').hidden = true;
@@ -12914,6 +13126,25 @@ async function checkTprUpdate(interactive = false) {
     finishLoading?.();
   }
 }
+$('public-desktop-updates').onchange = async ({target}) => {
+  const enabled = target.checked;
+  target.disabled = true;
+  try {
+    await lmu.save({publicDesktopUpdates:enabled});
+    settings.publicDesktopUpdates = enabled;
+    $('check-tpr-update').hidden = !enabled;
+    if (enabled) void checkTprUpdate();
+    else {
+      availableUpdate = undefined;
+      $('tpr-update-available').hidden = installUpdateButton.hidden = true;
+    }
+  } catch (error) {
+    target.checked = !enabled;
+    notifySystem(error.message,{error:true});
+  } finally {
+    target.disabled = false;
+  }
+};
 $('check-tpr-update').onclick = () => void checkTprUpdate(true);
 $('tpr-update-available').onclick = () => { if (!updateDialog.open) updateDialog.showModal(); };
 installUpdateButton.onclick = async () => {
@@ -13676,6 +13907,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   const finishStartup = beginLoad('startup','Starting Total Telemetry');
   try {
     settings=await lmu.settings();
+    updateGameSelector();
     applyPausedAppearance();
     $('record-each-car').checked = settings.rememberRecordEachCar === true && settings.recordEachCar === true;
     showRecordShareMode();

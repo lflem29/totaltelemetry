@@ -11,8 +11,18 @@
 <body>
 <header class="masthead">
   <div class="brand">
-    <img class="brand-icon" src="total-telemetry-icon.png" alt="" width="44" height="44">
-    <div>Total Telemetry <span id="app-version" hidden></span><small><span class="brand-subtitle">LE MANS ULTIMATE</span></small></div>
+    <div class="brand-icon-stack">
+      <img class="brand-icon" src="total-telemetry-icon.png" alt="Total Telemetry" width="44" height="44">
+      <span id="app-version" hidden></span>
+    </div>
+    <img id="lmu-default-logo" class="game-logo" src="lmu-game-logo.png" alt="Le Mans Ultimate">
+    <details id="game-selector" hidden>
+      <summary aria-label="Switch game"><img id="active-game-logo" class="game-logo" src="lmu-game-logo.png" alt="Le Mans Ultimate"><span aria-hidden="true">⌄</span></summary>
+      <div class="game-menu">
+        <button id="switch-lmu" type="button" aria-pressed="true"><img class="game-logo" src="lmu-game-logo.png" alt="">Le Mans Ultimate</button>
+        <button id="switch-evo" type="button" aria-pressed="false"><img class="game-logo" src="evo-game-logo.svg" alt="">Assetto Corsa EVO</button>
+      </div>
+    </details>
     <span id="header-loading-status" class="header-activity-status" role="status"></span>
   </div>
   <div class="masthead-actions">
@@ -60,6 +70,25 @@
   </div>
 </dialog>
 <main>
+  <section id="evo-workspace" hidden aria-labelledby="evo-title">
+    <div class="actions">
+      <h1 id="evo-title">Assetto Corsa EVO</h1>
+      <button id="import-evo-lap" type="button">Import EVO Files</button>
+    </div>
+    <div id="evo-tabs" class="actions" aria-label="EVO views">
+      <button type="button" data-evo-tab="sessions" aria-pressed="true">Sessions</button>
+      <button type="button" data-evo-tab="results" aria-pressed="false">Results</button>
+      <button type="button" data-evo-tab="telemetry" aria-pressed="false">Telemetry</button>
+    </div>
+    <p id="evo-import-status" role="status"></p>
+    <section id="evo-sessions"></section>
+    <section id="evo-results" hidden></section>
+    <section id="evo-telemetry" hidden>
+      <p id="evo-recording-title">Open a recording from Sessions.</p>
+      <label id="evo-interval-control" hidden>Recording interval <select id="evo-interval"></select></label>
+      <div id="evo-charts"></div>
+    </section>
+  </section>
   <section id="trophy-standings" aria-labelledby="trophy-standings-title" hidden>
     <div class="trophy-heading">
       <h2 id="trophy-standings-title">Trophy Standings</h2>
@@ -941,7 +970,7 @@
 </dialog>
 <dialog id="summary-fullscreen" aria-label="Full-screen Session Summary"></dialog>
 <dialog id="tpr-update-dialog" aria-labelledby="tpr-update-title">
-  <h2 id="tpr-update-title">TPR Update</h2>
+  <h2 id="tpr-update-title">Desktop Update</h2>
   <p id="tpr-update-status" role="status"></p>
   <div class="actions">
     <button id="install-tpr-update" type="button" hidden>Install and Restart</button>
@@ -1217,6 +1246,7 @@
       </section>
       <section class="settings-section" aria-labelledby="settings-updates-title" id="settings-updates" hidden>
         <h3 id="settings-updates-title">Updates</h3>
+        <label id="public-desktop-updates-row" class="check" hidden><input id="public-desktop-updates" type="checkbox"> Check for Public Updates From the Configured Community Server</label>
         <button id="check-tpr-update" data-ui-icon="update" type="button" hidden>Check for Total Telemetry Updates</button>
       </section>
       <section class="settings-section" aria-labelledby="settings-reset-title">

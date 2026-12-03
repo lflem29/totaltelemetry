@@ -1,2 +1,2 @@
-- Setups shows the selected car’s high-resolution profile next to the setup details, including during comparisons.
-- Setups, Aero Platform, and Suspension Visualiser label placeholder artwork when a car has no matching profile.
+- Adds the Assetto Corsa EVO beta with native MoTeC import, EVO Sessions, Results and Telemetry.
+- Adds opt-in Public desktop update checks through the configured Community Server.

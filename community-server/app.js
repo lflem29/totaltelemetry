@@ -23,10 +23,31 @@ function showMessage(text, error = false) {
 function render() {
   const running = Boolean(state?.running);
   $('server-version').textContent = state?.version ? 'v' + state.version : '';
-  $('server-state').textContent = !state ? 'Unavailable' : running ? 'Running' : 'Stopped';
-  $('server-state').classList.toggle('running', running);
+  $('server-state-label').textContent = busy ? (running ? 'Stopping…' : 'Starting…') :
+    !state ? 'Unavailable' : running ? 'Running' : 'Stopped';
+  $('server-state').dataset.state = busy ? 'busy' : running ? 'running' : 'stopped';
   $('server-settings').disabled = busy || !state || running;
-  $('tpr-updates').hidden = !state?.updatesDirectory;
+  const publicUpdates = Boolean(state?.publicUpdatesDirectory);
+  document.documentElement.toggleAttribute('data-public-edition',publicUpdates);
+  if (state) {
+    const edition = publicUpdates ? 'Public' : 'TPR';
+    $('server-edition-title').textContent = edition + ' Community Server';
+    document.title = 'Total Telemetry ' + edition + ' Community Server';
+  }
+  $('tpr-updates').hidden = !state?.updatesDirectory && !publicUpdates;
+  $('desktop-updates-heading').textContent = publicUpdates ? 'Public Updates' : 'TPR Updates';
+  $('open-tpr-updates').textContent = publicUpdates ? 'Open Public Updates Folder' : 'Open TPR Updates Folder';
+  $('public-updates-help').hidden = !publicUpdates;
+  $('use-bundled-key').hidden = publicUpdates;
+  $('github-token-help').textContent = publicUpdates
+    ? 'Use a Public repository token with read-only Contents access.'
+    : 'Use a TPR repository token with read-only Contents access.';
+  $('github-auto-pull-label').textContent = publicUpdates
+    ? 'Automatically Download Public Desktop Releases'
+    : 'Automatically Download TPR Desktop Releases';
+  for (const id of ['github-update-status', 'server-release-status']) {
+    $(id).parentElement.hidden = $('tpr-updates').hidden;
+  }
   renderServerRelease();
   $('start').disabled = busy || !state || running;
   $('stop').disabled = busy || !running;
@@ -237,7 +258,7 @@ const initialRender = (async () => {
   try {
     state = await communityHost.state();
     loadSettings();
-    if (state.updatesDirectory) renderGithubUpdates(await communityHost.githubState(),true);
+    if (state.updatesDirectory || state.publicUpdatesDirectory) renderGithubUpdates(await communityHost.githubState(),true);
   } catch (error) {
     showMessage(error.message, true);
   }
@@ -245,6 +266,18 @@ const initialRender = (async () => {
   void refreshRecordSummary();
   setInterval(refreshRecordSummary,30_000);
 })();
+
+void initialRender.then(() => {
+  const main = document.querySelector('main');
+  let previousHeight = Math.ceil(main.getBoundingClientRect().height);
+  new ResizeObserver(() => {
+    const height = Math.ceil(main.getBoundingClientRect().height);
+    if (height > previousHeight && height > innerHeight) {
+      void communityHost.fitContent(height).catch(error => console.error('Could not fit the Community Server window:',error));
+    }
+    previousHeight = height;
+  }).observe(main,{box:'border-box'});
+});
 
 const trophyDiscordDialog = $('trophy-discord');
 const trophyDiscordOptions = $('trophy-discord-options');

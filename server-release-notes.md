@@ -1,2 +1,3 @@
-- The running-server shutdown confirmation now opens inside the Community Server window.
-- Keep Running dismisses the dialog. Stop Server and Close shuts down the server and closes the app.
+- Adds a red Public Community Server theme and a local default at 127.0.0.1:8788.
+- Adds automatic Public GitHub desktop downloads and manual staging in the Public Updates folder.
+- Extracts future Public Server updates into edition-specific version folders under C:\.

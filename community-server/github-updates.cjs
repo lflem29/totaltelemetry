@@ -7,10 +7,10 @@ const {Transform} = require('node:stream');
 const {pipeline} = require('node:stream/promises');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
-const {installerPattern, maxInstallerBytes, supportsDesktopUpdate} = require('./server.cjs');
+const {installerPattern, publicInstallerPattern, maxInstallerBytes, supportsDesktopUpdate} = require('./server.cjs');
 
 const repository = 'lflem29/totaltelemetrytpr';
-const api = 'https://api.github.com/repos/' + repository;
+const publicRepository = 'lflem29/totaltelemetry';
 const compare = (a,b) => a.localeCompare(b,'en',{numeric:true});
 const run = promisify(execFile);
 
@@ -48,8 +48,8 @@ async function verifyServerZip(release,archive,signal) {
   if (hash.digest('hex') !== releaseDigest(release)) throw new Error(mismatch);
 }
 
-async function unpackServerRelease(release,archive,root,signal,report,expand) {
-  const destination = path.join(root,'Total Telemetry Server ' + release.version);
+async function unpackServerRelease(release,archive,root,signal,report,expand,edition) {
+  const destination = path.join(root,(edition === 'Public' ? 'Total Telemetry Public Server ' : 'Total Telemetry Server ') + release.version);
   const alreadyExists = destination + ' already exists. The ZIP is available in Downloads.';
   let temporary;
   try {
@@ -73,7 +73,13 @@ async function unpackServerRelease(release,archive,root,signal,report,expand) {
   }
 }
 
-function createReleasePuller(directory, request = fetch, expand = expandWindowsZip, serverVersion = require('./package.json').version) {
+function createReleasePuller(directory, request = fetch, expand = expandWindowsZip, serverVersion = require('./package.json').version, publicEdition = false) {
+  const edition = publicEdition ? 'Public' : 'TPR';
+  const api = 'https://api.github.com/repos/' + (publicEdition ? publicRepository : repository);
+  const desktopTag = publicEdition ? /^v(\d{1,9}\.\d{1,9}\.\d{1,9})$/ : /^tpr-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/;
+  const serverTag = publicEdition ? /^community-server-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/ : /^community-server-tpr-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/;
+  const desktopAsset = publicEdition ? publicInstallerPattern : installerPattern;
+  const desktopLabel = edition + ' Desktop';
   let cached, cachedServer, etag, cachedToken, retryAfter = 0;
 
   return async function pull(token, signal, report, {autoDownload = true, onServerRelease, serverDownload} = {}) {
@@ -89,11 +95,11 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       const archive = path.join(serverDownload.directory,cachedServer.asset.name);
       report('Verifying Community Server ' + cachedServer.version + '…');
       await verifyServerZip(cachedServer,archive,signal);
-      return unpackServerRelease(cachedServer,archive,serverDownload.extractRoot,signal,report,expand);
+      return unpackServerRelease(cachedServer,archive,serverDownload.extractRoot,signal,report,expand,edition);
     }
     if (Date.now() < retryAfter) throw new Error('GitHub asked us to retry after ' + new Date(retryAfter).toLocaleTimeString() + '.');
 
-    const headers = {Authorization:'Bearer ' + token, 'User-Agent':'Total-Telemetry-TPR',
+    const headers = {Authorization:'Bearer ' + token, 'User-Agent':'Total-Telemetry-' + edition,
       'X-GitHub-Api-Version':'2022-11-28'};
     async function github(url, options) {
       const response = await request(url,{redirect:'manual',...options,
@@ -118,18 +124,18 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       }
       const published = await releases.json();
       cached = published.flatMap(release => {
-        const version = /^tpr-v(\d+\.\d+\.\d+)$/.exec(release.tag_name)?.[1];
-        if (!version || release.draft || release.prerelease) return [];
+        const version = desktopTag.exec(release.tag_name)?.[1];
+        if (!version || release.draft || release.prerelease || (publicEdition && compare(version,'1.4.40') < 0)) return [];
         return release.assets.flatMap(asset => {
-          const match = installerPattern.exec(asset.name);
+          const match = desktopAsset.exec(asset.name);
           return match?.[1] === version && asset.state === 'uploaded' ?
-            [{version,minimumServerVersion:match[2],asset,body:release.body ?? ''}] : [];
+            [{version,minimumServerVersion:match[2] ?? '1.4.5',asset,body:release.body ?? ''}] : [];
         });
       }).sort((a,b) => compare(b.version,a.version) || compare(b.minimumServerVersion,a.minimumServerVersion))[0];
       cachedServer = published.flatMap(release => {
-        const version = /^community-server-tpr-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/.exec(release.tag_name)?.[1];
+        const version = serverTag.exec(release.tag_name)?.[1];
         if (!version || release.draft || release.prerelease) return [];
-        const filename = 'Total-Telemetry-Community-Server-TPR-Edition-' + version + '-win-x64.zip';
+        const filename = 'Total-Telemetry-Community-Server-' + (publicEdition ? '' : 'TPR-Edition-') + version + '-win-x64.zip';
         const asset = release.assets.find(entry => entry.name === filename && entry.state === 'uploaded');
         return asset ? [{version,asset,body:release.body ?? ''}] : [];
       }).sort((a,b) => compare(b.version,a.version))[0];
@@ -142,19 +148,19 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       return downloadRelease(cachedServer,serverDownload.directory,'Community Server');
     }
     if (!autoDownload) return 'GitHub release check complete.';
-    if (!cached) return 'No published TPR desktop installer with a server version requirement was found.';
+    if (!cached) return publicEdition ? 'No published Public desktop installer with update support was found.' : 'No published TPR desktop installer with a server version requirement was found.';
 
     const {version,minimumServerVersion} = cached;
     if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
-      return 'Update the Community Server to v' + minimumServerVersion + ' before staging TPR Desktop ' + version + '.';
+      return 'Update the Community Server to v' + minimumServerVersion + ' before staging ' + desktopLabel + ' ' + version + '.';
     }
     await fs.promises.mkdir(directory,{recursive:true});
     const entries = await fs.promises.readdir(directory,{withFileTypes:true});
     if (entries.some(entry => {
-      const installed = installerPattern.exec(entry.name)?.[1];
+      const installed = desktopAsset.exec(entry.name)?.[1];
       return entry.isFile() && installed && (entry.name === cached.asset.name || compare(installed,version) > 0);
-    })) return 'TPR Updates already has version ' + version + ' or newer.';
-    return downloadRelease(cached,directory,'TPR Desktop');
+    })) return edition + ' Updates already has version ' + version + ' or newer.';
+    return downloadRelease(cached,directory,desktopLabel);
 
     async function downloadRelease(release,target,label) {
       const {version,asset} = release;
@@ -162,7 +168,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       const finalPath = path.join(target,asset.name);
       const alreadyExists = label === 'Community Server'
         ? asset.name + ' is already in Downloads.'
-        : 'TPR Desktop ' + version + ' is already in the updates folder.';
+        : desktopLabel + ' ' + version + ' is already in the updates folder.';
       if (await storedPath(finalPath)) {
         if (label === 'Community Server') await verifyServerZip(release,finalPath,signal);
         return alreadyExists;
@@ -183,7 +189,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
           return alreadyExists;
         }
         return label === 'Community Server' ? 'Saved ' + asset.name + ' to Downloads.'
-          : 'TPR Desktop ' + version + ' verified and ready for clients.';
+          : desktopLabel + ' ' + version + ' verified and ready for clients.';
       } catch (error) {
         if (idle.signal.aborted && !signal.aborted) throw idle.signal.reason;
         throw error;
@@ -201,7 +207,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       const reportProgress = () => {
         const megabytes = bytes => (bytes/1_000_000).toFixed(1);
         report('Downloading ' + label + ' ' + version + ' · ' + Math.floor(size/asset.size*100) +
-          '% (' + megabytes(size) + ' of ' + megabytes(asset.size) + ' MB)');
+          '% (' + megabytes(size) + ' of ' + megabytes(asset.size) + '\u00a0MB)');
         lastReport = Date.now();
       };
       reportProgress();
