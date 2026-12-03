@@ -29,16 +29,20 @@ function render() {
   $('server-settings').disabled = busy || !state || running;
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
   document.documentElement.toggleAttribute('data-public-edition',publicUpdates);
+  if (state?.displayName) {
+    $('server-edition-title').textContent = state.displayName;
+    document.title = state.displayName;
+  }
   $('tpr-updates').hidden = !state?.updatesDirectory && !publicUpdates;
-  $('desktop-updates-heading').textContent = publicUpdates ? 'Public Updates' : 'TPR Updates';
-  $('open-tpr-updates').textContent = publicUpdates ? 'Open Public Updates Folder' : 'Open TPR Updates Folder';
+  $('desktop-updates-heading').textContent = publicUpdates ? 'Desktop Updates' : 'TPR Updates';
+  $('open-tpr-updates').textContent = publicUpdates ? 'Open Desktop Updates Folder' : 'Open TPR Updates Folder';
   $('public-updates-help').hidden = !publicUpdates;
   $('use-bundled-key').hidden = publicUpdates;
   $('github-token-help').textContent = publicUpdates
-    ? 'Optional for Public releases. A read-only token increases the GitHub rate limit.'
+    ? 'A read-only token is optional and increases the GitHub rate limit.'
     : 'Use a TPR repository token with read-only Contents access.';
   $('github-auto-pull-label').textContent = publicUpdates
-    ? 'Automatically Download Public Desktop Releases'
+    ? 'Automatically Download Total Telemetry Desktop Releases'
     : 'Automatically Download TPR Desktop Releases';
   for (const id of ['github-update-status', 'server-release-status']) {
     $(id).parentElement.hidden = $('tpr-updates').hidden;

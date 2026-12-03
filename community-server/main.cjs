@@ -147,6 +147,11 @@ function updatesDirectory() {
     ? path.join(path.dirname(process.execPath),'TPR Updates') : undefined;
 }
 
+function serverDisplayName() {
+  return app.getName() === 'Total Telemetry Community Server TPR Edition'
+    ? 'Total Telemetry Community Server TPR Edition' : 'Total Telemetry Community Server';
+}
+
 function publicUpdatesDirectory() {
   return app.getName() === 'Total Telemetry Community Server'
     ? path.join(app.getPath('userData'),'Public Updates') : undefined;
@@ -158,7 +163,7 @@ function addresses() {
 }
 
 function snapshot() {
-  return {...settings, version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
+  return {...settings, displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
 }
 
 function protectKey(key) {
@@ -190,7 +195,7 @@ async function checkGithubUpdates(serverDownload) {
     reportGithubUpdate(githubStatus);
   } : reportGithubUpdate;
   report(serverDownload?.extractRoot ? 'Preparing server installation…' :
-    serverDownload ? 'Preparing server download…' : 'Checking GitHub for ' + (publicUpdatesDirectory() ? 'Public' : 'TPR') + ' releases…');
+    serverDownload ? 'Preparing server download…' : 'Checking GitHub for ' + (publicUpdatesDirectory() ? 'Total Telemetry' : 'TPR') + ' releases…');
   let status;
   try {
     let token;
@@ -292,7 +297,7 @@ else {
       width:Math.min(1680,maxWidth),height:Math.min(1000,maxHeight),
       minWidth:Math.min(640,maxWidth),minHeight:Math.min(420,maxHeight),maxWidth,maxHeight,
       maximizable:false,fullscreenable:false,show:false,backgroundColor:publicUpdatesDirectory() ? '#191213' : '#101513',
-      title:'Total Telemetry Community Server', webPreferences:{preload:path.join(__dirname, 'preload.cjs'),
+      title:serverDisplayName(), webPreferences:{preload:path.join(__dirname, 'preload.cjs'),
         sandbox:true, contextIsolation:true, nodeIntegration:false}});
     function fitDisplay() {
       const bounds = window.getBounds();
@@ -453,7 +458,7 @@ else {
       }
       if (useHttps && (hostname.length > 253 ||
           !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(hostname))) {
-        throw new Error('Enter a public HTTPS hostname without a protocol or port.');
+        throw new Error('Enter an HTTPS hostname without a protocol or port.');
       }
       const next = {port, scope, directory, key, ownerPassword, httpsEnabled:useHttps, httpsHostname:hostname,
         minimumGameVersion:String(minimumGameVersion ?? '').trim()};

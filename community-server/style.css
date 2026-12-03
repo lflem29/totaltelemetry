@@ -20,7 +20,10 @@ main{max-width:1600px;margin:auto;padding:22px 26px 16px}
   .server-layout{grid-template-columns:minmax(0,1fr)}
 }
 header,.actions,.field-action{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-header{align-items:start;gap:10px 24px;margin-bottom:16px}
+header{--server-logo-size:clamp(36px,5vw,48px);position:relative;align-items:start;gap:10px 24px;
+  min-block-size:var(--server-logo-size);padding-inline-end:calc(var(--server-logo-size) + 14px);margin-bottom:16px}
+.server-header-logo{position:absolute;inset-block-start:0;inset-inline-end:0;
+  inline-size:var(--server-logo-size);block-size:var(--server-logo-size);object-fit:contain}
 header > div:first-child > p{margin-top:4px}
 .server-output{flex:1 1 32rem;min-width:0;display:grid;grid-template-columns:max-content minmax(0,1fr);
   gap:4px 12px;margin-inline-start:auto;padding:8px 12px;border-inline-start:1px solid var(--line);font-size:.9em}

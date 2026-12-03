@@ -12,7 +12,7 @@ if [[ "$APP_KIND" == desktop ]]; then
   find win -maxdepth 1 -iname '*uninstall*' -type f -delete
   mv "win/$product.exe" 'win/LMU Lap Workbench.exe'
   app=win/resources/app
-  files=(app.js index.html main.js preload.js style.css lmu-game-logo.png evo-game-logo.svg visualiser-car-profiles.webp telemetry.py le-mans-2026-car-sprites.json geist-latin.woff2 geist-OFL.txt record-telemetry.png total-telemetry-icon.ico total-telemetry-icon.png)
+  files=(app.js index.html main.js preload.js style.css visualiser-car-profiles.webp telemetry.py le-mans-2026-car-sprites.json geist-latin.woff2 geist-OFL.txt record-telemetry.png total-telemetry-icon.ico total-telemetry-icon.png)
   for file in "${files[@]}"; do cp "$file" "$app/"; done
   [[ -f "$app/runtime/python.exe" ]]
   cp 'Getting Started.txt' win/
@@ -40,7 +40,7 @@ if (!tpr) {
   assert.ok(!manifest.defaultDiscordWebhook && !manifest.defaultTrophyDiscordWebhook);
 }
 const source = JSON.parse(fs.readFileSync(kind === 'server' ? 'community-server/package.json' : 'package.json','utf8'));
-assert.equal(source.version, kind === 'server' ? '1.4.6' : '1.4.41');
+assert.equal(source.version, kind === 'server' ? '1.4.7' : '1.4.40');
 manifest.version = source.version;
 if (kind === 'desktop') manifest.evoBetaBuild = source.evoBetaBuild === true;
 fs.writeFileSync(filename,JSON.stringify(manifest,null,2) + '\n');
@@ -48,8 +48,8 @@ JS
 
 if [[ "$APP_KIND" == desktop ]]; then
   makensis -V2 installer.nsi
-  built="Total-Telemetry-1.4.41-Setup.exe"
-  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.4.41-Setup.exe"; fi
+  built="Total-Telemetry-1.4.40-Setup.exe"
+  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.4.40-Setup.exe"; fi
   mv "$built" "packages/$asset"
   7z t "packages/$asset" >/dev/null
 else

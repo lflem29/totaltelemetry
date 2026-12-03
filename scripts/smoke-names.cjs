@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = server ? '1.4.6' : '1.4.41';
+  const version = server ? '1.4.7' : '1.4.40';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +41,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.4.41', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.4.40', autoUploadFastestTelemetryPromptSeen: true,
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
       }));
@@ -68,6 +68,14 @@ async function main() {
       });
       assert.equal(catalog.status, 200);
       assert.equal((await catalog.json()).total, 0);
+      const logo = page.locator('.server-header-logo');
+      assert.equal(await logo.isVisible(),true);
+      assert.equal(await logo.evaluate(async img => {
+        await img.decode();
+        const bounds=img.getBoundingClientRect();
+        const header=img.parentElement.getBoundingClientRect();
+        return bounds.right === header.right && bounds.top === header.top;
+      }),true);
       assert.equal(await page.title(),'Total Telemetry Community Server');
       assert.ok((await page.locator('h1').innerText()).startsWith('Total Telemetry Community Server'+' '));
       const updates = await fetch('http://127.0.0.1:' + port + '/v1/public-updates', {
@@ -84,8 +92,8 @@ async function main() {
       await page.locator('#start:enabled').waitFor();
       await assert.rejects(fetch('http://127.0.0.1:' + port + '/v1/setups'));
     } else {
-      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.4.41');
-      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.4.41');
+      await page.waitForFunction(expected => document.title === expected,'Total Telemetry TPR Edition · v1.4.40');
+      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry TPR Edition · v1.4.40');
       assert.equal(await page.locator('#app-version').isVisible(),false);
       const updateSettings = await page.evaluate(() => lmu.settings());
       assert.equal(updateSettings.appVersion,version);

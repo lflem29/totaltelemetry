@@ -49,7 +49,8 @@ async function verifyServerZip(release,archive,signal) {
 }
 
 async function unpackServerRelease(release,archive,root,signal,report,expand,edition) {
-  const destination = path.join(root,(edition === 'Public' ? 'Total Telemetry Public Server ' : 'Total Telemetry Server ') + release.version);
+  const prefix = edition === 'Public' ? 'Total Telemetry Community Server V' : 'Total Telemetry Community Server TPR Edition V';
+  const destination = path.join(root,prefix + release.version);
   const alreadyExists = destination + ' already exists. The ZIP is available in Downloads.';
   let temporary;
   try {
@@ -79,7 +80,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
   const desktopTag = publicEdition ? /^v(\d{1,9}\.\d{1,9}\.\d{1,9})$/ : /^tpr-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/;
   const serverTag = publicEdition ? /^community-server-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/ : /^community-server-tpr-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/;
   const desktopAsset = publicEdition ? publicInstallerPattern : installerPattern;
-  const desktopLabel = edition + ' Desktop';
+  const desktopLabel = publicEdition ? 'Total Telemetry' : 'TPR Desktop';
   let cached, cachedServer, etag, cachedToken, retryAfter = 0;
 
   return async function pull(token, signal, report, {autoDownload = true, onServerRelease, serverDownload} = {}) {
@@ -148,7 +149,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       return downloadRelease(cachedServer,serverDownload.directory,'Community Server');
     }
     if (!autoDownload) return 'GitHub release check complete.';
-    if (!cached) return publicEdition ? 'No published Public desktop installer with update support was found.' : 'No published TPR desktop installer with a server version requirement was found.';
+    if (!cached) return publicEdition ? 'No Total Telemetry desktop installer with update support was found on GitHub.' : 'No published TPR desktop installer with a server version requirement was found.';
 
     const {version,minimumServerVersion} = cached;
     if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
@@ -159,7 +160,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
     if (entries.some(entry => {
       const installed = desktopAsset.exec(entry.name)?.[1];
       return entry.isFile() && installed && (entry.name === cached.asset.name || compare(installed,version) > 0);
-    })) return edition + ' Updates already has version ' + version + ' or newer.';
+    })) return (publicEdition ? 'Desktop Updates' : 'TPR Updates') + ' already has version ' + version + ' or newer.';
     return downloadRelease(cached,directory,desktopLabel);
 
     async function downloadRelease(release,target,label) {
