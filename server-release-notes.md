@@ -1,2 +1,2 @@
-- Adds separate Assetto Corsa EVO catalogs for shared laps and track records.
-- Supports EVO Trophy standings and community lap sharing from Total Telemetry 1.4.45.
+- Adds a game selector to Shared Activity with separate telemetry, record and setup totals for LMU and EVO.
+- Allows a separate minimum game version for each game's Track Records. The existing minimum carries over to LMU. EVO defaults to no minimum.

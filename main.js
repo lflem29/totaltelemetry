@@ -350,13 +350,14 @@ function evoTrackRecords(library, primaryDriver) {
       const carClass = /\b(GT[234]|GTE)\b/i.exec(car)?.[1].toUpperCase() || car;
       const driver = driverKey ? primaryDriver.trim() : name;
       const layout = result.layout || result.track;
-      const key = JSON.stringify([result.track,layout,driver.toLowerCase(),car].map(value => value.toLowerCase()));
+      const gameVersion = result.gameVersion || '';
+      const key = JSON.stringify([result.track,layout,driver,car,gameVersion].map(value => value.toLowerCase()));
       if (records.has(key) && records.get(key).time <= time) continue;
       const sectors = [0,1,2].map(index => {
         const sector = seconds(item.splits?.[index]);
         return sector < time ? sector : null;
       });
-      records.set(key,{driver,track:result.track,layout,car,carClass,gameVersion:'',
+      records.set(key,{driver,track:result.track,layout,car,carClass,gameVersion,
         recorded:result.recorded,time,sectors,bestSectors:sectors,validity:'official',resultOnly:true});
     }
   }
@@ -1944,8 +1945,12 @@ if (primaryInstance) app.whenReady().then(async () => {
   let scheduleView;
   let scheduleReady = false;
   let scheduleRequested = false;
+  let scheduleSnapshot;
+  let schedulePresentation = 0;
   function closeSchedule() {
     scheduleReady = scheduleRequested = false;
+    scheduleSnapshot = undefined;
+    ++schedulePresentation;
     if (!scheduleView) return;
     if (!win.isDestroyed()) win.contentView.removeChildView(scheduleView);
     scheduleView.webContents.close();
@@ -1953,7 +1958,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
   win.on('closed', closeSchedule);
   win.webContents.on('did-start-navigation', closeSchedule);
-  ipcMain.handle('show-schedule', async ({sender, senderFrame}, top, game = 'lmu') => {
+  ipcMain.handle('show-schedule', async ({sender, senderFrame}, top, game = 'lmu', keepBackdrop = false) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
         !['lmu','evo'].includes(game) || (game === 'evo' && evoBetaBuild !== true)) return;
     if (top === false) {
@@ -1961,11 +1966,26 @@ if (primaryInstance) app.whenReady().then(async () => {
       return;
     }
     if (scheduleView && scheduleGame !== game) closeSchedule();
+    const presentation = ++schedulePresentation;
     if (!Number.isInteger(top) || top < 0) {
       scheduleRequested = false;
-      scheduleView?.setVisible(false);
-      return;
+      const current = scheduleView;
+      let backdrop;
+      if (keepBackdrop === true && scheduleReady && current) {
+        scheduleSnapshot ??= (async () => {
+          const {y,width,height} = current.getBounds();
+          if (!width || !height) return;
+          const frame = await current.webContents.capturePage();
+          if (frame.isEmpty()) return;
+          return {top:y,width,height,src:'data:image/jpeg;base64,'+frame.toJPEG(88).toString('base64')};
+        })().catch(() => undefined);
+        backdrop = await scheduleSnapshot;
+      }
+      if (schedulePresentation !== presentation || scheduleView !== current) return;
+      current?.setVisible(false);
+      return backdrop;
     }
+    scheduleSnapshot = undefined;
     const source = scheduleSources[game];
     scheduleRequested = true;
     if (!scheduleView) {
@@ -2923,12 +2943,12 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('read-trophy-standings', async ({sender}) => {
     if (sender !== win.webContents) throw new Error('Trophy Standings are available from the main window.');
     if (!publicSettings().communityConfigured) throw new Error('Connect a Community Server to see Trophy Standings.');
-    return readSharedRecordStandings('/v1/track-records');
+    return (await readSharedRecordStandings('/v1/track-records')).records;
   });
   async function readSharedRecordStandings(endpoint) {
     const server = configuredCommunity();
     const records = new Map();
-    let epoch = null, cursor = 0;
+    let epoch = null, cursor = 0, minimumGameVersion = '';
     let more;
     do {
       const response = await communityFetch(server,'',{
@@ -2946,8 +2966,9 @@ if (primaryInstance) app.whenReady().then(async () => {
         else records.set(record.id,record);
       }
       ({epoch,cursor,more} = page);
+      minimumGameVersion = typeof page.minimumGameVersion === 'string' ? page.minimumGameVersion : '';
     } while (more);
-    return [...records.values()];
+    return {records:[...records.values()],minimumGameVersion};
   }
   const recordRequestDownloads = new Set();
   const recordRequestUploads = new Set();
@@ -3575,7 +3596,9 @@ if (primaryInstance) app.whenReady().then(async () => {
           sidecar = sidecars.find(file => evoStem(file) === evoStem(source)) || (sibling && path.join(folder,sibling));
         }
         const sourceStamp = discovery ? await evoSourceStamp(source,sidecar) : undefined;
-        if (discovery && (!sourceStamp || existing.get(source)?.sourceStamp === sourceStamp)) continue;
+        const previous = existing?.get(source);
+        if (discovery && (!sourceStamp || (previous?.sourceStamp === sourceStamp &&
+            (kind !== 'results' || Object.hasOwn(previous,'gameVersion'))))) continue;
         const metadata = await backend('import-evo-lap', {path:source, sidecar});
         if (discovery && sourceStamp !== await evoSourceStamp(source,sidecar)) continue;
         imported.push({...metadata, kind, id:kind+'-'+metadata.fingerprint, path:source, sidecar, sourceStamp});

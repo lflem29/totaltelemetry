@@ -2,7 +2,7 @@
 
 const {contextBridge, ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('communityHost', {
-  recordSummary: () => ipcRenderer.invoke('community-host-record-summary'),
+  recordSummary: game => ipcRenderer.invoke('community-host-record-summary',game),
   trophyDiscordState: () => ipcRenderer.invoke('community-host-trophy-discord-state'),
   saveTrophyDiscord: options => ipcRenderer.invoke('community-host-trophy-discord-save',options),
   onConfirmClose: callback => ipcRenderer.on('community-host-confirm-close',() => callback()),

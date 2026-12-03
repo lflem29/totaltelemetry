@@ -567,6 +567,7 @@ function renderLoadedSessions() {
 const visualiserNames = ['aero','suspension'];
 $('setups-tab').onclick = () => setView('setups');
 let finishScheduleLoading;
+let schedulePresentation = 0;
 function syncScheduleView() {
   if (!lmu.showSchedule) return;
   const evo = document.documentElement.hasAttribute('data-active-evo');
@@ -574,11 +575,27 @@ function syncScheduleView() {
   const panel = $(prefix+'schedule');
   const retry = $(prefix+'schedule-retry');
   const active = evo ? !panel.hidden : view === 'schedule';
-  const obscured = !retry.hidden || $('game-selector').open || document.querySelector('dialog[open]');
+  const keepBackdrop = active && retry.hidden && $('game-selector').open;
+  const obscured = !retry.hidden || keepBackdrop || document.querySelector('dialog[open]');
   const top = !active ? false : obscured ? null : Math.ceil(panel.getBoundingClientRect().top);
   const finish = Number.isInteger(top) || top === false ? finishScheduleLoading : undefined;
   if (finish) finishScheduleLoading = undefined;
-  void lmu.showSchedule(top,evo ? 'evo' : 'lmu').catch(() => {
+  const presentation = ++schedulePresentation;
+  const backdrop = $('schedule-menu-backdrop');
+  const backdropGame = evo ? 'evo' : 'lmu';
+  if (!keepBackdrop || backdrop.dataset.game !== backdropGame) {
+    backdrop.hidden = true;
+    backdrop.removeAttribute('src');
+  }
+  void lmu.showSchedule(top,backdropGame,keepBackdrop).then(frame => {
+    if (!frame || !keepBackdrop || presentation !== schedulePresentation || !$('game-selector').open) return;
+    backdrop.dataset.game = backdropGame;
+    backdrop.style.top = frame.top + 'px';
+    backdrop.style.width = frame.width + 'px';
+    backdrop.style.height = frame.height + 'px';
+    backdrop.src = frame.src;
+    backdrop.hidden = false;
+  }).catch(() => {
     if (!Number.isInteger(top) || panel.hidden ||
         evo !== document.documentElement.hasAttribute('data-active-evo')) return;
     $(prefix+'schedule-status').textContent = evo ? 'EVO Daily Racing could not be loaded.' : 'LMU Portal could not be loaded.';
@@ -649,17 +666,7 @@ function setView(name, recordScope) {
   $('setups').hidden = name !== 'setups';
   if (name === 'setups' && changingView) void setupFileAction('library');
   $('library').hidden = name !== 'library';
-  $('event-results').hidden = name !== 'event-results' || !eventRace.event;
-  if (!document.documentElement.hasAttribute('data-active-evo')) {
-    $('event-results-empty').hidden = name !== 'event-results' || Boolean(eventRace.event);
-  }
-  if (!$('event-results-empty').hidden && !document.documentElement.hasAttribute('data-active-evo')) {
-    const linked = selected && resultForSession(selected);
-    $('event-results-empty-title').textContent = linked ? 'Loading Results' :
-      selected ? 'No Results Available' : 'No Session Loaded';
-    $('event-results-empty-description').textContent = linked ? 'Results will open after the session telemetry loads.' :
-      selected ? 'This session has no linked XML results.' : 'Open a session from My Sessions to view its results.';
-  }
+  syncResultsView();
   const showTelemetry = name === 'viewer' && Boolean(lap);
   if (changingView || (name === 'viewer' && !showTelemetry)) hideScrollThumbs(document.body);
   $('viewer').hidden = !showTelemetry;
@@ -1105,8 +1112,19 @@ function bindTabs(listId, onChange) {
   return tabs;
 }
 const resetSettingsScroll = () => { $('settings-panels').scrollTop = 0; };
-bindTabs('settings-tabs',resetSettingsScroll);
+const sharedGameSettings = [
+  ['settings-panel-telemetry-data','settings-panel-evo-channels'],
+  ['settings-panel-temperatures','settings-panel-evo-thresholds']
+].map(([lmu,evo]) => ({lmu:$(lmu),evo:$(evo),controls:[...$(lmu).children]}));
+bindTabs('settings-tabs',() => {
+  const game = $('settings-tab-evo').getAttribute('aria-selected') === 'true' ? 'evo' : 'lmu';
+  for (const panel of sharedGameSettings) {
+    if (panel.controls[0].parentElement !== panel[game]) panel[game].append(...panel.controls);
+  }
+  resetSettingsScroll();
+});
 bindTabs('settings-telemetry-tabs',resetSettingsScroll);
+bindTabs('settings-evo-tabs',resetSettingsScroll);
 bindTabs('evo-session-tabs', () => {
   $('evo-workspace').scrollTop = 0;
   if (!communityPanel.hidden) void loadCommunityPage(1);
@@ -1920,7 +1938,10 @@ function setCompatibleReferencesOnly(checked) {
 for (const input of document.querySelectorAll('.compatible-reference-filter input')) {
   input.onchange = () => {
     setCompatibleReferencesOnly(input.checked);
-    renderLibrary({resetRecentSessions:true});
+    if (isEvoWorkspace()) {
+      renderEvoLibrary();
+      refreshRecordsFromScan();
+    } else renderLibrary({resetRecentSessions:true});
   };
 }
 function referenceDimensions(value) {
@@ -4122,19 +4143,17 @@ function renderRecords(lastSession) {
   if (drivers.has(currentDriver)) driverSelect.value = currentDriver;
 
   const versionSelect = $('record-version');
-  const locked = !evo && settings.shareTrackRecords === true && settings.communityConfigured;
+  const locked = settings.shareTrackRecords === true && settings.communityConfigured;
+  const serverMinimum = evo ? snapshot?.minimumGameVersion ?? null : communityMinimumGameVersion;
   versionSelect.disabled = locked;
   const versionLock = $('record-version-lock');
   versionLock.hidden = !locked;
-  if (evo) {
-    versionSelect.replaceChildren(new Option('All Versions',''));
-    versionSelect.disabled = true;
-  } else if (locked) {
-    versionSelect.replaceChildren(new Option(communityMinimumGameVersion ||
-      (communityMinimumGameVersion === null ? 'Waiting for Server' : 'No Minimum Set'), communityMinimumGameVersion ?? ''));
+  if (locked) {
+    versionSelect.replaceChildren(new Option(serverMinimum ||
+      (serverMinimum === null ? 'Waiting for Server' : 'No Minimum Set'), serverMinimum ?? ''));
   } else {
     const currentVersion = lastSession ? recordedGameVersion(lastSession.gameVersion) : unlockedRecordVersion;
-    const versions = new Set([...resultGameVersions, ...candidates.map(({session}) => session.gameVersion)]
+    const versions = new Set([...(evo ? [] : resultGameVersions), ...candidates.map(({session}) => session.gameVersion)]
       .map(recordedGameVersion).filter(Boolean));
     setRecordOptions(versionSelect, 'All Versions', [...versions].sort((a, b) => compareVersions(b, a)), currentVersion);
     unlockedRecordVersion = versionSelect.value;
@@ -4142,7 +4161,7 @@ function renderRecords(lastSession) {
 
   const minimum = versionSelect.value;
   updateListFilterState(recordsFilters,$('record-clear'),$('hide-friend-records').checked || compatibleReferencesOnly);
-  if (locked && communityMinimumGameVersion === null) candidates.length = 0;
+  if (locked && serverMinimum === null) candidates.length = 0;
   renderRecordMedals();
   $('record-last-session').disabled = !(evo ? evoLocalRecords.length : sessions.length);
   const fastest = new Map();
@@ -4165,7 +4184,7 @@ function renderRecords(lastSession) {
     }
     if (!row.friend && !row.ownShared && (!row.session.resultOnly || settings.primaryDriver || recordedDrivers.has(driverKey)) &&
         recordMeetsMinimum(row.session,minimum) &&
-        (!locked || communityMinimumGameVersion !== null) &&
+        (!locked || serverMinimum !== null) &&
         (!localBest.has(contest) || row.bestLap.time < localBest.get(contest).bestLap.time)) {
       localBest.set(contest,row);
     }
@@ -4434,7 +4453,7 @@ function renderRecords(lastSession) {
   setListCount('records-list-count',records.length,unfilteredRecords.size,'Record');
   $('records-load-guide').hidden = !rows.some(row => row.classList.contains('session-row'));
   positionListActions('records',!records.length);
-  $('records-status').textContent = evo && !records.length && evoRecordsError ? evoRecordsError : locked && communityMinimumGameVersion === null ? 'Waiting for the Community Server minimum game version.'
+  $('records-status').textContent = evo && !records.length && evoRecordsError ? evoRecordsError : locked && serverMinimum === null ? 'Waiting for the Community Server minimum game version.'
     : notifiedRecord && !notifiedRow ? 'That record is currently unavailable.'
     : records.length ? ''
     : compatibleReferencesOnly ? noCompatibleReferences : 'No matching records.';
@@ -12980,6 +12999,7 @@ function isEvoWorkspace() {
   return document.documentElement.hasAttribute('data-active-evo');
 }
 const sharedEvoViews = new Set(['trainer','records','trophies','setups']);
+const gameTrainingFocus = {lmu:0,evo:2};
 let evoLocalRecords = [];
 let evoSharedRecords = [];
 let evoTrophySnapshot;
@@ -13034,14 +13054,14 @@ async function refreshEvoRecords(force = false) {
         if (isEvoWorkspace() && view === 'trophies') showTrophyStandings(evoTrophySnapshot);
         return;
       }
-      const records = await lmu.syncEvoTrackRecords();
+      const {records,minimumGameVersion} = await lmu.syncEvoTrackRecords();
       if (connection !== friendConnectionGeneration) return;
       evoRecordsError = '';
       evoRecordsAfter = Date.now() + 30_000;
       evoSharedRecords = records;
       const ownKey = normaliseDriverName(settings.primaryDriver);
       const {activityContests,...standings} = calculateTrophyStandings(records,ownKey);
-      evoTrophySnapshot = {generation:connection,ownKey,...standings,activityContests,
+      evoTrophySnapshot = {generation:connection,minimumGameVersion,ownKey,...standings,activityContests,
         ownSharedRecords:records.filter(record => ownKey && normaliseDriverName(record.driver) === ownKey),
         activity:updateTrophyActivity(activityContests,'evo')};
       if (isEvoWorkspace() && view === 'trophies') {
@@ -13077,6 +13097,8 @@ function selectGame(evo, {restore = true} = {}) {
   const root = document.documentElement;
   const changed = root.hasAttribute('data-active-evo') !== evo;
   if (changed) {
+    gameTrainingFocus[evo ? 'lmu' : 'evo'] = trainerFocus;
+    setTrainingFocus(gameTrainingFocus[evo ? 'evo' : 'lmu']);
     setupGames[evo ? 'lmu' : 'evo'] = {setupLibrary,loadedSetup,comparisonSetup};
     ({setupLibrary,loadedSetup,comparisonSetup} = setupGames[evo ? 'evo' : 'lmu']);
     if (evo) {
@@ -13092,7 +13114,7 @@ function selectGame(evo, {restore = true} = {}) {
   root.toggleAttribute('data-evo-telemetry',evo && evoCurrentTab === 'telemetry');
   root.toggleAttribute('data-evo-shared-view',evo && sharedEvoViews.has(evoCurrentTab));
   if (!evo) root.removeAttribute('data-evo-results-empty');
-  else syncEvoResultsVisibility();
+  else syncResultsView();
   $('evo-workspace').hidden = !evo;
   $('evo-tabs').hidden = !evo;
   const image = $('active-game-logo');
@@ -13184,8 +13206,8 @@ function showEvoTab(tab) {
     if (selected?.evoId || !evoLoadedRecording) setView('viewer');
     else void openEvoRecording(evoLoadedRecording,undefined,evoLapId);
   }
+  if (tab === 'results') setView('event-results');
   if (sharedEvoViews.has(tab)) setView(tab);
-  if (tab === 'trainer' && selected?.evoId) $('trainer-focus').querySelector('[data-focus="2"]').click();
   if (tab === 'trophies') {
     const snapshot = activeTrophySnapshot();
     if (snapshot) showTrophyStandings(snapshot);
@@ -13195,7 +13217,7 @@ function showEvoTab(tab) {
       $('trophy-status').hidden = true;
     }
   }
-  syncEvoResultsVisibility();
+  syncResultsView();
   if (tab === 'setups' && view === 'setups') void setupFileAction('library');
   syncScheduleView();
 }
@@ -13428,8 +13450,21 @@ function renderEvoSessions(recordings, results) {
       [...evoSessionFields,['driver','All Drivers',recording => recording.driver]],true]
   ]) {
     const filtered = filterLibraryEntries(controls.id,entries,panelFields);
-    const matches = !imported && favouritesOnly ? filtered.filter(entry => favourites.has(entry.id)) : filtered;
-    updateListFilterState(controls,$('reset-'+id+'-filters'));
+    const referenceFilter = controls.querySelector('.compatible-reference-filter input');
+    const useFavourites = !imported && favouritesOnly;
+    referenceFilter.disabled = useFavourites;
+    const compatibleOnly = !useFavourites && compatibleReferencesOnly && selected?.evoId;
+    referenceFilter.checked = Boolean(compatibleOnly);
+    referenceFilter.parentElement.hidden = !selected?.evoId;
+    const matches = filtered.filter(entry => {
+      if (useFavourites) return favourites.has(entry.id);
+      if (!compatibleOnly) return true;
+      if (entry.kind !== 'recording') return false;
+      const candidate = evoViewerSession(entry);
+      return (candidate.path === selected.path || matchesReferenceSession(candidate)) &&
+        candidate.laps.some(item => item.kind === 'complete' && (candidate.path !== selected.path || item.id !== lap?.id));
+    });
+    updateListFilterState(controls,$('reset-'+id+'-filters'),useFavourites || Boolean(compatibleOnly));
     const body = $(id+'-rows');
     const restoreFocus = restoreTableFocusAfterUpdate(body,$(imported ? 'evo-imported-title' : 'evo-sessions-title'));
     body.replaceChildren(...matches.map(recording => evoRecordingRow(recording,imported,resultMatches.get(recording.id))));
@@ -13439,7 +13474,8 @@ function renderEvoSessions(recordings, results) {
       ? 'Click a session row to load it.' : 'Click a session row to open it.';
     const empty = $(imported ? 'evo-imported-empty' : 'evo-sessions-empty');
     empty.hidden = Boolean(matches.length);
-    empty.querySelector('p').textContent = entries.length ? 'No sessions match these filters.' :
+    empty.querySelector('p').textContent = !imported && favouritesOnly && !favourites.size ? 'No favourite sessions yet.' :
+      compatibleOnly ? noCompatibleReferences : entries.length ? (imported ? 'No saved laps match these filters.' : 'No recent sessions match these filters.') :
       imported ? 'No saved laps yet.' : 'No EVO sessions found. Check the game folder in Settings → AC EVO.';
     setListCount(id+'-count',matches.length,entries.length,imported ? 'Lap' : 'Session');
     restoreFocus();
@@ -13450,17 +13486,22 @@ function evoResultsForLoadedRecording() {
   return evoLoadedRecording && evoMatchingResult(evoLoadedRecording,evoEntries.filter(entry => entry.kind === 'results'));
 }
 
-function syncEvoResultsVisibility() {
-  const root = document.documentElement;
-  const active = root.hasAttribute('data-active-evo') && evoCurrentTab === 'results';
-  const empty = active && !evoEntries.some(entry => entry.kind === 'results' && entry.id === evoResultId);
-  root.toggleAttribute('data-evo-results-empty',empty);
-  if (!active) return;
+function syncResultsView() {
+  const evo = isEvoWorkspace();
+  const active = evo ? evoCurrentTab === 'results' : view === 'event-results';
+  const result = evo ? evoEntries.find(entry => entry.kind === 'results' && entry.id === evoResultId) : eventRace.event;
+  const empty = active && !result;
+  document.documentElement.toggleAttribute('data-evo-results-empty',evo && empty);
   $('event-results-empty').hidden = !empty;
-  $('evo-results').hidden = empty;
+  $('event-results').hidden = evo || !active || !result;
+  $('evo-results').hidden = !evo || !active || !result;
   if (!empty) return;
-  $('event-results-empty-title').textContent = evoLoadedRecording ? 'No Results Available' : 'No Session Loaded';
-  $('event-results-empty-description').textContent = evoLoadedRecording ? 'This session has no linked results.' :
+  const session = evo ? evoLoadedRecording : selected;
+  const loading = !evo && session && resultForSession(session);
+  $('event-results-empty-title').textContent = loading ? 'Loading Results' :
+    session ? 'No Results Available' : 'No Session Loaded';
+  $('event-results-empty-description').textContent = loading ? 'Results will open after the session telemetry loads.' :
+    session ? (evo ? 'This session has no linked results.' : 'This session has no linked XML results.') :
     'Open a session from My Sessions to view its results.';
 }
 
@@ -13473,7 +13514,7 @@ function evoResultSeconds(value) {
 
 function renderEvoResults(recordings, results) {
   const result = results.find(entry => entry.id === evoResultId);
-  syncEvoResultsVisibility();
+  syncResultsView();
   if (!result) return;
   $('evo-results-title').replaceChildren(trackLabel('span',result.track,result.track));
   $('evo-clear-results').hidden = false;
@@ -13663,7 +13704,10 @@ $('evo-clear-loaded').onclick = () => {
 evoFavouritesOnly.onclick = () => {
   const active = evoFavouritesOnly.getAttribute('aria-pressed') !== 'true';
   evoFavouritesOnly.setAttribute('aria-pressed',String(active));
-  if (active) for (const select of evoSessionFilters.querySelectorAll('select[name]')) select.value = '';
+  if (active) {
+    setCompatibleReferencesOnly(false);
+    for (const select of evoSessionFilters.querySelectorAll('select[name]')) select.value = '';
+  }
   renderEvoLibrary();
 };
 for (const [controls,reset] of [
@@ -13675,6 +13719,7 @@ for (const [controls,reset] of [
     renderEvoLibrary();
   };
   reset.onclick = () => {
+    setCompatibleReferencesOnly(false);
     if (controls === evoSessionFilters) evoFavouritesOnly.setAttribute('aria-pressed','false');
     for (const select of controls.querySelectorAll('select[name]')) select.value = '';
     renderEvoLibrary();
@@ -15794,12 +15839,17 @@ $('trainer-sort-corners').onchange = event => {
 $('trainer-show-tc').onchange = renderDriverTrainer;
 $('trainer-show-comparison').onchange = renderDriverTrainer;
 
+function setTrainingFocus(focus) {
+  trainerFocus = focus;
+  trainerCorner = undefined;
+  for (const button of $('trainer-focus').children) {
+    button.setAttribute('aria-pressed',String(Number(button.dataset.focus) === focus));
+  }
+}
 $('trainer-focus').onclick = event => {
   const button = event.target.closest('[data-focus]');
   if (!button) return;
-  trainerFocus = Number(button.dataset.focus);
-  trainerCorner = undefined;
-  for (const candidate of $('trainer-focus').children) candidate.setAttribute('aria-pressed',String(candidate === button));
+  setTrainingFocus(Number(button.dataset.focus));
   renderDriverTrainer();
 };
 $('trainer-trophies').onclick = () => { renderTrainerTrophies(); $('trainer-trophy-dialog').showModal(); };

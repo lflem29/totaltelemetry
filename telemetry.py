@@ -1818,8 +1818,11 @@ def evo_results(path):
             recorded = datetime.strptime(match[1], '%y%m%d-%H%M').isoformat()
         except ValueError:
             pass
+    version = next((value.strip() for key in ('gameVersion', 'game_version')
+                    if isinstance(value := data.get(key), str)
+                    and re.fullmatch(r'\d{1,9}(?:\.\d{1,9}){1,5}', value.strip())), '')
     return {'name': path.name, 'track': data['track'], 'layout': data.get('layout', ''),
-            'session': data.get('session', ''), 'recorded': recorded, 'drivers': drivers,
+            'session': data.get('session', ''), 'recorded': recorded, 'drivers': drivers, 'gameVersion': version,
             'fingerprint': hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()}
 
 

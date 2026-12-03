@@ -20,7 +20,7 @@ if [[ "$APP_KIND" == desktop ]]; then
 else
   unzip -q baseline -d win
   app=win/resources/app
-  for file in server.cjs; do
+  for file in app.js main.cjs preload.cjs index.html style.css server.cjs; do
     cp "community-server/$file" "$app/"
   done
   [[ -f "win/$product.exe" && -f win/resources/caddy/caddy.exe ]]
@@ -39,7 +39,7 @@ if (!tpr) {
   assert.ok(!manifest.defaultDiscordWebhook && !manifest.defaultTrophyDiscordWebhook);
 }
 const source = JSON.parse(fs.readFileSync(kind === 'server' ? 'community-server/package.json' : 'package.json','utf8'));
-assert.equal(source.version, kind === 'server' ? '1.4.10' : '1.4.45');
+assert.equal(source.version, kind === 'server' ? '1.4.11' : '1.4.46');
 manifest.version = source.version;
 if (kind === 'desktop') manifest.evoBetaBuild = source.evoBetaBuild === true;
 fs.writeFileSync(filename,JSON.stringify(manifest,null,2) + '\n');
@@ -47,8 +47,8 @@ JS
 
 if [[ "$APP_KIND" == desktop ]]; then
   makensis -V2 installer.nsi
-  built="Total-Telemetry-1.4.45-Setup.exe"
-  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.4.45-Setup.exe"; fi
+  built="Total-Telemetry-1.4.46-Setup.exe"
+  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.4.46-Setup.exe"; fi
   mv "$built" "packages/$asset"
   7z t "packages/$asset" >/dev/null
 else

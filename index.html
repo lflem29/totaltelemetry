@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.45</title>
+<title>Total Telemetry · v1.4.46</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -31,7 +31,7 @@
       <button id="viewer-tab" aria-pressed="false" data-ui-icon="wave">Telemetry</button>
       <button id="trainer-tab" aria-pressed="false" data-ui-icon="wheel" type="button">Training</button>
       <button id="records-tab" aria-pressed="false" data-ui-icon="watch" type="button">Records</button>
-      <button id="open-trophy-standings" class="icon-button" type="button" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
+      <button id="open-trophy-standings" class="icon-button trophy-nav-button" type="button" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
       <button id="setups-tab" data-ui-icon="sliders" type="button" aria-controls="setups" aria-pressed="false">Setups</button>
       <button id="schedule-tab" data-ui-icon="calendar" type="button" aria-controls="schedule" aria-pressed="false">Schedule</button>
     </nav>
@@ -41,7 +41,7 @@
       <button type="button" data-evo-tab="telemetry" data-ui-icon="wave" aria-pressed="false" aria-controls="viewer viewer-empty">Telemetry</button>
       <button type="button" data-evo-tab="trainer" data-ui-icon="wheel" aria-pressed="false" aria-controls="trainer">Training</button>
       <button type="button" data-evo-tab="records" data-ui-icon="watch" aria-pressed="false" aria-controls="records">Records</button>
-      <button type="button" data-evo-tab="trophies" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
+      <button type="button" class="icon-button trophy-nav-button" data-evo-tab="trophies" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
       <button type="button" data-evo-tab="setups" data-ui-icon="sliders" aria-pressed="false" aria-controls="setups">Setups</button>
       <button type="button" data-evo-tab="schedule" data-ui-icon="calendar" aria-pressed="false" aria-controls="evo-schedule">Schedule</button>
     </nav>
@@ -52,6 +52,7 @@
     <span id="header-race-lights"><i></i><i></i><i></i><i></i><i></i></span>
   </span>
 </header>
+<img id="schedule-menu-backdrop" alt="" aria-hidden="true" hidden>
 <section id="schedule" aria-label="Schedule" hidden>
   <p id="schedule-status" role="status"></p>
   <button id="schedule-retry" type="button" hidden>Retry</button>
@@ -97,7 +98,7 @@
           <dd class="loaded-session-actions"><button id="evo-clear-reference" data-ui-icon="close" class="button-secondary" type="button" hidden>Clear Reference Lap</button></dd>
           <dd id="evo-loaded-reference">No reference lap loaded</dd>
         </div>
-        <div>
+        <div id="evo-fastest-shared-lap">
           <dt>Suggested Reference Lap</dt>
           <dd class="loaded-session-actions"><button id="evo-use-fastest-shared-lap" type="button" hidden>Download &amp; Use as Reference Lap</button></dd>
           <dd id="evo-fastest-shared-lap-details" role="status">No reference suggestion</dd>
@@ -121,6 +122,7 @@
           </select></label>
           <div class="filter-actions">
             <p id="evo-load-guide" class="table-load-guide" hidden>Click a session row to open it in the Telemetry Viewer.</p>
+            <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible Reference Sessions Only</label>
             <div class="list-result-actions"><span id="evo-session-count" class="list-count" role="status" hidden></span><button id="reset-evo-session-filters" data-filter-idle type="button" class="button-secondary">Reset Filters</button></div>
           </div>
         </div>
@@ -146,6 +148,7 @@
           <label>Sort By<select name="sort"><option value="">Newest First</option><option value="track">Track</option><option value="class">Class</option><option value="car">Car</option></select></label>
           <div class="filter-actions">
             <p id="evo-imported-guide" class="table-load-guide" hidden>Click a lap row to open it in the Telemetry Viewer.</p>
+            <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label>
             <div class="list-result-actions"><span id="evo-imported-count" class="list-count" role="status" hidden></span><button id="reset-evo-imported-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
           </div>
         </div>
@@ -1201,7 +1204,7 @@
       <p id="display-settings-file-status" role="status"></p>
     </div>
     <div id="settings-panel-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-folders" tabindex="0" hidden>
-      <div id="settings-telemetry-tabs" role="tablist" aria-label="LMU Settings">
+      <div id="settings-telemetry-tabs" class="settings-game-tabs" role="tablist" aria-label="LMU Settings">
         <button id="settings-tab-lmu-folders" type="button" role="tab" aria-controls="settings-panel-lmu-folders" aria-selected="true">Driver &amp; Folders</button>
         <button id="settings-tab-telemetry-data" type="button" role="tab" aria-controls="settings-panel-telemetry-data" aria-selected="false" tabindex="-1">Channels</button>
         <button id="settings-tab-temperatures" type="button" role="tab" aria-controls="settings-panel-temperatures" aria-selected="false" tabindex="-1">Temperature Warning Thresholds</button>
@@ -1285,6 +1288,12 @@
       </div>
     </div>
     <div id="settings-panel-evo" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo" tabindex="0" hidden>
+      <div id="settings-evo-tabs" class="settings-game-tabs" role="tablist" aria-label="AC EVO Settings">
+        <button id="settings-tab-evo-folders" type="button" role="tab" aria-controls="settings-panel-evo-folders" aria-selected="true">Folders</button>
+        <button id="settings-tab-evo-channels" type="button" role="tab" aria-controls="settings-panel-evo-channels" aria-selected="false" tabindex="-1">Channels</button>
+        <button id="settings-tab-evo-thresholds" type="button" role="tab" aria-controls="settings-panel-evo-thresholds" aria-selected="false" tabindex="-1">Temperature Warning Thresholds</button>
+      </div>
+      <div id="settings-panel-evo-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-folders" tabindex="0">
       <section class="settings-section" aria-labelledby="settings-evo-folders-title">
         <h3 id="settings-evo-folders-title">Game Folders</h3>
         <p>TT scans the EVO folder for MoTeC recordings and session results.</p>
@@ -1296,6 +1305,9 @@
           </div>
         </div>
       </section>
+      </div>
+      <div id="settings-panel-evo-channels" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-channels" tabindex="0" hidden></div>
+      <div id="settings-panel-evo-thresholds" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-thresholds" tabindex="0" hidden></div>
     </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
       <section class="settings-section" aria-labelledby="settings-sharing-title">

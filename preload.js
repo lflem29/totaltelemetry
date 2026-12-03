@@ -4,7 +4,7 @@ ipcRenderer.on('taskbar-overlap', (_, overlap) => {
 });
 contextBridge.exposeInMainWorld('lmu', {
   focusPanel: key => ipcRenderer.invoke('focus-panel', key),
-  showSchedule: (top, game) => ipcRenderer.invoke('show-schedule', top, game),
+  showSchedule: (top, game, keepBackdrop) => ipcRenderer.invoke('show-schedule', top, game, keepBackdrop),
   dockPanel: key => ipcRenderer.invoke('dock-panel', key),
   onWindowFocus: callback => { ipcRenderer.on('window-focus', (_, focus) => callback(focus)); },
   onConfirmation: callback => { ipcRenderer.on('app-confirmation',(_,id,options) => callback(id,options)); },

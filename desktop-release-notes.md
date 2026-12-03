@@ -1,4 +1,4 @@
-- Uses the LMU Telemetry viewer and screen controls for Assetto Corsa EVO, including the existing display settings and Favourites styling.
-- Adds EVO Records, Trophy standings, Training lap times, and community lap upload, download, and comparison.
-- Keeps EVO community laps, records, and setups in separate catalogs. Update to TT Community Server 1.4.10 for the EVO lap and record catalogs.
-- Keeps the game selector above both Schedule websites.
+- Aligns EVO Results and its empty prompt with LMU, and adds compatible-reference filters to EVO Sessions and Imported Laps.
+- Aligns EVO Favourites and Trophies buttons, and adds Folders, Channels and Temperature Warning Thresholds tabs under AC EVO settings.
+- Keeps a snapshot of either Schedule page visible behind the game selector, then restores the live page.
+- Supports the Community Server's separate LMU and EVO minimum game versions.

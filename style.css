@@ -148,6 +148,8 @@ nav button.active,button[aria-pressed="true"]{box-shadow:inset 0 -3px currentCol
 .masthead-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 60px;min-width:0}
 .masthead-actions nav{flex-wrap:wrap;min-width:0;gap:6px}
 .masthead-actions nav button{text-transform:uppercase}
+#schedule-menu-backdrop{position:fixed;left:0;z-index:2;pointer-events:none;object-fit:fill}
+:root[data-active-evo] main > #schedule-menu-backdrop:not([hidden]){display:block}
 #schedule{grid-area:2/1;z-index:1;padding:1rem 26px;background:var(--bg)}
 #library{min-width:0;height:100%;overflow:auto;padding:24px 16px}.table-wrap{border:1px solid var(--rule);border-radius:8px;overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:14px 15px;border-bottom:1px solid var(--rule)}th{font-size:calc(16.8px * var(--text-scale));color:var(--muted);background:var(--panel);white-space:nowrap}th span{display:block;font-size:calc(14.0px * var(--text-scale));font-weight:400;color:var(--muted)}.session-date{white-space:nowrap}tr:last-child td{border-bottom:0}tbody tr:hover{background:var(--raised)}td button{padding:2px 7px;text-align:left;font-weight:650}td small{display:block;margin-top:3px}#empty{padding:45px;border:1px dashed var(--rule);border-radius:8px}#empty p{margin:6px 0 16px}#issues{margin-top:18px;color:var(--muted)}#issues li{overflow-wrap:anywhere}
 .lap-toolbar{min-height:91px;padding:12px 18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr);align-items:start;gap:16px;border-bottom:1px solid var(--rule)}.lap-toolbar h1{font-size:calc(27px * var(--text-scale))}.lap-toolbar label,dialog label{display:grid;gap:4px;color:var(--muted);font-size:calc(16.8px * var(--text-scale))}.lap-toolbar label{flex-shrink:0;min-width:0;max-width:100%}.lap-toolbar select{max-width:100%;min-width:min(130px,100%);padding-inline-end:2em;text-overflow:ellipsis}
@@ -251,12 +253,12 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 }
 #folders[open]{display:flex;flex-direction:column}
 .settings-header{flex:none;padding:18px 20px 12px;border-bottom:1px solid var(--rule)}
-#settings-tabs,#settings-telemetry-tabs{display:flex;gap:6px;flex-wrap:wrap}
+#settings-tabs,.settings-game-tabs{display:flex;gap:6px;flex-wrap:wrap}
 #settings-tabs{margin-top:12px}
-#settings-telemetry-tabs{margin-bottom:16px}
+.settings-game-tabs{margin-bottom:16px}
 #settings-tabs button{flex:1 1 auto;padding:5px 8px}
-#settings-telemetry-tabs button{white-space:normal}
-:is(#settings-tabs,#settings-telemetry-tabs) button[aria-selected="false"]{background:var(--panel);color:var(--fg)}
+.settings-game-tabs button{white-space:normal}
+:is(#settings-tabs,.settings-game-tabs) button[aria-selected="false"]{background:var(--panel);color:var(--fg)}
 #settings-panels{min-height:0;overflow:auto;padding:16px 20px 20px}
 #settings-panels button{max-width:100%;white-space:normal}
 .settings-panel{min-width:0;font-size:calc(16px * var(--text-scale))}
@@ -504,8 +506,8 @@ main{min-width:0;grid-area:2/1}
 .session-favourites-filter{
   flex:none;padding:4px 12px;border-color:#806000;color:#ffce40;font-weight:650
 }
-.session-favourites-filter[aria-pressed="true"]{background:#806000;color:#fff4ad}
-.session-favourites-filter[aria-pressed="true"]:hover{background:#946d00}
+button.session-favourites-filter[aria-pressed="true"]{background:#806000;color:#fff4ad}
+button.session-favourites-filter[aria-pressed="true"]:hover:not(:disabled){background:#946d00}
 #delete-session-dialog p{margin-block:8px}
 .reference-explanation-trigger{display:inline-block}
 .reference-explanation-trigger > button{pointer-events:none}
@@ -679,19 +681,19 @@ button[data-filter-idle]{visibility:hidden}
 .loaded-session-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px;justify-self:end}
 #open-loaded-telemetry{--button-fill:var(--telemetry-blue);--button-ink:#fff}
 .loaded-session-actions button{font-size:.8em;padding:3px 7px;white-space:normal}
-.loaded-sessions :is(#loaded-session,#loaded-comparison,#fastest-shared-lap-details,#evo-loaded-session,.loaded-session-value){grid-column:1/-1}
+.loaded-sessions :is(#loaded-session,#loaded-comparison,#fastest-shared-lap-details,#evo-loaded-session,#evo-loaded-reference,#evo-fastest-shared-lap-details){grid-column:1/-1}
 .loaded-sessions dd strong{display:block;color:var(--fg)}
 .loaded-session-track{display:flex;align-items:center;gap:.5em;min-width:0}
 .loaded-session-track strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .loaded-session-track .record-class-badge{flex:none;padding-block:1px}
-#fastest-shared-lap{grid-template-columns:minmax(0,1fr) minmax(0,max-content)}
+:is(#fastest-shared-lap,#evo-fastest-shared-lap){grid-template-columns:minmax(0,1fr) minmax(0,max-content)}
 #library:has(#recent-sessions-title[aria-selected=false]) #fastest-shared-lap{display:none}
 .loaded-session-line{display:flex;align-items:baseline;gap:.4em;min-width:0;white-space:nowrap;font-size:.85em}
 .loaded-session-description{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .loaded-session-description:has(+ .loaded-session-time)::after{content:" ·"}
 .loaded-session-time,.loaded-session-delta{flex:none;font-variant-numeric:tabular-nums}
 .loaded-session-delta[data-faster=true]{color:var(--accent)}
-#use-fastest-shared-lap{font-size:.75em;max-width:100%}
+:is(#use-fastest-shared-lap,#evo-use-fastest-shared-lap){font-size:.75em;max-width:100%}
 @media(min-width:960px){
   .library-content{grid-template-columns:minmax(0,1fr)}
   .library-sessions{grid-column:1}
@@ -1616,7 +1618,7 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 @media(max-width:780px){
   .trophy-grid,.trophy-opportunities{grid-template-columns:minmax(0,1fr)}
 }
-#open-trophy-standings > svg{fill:currentColor;stroke:none}
+.trophy-nav-button > svg{fill:currentColor;stroke:none}
 
 .results-only-label{color:var(--muted);white-space:nowrap}
 #event-results{height:100%;min-width:0;overflow:auto;padding:24px 16px;color:var(--background-text,var(--fg))}
@@ -1668,7 +1670,7 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .masthead-actions nav :is(#results-tab,[data-evo-tab="results"]){--view-fill:#246145}
 .masthead-actions nav :is(#trainer-tab,[data-evo-tab="trainer"]){--view-fill:#2a6204}
 .masthead-actions nav :is(#records-tab,[data-evo-tab="records"]){--view-fill:#991f24}
-.masthead-actions nav :is(#open-trophy-standings,[data-evo-tab="trophies"]){--view-fill:#f0bd38;--view-ink:#221803}
+.masthead-actions nav .trophy-nav-button{--view-fill:#f0bd38;--view-ink:#221803}
 .masthead-actions nav :is(#schedule-tab,[data-evo-tab="schedule"]){--view-fill:#644292}
 .masthead-actions nav :is(#setups-tab,[data-evo-tab="setups"]){--view-fill:#0f626c}
 .masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab,[data-evo-tab]){
@@ -1935,7 +1937,7 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 #evo-results-meta{color:var(--muted)}
 #evo-results-table table{min-width:44em}
 
-#evo-sessions:has(#evo-imported-title[aria-selected=true]) .loaded-sessions > :last-child{display:none}
+#evo-sessions:has(#evo-sessions-title[aria-selected=false]) #evo-fastest-shared-lap{display:none}
 #evo-my-sessions,#evo-imported-laps{flex:auto}
 #evo-folder-status{overflow-wrap:anywhere}
 

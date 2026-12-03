@@ -27,18 +27,23 @@ function render() {
     !state ? 'Unavailable' : running ? 'Running' : 'Stopped';
   $('server-state').dataset.state = busy ? 'busy' : running ? 'running' : 'stopped';
   $('server-settings').disabled = busy || !state || running;
+  for (const id of ['minimum-game-version','minimum-evo-game-version']) $(id).disabled = $('server-settings').disabled;
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
   document.documentElement.toggleAttribute('data-public-edition',publicUpdates);
+  if (state?.displayName) {
+    $('server-edition-title').textContent = state.displayName;
+    document.title = state.displayName;
+  }
   $('tpr-updates').hidden = !state?.updatesDirectory && !publicUpdates;
-  $('desktop-updates-heading').textContent = publicUpdates ? 'Public Updates' : 'TPR Updates';
-  $('open-tpr-updates').textContent = publicUpdates ? 'Open Public Updates Folder' : 'Open TPR Updates Folder';
+  $('desktop-updates-heading').textContent = publicUpdates ? 'Desktop Updates' : 'TPR Updates';
+  $('open-tpr-updates').textContent = publicUpdates ? 'Open Desktop Updates Folder' : 'Open TPR Updates Folder';
   $('public-updates-help').hidden = !publicUpdates;
   $('use-bundled-key').hidden = publicUpdates;
   $('github-token-help').textContent = publicUpdates
-    ? 'Optional for Public releases. A read-only token increases the GitHub rate limit.'
+    ? 'A read-only token is optional and increases the GitHub rate limit.'
     : 'Use a TPR repository token with read-only Contents access.';
   $('github-auto-pull-label').textContent = publicUpdates
-    ? 'Automatically Download Public Desktop Releases'
+    ? 'Automatically Download Total Telemetry Desktop Releases'
     : 'Automatically Download TPR Desktop Releases';
   for (const id of ['github-update-status', 'server-release-status']) {
     $(id).parentElement.hidden = $('tpr-updates').hidden;
@@ -70,6 +75,7 @@ function loadSettings() {
   $('https-hostname').value = state.httpsHostname ?? '';
   renderConnectionMode();
   $('minimum-game-version').value = state.minimumGameVersion ?? '';
+  $('minimum-evo-game-version').value = state.minimumEvoGameVersion ?? '';
   $('scope').value = state.scope;
   $('directory').value = state.directory;
   $('key').value = state.key;
@@ -112,7 +118,7 @@ communityHost.onProxyExit?.(async message => {
 });
 $('server-form').onsubmit = event => {
   event.preventDefault();
-  const options = {port:$('port').valueAsNumber, scope:$('scope').value, directory:$('directory').value, key:$('key').value, ownerPassword:$('owner-password').value, minimumGameVersion:$('minimum-game-version').value,
+  const options = {port:$('port').valueAsNumber, scope:$('scope').value, directory:$('directory').value, key:$('key').value, ownerPassword:$('owner-password').value, minimumGameVersion:$('minimum-game-version').value, minimumEvoGameVersion:$('minimum-evo-game-version').value,
     httpsEnabled:$('enable-https').checked, httpsHostname:$('https-hostname').value};
   void changeServer(() => communityHost.start(options), 'Community connections are ready.');
 };
@@ -214,10 +220,23 @@ $('copy-owner').onclick = async () => {
   showMessage('Owner password copied.');
 };
 let lastSummary;
+let summaryRequest = 0;
+$('activity-game').onchange = () => {
+  const evo = $('activity-game').value === 'evo';
+  lastSummary = undefined;
+  $('minimum-lmu-label').hidden = evo;
+  $('minimum-evo-label').hidden = !evo;
+  for (const id of ['shared-record-count','shared-telemetry-count','shared-setup-count']) $(id).textContent = '—';
+  $('shared-drivers').replaceChildren();
+  void refreshRecordSummary();
+};
 async function refreshRecordSummary() {
+  const game = $('activity-game').value;
+  const request = ++summaryRequest;
   try {
-    const {records,telemetry,setups,drivers} = await communityHost.recordSummary();
-    const current = JSON.stringify([records,telemetry,setups,drivers]);
+    const {records,telemetry,setups,drivers} = await communityHost.recordSummary(game);
+    if (request !== summaryRequest) return;
+    const current = JSON.stringify([game,records,telemetry,setups,drivers]);
     if (lastSummary === current) return;
     lastSummary = current;
     $('shared-record-count').textContent = records.toLocaleString();
@@ -239,6 +258,7 @@ async function refreshRecordSummary() {
       return item;
     }));
   } catch {
+    if (request !== summaryRequest) return;
     lastSummary = undefined;
     $('shared-record-count').textContent = '—';
     $('shared-telemetry-count').textContent = '—';

@@ -1094,13 +1094,15 @@ async function serve(request, response, {root, setupRoot, evoSetupRoot, evoLapRo
   reply(response, 404, {error:'Lap or route is unavailable.'});
 }
 
-function createCommunityServer({directory, key, ownerPassword, minimumGameVersion = '', updatesDirectory, publicUpdatesDirectory, serverVersion, onRecordsChanged, onError = console.error}) {
+function createCommunityServer({directory, key, ownerPassword, minimumGameVersion = '', minimumEvoGameVersion = '', updatesDirectory, publicUpdatesDirectory, serverVersion, onRecordsChanged, onError = console.error}) {
   if (typeof key !== 'string' || !validKey.test(key)) throw new Error('Enter an access key of 24–256 characters without spaces.');
   if (ownerPassword && (typeof ownerPassword !== 'string' || !/^[!-~]{12,256}$/.test(ownerPassword) || ownerPassword === key)) {
     throw new Error('Enter a separate owner password of 12–256 characters without spaces.');
   }
-  if (typeof minimumGameVersion !== 'string' || (minimumGameVersion && !/^\d{1,9}(\.\d{1,9}){1,5}$/.test(minimumGameVersion))) {
-    throw new Error('Enter a minimum game version such as 1.1.2 or leave it blank.');
+  for (const [game,minimum] of [['LMU',minimumGameVersion],['EVO',minimumEvoGameVersion]]) {
+    if (typeof minimum !== 'string' || (minimum && !/^\d{1,9}(\.\d{1,9}){1,5}$/.test(minimum))) {
+      throw new Error(`Enter a ${game} minimum game version such as 1.1.2 or leave it blank.`);
+    }
   }
   const root = path.resolve(directory);
   const setupRoot = path.join(root,'.setups');
@@ -1122,7 +1124,7 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
     return result;
   };
   const options = {root,setupRoot,evoSetupRoot,evoLapRoot,serveUpdates,servePublicUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
-    syncEvoTrackRecords:trackRecordsStore(evoRecordRoot, ''),
+    syncEvoTrackRecords:trackRecordsStore(evoRecordRoot, minimumEvoGameVersion),
     expected:Buffer.from('Bearer ' + key),owner:ownerPassword ? Buffer.from(ownerPassword) : null};
   return http.createServer({requestTimeout:120_000}, (request, response) => {
     serve(request, response, options).catch(error => {
@@ -1134,14 +1136,17 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
   });
 }
 
-async function sharedLapSummary(directory,onError = console.error) {
-  const stored = await files.readFile(path.join(directory,'track-records.json'),'utf8')
+async function sharedLapSummary(directory,onError = console.error,game = 'lmu') {
+  const evo = game === 'evo';
+  const recordsRoot = evo ? path.join(directory,'.evo-records') : directory;
+  const lapsRoot = evo ? path.join(directory,'.evo-laps') : directory;
+  const stored = await files.readFile(path.join(recordsRoot,'track-records.json'),'utf8')
     .then(JSON.parse,error => {
       if (error.code === 'ENOENT') return {records:{}};
       throw error;
     });
   const records = trackRecordGroups(stored.records).map(group => group[0][1]).filter(entry => !entry.removed);
-  const shared = await listLaps(directory,new URLSearchParams(),{unpaged:true}).catch(error => {
+  const shared = await listLaps(lapsRoot,new URLSearchParams(),{unpaged:true}).catch(error => {
     if (error.code === 'ENOENT') return [];
     throw error;
   });
@@ -1161,7 +1166,7 @@ async function sharedLapSummary(directory,onError = console.error) {
   for (const {record} of requested) countDriver(record.driver,'telemetry');
   let setups = 0;
   try {
-    for await (const setup of storedSetups(path.join(directory,'.setups'),onError)) {
+    for await (const setup of storedSetups(path.join(directory,evo ? '.evo-setups' : '.setups'),onError)) {
       countDriver(setup.driver,'setups');
       setups++;
     }
@@ -1183,7 +1188,8 @@ if (require.main === module) {
     serverVersion:require('./package.json').version,
     updatesDirectory:process.env.TT_TPR_UPDATES_DIRECTORY,
     publicUpdatesDirectory:process.env.TT_PUBLIC_UPDATES_DIRECTORY,
-    key:process.env.TT_COMMUNITY_KEY, ownerPassword:process.env.TT_COMMUNITY_OWNER_PASSWORD, minimumGameVersion:process.env.TT_COMMUNITY_MINIMUM_GAME_VERSION
+    key:process.env.TT_COMMUNITY_KEY, ownerPassword:process.env.TT_COMMUNITY_OWNER_PASSWORD, minimumGameVersion:process.env.TT_COMMUNITY_MINIMUM_GAME_VERSION,
+    minimumEvoGameVersion:process.env.TT_COMMUNITY_MINIMUM_EVO_GAME_VERSION
   });
   server.listen(port, host, () => console.log('Total Telemetry Community Server listening on ' + host + ':' + port));
 }

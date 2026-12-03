@@ -147,6 +147,11 @@ function updatesDirectory() {
     ? path.join(path.dirname(process.execPath),'TPR Updates') : undefined;
 }
 
+function serverDisplayName() {
+  return app.getName() === 'Total Telemetry Community Server TPR Edition'
+    ? 'Total Telemetry Community Server TPR Edition' : 'Total Telemetry Community Server';
+}
+
 function publicUpdatesDirectory() {
   return app.getName() === 'Total Telemetry Community Server'
     ? path.join(app.getPath('userData'),'Public Updates') : undefined;
@@ -158,7 +163,7 @@ function addresses() {
 }
 
 function snapshot() {
-  return {...settings, version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
+  return {...settings, displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
 }
 
 function protectKey(key) {
@@ -190,7 +195,7 @@ async function checkGithubUpdates(serverDownload) {
     reportGithubUpdate(githubStatus);
   } : reportGithubUpdate;
   report(serverDownload?.extractRoot ? 'Preparing server installation…' :
-    serverDownload ? 'Preparing server download…' : 'Checking GitHub for ' + (publicUpdatesDirectory() ? 'Public' : 'TPR') + ' releases…');
+    serverDownload ? 'Preparing server download…' : 'Checking GitHub for ' + (publicUpdatesDirectory() ? 'Total Telemetry' : 'TPR') + ' releases…');
   let status;
   try {
     let token;
@@ -232,15 +237,15 @@ function loadSettings() {
   const publicEdition = Boolean(publicUpdatesDirectory());
   const defaults = {port:publicEdition ? 8788 : communityDefaults.port, scope:publicEdition ? 'local' : 'network',
     httpsEnabled:!publicEdition && hasCaddy(), httpsHostname:publicEdition ? '' : tprHostname,
-    minimumGameVersion:'', directory:path.join(app.getPath('userData'), 'laps'),
+    minimumGameVersion:'', minimumEvoGameVersion:'', directory:path.join(app.getPath('userData'), 'laps'),
     key:publicEdition ? randomBytes(24).toString('hex') : communityDefaults.key, ownerPassword:randomBytes(24).toString('hex')};
   try {
-    const {protectedKey, protectedOwnerPassword, port, scope, directory, minimumGameVersion, httpsEnabled, httpsHostname} = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'server-settings.json'), 'utf8'));
+    const {protectedKey, protectedOwnerPassword, port, scope, directory, minimumGameVersion, minimumEvoGameVersion, httpsEnabled, httpsHostname} = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'server-settings.json'), 'utf8'));
     const decrypt = (encrypted, fallback) => {
       try { return safeStorage.decryptString(Buffer.from(encrypted, 'base64')); } catch { return fallback; }
     };
     return {port, scope, directory, httpsEnabled:httpsEnabled ?? defaults.httpsEnabled,
-      httpsHostname:httpsHostname ?? defaults.httpsHostname, minimumGameVersion:minimumGameVersion ?? '', key:decrypt(protectedKey, defaults.key),
+      httpsHostname:httpsHostname ?? defaults.httpsHostname, minimumGameVersion:minimumGameVersion ?? '', minimumEvoGameVersion:minimumEvoGameVersion ?? '', key:decrypt(protectedKey, defaults.key),
       ownerPassword:decrypt(protectedOwnerPassword, defaults.ownerPassword)};
   } catch {
     return defaults;
@@ -292,7 +297,7 @@ else {
       width:Math.min(1680,maxWidth),height:Math.min(1000,maxHeight),
       minWidth:Math.min(640,maxWidth),minHeight:Math.min(420,maxHeight),maxWidth,maxHeight,
       maximizable:false,fullscreenable:false,show:false,backgroundColor:publicUpdatesDirectory() ? '#191213' : '#101513',
-      title:'Total Telemetry Community Server', webPreferences:{preload:path.join(__dirname, 'preload.cjs'),
+      title:serverDisplayName(), webPreferences:{preload:path.join(__dirname, 'preload.cjs'),
         sandbox:true, contextIsolation:true, nodeIntegration:false}});
     function fitDisplay() {
       const bounds = window.getBounds();
@@ -419,7 +424,7 @@ else {
       if (canCheckGithubUpdates() && !githubCheck) void checkGithubUpdates();
       return githubUpdateState();
     });
-    handle('community-host-record-summary', () => sharedLapSummary(settings.directory));
+    handle('community-host-record-summary', game => sharedLapSummary(settings.directory,console.error,game));
     handle('community-host-choose-directory', async initial => {
       const result = await dialog.showOpenDialog(window, {
         defaultPath:typeof initial === 'string' ? initial : settings.directory,
@@ -439,7 +444,7 @@ else {
     });
     handle('community-host-bundled-key', () => publicUpdatesDirectory() ? undefined : communityDefaults.key);
     handle('community-host-generate-key', () => randomBytes(24).toString('hex'));
-    handle('community-host-start', async ({port, scope, directory, key, ownerPassword, minimumGameVersion, httpsEnabled, httpsHostname}) => {
+    handle('community-host-start', async ({port, scope, directory, key, ownerPassword, minimumGameVersion, minimumEvoGameVersion, httpsEnabled, httpsHostname}) => {
       if (pending || server) throw new Error('The server is already running or changing state.');
       if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port from 1 to 65535.');
       if (!['network','local'].includes(scope) || typeof directory !== 'string' || !path.isAbsolute(directory)) {
@@ -453,10 +458,11 @@ else {
       }
       if (useHttps && (hostname.length > 253 ||
           !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(hostname))) {
-        throw new Error('Enter a public HTTPS hostname without a protocol or port.');
+        throw new Error('Enter an HTTPS hostname without a protocol or port.');
       }
       const next = {port, scope, directory, key, ownerPassword, httpsEnabled:useHttps, httpsHostname:hostname,
-        minimumGameVersion:String(minimumGameVersion ?? '').trim()};
+        minimumGameVersion:String(minimumGameVersion ?? '').trim(),
+        minimumEvoGameVersion:String(minimumEvoGameVersion ?? '').trim()};
       pending = true;
       let listener;
       try {
