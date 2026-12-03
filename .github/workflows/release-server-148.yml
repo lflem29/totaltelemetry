@@ -1,7 +1,7 @@
-name: Build and publish TT Community Server 1.4.7
+name: Build and publish TT Community Server 1.4.8
 on:
   push:
-    branches: [build-tt-server-v1.4.7]
+    branches: [build-tt-server-v1.4.8]
 
 permissions:
   contents: read

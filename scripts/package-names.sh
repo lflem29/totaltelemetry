@@ -40,7 +40,7 @@ if (!tpr) {
   assert.ok(!manifest.defaultDiscordWebhook && !manifest.defaultTrophyDiscordWebhook);
 }
 const source = JSON.parse(fs.readFileSync(kind === 'server' ? 'community-server/package.json' : 'package.json','utf8'));
-assert.equal(source.version, kind === 'server' ? '1.4.7' : '1.4.40');
+assert.equal(source.version, kind === 'server' ? '1.4.8' : '1.4.40');
 manifest.version = source.version;
 if (kind === 'desktop') manifest.evoBetaBuild = source.evoBetaBuild === true;
 fs.writeFileSync(filename,JSON.stringify(manifest,null,2) + '\n');

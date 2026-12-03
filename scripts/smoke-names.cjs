@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = server ? '1.4.7' : '1.4.40';
+  const version = server ? '1.4.8' : '1.4.40';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -74,7 +74,7 @@ async function main() {
         await img.decode();
         const bounds=img.getBoundingClientRect();
         const header=img.parentElement.getBoundingClientRect();
-        return bounds.right === header.right && bounds.top === header.top;
+        return bounds.left === header.left && bounds.top === header.top;
       }),true);
       assert.equal(await page.title(),'Total Telemetry Community Server');
       assert.ok((await page.locator('h1').innerText()).startsWith('Total Telemetry Community Server'+' '));

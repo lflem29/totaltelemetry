@@ -1,2 +1,1 @@
-- Adds the TT logo to the top-right of the server window.
-- Uses Total Telemetry branding throughout the update controls and status messages.
+- Moves the TT logo to the top-left of the server header.

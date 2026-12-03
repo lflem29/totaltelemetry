@@ -4,7 +4,7 @@ cd packages
 sha256sum -c server.sha256
 for kind in server; do
   IFS=$'\t' read -r baseline previous checksum product asset tag < <(awk -F '\t' -v app="$kind" '$1 == app { sub(/^[^\t]*\t/, ""); print }' ../scripts/release-names.tsv)
-  version=1.4.7
+  version=1.4.8
   [[ "$kind" != desktop ]] || version=1.4.40
   latest=false
   if [[ "$kind" == desktop ]]; then latest=true; fi
