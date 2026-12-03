@@ -1,7 +1,7 @@
-name: Build and publish Total Telemetry 1.4.41
+name: Build and publish Total Telemetry 1.4.42
 on:
   push:
-    branches: [build-public-names-v1.4.41]
+    branches: [build-tt-v1.4.42]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [desktop, server]
+        app: [desktop]
     env:
       GH_TOKEN: ${{ github.token }}
       APP_KIND: ${{ matrix.app }}
@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [desktop, server]
+        app: [desktop]
     env:
       APP_KIND: ${{ matrix.app }}
       EDITION: public
@@ -56,7 +56,7 @@ jobs:
             $product = if ($tpr) { 'Total Telemetry TPR Edition' } else { 'Total Telemetry' }
             $installer = Get-ChildItem -Filter '*-Setup.exe' | Select-Object -First 1
             if (!$installer) { throw 'Desktop installer is missing.' }
-            if ($installer.VersionInfo.FileVersion -ne '1.4.41') { throw 'Unexpected installer version metadata.' }
+            if ($installer.VersionInfo.FileVersion -ne '1.4.42') { throw 'Unexpected installer version metadata.' }
             $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru -Wait
             if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)." }
             $folder = Join-Path $env:LOCALAPPDATA "Programs\$product"

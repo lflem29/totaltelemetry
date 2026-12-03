@@ -1808,16 +1808,15 @@ function updateListFilterState(bar, reset, hasExtraFilter = false) {
   reset.toggleAttribute('data-filter-idle',!active);
 }
 
-function filterLibraryEntries(id, entries) {
+function filterLibraryEntries(id, entries, fields = id === 'imported-lap-filters'
+  ? [...recordFields, ['driver', 'All Drivers', entry => entry.driver]] : recordFields) {
   const controls = $(id);
-  const fields = id === 'imported-lap-filters'
-    ? [...recordFields, ['driver', 'All Drivers', entry => entry.driver]] : recordFields;
   const filters = fields.map(([key, label, read]) => {
     const select = controls.querySelector('[name="' + key + '"]');
     const valueOf = entry => read(entry)?.trim() || 'Unknown';
     const track = controls.querySelector('[name="track"]').value;
     const available = key === 'layout' && track
-      ? entries.filter(entry => (recordFields[0][2](entry)?.trim() || 'Unknown') === track) : entries;
+      ? entries.filter(entry => (fields[0][2](entry)?.trim() || 'Unknown') === track) : entries;
     const values = [...new Set(available.map(valueOf))].sort((a, b) => a.localeCompare(b));
     if (select.options.length !== values.length + 1 ||
         values.some((value, index) => select.options[index + 1]?.value !== value)) {
@@ -12795,6 +12794,7 @@ function selectGame(evo) {
   if (evo) stop();
   document.documentElement.toggleAttribute('data-active-evo',evo);
   $('evo-workspace').hidden = !evo;
+  $('evo-tabs').hidden = !evo;
   const image = $('active-game-logo');
   image.src = evo ? 'evo-game-logo.svg' : 'lmu-game-logo.png';
   image.alt = evo ? 'Assetto Corsa EVO' : 'Le Mans Ultimate';
@@ -12817,15 +12817,19 @@ $('switch-lmu').onclick = () => selectGame(false);
 $('switch-evo').onclick = () => selectGame(true);
 let evoEntries = [];
 let evoRecording = null;
+let evoLoadedRecording = null;
 let evoResultId = null;
 let evoChartRequest = 0;
 let evoLibraryRequest = 0;
 
 function showEvoTab(tab) {
+  const activePanel = document.activeElement?.closest('#evo-sessions,#evo-results,#evo-telemetry');
   for (const button of $('evo-tabs').querySelectorAll('button')) {
     const selected = button.dataset.evoTab === tab;
     button.setAttribute('aria-pressed', String(selected));
+    button.classList.toggle('active',selected);
     $('evo-'+button.dataset.evoTab).hidden = !selected;
+    if (selected && activePanel && activePanel.id !== 'evo-'+tab) button.focus();
   }
 }
 for (const button of $('evo-tabs').querySelectorAll('button')) {
@@ -12872,25 +12876,88 @@ function evoMatchingResult(recording, results) {
   });
   return candidates.length === 1 ? candidates[0] : null;
 }
+const evoSessionFilters = $('evo-session-filters');
+const evoSessionFields = [
+  ['track','All Tracks', recording => recording.track],
+  ['layout','All Layouts', recording => recording.layout],
+  ['car','All Cars', recording => recording.car]
+];
+
+function renderEvoLoadedSession() {
+  const recording = evoLoadedRecording;
+  const details = $('evo-loaded-session');
+  details.replaceChildren();
+  $('evo-clear-loaded').hidden = !recording;
+  $('evo-open-loaded').hidden = !recording;
+  if (!recording) {
+    details.textContent = 'No session loaded';
+    return;
+  }
+  const title = [recording.track, recording.layout].filter(Boolean).join(' · ') || recording.name;
+  const description = [recording.car,evoDate(recording.recorded)].filter(Boolean).join(' · ');
+  details.append(trackLabel('strong',title,recording.track));
+  if (description) details.append(node('span',description,'loaded-session-line'));
+}
+
+function renderEvoSessions(recordings, results) {
+  renderEvoLoadedSession();
+  const matches = filterLibraryEntries('evo-session-filters',recordings,evoSessionFields);
+  const reset = $('reset-evo-session-filters');
+  updateListFilterState(evoSessionFilters,reset);
+  const body = $('evo-session-rows');
+  const restoreFocus = restoreTableFocusAfterUpdate(body,$('evo-tabs').querySelector('[data-evo-tab="sessions"]'));
+  const rows = matches.map(recording => {
+    const row = node('tr');
+    row.dataset.focusKey = recording.id;
+    const open = () => openEvoRecording(recording);
+    bindOpenableRow(row,open);
+    const venue = [recording.track,recording.layout].filter(Boolean).join(' · ') || recording.name;
+    const track = node('td',undefined,'recent-session-track');
+    track.append(trackLabel('strong',venue,recording.track));
+    if (recording.car) {
+      const car = node('small');
+      car.append(carLabel('span',recording.car,recording.car));
+      track.append(car);
+    }
+    if (evoLoadedRecording?.id === recording.id) track.append(node('small','Loaded','loaded-lap-label'));
+    const match = evoMatchingResult(recording,results);
+    const result = node('td');
+    if (match) {
+      const button = evoAction('Possible match', () => {
+        evoResultId = match.id;
+        showEvoTab('results');
+        renderEvoLibrary();
+      });
+      button.className = 'button-secondary';
+      result.append(button);
+    } else result.textContent = '—';
+    const actions = node('td',undefined,'session-actions');
+    const telemetry = evoAction('Open Telemetry',open);
+    telemetry.className = 'button-secondary';
+    addButtonIcon(telemetry,'wave');
+    actions.append(telemetry);
+    row.append(node('td',recording.recorded ? dateLabel(recording.recorded) : '—','session-date'),track,
+      node('td',lapTime(recording.duration),'numeric-cell'),
+      node('td',Math.max(0,recording.intervals.length - 1),'numeric-cell'),result,actions);
+    return row;
+  });
+  body.replaceChildren(...rows);
+  $('evo-session-wrap').hidden = !rows.length;
+  const empty = $('evo-sessions-empty');
+  empty.hidden = Boolean(rows.length);
+  empty.querySelector('p').textContent = recordings.length ? 'No sessions match these filters.' :
+    'Import a MoTeC .ld recording or CSV export. Select the matching .ldx file if it’s in a different folder.';
+  setListCount('evo-session-count',rows.length,recordings.length,'Session');
+  restoreFocus();
+}
+
 function renderEvoLibrary() {
-  const sessions = $('evo-sessions');
-  const resultsPanel = $('evo-results');
+  const resultsPanel = $('evo-results-content');
   const sorted = [...evoEntries].sort((a,b) => (b.recorded || '').localeCompare(a.recorded || '') || a.name.localeCompare(b.name));
   const recordings = sorted.filter(entry => entry.kind === 'recording');
   const results = sorted.filter(entry => entry.kind === 'results');
-  sessions.replaceChildren();
+  renderEvoSessions(recordings,results);
   resultsPanel.replaceChildren();
-  if (!recordings.length) sessions.append(node('p','Import a MoTeC .ld recording or CSV export. Select its .ldx file as well if it is in a different folder.'));
-  else evoTable(sessions, ['Track', 'Car', 'Recorded', 'Beacon intervals', 'Results', ''], recordings.map(recording => {
-    const match = evoMatchingResult(recording, results);
-    return [[recording.track,recording.layout].filter(Boolean).join(' · ') || recording.name,
-      recording.car || '—', evoDate(recording.recorded) || '—', recording.intervals.length - 1,
-      match ? evoAction('Possible match', () => {
-        evoResultId = match.id;
-        renderEvoLibrary();
-        showEvoTab('results');
-      }) : '—', evoAction('Open Telemetry', () => openEvoRecording(recording))];
-  }));
   if (!results.length) {
     resultsPanel.append(node('p','Import an EVO .sessionresults.json file to view standings and sector times.'));
     return;
@@ -12935,6 +13002,7 @@ async function loadEvoLibrary() {
     renderEvoLibrary();
   } catch (error) {
     $('evo-import-status').textContent = error.message;
+    $('evo-import-status').hidden = false;
   }
 }
 function openEvoRecording(recording) {
@@ -12952,13 +13020,18 @@ function openEvoRecording(recording) {
 }
 async function drawEvoRecording() {
   const request = ++evoChartRequest;
+  const recording = evoRecording;
   const title = $('evo-recording-title');
   const charts = $('evo-charts');
   charts.replaceChildren();
   title.textContent = 'Loading recording…';
   try {
-    const result = await lmu.evoOpen(evoRecording.id, Number($('evo-interval').value));
+    const result = await lmu.evoOpen(recording.id, Number($('evo-interval').value));
     if (request !== evoChartRequest) return;
+    if (evoLoadedRecording?.id !== recording.id) {
+      evoLoadedRecording = recording;
+      renderEvoLibrary();
+    }
     title.textContent = [result.car,result.track,lapTime(result.duration)].filter(Boolean).join(' · ');
     for (const {name,unit,points,bounds} of result.charts) {
       const padding = bounds[0] === bounds[1] ? 1 : (bounds[1] - bounds[0]) * .05;
@@ -12972,25 +13045,51 @@ async function drawEvoRecording() {
   }
 }
 $('evo-interval').onchange = drawEvoRecording;
-$('import-evo-lap').onclick = async () => {
-  const button = $('import-evo-lap');
+$('evo-open-loaded').onclick = () => {
+  if (evoRecording?.id === evoLoadedRecording.id) showEvoTab('telemetry');
+  else openEvoRecording(evoLoadedRecording);
+};
+$('evo-clear-loaded').onclick = () => {
+  ++evoChartRequest;
+  evoLoadedRecording = evoRecording = null;
+  $('evo-charts').replaceChildren();
+  $('evo-interval-control').hidden = true;
+  $('evo-recording-title').textContent = 'Open a recording from Sessions.';
+  renderEvoLibrary();
+  $('evo-tabs').querySelector('[data-evo-tab="sessions"]').focus();
+};
+evoSessionFilters.onchange = ({target}) => {
+  if (target.name === 'track') evoSessionFilters.querySelector('[name="layout"]').value = '';
+  renderEvoLibrary();
+};
+$('reset-evo-session-filters').onclick = () => {
+  for (const select of evoSessionFilters.querySelectorAll('select')) select.value = '';
+  renderEvoLibrary();
+  evoSessionFilters.querySelector('select').focus();
+};
+const evoImportButtons = [$('import-evo-lap'),$('import-evo-results')];
+async function importEvoFiles() {
   const status = $('evo-import-status');
-  button.disabled = true;
+  for (const button of evoImportButtons) button.disabled = true;
   try {
     const result = await lmu.importEvoLap();
     if (!result) return;
     ++evoLibraryRequest;
+    const initialImport = !evoEntries.length;
     evoEntries = result.entries;
     renderEvoLibrary();
-    if (result.imported) showEvoTab(evoEntries.some(entry => entry.kind === 'recording') ? 'sessions' : 'results');
+    if (initialImport && result.imported && !evoEntries.some(entry => entry.kind === 'recording')) showEvoTab('results');
     status.textContent = [result.imported ? 'Imported '+result.imported+' source file'+(result.imported === 1 ? '.' : 's.') : '',
       ...result.errors].filter(Boolean).join('\n');
+    status.hidden = !status.textContent;
   } catch (error) {
     status.textContent = error.message;
+    status.hidden = false;
   } finally {
-    button.disabled = false;
+    for (const button of evoImportButtons) button.disabled = false;
   }
-};
+}
+for (const button of evoImportButtons) button.onclick = importEvoFiles;
 $('greyscale-when-paused').onchange = ({target}) => {
   save({greyscaleWhenPaused:target.checked});
   applyPausedAppearance();
@@ -13919,10 +14018,6 @@ document.addEventListener('visibilitychange', scheduleRender);
   applySessionDetailsPin(settings.sessionDetailsPinned === true);
   loadRecordNotifications();
   communityMinimumGameVersion = settings.communityMinimumGameVersion ?? null;
-  if (settings.appVersion) {
-
-
-  }
   if (Number.isFinite(settings.summaryHeight)) setSummaryHeight(settings.summaryHeight);
   applySidebarWidth(settings.telemetrySidebarWidth);
   applyAppearance();

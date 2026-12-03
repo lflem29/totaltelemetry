@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = server ? '1.4.6' : '1.4.41';
+  const version = server ? '1.4.6' : '1.4.42';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +41,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.4.41', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.4.42', autoUploadFastestTelemetryPromptSeen: true,
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
       }));
@@ -84,8 +84,8 @@ async function main() {
       await page.locator('#start:enabled').waitFor();
       await assert.rejects(fetch('http://127.0.0.1:' + port + '/v1/setups'));
     } else {
-      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.4.41');
-      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.4.41');
+      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.4.42');
+      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.4.42');
       assert.equal(await page.locator('#app-version').isVisible(),false);
       const updateSettings = await page.evaluate(() => lmu.settings());
       assert.equal(updateSettings.appVersion,version);
@@ -171,6 +171,24 @@ async function main() {
       await page.locator('#preset').focus();
       await page.keyboard.press('End');
       assert.equal(await page.locator('#preset').inputValue(),presets[1]);
+      const fixture = path.join(profile,'EVO smoke recording.csv');
+      await fs.writeFile(fixture,'Venue,Road Atlanta\nVehicle,BMW M4 GT3 Evo\nTime,Speed,Throttle\ns,km/h,%\n0,100,30\n1,140,70\n2,170,100\n');
+      await app.evaluate(({dialog},filePath) => {
+        dialog.showOpenDialog = async () => ({canceled:false,filePaths:[filePath]});
+      },fixture);
+      await page.locator('#game-selector summary').click();
+      await page.locator('#switch-evo').click();
+      await page.locator('#import-evo-lap').click();
+      await page.locator('#evo-session-rows tr').waitFor();
+      await page.locator('#evo-session-filters select[name=track]').selectOption('Road Atlanta');
+      assert.equal(await page.locator('#evo-session-rows tr').count(),1);
+      await page.locator('#evo-session-rows').getByRole('button',{name:'Open Telemetry'}).click();
+      await page.waitForFunction(() => document.querySelectorAll('#evo-charts svg').length === 2);
+      await page.locator('[data-evo-tab=sessions]').click();
+      assert.match(await page.locator('#evo-loaded-session').innerText(),/Road Atlanta/);
+      await page.locator('#game-selector summary').click();
+      await page.locator('#switch-lmu').click();
+      await page.locator('#library-tab').waitFor();
       await delay(400);
     }
     assert.deepEqual(errors, []);

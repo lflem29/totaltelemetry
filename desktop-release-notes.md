@@ -1,2 +1,2 @@
-- Shows the edition name and version in the Windows title bar. Removes the version label from the app header.
-- Preserves the existing app identity and saved-data folder.
+- Brings EVO Sessions closer to the LMU layout with shared top navigation, a Loaded Session card, and filters for track, layout, and car.
+- Opens imported recordings in EVO Telemetry directly from the Sessions table.

@@ -94,9 +94,8 @@ h1,h2,p{margin:0}h1{font-size:calc(42.0px * var(--text-scale));letter-spacing:-.
 .game-menu{position:absolute;top:calc(100% + 5px);left:0;width:max-content;display:grid;gap:3px;padding:4px;background:var(--panel);border:1px solid var(--rule);border-radius:5px}
 .game-menu button{display:flex;align-items:center;gap:9px;text-align:left}
 .game-menu button[aria-pressed=true]{border-color:var(--accent)}
-:root[data-active-evo] main > :not(#evo-workspace),:root[data-active-evo] .masthead nav{display:none}
-#evo-workspace{overflow:auto;padding:16px}
-#evo-workspace h1{font-size:1.5em}
+:root[data-active-evo] main > :not(#evo-workspace),:root[data-active-evo] .masthead nav:not(#evo-tabs){display:none}
+#evo-workspace{min-width:0;height:100%;overflow:auto;padding:24px 16px}
 #evo-import-status{margin:8px 0}
 #evo-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));gap:8px}
 #evo-charts svg{width:100%;height:auto}
@@ -1660,21 +1659,21 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .comparison-direction.temperature-cooler{color:var(--temperature-cooler,#83bdf2)}
 
 /* The primary navigation keeps its section colours across themes. */
-.masthead-actions nav #library-tab{--view-fill:#93421c}
-.masthead-actions nav #viewer-tab{--view-fill:var(--telemetry-blue)}
-.masthead-actions nav #results-tab{--view-fill:#246145}
+.masthead-actions nav :is(#library-tab,[data-evo-tab="sessions"]){--view-fill:#93421c}
+.masthead-actions nav :is(#viewer-tab,[data-evo-tab="telemetry"]){--view-fill:var(--telemetry-blue)}
+.masthead-actions nav :is(#results-tab,[data-evo-tab="results"]){--view-fill:#246145}
 .masthead-actions nav #trainer-tab{--view-fill:#2a6204}
 .masthead-actions nav #records-tab{--view-fill:#991f24}
 .masthead-actions nav #open-trophy-standings{--view-fill:#f0bd38;--view-ink:#221803}
 .masthead-actions nav #schedule-tab{--view-fill:#644292}
 .masthead-actions nav #setups-tab{--view-fill:#0f626c}
-.masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab){
+.masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab,[data-evo-tab]){
   background:var(--view-fill);color:var(--view-ink,#fff)
 }
-.masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab):not(.active){
+.masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab,[data-evo-tab]):not(.active){
   background:color-mix(in srgb,var(--view-fill) 50%,#101010);color:#fff
 }
-.masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab):hover{
+.masthead-actions nav :is(#library-tab,#viewer-tab,#results-tab,#trainer-tab,#records-tab,#open-trophy-standings,#schedule-tab,#setups-tab,[data-evo-tab]):hover{
   filter:brightness(1.1)
 }
 
@@ -1924,8 +1923,6 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 
 #trophy-header-medals{margin-inline-start:auto;justify-content:flex-end}
 
-#evo-tabs{margin-top:10px}
-#evo-tabs button[aria-pressed=true]{border-color:var(--accent)}
 #evo-import-status{white-space:pre-line}
 .evo-table{width:100%;border-collapse:collapse;margin-top:10px}
 .evo-table :is(th,td){padding:7px 10px;border-bottom:1px solid var(--rule);text-align:center}
@@ -1934,3 +1931,16 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .evo-table :is(th,td):last-child{text-align:right}
 .evo-result-link{margin-left:8px}
 #evo-charts{margin-top:10px}
+
+#evo-sessions{min-height:100%}
+#evo-sessions .loaded-sessions #evo-loaded-session{grid-column:1/-1}
+#evo-open-loaded{--button-fill:var(--telemetry-blue);--button-ink:#fff}
+.evo-sessions-title{margin:0 0 10px;padding:8px 14px;border:1px solid var(--rule);border-radius:6px;background:var(--panel)}
+#evo-session-wrap{scrollbar-gutter:stable}
+#evo-session-wrap table{min-width:48em;line-height:1.2}
+#evo-session-wrap :is(th,td){padding:4px 8px}
+#evo-session-wrap th:first-child{width:14em}
+#evo-session-wrap .recent-session-track{overflow-wrap:anywhere}
+#evo-session-wrap :is(th,td):nth-child(n+3):not(.session-actions){text-align:center}
+#evo-session-wrap .session-actions{width:1%;white-space:nowrap;text-align:right}
+#evo-results-content{margin-top:8px}

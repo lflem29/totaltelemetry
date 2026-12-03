@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.41</title>
+<title>Total Telemetry · v1.4.42</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -34,6 +34,11 @@
       <button id="open-trophy-standings" class="icon-button" type="button" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
       <button id="setups-tab" data-ui-icon="sliders" type="button" aria-controls="setups" aria-pressed="false">Setups</button>
       <button id="schedule-tab" data-ui-icon="calendar" type="button" aria-controls="schedule" aria-pressed="false">Schedule</button>
+    </nav>
+    <nav id="evo-tabs" aria-label="EVO Views" hidden>
+      <button type="button" data-evo-tab="sessions" data-ui-icon="folder" aria-pressed="true" aria-controls="evo-sessions" class="active">Sessions</button>
+      <button type="button" data-evo-tab="results" data-ui-icon="summary" aria-pressed="false" aria-controls="evo-results">Results</button>
+      <button type="button" data-evo-tab="telemetry" data-ui-icon="wave" aria-pressed="false" aria-controls="evo-telemetry">Telemetry</button>
     </nav>
   </div>
   <div class="head-right"><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
@@ -70,18 +75,44 @@
 </dialog>
 <main>
   <section id="evo-workspace" hidden aria-labelledby="evo-title">
-    <div class="actions">
-      <h1 id="evo-title">Assetto Corsa EVO</h1>
-      <button id="import-evo-lap" type="button">Import EVO Files</button>
-    </div>
-    <div id="evo-tabs" class="actions" aria-label="EVO views">
-      <button type="button" data-evo-tab="sessions" aria-pressed="true">Sessions</button>
-      <button type="button" data-evo-tab="results" aria-pressed="false">Results</button>
-      <button type="button" data-evo-tab="telemetry" aria-pressed="false">Telemetry</button>
-    </div>
-    <p id="evo-import-status" role="status"></p>
-    <section id="evo-sessions"></section>
-    <section id="evo-results" hidden></section>
+    <h1 id="evo-title" hidden>Assetto Corsa EVO</h1>
+    <p id="evo-import-status" role="status" hidden></p>
+    <section id="evo-sessions" class="library-sessions" aria-labelledby="evo-sessions-title">
+      <dl class="loaded-sessions" aria-label="Loaded Session">
+        <div>
+          <dt>Loaded Session</dt>
+          <dd class="loaded-session-actions">
+            <button id="evo-clear-loaded" type="button" data-ui-icon="close" class="button-secondary" hidden>Clear Loaded Session</button>
+            <button id="evo-open-loaded" type="button" data-ui-icon="wave" hidden>Open Telemetry</button>
+          </dd>
+          <dd id="evo-loaded-session">No session loaded</dd>
+        </div>
+      </dl>
+      <h2 id="evo-sessions-title" class="evo-sessions-title">My Sessions</h2>
+      <div id="evo-session-filters" class="filter-bar library-filter-bar">
+        <label>Track<select name="track"></select></label>
+        <label>Track Layout<select name="layout"></select></label>
+        <label>Car<select name="car"></select></label>
+        <label>Sort By<select name="sort">
+          <option value="">Newest First</option><option value="track">Track</option><option value="car">Car</option>
+        </select></label>
+        <div class="filter-actions">
+          <button id="import-evo-lap" type="button" data-ui-icon="importLap" class="button-secondary">Import EVO Files</button>
+          <div class="list-result-actions"><span id="evo-session-count" class="list-count" role="status" hidden></span><button id="reset-evo-session-filters" data-filter-idle type="button" class="button-secondary">Reset Filters</button></div>
+        </div>
+      </div>
+      <div id="evo-sessions-empty" class="list-empty"><p role="status"></p></div>
+      <div class="table-wrap lap-list-table" id="evo-session-wrap" role="region" aria-label="EVO Sessions Table" tabindex="0" hidden>
+        <table aria-labelledby="evo-sessions-title"><thead><tr>
+          <th scope="col">Date and Time</th><th scope="col">Track</th><th scope="col" class="numeric-cell">Recording Length</th>
+          <th scope="col" class="numeric-cell">Beacon Intervals</th><th scope="col">Results</th><th scope="col" class="session-actions">Actions</th>
+        </tr></thead><tbody id="evo-session-rows"></tbody></table>
+      </div>
+    </section>
+    <section id="evo-results" hidden>
+      <button id="import-evo-results" type="button" data-ui-icon="importLap" class="button-secondary">Import EVO Files</button>
+      <div id="evo-results-content"></div>
+    </section>
     <section id="evo-telemetry" hidden>
       <p id="evo-recording-title">Open a recording from Sessions.</p>
       <label id="evo-interval-control" hidden>Recording interval <select id="evo-interval"></select></label>

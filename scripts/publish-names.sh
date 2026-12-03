@@ -2,11 +2,10 @@
 set -euo pipefail
 cd packages
 sha256sum -c desktop.sha256
-sha256sum -c server.sha256
-for kind in server desktop; do
+for kind in desktop; do
   IFS=$'\t' read -r baseline previous checksum product asset tag < <(awk -F '\t' -v app="$kind" '$1 == app { sub(/^[^\t]*\t/, ""); print }' ../scripts/release-names.tsv)
   version=1.4.6
-  [[ "$kind" != desktop ]] || version=1.4.41
+  [[ "$kind" != desktop ]] || version=1.4.42
   latest=false
   if [[ "$kind" == desktop ]]; then latest=true; fi
   expected="$(awk '{print $1}' "$kind.sha256")"
