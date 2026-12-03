@@ -1693,7 +1693,7 @@ def evo_string(raw):
     return raw.split(b'\0', 1)[0].decode('utf-8', errors='replace').strip()
 
 
-def evo_native(path, sidecar=None, segment=None):
+def evo_native(path, sidecar=None, segment=None, viewer=False):
     size = path.stat().st_size
     with path.open('rb') as file:
         header = file.read(414)
@@ -1710,7 +1710,8 @@ def evo_native(path, sidecar=None, segment=None):
             visited.add(pointer)
             file.seek(pointer)
             _, pointer, offset, count, _, kind, width, rate, shift, mul, scale, dec, name, _, unit = EVO_DESCRIPTOR.unpack(file.read(EVO_DESCRIPTOR.size))
-            label = EVO_CHANNELS.get(evo_string(name))
+            raw_name = evo_string(name)
+            label = raw_name if viewer else EVO_CHANNELS.get(raw_name)
             format_char = {(7, 2): 'e', (7, 4): 'f', (8, 8): 'd'}.get((kind, width))
             if kind in (0, 3, 5):
                 format_char = {2: 'h', 4: 'i'}.get(width)
@@ -1764,7 +1765,7 @@ def evo_native(path, sidecar=None, segment=None):
             raise ValueError('Choose a valid recording interval.')
         start, end = intervals[segment]
         charts = []
-        for label in EVO_CHANNELS.values():
+        for label in (channels if viewer else EVO_CHANNELS.values()):
             if label not in channels:
                 continue
             offset, count, width, rate, shift, mul, scale, dec, code, unit = channels[label]
@@ -1774,7 +1775,7 @@ def evo_native(path, sidecar=None, segment=None):
             if first >= last:
                 continue
             factor = 10**(-dec) / scale
-            if label == 'Speed' and unit == 'm/s':
+            if label in ('Speed', 'SPEED') and unit == 'm/s':
                 unit = 'km/h'
                 conversion = 3.6
             else:
@@ -1828,7 +1829,7 @@ def evo_file(payload):
         return evo_results(path)
     if path.suffix.lower() == '.ld':
         sidecar = Path(payload['sidecar']) if payload.get('sidecar') else None
-        return evo_native(path, sidecar, payload.get('segment'))
+        return evo_native(path, sidecar, payload.get('segment'), payload.get('viewer') is True)
     result = import_evo_lap(payload)
     if 'segment' in payload:
         return result
@@ -1837,11 +1838,51 @@ def evo_file(payload):
             'fingerprint': hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
+def evo_shared_lap(payload):
+    archive_path = Path(payload['archive'])
+    if payload.get('source'):
+        result = evo_file({'path': payload['source'], 'sidecar': payload.get('sidecar'),
+                           'segment': payload['segment'], 'viewer': True})
+        result['driver'] = (payload.get('driver') or '')[:160]
+        with zipfile.ZipFile(archive_path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('evo-lap.json', json.dumps(result, allow_nan=False))
+        return {key: result.get(key, '') for key in ('track', 'layout', 'car', 'duration', 'recorded', 'driver')}
+    with zipfile.ZipFile(archive_path) as archive:
+        entries = archive.infolist()
+        if len(entries) != 1 or entries[0].filename != 'evo-lap.json' or entries[0].file_size > 28 * 1024 * 1024:
+            raise ValueError('Choose a valid EVO lap archive.')
+        result = json.loads(archive.read(entries[0]))
+    duration = result.get('duration')
+    if type(duration) not in (int, float) or not 0 < duration <= 86400:
+        raise ValueError('The EVO lap duration is invalid.')
+    for key in ('track', 'layout', 'car', 'recorded', 'driver'):
+        if not isinstance(result.get(key, ''), str) or len(result.get(key, '')) > 160:
+            raise ValueError('The EVO lap metadata is invalid.')
+    charts = result.get('charts')
+    if not isinstance(charts, list) or not 1 <= len(charts) <= 256:
+        raise ValueError('The EVO lap has invalid channels.')
+    for channel in charts:
+        name = channel.get('name')
+        unit = channel.get('unit')
+        points = channel.get('points')
+        if (not isinstance(name, str) or not 0 < len(name) <= 50 or name in ('__proto__', 'prototype', 'constructor')
+                or not isinstance(unit, str) or len(unit) > 32 or not isinstance(points, list)
+                or not 2 <= len(points) <= 5000):
+            raise ValueError('The EVO lap has invalid channel data.')
+        last = -1
+        for time, value in points:
+            if (type(time) not in (int, float) or type(value) not in (int, float)
+                    or not last < time <= duration + 1e-6 or time < -1e-6 or not math.isfinite(value)):
+                raise ValueError('The EVO lap has invalid samples.')
+            last = time
+    return {key: result.get(key, '') for key in ('track', 'layout', 'car', 'duration', 'recorded', 'driver')} if payload.get('metadataOnly') else result
+
+
 if __name__ == '__main__':
     try:
         command = sys.argv[1]
         payload = json.loads(sys.stdin.buffer.read())
-        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'import-evo-lap': evo_file, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details, 'setup-ranges': recorded_setup_ranges}[command](payload)
+        result = {'index': index, 'lap': load_lap, 'summary': load_summary_channels, 'results-distance': results_distance, 'practice-corners': practice_corner_times, 'export-lap': export_lap, 'import-comparison-lap': import_comparison_lap, 'import-evo-lap': evo_file, 'evo-shared-lap': evo_shared_lap, 'checkpoint-recording': checkpoint_recording, 'event-results-details': event_results_details, 'setup-ranges': recorded_setup_ranges}[command](payload)
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True, allow_nan=False,
                                            separators=(',', ':')).encode('ascii'))
     except Exception as exc:

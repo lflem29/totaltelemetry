@@ -986,7 +986,7 @@ function desktopUpdates(directory,serverVersion,publicEdition = false) {
   };
 }
 
-async function serve(request, response, {root, setupRoot, evoSetupRoot, expected, owner, replacingLaps, publish, minimumGameVersion, syncTrackRecords, serveUpdates, servePublicUpdates, serverVersion, onError}) {
+async function serve(request, response, {root, setupRoot, evoSetupRoot, evoLapRoot, expected, owner, replacingLaps, publish, minimumGameVersion, syncTrackRecords, syncEvoTrackRecords, serveUpdates, servePublicUpdates, serverVersion, onError}) {
   const supplied = Buffer.from(request.headers.authorization || '');
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
     reply(response, 401, {error:'Incorrect community access key.'});
@@ -1008,6 +1008,9 @@ async function serve(request, response, {root, setupRoot, evoSetupRoot, expected
       return reply(response,403,{error:'Incorrect owner password.'});
     return syncTrackRecords(request,response,['owner-' + (recordOwnerRoute[1] || 'list'),recordOwnerRoute[2]]);
   }
+  if (url.pathname === '/v1/evo/track-records' && request.method === 'POST') {
+    return syncEvoTrackRecords(request,response);
+  }
   if (url.pathname === '/v1/track-records' && request.method === 'GET') {
     return reply(response,200,{privateRecordProtocol:1,resultOnlyTrackRecords:true,lmp2Variants:true,telemetryAvailability:true,serverVersion});
   }
@@ -1026,6 +1029,19 @@ async function serve(request, response, {root, setupRoot, evoSetupRoot, expected
   if (setupId && request.method === 'GET') return downloadSetup(response,setupDirectory,setupId,onError);
   if (setupId && request.method === 'DELETE') {
     if (ownerCanRemove(request,response,owner)) return removeCommunityItem(response,setupDirectory,setupId,'Setup');
+    return;
+  }
+  if (url.pathname === '/v1/evo/laps') {
+    if (request.method === 'POST' && !url.search) return upload(request,response,evoLapRoot,undefined,publish);
+    if (request.method === 'GET') {
+      const result = await listLaps(evoLapRoot,url.searchParams);
+      return reply(response,200,Array.isArray(result) ? result : {...result,ownerActions:Boolean(owner)});
+    }
+  }
+  const evoLap = /^\/v1\/evo\/laps\/([a-f0-9]{64})$/.exec(url.pathname)?.[1];
+  if (evoLap && request.method === 'GET') return downloadLap(response,evoLapRoot,await readLapDetails(evoLapRoot,evoLap));
+  if (evoLap && request.method === 'DELETE') {
+    if (ownerCanRemove(request,response,owner)) return removeCommunityItem(response,evoLapRoot,evoLap,'Lap');
     return;
   }
   if (url.pathname === '/v1/laps') {
@@ -1089,6 +1105,10 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
   const root = path.resolve(directory);
   const setupRoot = path.join(root,'.setups');
   const evoSetupRoot = path.join(root,'.evo-setups');
+  const evoRecordRoot = path.join(root,'.evo-records');
+  const evoLapRoot = path.join(root,'.evo-laps');
+  fs.mkdirSync(evoLapRoot,{recursive:true});
+  fs.mkdirSync(evoRecordRoot,{recursive:true});
   fs.mkdirSync(setupRoot,{recursive:true});
   fs.mkdirSync(evoSetupRoot,{recursive:true});
   if (updatesDirectory) fs.mkdirSync(updatesDirectory,{recursive:true});
@@ -1101,7 +1121,8 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
     publication = result.catch(() => {});
     return result;
   };
-  const options = {root,setupRoot,evoSetupRoot,serveUpdates,servePublicUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
+  const options = {root,setupRoot,evoSetupRoot,evoLapRoot,serveUpdates,servePublicUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
+    syncEvoTrackRecords:trackRecordsStore(evoRecordRoot, ''),
     expected:Buffer.from('Bearer ' + key),owner:ownerPassword ? Buffer.from(ownerPassword) : null};
   return http.createServer({requestTimeout:120_000}, (request, response) => {
     serve(request, response, options).catch(error => {

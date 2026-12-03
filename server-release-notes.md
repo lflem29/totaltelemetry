@@ -1,2 +1,2 @@
-- Adds a dedicated Assetto Corsa EVO catalog for sharing and downloading `.carsetup` files.
-
+- Adds separate Assetto Corsa EVO catalogs for shared laps and track records.
+- Supports EVO Trophy standings and community lap sharing from Total Telemetry 1.4.45.

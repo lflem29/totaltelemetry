@@ -536,11 +536,16 @@ function renderLoadedSessions() {
   const output = $('loaded-session');
   renderSessionCard(output,loadedSession,lap,'No session loaded');
   updateLoadedCardPulse(output,loadedSession && JSON.stringify([loadedSession.path,loadedSession.session]));
+  if (isEvoWorkspace()) {
+    renderEvoReferenceCard();
+    refreshEvoReferenceSuggestion();
+  }
   $('open-loaded-telemetry').hidden = !ready || !lap;
   $('clear-loaded-session').hidden = !(selected || eventRace.event);
   syncCompatibleReferenceFilters();
   const pending = referenceSessionPath
-    ? (settings.comparisonLaps ?? []).find(session => session.path === referenceSessionPath)
+    ? selected?.evoId ? evoReferenceSession(referenceSessionPath) :
+      (settings.comparisonLaps ?? []).find(session => session.path === referenceSessionPath)
       ?? sessions.find(session => session.path === referenceSessionPath)
     : undefined;
   const comparisonSession = secondary ? reference?.session : pending;
@@ -569,7 +574,7 @@ function syncScheduleView() {
   const panel = $(prefix+'schedule');
   const retry = $(prefix+'schedule-retry');
   const active = evo ? !panel.hidden : view === 'schedule';
-  const obscured = !retry.hidden || document.querySelector('dialog[open]');
+  const obscured = !retry.hidden || $('game-selector').open || document.querySelector('dialog[open]');
   const top = !active ? false : obscured ? null : Math.ceil(panel.getBoundingClientRect().top);
   const finish = Number.isInteger(top) || top === false ? finishScheduleLoading : undefined;
   if (finish) finishScheduleLoading = undefined;
@@ -598,7 +603,7 @@ if (lmu.showSchedule) {
   scheduleLayout.observe(document.body);
   window.addEventListener('resize', syncScheduleView);
   const scheduleOverlays = new MutationObserver(syncScheduleView);
-  document.querySelectorAll('dialog').forEach(element =>
+  document.querySelectorAll('dialog, #game-selector').forEach(element =>
     scheduleOverlays.observe(element,{attributeFilter:['open']}));
 }
 for (const name of visualiserNames) {
@@ -645,8 +650,10 @@ function setView(name, recordScope) {
   if (name === 'setups' && changingView) void setupFileAction('library');
   $('library').hidden = name !== 'library';
   $('event-results').hidden = name !== 'event-results' || !eventRace.event;
-  $('event-results-empty').hidden = name !== 'event-results' || Boolean(eventRace.event);
-  if (!$('event-results-empty').hidden) {
+  if (!document.documentElement.hasAttribute('data-active-evo')) {
+    $('event-results-empty').hidden = name !== 'event-results' || Boolean(eventRace.event);
+  }
+  if (!$('event-results-empty').hidden && !document.documentElement.hasAttribute('data-active-evo')) {
     const linked = selected && resultForSession(selected);
     $('event-results-empty-title').textContent = linked ? 'Loading Results' :
       selected ? 'No Results Available' : 'No Session Loaded';
@@ -671,10 +678,13 @@ function setView(name, recordScope) {
   if (name === 'records') {
     renderRecords(recordScope);
     if (changingView) refreshRecordShareCount();
-    void refreshFriendRecords();
-    if (changingView) {
-      void refreshSharedRecordLaps();
-      void refreshTrophyStandings().catch(() => {});
+    if (isEvoWorkspace()) void refreshEvoRecords();
+    else {
+      void refreshFriendRecords();
+      if (changingView) {
+        void refreshSharedRecordLaps();
+        void refreshTrophyStandings().catch(() => {});
+      }
     }
   }
   if (name === 'trainer') {
@@ -686,7 +696,10 @@ function setView(name, recordScope) {
     }
     loadDriverTrainer();
   }
-  if (name === 'trophies' && changingView) void loadTrophyStandings();
+  if (name === 'trophies' && changingView) {
+    if (isEvoWorkspace()) void refreshEvoRecords();
+    else void loadTrophyStandings();
+  }
   if (showTelemetry) scheduleRender();
   for (const id of (changingView ? listScrollContainers[name] : undefined) ?? []) {
     const location = listScrollPositions.get(id);
@@ -1094,7 +1107,11 @@ function bindTabs(listId, onChange) {
 const resetSettingsScroll = () => { $('settings-panels').scrollTop = 0; };
 bindTabs('settings-tabs',resetSettingsScroll);
 bindTabs('settings-telemetry-tabs',resetSettingsScroll);
-bindTabs('evo-session-tabs');
+bindTabs('evo-session-tabs', () => {
+  $('evo-workspace').scrollTop = 0;
+  if (!communityPanel.hidden) void loadCommunityPage(1);
+  else { communityScroll.disconnect(); finishCommunityList(); }
+});
 
 const setupEnergy = [
   ['Virtual Energy','GENERAL.VirtualEnergySetting'],
@@ -1122,6 +1139,7 @@ const setupDampers = [
 ];
 let loadedSetup, comparisonSetup, setupBusy = false, setupUploading = false;
 let setupLibrary, setupRefreshPending;
+const setupGames = {lmu:{},evo:{}};
 const setupFilters = [
   [$('setup-class-filter'),'All Classes',entry => recordClassLabel(setupVehicle(entry)) || 'Unknown Class'],
   [$('setup-car-filter'),'All Cars',entry => setupVehicle(entry).model],
@@ -1153,7 +1171,7 @@ function renderSetupPicker(picker,entries,selected,placeholder) {
   picker.replaceChildren();
   option(picker,placeholder,'');
   for (const entry of entries.slice().sort((a,b) => a.filename.localeCompare(b.filename,undefined,{numeric:true}) || a.folder.localeCompare(b.folder))) {
-    const name = entry.filename.replace(/\.svm$/i,'');
+    const name = entry.filename.replace(/\.(?:svm|carsetup)$/i,'');
     const duplicate = filenames.get(entry.filename.toLowerCase()) > 1;
     option(picker,duplicate ? `${name} · ${entry.folder || 'Setups Folder'}` : name,entry.id);
   }
@@ -1177,13 +1195,13 @@ function renderSetupLibrary() {
   }
   $('setup-clear-filters').disabled = setupBusy || !setupFilters.some(([select]) => select.value);
   renderSetupPicker($('setup-file-picker'),entries,loadedSetup,entries.length ? 'Choose a Setup' : 'No Setups Found');
-  const matches = (setupLibrary?.entries ?? []).filter(entry => matchesSetupComparison(entry));
+  const matches = isEvoWorkspace() ? [] : (setupLibrary?.entries ?? []).filter(entry => matchesSetupComparison(entry));
   renderSetupPicker($('setup-comparison-picker'),matches,comparisonSetup,
     loadedSetup && !matches.length ? 'No Matching Setups' : 'No Comparison');
   $('upload-community-setup').disabled = setupBusy || setupUploading || !loadedSetup;
   $('setup-empty-description').textContent = setupLibrary?.unavailable
-    ? 'Check the Le Mans Ultimate installation location in Settings.'
-    : setupLibrary && !setupLibrary.entries.length ? 'Save a setup in LMU, then return to this tab.'
+    ? (isEvoWorkspace() ? 'Save a setup in EVO to create its Car Setups folder.' : 'Check the Le Mans Ultimate installation location in Settings.')
+    : setupLibrary && !setupLibrary.entries.length ? (isEvoWorkspace() ? 'Save a setup in EVO, then return to this tab.' : 'Save a setup in LMU, then return to this tab.')
     : 'Choose a setup from the list to view it.';
   renderCommunitySetupComparisonPicker();
 }
@@ -1325,17 +1343,17 @@ function setupAxle(cardFor, axle, title, rows, thirdSpring = false) {
 
 function renderSetups() {
   $('setup-empty').hidden = Boolean(loadedSetup);
-  $('setup-workspace').hidden = !loadedSetup;
+  $('setup-workspace').hidden = !loadedSetup || loadedSetup.evo;
   $('setup-identity').hidden = !loadedSetup;
   $('setup-artwork').hidden = !loadedSetup;
   $('setup-comparison-legend').hidden = !comparisonSetup;
-  $('setup-title').textContent = loadedSetup?.filename.replace(/\.svm$/i,'') ?? 'Setups';
+  $('setup-title').textContent = loadedSetup?.filename.replace(/\.(?:svm|carsetup)$/i,'') ?? 'Setups';
   if (!loadedSetup) return;
   const vehicle = setupVehicle(loadedSetup);
   setVisualiserCarProfile($('setup-car-profile'),vehicle,$('setup-placeholder-artwork'));
   $('setup-identity').replaceChildren(...[loadedSetup.track && trackLabel('span',loadedSetup.track),
     carLabel('span',vehicle.model),recordClassBadge(vehicle)].filter(Boolean));
-  renderSetupValues($('setup-workspace'),loadedSetup,comparisonSetup);
+  if (!loadedSetup.evo) renderSetupValues($('setup-workspace'),loadedSetup,comparisonSetup);
 }
 
 function renderSetupValues(workspace, loadedSetup, comparisonSetup, notesLabels = ['Loaded','Comparison']) {
@@ -1398,6 +1416,7 @@ function revealSetupInLibrary(entry) {
 }
 
 async function setupFileAction(action,id) {
+  if (isEvoWorkspace()) return evoSetupFileAction(action,id);
   if (setupBusy) {
     if (action === 'library') setupRefreshPending = {id:id ?? setupRefreshPending?.id};
     return;
@@ -1416,7 +1435,7 @@ async function setupFileAction(action,id) {
   setStatus(status,loading ? '' : 'Reading Setups…',{temporary:false});
   try {
     const result = await lmu.setupFile(loading ? 'load' : 'library',id);
-    if (!result) return;
+    if (!result || isEvoWorkspace()) return;
     if (loading && result.unavailable) {
       forgetLocalSetup(id);
       setStatus(status,'This setup was removed from the LMU folder.',{temporary:false});
@@ -1442,11 +1461,13 @@ async function setupFileAction(action,id) {
       const downloaded = id && result.entries.find(entry => entry.id === id);
       if (previousId || downloaded) {
         let current = downloaded && await lmu.setupFile('load',downloaded.id);
+        if (isEvoWorkspace()) return;
         if (current?.setup) revealSetupInLibrary(downloaded);
         else {
           if (current?.unavailable) forgetLocalSetup(downloaded.id);
           current = result.entries.some(entry => entry.id === previousId)
             ? await lmu.setupFile('load',previousId) : undefined;
+          if (isEvoWorkspace()) return;
           if (current?.unavailable) forgetLocalSetup(previousId);
         }
         loadedSetup = current?.setup;
@@ -1454,6 +1475,7 @@ async function setupFileAction(action,id) {
         if (match && matchesSetupComparison(match)) {
           try {
             const result = await lmu.setupFile('load',match.id);
+            if (isEvoWorkspace()) return;
             if (result?.unavailable) forgetLocalSetup(match.id);
             const comparison = result?.setup;
             comparisonSetup = comparison && matchesSetupComparison(comparison) ? comparison : undefined;
@@ -1483,6 +1505,30 @@ async function setupFileAction(action,id) {
     }
   }
 }
+async function evoSetupFileAction(action,id) {
+  if (setupBusy || action === 'compare') return;
+  setupBusy = true;
+  const status = $('setup-status');
+  try {
+    const {root,entries} = await lmu.evoSetupLibrary();
+    if (!isEvoWorkspace()) return;
+    setupLibrary = {unavailable:!root,entries:entries.map(entry => ({...entry,evo:true,
+      folder:entry.car+' / '+entry.track,model:entry.car,vehicleClass:/\bGT[234]\b/i.exec(entry.car)?.[0] ?? ''}))};
+    const previous = loadedSetup?.id;
+    loadedSetup = setupLibrary.entries.find(entry => entry.id === (id ?? previous));
+    if (loadedSetup && id) revealSetupInLibrary(loadedSetup);
+    setStatus(status,loadedSetup ? 'EVO setup file ready to share. Setup values are available in the game.' : '',{temporary:false});
+  } catch (error) {
+    if (isEvoWorkspace()) setStatus(status,error.message,{error:true,temporary:false});
+  } finally {
+    setupBusy = false;
+    if (isEvoWorkspace()) {
+      renderSetups();
+      renderSetupLibrary();
+    }
+  }
+}
+
 function communitySetupError(error) {
   return error.message.replace(/^Error invoking remote method 'community-setup': (Error: )?/, '');
 }
@@ -1502,11 +1548,11 @@ $('upload-community-setup').onclick = async () => {
   $('upload-community-setup').disabled = true;
   setStatus(status,'Uploading ' + filename + '…',{temporary:false});
   try {
-    const result = await lmu.communitySetup('upload',id);
+    const result = await lmu.communitySetup('upload',id,loadedSetup.evo ? 'evo' : 'lmu');
     if (result?.unavailable) {
       forgetLocalSetup(id);
       renderSetupLibrary();
-      setStatus(status,'This setup was removed from the LMU folder.',{temporary:false});
+      setStatus(status,'This setup was removed from the game folder.',{temporary:false});
     } else if (result?.alreadyShared) {
       setStatus(status,'This setup is already shared.',{temporary:false});
     } else if (result) {
@@ -1749,7 +1795,7 @@ async function communitySetupAction(action,entry,page,criteria,quiet = false) {
         setStatus(communitySetupStatus,'');
         const gameName = communitySetupGame === 'evo' ? 'EVO' : 'LMU';
         downloadMessage = `Saved ${result.filename} to the ${gameName} folder for ${result.track}.`;
-        if (communitySetupGame === 'evo') void refreshEvoSetups();
+        if (communitySetupGame === 'evo') void setupFileAction('library');
         else void setupFileAction('library',result.localSetupId);
       } else {
         communitySetupCatalog = {...communitySetupCatalog,
@@ -1804,8 +1850,7 @@ function browseCommunitySetups(game) {
   communitySetupsDialog.showModal();
   void communitySetupAction('list',undefined,1,readCommunitySetupCriteria());
 }
-$('browse-community-setups').onclick = () => browseCommunitySetups('lmu');
-$('browse-evo-community-setups').onclick = () => browseCommunitySetups('evo');
+$('browse-community-setups').onclick = () => browseCommunitySetups(isEvoWorkspace() ? 'evo' : 'lmu');
 communitySetupSearch.onsubmit = event => {
   event.preventDefault();
   void communitySetupAction('list',undefined,1,readCommunitySetupCriteria());
@@ -1884,7 +1929,7 @@ function referenceDimensions(value) {
 }
 
 function compatibleReferenceSessions(first, second) {
-  if (!first || !second) return false;
+  if (!first || !second || Boolean(first.evoId) !== Boolean(second.evoId)) return false;
   const current = referenceDimensions(first);
   return referenceDimensions(second).every((field,index) => Boolean(field && field === current[index]));
 }
@@ -2152,6 +2197,7 @@ function showLapTransfer(progress, status, stage, received, total) {
   }
 }
 const communityPanel = $('community-laps-panel');
+const communityPanelHome = communityPanel.parentElement;
 const communityStatus = $('community-laps-status');
 const communityProgressBar = $('community-laps-progress');
 let communityOperation;
@@ -2174,7 +2220,7 @@ const communityList = $('community-laps-list');
 const communityTable = $('community-laps-table');
 const communityPager = $('community-page');
 const communityScroll = new IntersectionObserver(entries => {
-  if (entries.some(entry => entry.isIntersecting) && view === 'library' && !communityPanel.hidden && communityPage < communityPageCount)
+  if (entries.some(entry => entry.isIntersecting) && (view === 'library' || isEvoWorkspace() && evoCurrentTab === 'sessions') && !communityPanel.hidden && communityPage < communityPageCount)
     void loadCommunityPage(communityPage + 1, '', true);
 }, {root:communityTable});
 let communityQuery = {};
@@ -2282,7 +2328,7 @@ function renderFastestSharedLap(lookup) {
 }
 
 function refreshFastestSharedLap(retry = false) {
-  if (!selected || lap?.kind !== 'complete' || !Number.isFinite(lap.time) || lap.time <= 0 ||
+  if (!selected || selected.evoId || lap?.kind !== 'complete' || !Number.isFinite(lap.time) || lap.time <= 0 ||
       !selected.carClass || !settings.communityConfigured || !lmu.listCommunityLaps) {
     fastestSharedLookup = undefined;
     renderFastestSharedLap();
@@ -2392,9 +2438,12 @@ function communityLapRow(lap, ownerActions) {
   const action = node('td');
   const importAction = node('span', undefined, 'community-lap-import-action');
   action.append(importAction);
+  const evo = isEvoWorkspace();
   const source = communityLapSource(lap.id);
-  const imported = (settings.comparisonLaps ?? []).find(entry => entry.path === source);
-  const updateAvailable = imported && (imported.communityRevision ?? lap.id) !== (lap.revision ?? lap.id);
+  const origin = source && new URL(source).origin;
+  const imported = evo ? evoEntries.find(entry => entry.communityId === lap.id &&
+    entry.communityOrigin === origin) : (settings.comparisonLaps ?? []).find(entry => entry.path === source);
+  const updateAvailable = !evo && imported && (imported.communityRevision ?? lap.id) !== (lap.revision ?? lap.id);
   if (imported && !updateAvailable) {
     importAction.append(node('span', 'Imported', 'telemetry-status'));
   } else {
@@ -2405,7 +2454,12 @@ function communityLapRow(lap, ownerActions) {
       if (communityOperation) return;
       beginCommunityOperation('download');
       try {
-        settings.comparisonLaps = await lmu.importCommunityLap(lap.id,lap.revision);
+        if (evo) {
+          evoEntries = await lmu.evoCommunityLap('download',lap.id);
+          renderEvoLibrary();
+        } else {
+          settings.comparisonLaps = await lmu.importCommunityLap(lap.id,lap.revision);
+        }
         if (updateAvailable && selected?.imported && selected.path === source) {
           selected.notes = settings.comparisonLaps.find(entry => entry.path === source)?.notes;
           renderTelemetryBookmarks();
@@ -2431,7 +2485,7 @@ function communityLapRow(lap, ownerActions) {
       beginCommunityOperation('remove');
       showLapTransfer(communityProgressBar, communityStatus, 'Removing lap from the server…');
       try {
-        await lmu.removeCommunityLap(lap.id);
+        await lmu.removeCommunityLap(lap.id,evo ? 'evo' : 'lmu');
       } catch (error) {
         communityStatus.textContent = error.message;
         return;
@@ -2443,7 +2497,7 @@ function communityLapRow(lap, ownerActions) {
     };
     action.append(remove);
   }
-  addLoadedReferenceLabel(action, source);
+  if (!evo) addLoadedReferenceLabel(action, source);
   const cells = referenceLapCells(lap.driver, lap.track, lap.layout, lap.car, lap.time, lap.gameVersion);
   for (const cell of cells.slice(0,4)) cell.dataset.tooltip = cell.textContent;
   row.append(...cells, action);
@@ -2485,11 +2539,12 @@ async function loadCommunityPage(page, message = '', append = false) {
   let reset = false;
   try {
     const target = communityTarget;
-    let result = await lmu.listCommunityLaps({...communityQuery, page});
+    const game = isEvoWorkspace() ? 'evo' : 'lmu';
+    let result = await lmu.listCommunityLaps({...communityQuery, page},game);
     if (communityListRequest !== request) return;
     if (target) {
       while (!result.laps.some(lap => lap.id === target) && result.page < result.pageCount) {
-        const next = await lmu.listCommunityLaps({...communityQuery,page:result.page + 1});
+        const next = await lmu.listCommunityLaps({...communityQuery,page:result.page + 1},game);
         if (communityListRequest !== request) return;
         if (next.page <= result.page) break;
         result = next;
@@ -3462,6 +3517,7 @@ const trophyMedals = [
 ];
 const trophyButton = $('open-trophy-standings');
 trophyButton.prepend(trophyIcon());
+$('evo-tabs').querySelector('[data-evo-tab=trophies]').prepend(trophyIcon());
 
 function calculateTrophyStandings(records, ownKey) {
   const contests = new Map();
@@ -3522,9 +3578,9 @@ function calculateTrophyStandings(records, ownKey) {
 }
 
 let trophyActivity;
-function updateTrophyActivity(contests) {
+function updateTrophyActivity(contests, game = 'lmu') {
   const {https,host,port} = settings.communityServer ?? {};
-  const storageKey = 'trophy-activity-v1:' + JSON.stringify([https,host,port]);
+  const storageKey = 'trophy-activity-v1:' + JSON.stringify(game === 'evo' ? [game,https,host,port] : [https,host,port]);
   let previous = trophyActivity?.storageKey === storageKey ? trophyActivity : null;
   if (!previous) {
     try { previous = JSON.parse(localStorage.getItem(storageKey)); } catch {}
@@ -3670,7 +3726,9 @@ function viewTrophyContest(record) {
   setCompatibleReferencesOnly(false);
   $('hide-friend-records').checked = false;
   const {track,layout,carClass,lmp2Variant} = record;
-  setView('records',{trackName:track,trackLayout:layout,carClass,lmp2Variant});
+  const scope = {trackName:track,trackLayout:layout,carClass,lmp2Variant};
+  if (isEvoWorkspace()) showEvoTab('records');
+  setView('records',scope);
   $('records-table').scrollTop = 0;
   $('record-track').focus({preventScroll:true});
 }
@@ -3775,8 +3833,10 @@ async function refreshTrophyStandings() {
     trophySnapshot = {generation,ownKey,...standings,ownSharedRecords,activityContests,activity:updateTrophyActivity(activityContests)};
     if (ownRecordsChanged) refreshRecordsFromScan();
     renderRecordMedals();
-    for (const cell of $('record-rows').querySelectorAll('[data-trophy-contest]')) updateRecordTrophy(cell,activityContests);
-    if (view === 'trophies') showTrophyStandings(trophySnapshot);
+    if (!isEvoWorkspace()) {
+      for (const cell of $('record-rows').querySelectorAll('[data-trophy-contest]')) updateRecordTrophy(cell,activityContests);
+    }
+    if (view === 'trophies' && !isEvoWorkspace()) showTrophyStandings(trophySnapshot);
   });
   trophyRequest = {generation,promise};
   try { await promise; }
@@ -3834,8 +3894,13 @@ function updateRecordTrophy(cell, contests) {
   cell.prepend(updated);
 }
 
+function activeTrophySnapshot() {
+  const snapshot = isEvoWorkspace() ? evoTrophySnapshot : trophySnapshot;
+  return snapshot?.generation === friendConnectionGeneration ? snapshot : null;
+}
+
 function renderRecordMedals() {
-  const current = trophySnapshot?.generation === friendConnectionGeneration ? trophySnapshot : null;
+  const current = activeTrophySnapshot();
   const own = current?.standing.find(driver => driver.key === current.ownKey);
   $('record-medals').hidden = !own;
   trophyHeaderMedals.hidden = !own;
@@ -3999,21 +4064,31 @@ function renderRecords(lastSession) {
   recordsRefreshPending = false;
   const restoreNotifiedFocus = document.activeElement?.classList.contains('record-notification-target');
   const lastDimensions = lastSession && recordDimensions(lastSession);
-  const candidates = localRecordCandidates();
-  if (trophySnapshot?.generation === friendConnectionGeneration &&
-      trophySnapshot.ownKey === normaliseDriverName(settings.primaryDriver)) {
-    for (const record of trophySnapshot.ownSharedRecords) {
+  const evo = isEvoWorkspace();
+  const snapshot = activeTrophySnapshot();
+  const candidates = evo ? evoLocalRecords.map(record => evoRecordCandidate(record)) : localRecordCandidates();
+  let evoTelemetryIndex;
+  function matchedEvoTelemetry(session,bestLap) {
+    evoTelemetryIndex ??= indexEvoRecordTelemetry();
+    const key = evoTelemetryRecordKey(session.trackName,session.trackLayout,session.model || session.car,session.driver,bestLap.time);
+    const matching = evoTelemetryIndex.get(key);
+    if (!matching || (compatibleReferencesOnly && !matchesReferenceSession(evoViewerSession(matching.recording)))) return;
+    return matching;
+  }
+  if (snapshot?.ownKey === normaliseDriverName(settings.primaryDriver) && snapshot) {
+    for (const record of snapshot.ownSharedRecords) {
       const session = {...record,trackName:record.track,trackLayout:record.layout,trackLayoutVersion:record.layoutVersion};
       const bestLap = {time:record.time,sectors:record.sectors,validity:record.validity};
       candidates.push({session,bestLap,dimensions:recordDimensions(session),ownShared:true});
     }
   }
   const localBest = new Map();
-  const recordedDrivers = new Set(sessions.map(session => normaliseDriverName(session.driver)));
+  const recordedDrivers = new Set((evo ? candidates.map(row => row.session) : sessions).map(session => normaliseDriverName(session.driver)));
+  const activeFriends = evo ? (snapshot ? evoSharedRecords : []) : friendRecords;
   if (!$('hide-friend-records').checked) {
     const primary = normaliseDriverName(settings.primaryDriver);
-    const verified = new Set(friendRecords.filter(record => record.requestable).map(friendDriverContestKey));
-    for (const friend of friendRecords) {
+    const verified = new Set(activeFriends.filter(record => record.requestable).map(friendDriverContestKey));
+    for (const friend of activeFriends) {
       if ((primary && normaliseDriverName(friend.driver) === primary) ||
           (!friend.requestable && !friend.resultOnly && verified.has(friendDriverContestKey(friend)))) continue;
       const session = {...friend,trackName:friend.track,trackLayout:friend.layout,trackLayoutVersion:friend.layoutVersion};
@@ -4047,11 +4122,14 @@ function renderRecords(lastSession) {
   if (drivers.has(currentDriver)) driverSelect.value = currentDriver;
 
   const versionSelect = $('record-version');
-  const locked = settings.shareTrackRecords === true && settings.communityConfigured;
+  const locked = !evo && settings.shareTrackRecords === true && settings.communityConfigured;
   versionSelect.disabled = locked;
   const versionLock = $('record-version-lock');
   versionLock.hidden = !locked;
-  if (locked) {
+  if (evo) {
+    versionSelect.replaceChildren(new Option('All Versions',''));
+    versionSelect.disabled = true;
+  } else if (locked) {
     versionSelect.replaceChildren(new Option(communityMinimumGameVersion ||
       (communityMinimumGameVersion === null ? 'Waiting for Server' : 'No Minimum Set'), communityMinimumGameVersion ?? ''));
   } else {
@@ -4066,7 +4144,7 @@ function renderRecords(lastSession) {
   updateListFilterState(recordsFilters,$('record-clear'),$('hide-friend-records').checked || compatibleReferencesOnly);
   if (locked && communityMinimumGameVersion === null) candidates.length = 0;
   renderRecordMedals();
-  $('record-last-session').disabled = !sessions.length;
+  $('record-last-session').disabled = !(evo ? evoLocalRecords.length : sessions.length);
   const fastest = new Map();
   const standings = new Map();
   const localTelemetry = new Map();
@@ -4099,7 +4177,8 @@ function renderRecords(lastSession) {
     if ((driverSelect.value && driverSelect.value !== normaliseDriverName(row.session.driver)) ||
         filters.some((value, index) => value && value !== row.dimensions[index]) ||
         !recordMeetsMinimum(row.session, minimum)) continue;
-    if (compatibleReferencesOnly) {
+    if (compatibleReferencesOnly && evo && !matchedEvoTelemetry(row.session,row.bestLap)) continue;
+    if (compatibleReferencesOnly && !evo) {
       const candidate = row.friend ? importedFriendRecordLap(row.friend,latestTrackRecordRequest(row.friend)) : row.session;
       if (!candidate?.path || (candidate.path !== selected?.path && !matchesReferenceSession(candidate))) continue;
     }
@@ -4136,7 +4215,7 @@ function renderRecords(lastSession) {
   const rows = [];
   let notifiedRow;
   let previousTrack;
-  const trophyContests = trophySnapshot?.generation === friendConnectionGeneration ? trophySnapshot.activityContests : undefined;
+  const trophyContests = snapshot?.activityContests;
   for (const record of records) {
     const {session,bestLap,dimensions,version,friend,times,benchmarks} = record;
     const [track, layout, , car] = dimensions;
@@ -4157,7 +4236,14 @@ function renderRecords(lastSession) {
     const referenceCell = node('td', undefined, 'session-comparison');
     const telemetryCell = node('td', undefined, 'record-telemetry');
     let missingTelemetry = !friend && !session.path;
-    if (friend) {
+    if (evo) {
+      const matching = matchedEvoTelemetry(session,bestLap);
+      if (matching) {
+        telemetryCell.textContent = 'Ready to Open';
+        bindOpenableRow(row,() => openEvoRecording(matching.recording,undefined,matching.lapId));
+        referenceCell.append(evoReferenceButton(matching.recording,matching.lapId));
+      } else telemetryCell.textContent = 'No Telemetry';
+    } else if (friend) {
       if (notifiedRecord && (friend.id === notifiedRecord.id ||
           notifiedRecord.key.startsWith('beaten-' + friend.id + '-') ||
           (notifiedRecord.driver && friendDriverContestKey(friend) === friendDriverContestKey(notifiedRecord)))) {
@@ -4287,7 +4373,7 @@ function renderRecords(lastSession) {
       referenceCell.append(referenceControl(addReference,unavailable));
       addLoadedReferenceLabel(referenceCell, session.path, bestLap.id);
     }
-    if (missingTelemetry) {
+    if (missingTelemetry && !evo) {
       const fallback = recordTelemetryAlternative(record,standings,localTelemetry,minimum);
       if (fallback) {
         const alternate = Math.round(fallback.time * 1000) !== Math.round(bestLap.time * 1000);
@@ -4348,7 +4434,7 @@ function renderRecords(lastSession) {
   setListCount('records-list-count',records.length,unfilteredRecords.size,'Record');
   $('records-load-guide').hidden = !rows.some(row => row.classList.contains('session-row'));
   positionListActions('records',!records.length);
-  $('records-status').textContent = locked && communityMinimumGameVersion === null ? 'Waiting for the Community Server minimum game version.'
+  $('records-status').textContent = evo && !records.length && evoRecordsError ? evoRecordsError : locked && communityMinimumGameVersion === null ? 'Waiting for the Community Server minimum game version.'
     : notifiedRecord && !notifiedRow ? 'That record is currently unavailable.'
     : records.length ? ''
     : compatibleReferencesOnly ? noCompatibleReferences : 'No matching records.';
@@ -4374,7 +4460,7 @@ $('record-version').onchange = event => {
   renderRecords();
 };
 $('record-last-session').onclick = () => {
-  const lastSession = sessions[0];
+  const lastSession = isEvoWorkspace() ? evoLocalRecords.length && evoRecordCandidate(evoLocalRecords[0]).session : sessions[0];
   if (!lastSession) return;
   notifiedRecord = undefined;
   renderRecords(lastSession);
@@ -4478,7 +4564,8 @@ function resultForSession(session,events = resultEvents) {
       isRaceDriver({...item,driver:item.resultsDriver ?? item.driver},session));
 }
 function updateViewerResultsShortcut() {
-  $('viewer-open-results').hidden = !selected || !resultForSession(selected);
+  const linked = selected?.evoId ? evoResultsForLoadedRecording() : selected && resultForSession(selected);
+  $('viewer-open-results').hidden = !linked;
 }
 
 const sessionDataDialog = $('session-data-dialog');
@@ -4594,6 +4681,29 @@ function sessionDateCell(recorded) {
   return timestamp;
 }
 
+function sessionFavouriteButton(setting,key,isFiltered,refresh,filterButton) {
+  const button = node('button',undefined,'button-secondary favourite-toggle session-favourite');
+  addButtonIcon(button,'star');
+  button.type = 'button';
+  button.setAttribute('aria-label','Favourite Session');
+  const update = active => {
+    button.setAttribute('aria-pressed',String(active));
+    button.dataset.tooltip = active ? 'Remove from Favourites' : 'Add to Favourites';
+  };
+  update((settings[setting] ?? []).includes(key));
+  button.onclick = () => {
+    const keys = new Set(settings[setting] ?? []);
+    if (keys.has(key)) keys.delete(key);
+    else keys.add(key);
+    save({[setting]:[...keys]});
+    if (isFiltered()) {
+      refresh();
+      filterButton.focus();
+    } else update(keys.has(key));
+  };
+  return button;
+}
+
 function recentSessionRow(session) {
   const row = node('tr');
   row.dataset.focusKey = recentSessionKey(session);
@@ -4679,27 +4789,8 @@ function recentSessionRow(session) {
     remove.onclick = () => confirmSessionDeletion(session,trackTitle);
     actions.append(remove);
   }
-  const favouriteKey = favouriteSessionKey(session);
-  const favourite = node('button',undefined,'button-secondary favourite-toggle session-favourite');
-  addButtonIcon(favourite,'star');
-  favourite.type = 'button';
-  favourite.setAttribute('aria-label','Favourite Session');
-  const updateFavourite = active => {
-    favourite.setAttribute('aria-pressed',String(active));
-    favourite.dataset.tooltip = active ? 'Remove from Favourites' : 'Add to Favourites';
-  };
-  updateFavourite((settings.favouriteSessions ?? []).includes(favouriteKey));
-  favourite.onclick = () => {
-    const keys = new Set(settings.favouriteSessions ?? []);
-    if (keys.has(favouriteKey)) keys.delete(favouriteKey);
-    else keys.add(favouriteKey);
-    save({favouriteSessions:[...keys]});
-    if (showFavouriteSessions()) {
-      renderLibrary();
-      favouriteSessionsFilter.focus();
-    } else updateFavourite(keys.has(favouriteKey));
-  };
-  actions.append(favourite);
+  actions.append(sessionFavouriteButton('favouriteSessions',favouriteSessionKey(session),
+    showFavouriteSessions,renderLibrary,favouriteSessionsFilter));
   const info = node('button',undefined,'button-secondary session-data-button');
   addButtonIcon(info,'info');
   info.type = 'button';
@@ -4805,9 +4896,9 @@ async function autoLoadNewTelemetry(recordings, folder) {
   pendingTelemetry.set(latest.path,attempt);
   selectSummaryCategory('vehicle');
   try {
+    if (document.documentElement.hasAttribute('data-active-evo')) selectGame(false,{restore:false});
     await openSession(latest,undefined,undefined,undefined,{initialView:view,automatic:true});
     if (ready && selected === latest) {
-      if (document.documentElement.hasAttribute('data-active-evo')) selectGame(false);
       if (view !== 'viewer') setView('viewer');
     }
   } finally {
@@ -4896,7 +4987,7 @@ async function scan() {
     $('issue-list').replaceChildren(...response.errors.map(error => node('li', error)));
     renderLibrary();
     if (await autoLoadNewTelemetry(sessions,telemetryFolder)) return;
-    if (windowFocus === 'background') return;
+    if (windowFocus === 'background' || document.documentElement.hasAttribute('data-active-evo')) return;
     if (!selected && eventRace.event?.telemetryPath) {
       const recording = sessions.find(item => item.path === eventRace.event.telemetryPath);
       if (recording?.laps.length) {
@@ -5072,14 +5163,15 @@ function savedReferenceLapKey() {
 }
 function selectReferenceSession(path, lapId, prepared) {
   if (path && selected && path !== selected.path) {
-    const target = (settings.comparisonLaps ?? []).find(session => session.path === path) ??
-      sessions.find(session => session.path === path);
+    const target = selected.evoId ? evoReferenceSession(path) :
+      (settings.comparisonLaps ?? []).find(session => session.path === path) ?? sessions.find(session => session.path === path);
     if (!matchesReferenceSession(target)) return;
   }
   referenceSessionPath = path;
   referenceSessionLapId = lapId;
   manualReference = path ? savedReferenceLapKey() : '';
-  renderLibrary();
+  if (selected?.evoId) renderEvoLibrary();
+  else renderLibrary();
   if (!selected) {
     renderLoadedSessions();
     return;
@@ -5094,17 +5186,20 @@ function selectReferenceSession(path, lapId, prepared) {
 function fillReferences() {
   const carSelect = $('car-select'), refSelect = $('reference-select');
   const currentCar = carSelect.value;
-  const pool = (lap.kind === 'complete' ? sessions : []).filter(s =>
+  const eligibleSessions = selected.evoId ? [selected,...evoEntries.filter(entry =>
+    entry.kind === 'recording' && entry.id !== selected.evoId).map(evoViewerSession)] : sessions;
+  const pool = (lap.kind === 'complete' ? eligibleSessions : []).filter(s =>
     s.path === selected.path || matchesReferenceSession(s))
     .flatMap(session => session.laps.filter(item => item.kind === 'complete' &&
       (session.path !== selected.path || item.id !== lap.id)).map(lap => ({session, lap})))
-    .concat(lap.kind === 'complete' ? (settings.comparisonLaps ?? [])
+    .concat(lap.kind === 'complete' && !selected.evoId ? (settings.comparisonLaps ?? [])
       .filter(session => session.path !== selected.path && matchesReferenceSession(session))
       .map(session => ({session,lap:session.lap,imported:true})) : [])
     .sort((a,b) => Number(b.lap.validity === 'official') - Number(a.lap.validity === 'official') ||
       (a.lap.time ?? Infinity) - (b.lap.time ?? Infinity));
   const imported = (settings.comparisonLaps ?? []).find(entry => entry.path === referenceSessionPath);
-  const target = imported ?? sessions.find(session => session.path === referenceSessionPath);
+  const target = selected.evoId ? evoReferenceSession(referenceSessionPath) :
+    imported ?? sessions.find(session => session.path === referenceSessionPath);
   const singleCarClass = selected.carClass === 'LMP2';
   $('reference-car-control').hidden = Boolean(referenceSessionPath || singleCarClass);
   const ownModel = selected.model || selected.car;
@@ -5215,7 +5310,8 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
   referenceSessionPath = bookmarkReference?.path;
   referenceSessionLapId = bookmarkReference?.lapId;
   if (referenceSessionPath) {
-    const target = (settings.comparisonLaps ?? []).find(session => session.path === referenceSessionPath)
+    const target = selected.evoId ? evoReferenceSession(referenceSessionPath) :
+      (settings.comparisonLaps ?? []).find(session => session.path === referenceSessionPath)
       ?? sessions.find(session => session.path === referenceSessionPath);
     if (!target || (target.path === selected.path &&
         (selected.imported || referenceSessionLapId === lap.id))) {
@@ -5269,7 +5365,8 @@ $('open-loaded-telemetry').onclick = () => {
 };
 $('clear-loaded-session').onclick = $('clear-viewer-session').onclick = $('clear-results-session').onclick = () => {
   cancelPendingTelemetryRetries();
-  clearLoadedSession();
+  if (selected?.evoId) clearEvoLoadedRecording();
+  else clearLoadedSession();
 };
 
 function clearMissingTelemetry(paths) {
@@ -5290,7 +5387,16 @@ function message(text = '') {
 const exportBestLapButton = $('export-best-lap');
 let exportingBestLap = false;
 function updateBestLapExport() {
-  exportBestLapButton.disabled = exportingBestLap || selected?.imported || !(selected?.best > 0);
+  const evo = selected?.evoId;
+  const label = evo ? 'Share Lap with Community Server' : 'Share Your Best Lap from This Session';
+  if (exportBestLapButton.dataset.shareLabel !== label) {
+    exportBestLapButton.dataset.shareLabel = label;
+    const text = [...exportBestLapButton.childNodes].find(child => child.nodeType === Node.TEXT_NODE);
+    if (text) text.nodeValue = label;
+  }
+  exportBestLapButton.disabled = evo
+    ? exportingBestLap || !settings.communityConfigured || !lap?.number || Boolean(selected.communityId)
+    : exportingBestLap || selected?.imported || !(selected?.best > 0);
 }
 const discordWebhookInput = $('discord-webhook');
 const discordWebhookStatus = $('discord-webhook-status');
@@ -5545,8 +5651,26 @@ function openBestLapExport(session, recordLap) {
   bestLapExportDialog.showModal();
   if (canShare && settings.communityConfigured) void refreshBestLapReplacements(session);
 }
-exportBestLapButton.onclick = () => {
-  if (!exportBestLapButton.disabled) openBestLapExport(selected);
+exportBestLapButton.onclick = async () => {
+  if (exportBestLapButton.disabled) return;
+  if (!selected?.evoId) return openBestLapExport(selected);
+  const {evoId} = selected;
+  const segment = lap.id;
+  if (!await confirmInApp(document,{title:'Share Lap?',
+    detail:'Share this EVO lap with your Community Server.',action:'Share Lap'})) return;
+  if (exportingBestLap) return;
+  exportingBestLap = true;
+  updateBestLapExport();
+  try {
+    await lmu.evoCommunityLap('upload',evoId,segment);
+    if (isEvoWorkspace()) refreshEvoReferenceSuggestion(true);
+    notifySystem('EVO lap shared with the Community Server.');
+  } catch (error) {
+    notifySystem(requestErrorText(error),{error:true});
+  } finally {
+    exportingBestLap = false;
+    updateBestLapExport();
+  }
 };
 bestLapExportCancel.onclick = () => bestLapExportDialog.close();
 bestLapExportDialog.oncancel = event => {
@@ -5647,6 +5771,14 @@ bestLapReplace.onclick = () => {
 };
 
 function readLapTelemetry(session, lap, imported = session.imported) {
+  if (session.evoId) {
+    const cached = evoPreloadedTelemetry;
+    if (cached?.id === session.evoId && cached.segment === lap.id) {
+      evoPreloadedTelemetry = undefined;
+      return Promise.resolve(evoViewerChannels(cached.result));
+    }
+    return lmu.evoOpen(session.evoId,lap.id,true).then(evoViewerChannels);
+  }
   return imported ? lmu.comparisonLap(session.path) : lmu.lap(session.path, lap.id);
 }
 async function readReferenceTelemetry({session, lap, imported}) {
@@ -5707,7 +5839,7 @@ async function readPrimary() {
     }
   } finally {
     finishLoading();
-    if (ready && currentLap === lap && view !== 'trainer') loadDriverTrainer();
+    if (ready && currentLap === lap && !selected?.evoId && view !== 'trainer') loadDriverTrainer();
   }
 }
 async function readReference(preloaded) {
@@ -5781,7 +5913,7 @@ function prepare(l, channels) {
   const boundaryWrapped = l.kind === 'complete' || l.kind === 'in-lap';
   const times = [], distances = [];
   for (let i = 0; i < (distanceChannel?.rows.length || 0); i++) {
-    const t = distanceChannel.times[i], value = distanceChannel.rows[i][0];
+    const t = distanceChannel.times[i], value = distanceChannel.rows[i][distanceChannel.rate ? 0 : 1];
     if (t < l.start - 1e-6 || t >= l.end - 1e-6 || value === null) continue;
     if (boundaryWrapped && t - l.start < .4 && value > 1000) continue;
     if (boundaryWrapped && l.end - t < .4 && value < 100 && distances.at(-1) > 1000) continue;
@@ -6801,6 +6933,8 @@ function showDriverLapTimes(entry, trigger, driverChoice) {
 }
 
 function renderEventClassification(entries, event, raceGaps = [], selectedClass) {
+  const evo = event.evo === true;
+  const table = $(evo ? 'evo-results-table' : 'event-classification');
   const place = value => Number(value) > 0 ? Number(value) : Infinity;
   const bestLap = entry => {
     const official = Number(entry.fields.BestLapTime);
@@ -6831,7 +6965,7 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     }
     if (event.race) group.sort((a,b) => a.classPlace - b.classPlace || a.position - b.position || a.best - b.best);
   }
-  const tbody = $('event-classification-rows');
+  const tbody = $(evo ? 'evo-results-rows' : 'event-classification-rows');
   for (const model of rows) {
     const {entry,classLabel} = model;
     const {fields,laps} = entry;
@@ -6873,8 +7007,10 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
         };
         driver.append(button);
       } else driver.append(node('strong',entry.driver));
-      row.setAttribute('aria-controls','driver-lap-times-content');
-      bindOpenableRow(row,() => showDriverLapTimes(entry,row),'Show Lap Times');
+      if (!evo) {
+        row.setAttribute('aria-controls','driver-lap-times-content');
+        bindOpenableRow(row,() => showDriverLapTimes(entry,row),'Show Lap Times');
+      }
     } else driver.append('—');
     const car = node('td',undefined,'classification-name');
     car.append(carLabel('span',entry.model || entry.car || '—',entry.car));
@@ -6890,8 +7026,9 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
       overallLed:timedPositions.length ? new Set(timedPositions.filter(lap => lap.position === 1).map(lap => lap.number)).size : '—',
       classLed:classPositions?.length ? classPositions.filter(([,position]) => position === 1).length : '—'});
   }
-  const filter = $('event-class-filter');
-  eventRace.playerClass = raceIdentity(rows.find(({entry}) => isRaceDriver(entry,event))?.classLabel || recordClassLabel(event));
+  const filter = $(evo ? 'evo-class-filter' : 'event-class-filter');
+  const playerClass = raceIdentity(rows.find(({entry}) => isRaceDriver(entry,event))?.classLabel || recordClassLabel(event));
+  if (!evo) eventRace.playerClass = playerClass;
   filter.replaceChildren();
   option(filter,'Overall','');
   for (const [key,{label}] of [...classes].sort((a,b) => a[1].label.localeCompare(b[1].label))) option(filter,label,key);
@@ -6922,14 +7059,15 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
         placesChanged.dataset.tooltip = 'No Change in Position';
       }
       ledCell.textContent = event.race ? (classRace ? model.classLed : model.overallLed) : '—';
-      const [total,timeColour] = event.race ? classificationTime(entry,leader) : ['—'];
+      const [total,timeColour] = evo ? [entry.finishTime || '—'] : event.race ? classificationTime(entry,leader) : ['—'];
       timeCell.textContent = total;
       timeCell.className = timeColour ?? '';
       const timedLap = Number.isFinite(best);
       const fastestLap = timedLap && best === fastest;
       lapCell.textContent = lapTime(best);
       lapCell.classList.toggle('classification-fastest',fastestLap);
-      lapCell.dataset.tooltip = fastestLap ? 'Fastest Lap' : '';
+      lapCell.dataset.tooltip = entry.bestSplits?.length ? entry.bestSplits.map((value,index) =>
+        'S'+(index+1)+' '+value).join(' · ') : fastestLap ? 'Fastest Lap' : '';
       if (fastestLap) lapCell.prepend(uiIcon('watch'));
       else if (timedLap) {
         const gap = best - fastest;
@@ -6944,19 +7082,19 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     for (const {row} of scoped) row.hidden = false;
     for (const {row} of outside) row.hidden = true;
     tbody.replaceChildren(...scoped.map(({row}) => row),...outside.map(({row}) => row));
-    if (filter.value && eventRace.selectedDriver && raceIdentity(resultsClassLabel(eventRace.selectedDriver)) !== filter.value) {
+    if (!evo && filter.value && eventRace.selectedDriver && raceIdentity(resultsClassLabel(eventRace.selectedDriver)) !== filter.value) {
       eventRace.selectedDriver = undefined;
       closeDriverLapTimes();
     }
-    $('event-classification').scrollTop = 0;
-    eventRace.render?.();
+    table.scrollTop = 0;
+    if (!evo) eventRace.render?.();
   };
   if (selectedClass === '' || (!filter.hidden && classes.has(selectedClass))) filter.value = selectedClass;
-  else filter.value = event.race && !filter.hidden && classes.has(eventRace.playerClass) ? eventRace.playerClass : '';
+  else filter.value = event.race && !filter.hidden && classes.has(playerClass) ? playerClass : '';
   filter.onchange();
-  updateRaceHighlightButtons();
-  $('event-classification').hidden = !rows.length;
-  const status = $('event-classification-status');
+  if (!evo) updateRaceHighlightButtons();
+  table.hidden = !rows.length;
+  const status = $(evo ? 'evo-classification-status' : 'event-classification-status');
   status.hidden = Boolean(rows.length);
   status.textContent = rows.length ? '' : 'No classification was recorded for this session.';
   return rows;
@@ -7113,6 +7251,15 @@ $('event-open-telemetry').onclick = () => {
   if (selected) void openRecentSession(selected,'viewer');
 };
 $('viewer-open-results').onclick = () => {
+  if (selected?.evoId) {
+    const linked = evoResultsForLoadedRecording();
+    if (linked) {
+      evoResultId = linked.id;
+      renderEvoLibrary();
+      showEvoTab('results');
+    }
+    return;
+  }
   if (selected && resultForSession(selected)) void openRecentSession(selected,'event-results');
 };
 
@@ -12513,11 +12660,23 @@ $('library-tab').onclick=()=>setView('library');
 $('results-tab').onclick = () => setView('event-results');
 $('viewer-tab').onclick=()=>setView('viewer');
 $('viewer-open-recent').onclick = $('results-open-recent').onclick = () => {
+  if (document.documentElement.hasAttribute('data-active-evo')) {
+    showEvoTab('sessions');
+    $('evo-sessions-title').click();
+    $('evo-sessions-title').focus();
+    return;
+  }
   setView('library');
   $('recent-sessions-title').click();
   $('recent-sessions-title').focus();
 };
 $('viewer-import-lap').onclick = () => {
+  if (document.documentElement.hasAttribute('data-active-evo')) {
+    showEvoTab('sessions');
+    $('evo-imported-title').click();
+    $('import-evo-lap').click();
+    return;
+  }
   setView('library');
   $('comparison-laps-title').click();
   importComparisonButton.focus();
@@ -12810,12 +12969,102 @@ $('telemetry-graph-scroll-speed').onchange = event => {
 $('session-row-action').onchange = event => {
   save({sessionRowAction:event.target.value});
   if (view === 'library') renderLibrary();
+  if (document.documentElement.hasAttribute('data-active-evo')) renderEvoLibrary();
 };
 $('allow-background-activity').onchange = event => {
   save({allowBackgroundActivity:event.target.checked});
   renderServerStatus();
   if (workTimersStarted) scheduleWorkTimers();
 };
+function isEvoWorkspace() {
+  return document.documentElement.hasAttribute('data-active-evo');
+}
+const sharedEvoViews = new Set(['trainer','records','trophies','setups']);
+let evoLocalRecords = [];
+let evoSharedRecords = [];
+let evoTrophySnapshot;
+let evoRecordsRequest;
+let evoRecordsError = '';
+let evoRecordsAfter = 0;
+
+function evoTelemetryRecordKey(track,layout,car,driver,time) {
+  const dimensions = [track,layout,car,driver].map(value => String(value ?? '').trim().toLowerCase());
+  return JSON.stringify([...dimensions,Math.round(time*1000)]);
+}
+
+function indexEvoRecordTelemetry() {
+  const results = evoEntries.filter(entry => entry.kind === 'results');
+  const index = new Map();
+  for (const recording of evoEntries) {
+    if (recording.kind !== 'recording') continue;
+    let driver = recording.driver;
+    if (!recording.communityId) {
+      const linked = evoMatchingResult(recording,results);
+      const cars = linked?.drivers.filter(entry => String(entry.car_name ?? '').trim().toLowerCase() ===
+        String(recording.car ?? '').trim().toLowerCase());
+      if (cars?.length !== 1) continue;
+      driver = [cars[0].driver_name,cars[0].driver_surname].filter(Boolean).join(' ');
+    }
+    if (!driver) continue;
+    recording.intervals.forEach(([start,end],lapId) => {
+      if (!lapId && !recording.communityId) return;
+      const key = evoTelemetryRecordKey(recording.track,recording.layout || recording.track,recording.car,driver,end-start);
+      index.set(key,{recording,lapId});
+    });
+  }
+  return index;
+}
+
+function evoRecordCandidate(record) {
+  const session = {...record,model:record.car,trackName:record.track,trackLayout:record.layout};
+  return {session,dimensions:recordDimensions(session),
+    bestLap:{time:record.time,sectors:record.sectors,validity:record.validity}};
+}
+
+async function refreshEvoRecords(force = false) {
+  if (evoRecordsRequest) return evoRecordsRequest;
+  const connection = friendConnectionGeneration;
+  const request = (async () => {
+    try {
+      const local = await lmu.evoLocalTrackRecords();
+      if (connection !== friendConnectionGeneration) return;
+      evoLocalRecords = local.sort((a,b) => b.recorded.localeCompare(a.recorded));
+      if (isEvoWorkspace()) refreshRecordsFromScan();
+      if (!force && evoTrophySnapshot?.generation === connection && Date.now() < evoRecordsAfter) {
+        if (isEvoWorkspace() && view === 'trophies') showTrophyStandings(evoTrophySnapshot);
+        return;
+      }
+      const records = await lmu.syncEvoTrackRecords();
+      if (connection !== friendConnectionGeneration) return;
+      evoRecordsError = '';
+      evoRecordsAfter = Date.now() + 30_000;
+      evoSharedRecords = records;
+      const ownKey = normaliseDriverName(settings.primaryDriver);
+      const {activityContests,...standings} = calculateTrophyStandings(records,ownKey);
+      evoTrophySnapshot = {generation:connection,ownKey,...standings,activityContests,
+        ownSharedRecords:records.filter(record => ownKey && normaliseDriverName(record.driver) === ownKey),
+        activity:updateTrophyActivity(activityContests,'evo')};
+      if (isEvoWorkspace() && view === 'trophies') {
+        $('trophy-status').hidden = true;
+        showTrophyStandings(evoTrophySnapshot);
+      }
+    } catch (error) {
+      if (connection !== friendConnectionGeneration) return;
+      evoRecordsError = requestErrorText(error);
+      if (isEvoWorkspace() && view === 'trophies' && !activeTrophySnapshot()) {
+        $('trophy-content').hidden = true;
+        $('trophy-activity-scroll').hidden = true;
+        $('trophy-status').textContent = evoRecordsError;
+        $('trophy-status').hidden = false;
+      }
+    }
+    if (isEvoWorkspace()) refreshRecordsFromScan();
+  })();
+  evoRecordsRequest = request;
+  try { await request; }
+  finally { if (evoRecordsRequest === request) evoRecordsRequest = undefined; }
+}
+
 function updateGameSelector() {
   const enabled = settings.evoBetaBuild === true;
   $('game-selector').hidden = !enabled;
@@ -12823,10 +13072,27 @@ function updateGameSelector() {
   $('settings-tab-evo').hidden = !enabled;
   if (!enabled) selectGame(false);
 }
-function selectGame(evo) {
+function selectGame(evo, {restore = true} = {}) {
   if (evo && settings.evoBetaBuild !== true) return;
-  if (evo) stop();
-  document.documentElement.toggleAttribute('data-active-evo',evo);
+  const root = document.documentElement;
+  const changed = root.hasAttribute('data-active-evo') !== evo;
+  if (changed) {
+    setupGames[evo ? 'lmu' : 'evo'] = {setupLibrary,loadedSetup,comparisonSetup};
+    ({setupLibrary,loadedSetup,comparisonSetup} = setupGames[evo ? 'evo' : 'lmu']);
+    if (evo) {
+      lmuViewerSelection = {session:selected,lap,view,event:eventRace.event,
+        reference:{path:referenceSessionPath,lapId:referenceSessionLapId}};
+    } else if (selected?.evoId) {
+      evoLapId = lap?.id;
+    }
+    resetLoadedTelemetry();
+    clearEventResults();
+  }
+  root.toggleAttribute('data-active-evo',evo);
+  root.toggleAttribute('data-evo-telemetry',evo && evoCurrentTab === 'telemetry');
+  root.toggleAttribute('data-evo-shared-view',evo && sharedEvoViews.has(evoCurrentTab));
+  if (!evo) root.removeAttribute('data-evo-results-empty');
+  else syncEvoResultsVisibility();
   $('evo-workspace').hidden = !evo;
   $('evo-tabs').hidden = !evo;
   const image = $('active-game-logo');
@@ -12835,8 +13101,44 @@ function selectGame(evo) {
   $('switch-lmu').setAttribute('aria-pressed',String(!evo));
   $('switch-evo').setAttribute('aria-pressed',String(evo));
   $('game-selector').open = false;
-  if (evo) void refreshEvoFolder();
-  else scheduleRender();
+  if (changed) {
+    finishCommunityList();
+    communityScroll.disconnect();
+    communityQuery = {};
+    communityTarget = undefined;
+    communityFilters.reset();
+    const tab = $(evo ? 'browse-evo-community-laps' : 'browse-community-laps');
+    (evo ? $('evo-sessions') : communityPanelHome).append(communityPanel);
+    communityPanel.setAttribute('aria-labelledby',tab.id);
+    communityPanel.hidden = tab.getAttribute('aria-selected') !== 'true';
+    if (!communityPanel.hidden) void loadCommunityPage(1);
+    renderSetups();
+    renderSetupLibrary();
+  }
+  if (evo) {
+    if (changed && evoCurrentTab === 'telemetry') {
+      if (restore && evoLoadedRecording) void openEvoRecording(evoLoadedRecording,undefined,evoLapId);
+      else setView('viewer');
+    }
+    if (changed && sharedEvoViews.has(evoCurrentTab)) {
+      if (evoCurrentTab === 'trainer' && evoLoadedRecording) {
+        void openEvoRecording(evoLoadedRecording,undefined,evoLapId,{showViewer:false}).then(() => {
+          if (isEvoWorkspace() && evoCurrentTab === 'trainer') showEvoTab('trainer');
+        });
+      }
+      showEvoTab(evoCurrentTab);
+    }
+    void refreshEvoFolder();
+  } else if (changed) {
+    const previous = lmuViewerSelection;
+    lmuViewerSelection = undefined;
+    if (restore && previous?.session) {
+      void openSession(previous.session,previous.lap,undefined,previous.reference,{initialView:previous.view});
+    } else {
+      setView(previous?.view || 'library');
+      if (restore && previous?.event) void loadEventResults(previous.event);
+    }
+  } else scheduleRender();
   syncScheduleView();
 }
 $('game-selector').addEventListener('keydown', event => {
@@ -12851,7 +13153,10 @@ document.addEventListener('pointerdown', event => {
 $('switch-lmu').onclick = () => selectGame(false);
 $('switch-evo').onclick = () => selectGame(true);
 let evoEntries = [];
-let evoRecording = null;
+let evoCurrentTab = 'sessions';
+let evoLapId;
+let evoPreloadedTelemetry;
+let lmuViewerSelection;
 let evoLoadedRecording = null;
 let evoResultId = null;
 let evoChartRequest = 0;
@@ -12861,60 +13166,42 @@ const seenEvoTelemetryIds = new Set();
 const pendingEvoTelemetry = new Map();
 
 function showEvoTab(tab) {
-  const activePanel = document.activeElement?.closest('#evo-sessions,#evo-results,#evo-telemetry,#evo-setups');
+  evoCurrentTab = tab;
+  if (tab !== 'telemetry') stop();
+  document.documentElement.toggleAttribute('data-evo-telemetry',tab === 'telemetry');
+  document.documentElement.toggleAttribute('data-evo-shared-view',sharedEvoViews.has(tab));
+  const activePanel = document.activeElement?.closest('#evo-sessions,#evo-results,#evo-setups,#viewer,#viewer-empty');
   for (const button of $('evo-tabs').querySelectorAll('button')) {
     const selected = button.dataset.evoTab === tab;
     button.setAttribute('aria-pressed', String(selected));
     button.classList.toggle('active',selected);
-    $('evo-'+button.dataset.evoTab).hidden = !selected;
+    if (button.dataset.evoTab !== 'telemetry' && !sharedEvoViews.has(button.dataset.evoTab)) {
+      $('evo-'+button.dataset.evoTab).hidden = !selected;
+    }
     if (selected && activePanel && activePanel.id !== 'evo-'+tab) button.focus();
   }
-  if (tab === 'setups') void refreshEvoSetups();
+  if (tab === 'telemetry') {
+    if (selected?.evoId || !evoLoadedRecording) setView('viewer');
+    else void openEvoRecording(evoLoadedRecording,undefined,evoLapId);
+  }
+  if (sharedEvoViews.has(tab)) setView(tab);
+  if (tab === 'trainer' && selected?.evoId) $('trainer-focus').querySelector('[data-focus="2"]').click();
+  if (tab === 'trophies') {
+    const snapshot = activeTrophySnapshot();
+    if (snapshot) showTrophyStandings(snapshot);
+    else {
+      $('trophy-content').hidden = true;
+      $('trophy-activity-scroll').hidden = true;
+      $('trophy-status').hidden = true;
+    }
+  }
+  syncEvoResultsVisibility();
+  if (tab === 'setups' && view === 'setups') void setupFileAction('library');
   syncScheduleView();
 }
 for (const button of $('evo-tabs').querySelectorAll('button')) {
   button.onclick = () => showEvoTab(button.dataset.evoTab);
 }
-async function refreshEvoSetups() {
-  const button = $('refresh-evo-setups');
-  if (button.disabled) return;
-  button.disabled = true;
-  const status = $('evo-setup-status');
-  try {
-    const {root,entries} = await lmu.evoSetupLibrary();
-    const rows = entries.map(entry => {
-      const row = node('tr');
-      for (const value of [entry.filename.replace(/\.carsetup$/i,''),entry.car,entry.track]) {
-        row.insertCell().textContent = value;
-      }
-      const share = evoAction('Share Setup',async () => {
-        share.disabled = true;
-        try {
-          const result = await lmu.communitySetup('upload',entry.id,'evo');
-          setStatus(status,result.unavailable ? 'This setup is no longer available.' :
-            result.alreadyShared ? 'This setup is already shared.' : 'Setup shared with the EVO community.');
-        } catch (error) {
-          setStatus(status,communitySetupError(error),{error:true,temporary:false});
-        } finally {
-          share.disabled = false;
-        }
-      });
-      share.disabled = !settings.communityConfigured;
-      row.insertCell().append(share);
-      return row;
-    });
-    $('evo-setup-rows').replaceChildren(...rows);
-    $('evo-setup-table').hidden = !rows.length;
-    setStatus(status,root ? (rows.length ? '' : 'No setups saved in EVO yet.') :
-      'Save a setup in EVO to create your Car Setups folder.',{temporary:false});
-  } catch (error) {
-    setStatus(status,error.message,{error:true,temporary:false});
-  } finally {
-    button.disabled = false;
-  }
-}
-$('refresh-evo-setups').onclick = () => refreshEvoSetups();
-
 function evoDate(value) {
   const time = new Date(value);
   return Number.isFinite(+time) ? time.toLocaleString([], {dateStyle:'medium',timeStyle:'short'}) : '';
@@ -12940,6 +13227,7 @@ const evoSessionFilters = $('evo-session-filters');
 const evoSessionFields = [
   ['track','All Tracks', recording => recording.track],
   ['layout','All Layouts', recording => recording.layout],
+  ['class','All Classes', recording => evoCarClass(recording.car)],
   ['car','All Cars', recording => recording.car]
 ];
 
@@ -12960,12 +13248,123 @@ function renderEvoLoadedSession() {
 }
 
 const evoFavouritesOnly = $('evo-favourites-only');
+const showEvoFavourites = () => evoFavouritesOnly.getAttribute('aria-pressed') === 'true';
 
-function evoRecordingRow(recording, imported, match, favourites) {
+function renderEvoReferenceCard() {
+  const current = selected?.evoId ? reference : null;
+  renderSessionCard($('evo-loaded-reference'),current?.session,current?.lap,'No reference lap loaded',true);
+  $('evo-clear-reference').hidden = !current;
+}
+$('evo-clear-reference').onclick = () => selectReferenceSession(undefined);
+
+let evoSuggestedReference;
+const evoSuggestionDetails = $('evo-fastest-shared-lap-details');
+const evoSuggestionButton = $('evo-use-fastest-shared-lap');
+function refreshEvoReferenceSuggestion(force = false) {
+  const session = selected;
+  if (!session?.evoId || lap?.kind !== 'complete' || !settings.communityConfigured || !session.track || !session.trackLayout) {
+    evoSuggestedReference = undefined;
+    evoSuggestionDetails.textContent = 'No reference suggestion';
+    evoSuggestionButton.hidden = true;
+    return;
+  }
+  const key = JSON.stringify([friendConnectionGeneration,session.path,lap.id]);
+  if (!force && evoSuggestedReference?.key === key) return;
+  const lookup = {key};
+  evoSuggestedReference = lookup;
+  evoSuggestionButton.hidden = true;
+  evoSuggestionDetails.textContent = 'Checking for a shared reference…';
+  void (async () => {
+    try {
+      let page = 1;
+      let candidate;
+      do {
+        const catalog = await lmu.listCommunityLaps({track:session.track,layout:session.trackLayout,
+          sort:'fastest',background:true,page},'evo');
+        if (evoSuggestedReference !== lookup) return;
+        candidate = catalog.laps.find(entry => evoCarClass(entry.car)?.toLowerCase() === session.carClass?.toLowerCase());
+        if (candidate || catalog.page >= catalog.pageCount) break;
+        page = catalog.page + 1;
+      } while (true);
+      lookup.candidate = candidate;
+      evoSuggestionDetails.textContent = candidate ? [candidate.driver,candidate.car,lapTime(candidate.time)].filter(Boolean).join(' · ') :
+        'No compatible reference shared yet.';
+      evoSuggestionButton.hidden = !candidate;
+    } catch (error) {
+      if (evoSuggestedReference === lookup) evoSuggestionDetails.textContent = requestErrorText(error);
+    }
+  })();
+}
+
+evoSuggestionButton.onclick = async () => {
+  const lookup = evoSuggestedReference;
+  if (!lookup?.candidate) return;
+  evoSuggestionButton.disabled = true;
+  try {
+    evoEntries = await lmu.evoCommunityLap('download',lookup.candidate.id);
+    if (evoSuggestedReference !== lookup || !isEvoWorkspace()) return;
+    const imported = evoEntries.find(entry => entry.communityId === lookup.candidate.id);
+    if (imported) selectReferenceSession('evo:'+imported.id,0);
+  } catch (error) {
+    if (evoSuggestedReference === lookup) evoSuggestionDetails.textContent = requestErrorText(error);
+  } finally {
+    evoSuggestionButton.disabled = false;
+  }
+};
+
+function evoReferenceButton(recording,lapId) {
+  const session = evoViewerSession(recording);
+  const target = session.laps.filter(entry => entry.kind === 'complete' && (lapId === undefined || entry.id === lapId) &&
+    (session.path !== selected?.path || entry.id !== lap?.id)).sort((a,b) => a.time-b.time)[0];
+  const action = node('button',useAsReferenceLabel,'reference-add');
+  action.type = 'button';
+  addButtonIcon(action,'bookmark');
+  action.setAttribute('aria-pressed',String(referenceSessionPath === session.path && referenceSessionLapId === target?.id));
+  action.onclick = () => { if (target) selectReferenceSession(session.path,target.id); };
+  return referenceControl(action,referenceUnavailableReason(session,Boolean(target)));
+}
+
+function evoRecordingRow(recording, imported, match) {
   const row = node('tr');
   row.dataset.focusKey = recording.id;
+  if (recording.kind === 'results') {
+    const openResults = () => {
+      clearEvoLoadedRecording();
+      evoResultId = recording.id;
+      renderEvoLibrary();
+      showEvoTab('results');
+    };
+    bindOpenableRow(row,openResults,'Show Detailed Results');
+    const track = node('td',undefined,'recent-session-track');
+    const venue = [recording.track,recording.layout].filter(Boolean).join(' · ');
+    track.append(trackLabel('strong',venue,recording.track),
+      node('small','Results Only','results-only-label'));
+    if (evoResultId === recording.id) track.append(node('small','Loaded','loaded-lap-label'));
+    const button = evoAction('Show Detailed Results',openResults);
+    addButtonIcon(button,'summary');
+    button.classList.add('button-secondary','session-open-results');
+    const actions = node('td',undefined,'session-actions');
+    const buttons = node('div',undefined,'session-action-buttons');
+    buttons.append(button,sessionFavouriteButton('evoFavouriteSessions',recording.id,showEvoFavourites,
+      renderEvoLibrary,evoFavouritesOnly));
+    actions.append(buttons);
+    row.append(sessionDateCell(recording.recorded),track,recentSessionTypeCell(recording.session),
+      ...Array.from({length:4},() => node('td','—','numeric-cell')),
+      node('td','—','session-comparison'),actions);
+    return row;
+  }
   const open = () => openEvoRecording(recording);
-  bindOpenableRow(row,open);
+  const loadHere = () => openEvoRecording(recording,undefined,undefined,{showViewer:false});
+  const openResults = () => {
+    evoResultId = match.id;
+    showEvoTab('results');
+    renderEvoLibrary();
+  };
+  const rowAction = settings.sessionRowAction ?? 'load';
+  const telemetryLoadsHere = !imported && rowAction === 'telemetry';
+  if (!imported && rowAction === 'load') bindOpenableRow(row,loadHere,'Load Session');
+  else if (!imported && match && rowAction === 'results') bindOpenableRow(row,openResults,'Show Detailed Results');
+  else bindOpenableRow(row,open);
   const venue = [recording.track,recording.layout].filter(Boolean).join(' · ') || recording.name;
   const actions = node('td',undefined,'session-actions');
   const buttons = node('div',undefined,'session-action-buttons');
@@ -12980,16 +13379,14 @@ function evoRecordingRow(recording, imported, match, favourites) {
     buttons.append(button);
     return button;
   }
-  action('Open Telemetry','wave','session-open-telemetry',open);
-  if (match) action('Possible match','summary','session-open-results',() => {
-    evoResultId = match.id;
-    showEvoTab('results');
-    renderEvoLibrary();
-  });
+  action(telemetryLoadsHere ? 'Load Session' : 'Open Telemetry','wave','session-open-telemetry',
+    telemetryLoadsHere ? loadHere : open);
+  if (match) action('Possible match','summary','session-open-results',openResults);
   if (imported) {
-    row.append(node('td','—'),trackLabel('td',recording.track || recording.name,recording.track),
-      node('td',recording.layout || '—'),carLabel('td',recording.car || '—',recording.car),
-      node('td','—','numeric-cell'),node('td','—'),actions);
+    const best = Math.min(...evoViewerSession(recording).laps.filter(entry => entry.time).map(entry => entry.time));
+    const reference = node('td',undefined,'session-comparison');
+    reference.append(evoReferenceButton(recording));
+    row.append(...referenceLapCells(recording.driver,recording.track,recording.layout,recording.car,best),reference,actions);
     return row;
   }
   const track = node('td',undefined,'recent-session-track');
@@ -13000,40 +13397,46 @@ function evoRecordingRow(recording, imported, match, favourites) {
   details.append(lapTime(recording.duration) + (intervals ? ' · '+intervals+' beacon '+(intervals === 1 ? 'interval' : 'intervals') : ''));
   track.append(details);
   if (evoLoadedRecording?.id === recording.id) track.append(node('small','Loaded','loaded-lap-label'));
-  const favourite = action('Favourite Session','star','favourite-toggle session-favourite',() => {
-    if (favourites.has(recording.id)) favourites.delete(recording.id);
-    else favourites.add(recording.id);
-    save({evoFavouriteSessions:[...favourites]});
-    renderEvoLibrary();
-  });
-  favourite.setAttribute('aria-pressed',String(favourites.has(recording.id)));
-  favourite.dataset.tooltip = favourites.has(recording.id) ? 'Remove from Favourites' : 'Add to Favourites';
+  buttons.append(sessionFavouriteButton('evoFavouriteSessions',recording.id,showEvoFavourites,
+    renderEvoLibrary,evoFavouritesOnly));
+  const reference = node('td',undefined,'session-comparison');
+  reference.append(evoReferenceButton(recording));
+  const timed = evoViewerSession(recording).laps.filter(entry => entry.time);
+  const best = timed.length ? lapTime(Math.min(...timed.map(entry => entry.time))) : '—';
   row.append(sessionDateCell(recording.recorded),track,recentSessionTypeCell(match?.session),
-    ...Array.from({length:4},() => node('td','—','session-metric numeric-cell')),
-    node('td','—','session-comparison'),actions);
+    node('td','—','numeric-cell'),node('td',best,'numeric-cell session-best'),
+    node('td',timed.length || '—','numeric-cell'),node('td','—','numeric-cell'),reference,actions);
   return row;
 }
 
 function renderEvoSessions(recordings, results) {
   renderEvoLoadedSession();
+  renderEvoReferenceCard();
+  if (isEvoWorkspace()) refreshEvoReferenceSuggestion();
   const resultMatches = new Map(recordings.map(recording => [recording.id,evoMatchingResult(recording,results)]));
   const favourites = new Set(settings.evoFavouriteSessions ?? []);
-  const favouritesOnly = evoFavouritesOnly.getAttribute('aria-pressed') === 'true';
+  const favouritesOnly = showEvoFavourites();
   const importedRecordings = recordings.filter(recording => recording.manualImport ?? !recording.sourceStamp);
-  const fields = [...evoSessionFields, ['session','All Session Types',recording => resultMatches.get(recording.id)?.session]];
+  const linkedResults = new Set([...resultMatches.values()].map(result => result?.id));
+  const recent = [...recordings,...results.filter(result => !linkedResults.has(result.id))]
+    .sort((a,b) => (b.recorded || '').localeCompare(a.recorded || '') || a.name.localeCompare(b.name));
+  const fields = [...evoSessionFields, ['session','All Session Types',recording => recording.session || resultMatches.get(recording.id)?.session]];
   for (const select of evoSessionFilters.querySelectorAll('select[name]')) select.disabled = favouritesOnly;
   for (const [id,entries,controls,panelFields,imported] of [
-    ['evo-session',recordings,evoSessionFilters,fields,false],
-    ['evo-imported',importedRecordings,$('evo-imported-filters'),evoSessionFields,true]
+    ['evo-session',recent,evoSessionFilters,fields,false],
+    ['evo-imported',importedRecordings,$('evo-imported-filters'),
+      [...evoSessionFields,['driver','All Drivers',recording => recording.driver]],true]
   ]) {
     const filtered = filterLibraryEntries(controls.id,entries,panelFields);
     const matches = !imported && favouritesOnly ? filtered.filter(entry => favourites.has(entry.id)) : filtered;
     updateListFilterState(controls,$('reset-'+id+'-filters'));
     const body = $(id+'-rows');
     const restoreFocus = restoreTableFocusAfterUpdate(body,$(imported ? 'evo-imported-title' : 'evo-sessions-title'));
-    body.replaceChildren(...matches.map(recording => evoRecordingRow(recording,imported,resultMatches.get(recording.id),favourites)));
+    body.replaceChildren(...matches.map(recording => evoRecordingRow(recording,imported,resultMatches.get(recording.id))));
     $(imported ? 'evo-imported-table' : 'evo-session-wrap').hidden = !matches.length;
     $(imported ? 'evo-imported-guide' : 'evo-load-guide').hidden = !matches.length;
+    if (!imported) $('evo-load-guide').textContent = (settings.sessionRowAction ?? 'load') === 'load'
+      ? 'Click a session row to load it.' : 'Click a session row to open it.';
     const empty = $(imported ? 'evo-imported-empty' : 'evo-sessions-empty');
     empty.hidden = Boolean(matches.length);
     empty.querySelector('p').textContent = entries.length ? 'No sessions match these filters.' :
@@ -13043,68 +13446,78 @@ function renderEvoSessions(recordings, results) {
   }
 }
 
+function evoResultsForLoadedRecording() {
+  return evoLoadedRecording && evoMatchingResult(evoLoadedRecording,evoEntries.filter(entry => entry.kind === 'results'));
+}
+
+function syncEvoResultsVisibility() {
+  const root = document.documentElement;
+  const active = root.hasAttribute('data-active-evo') && evoCurrentTab === 'results';
+  const empty = active && !evoEntries.some(entry => entry.kind === 'results' && entry.id === evoResultId);
+  root.toggleAttribute('data-evo-results-empty',empty);
+  if (!active) return;
+  $('event-results-empty').hidden = !empty;
+  $('evo-results').hidden = empty;
+  if (!empty) return;
+  $('event-results-empty-title').textContent = evoLoadedRecording ? 'No Results Available' : 'No Session Loaded';
+  $('event-results-empty-description').textContent = evoLoadedRecording ? 'This session has no linked results.' :
+    'Open a session from My Sessions to view its results.';
+}
+
+function evoResultSeconds(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return;
+  const parts = String(value).trim().split(':');
+  if (!parts.every(part => /^\d+(?:\.\d+)?$/.test(part))) return;
+  return parts.reduce((seconds,part) => seconds * 60 + Number(part),0);
+}
+
 function renderEvoResults(recordings, results) {
-  const result = evoResultId === '' ? undefined : results.find(entry => entry.id === evoResultId) || results[0];
-  const picker = $('evo-results-session');
-  picker.replaceChildren();
-  option(picker,'Choose Results','');
-  for (const entry of results) {
-    option(picker,[entry.track,entry.layout,entry.session,evoDate(entry.recorded)].filter(Boolean).join(' · '),entry.id);
-  }
-  picker.value = result?.id ?? '';
-  picker.hidden = !results.length;
-  const heading = $('evo-results-title');
-  heading.replaceChildren(result ? trackLabel('span',result.track,result.track) : 'Results');
-  $('evo-results-meta').textContent = result ? [result.layout,result.session,evoDate(result.recorded)].filter(Boolean).join(' · ') : '';
-  $('evo-clear-results').hidden = !result;
+  const result = results.find(entry => entry.id === evoResultId);
+  syncEvoResultsVisibility();
+  if (!result) return;
+  $('evo-results-title').replaceChildren(trackLabel('span',result.track,result.track));
+  $('evo-clear-results').hidden = false;
+  const date = node('time',dateLabel(result.recorded));
+  date.dateTime = result.recorded;
+  $('evo-results-meta').replaceChildren(...[date,recentSessionTypeCell(result.session).firstChild,result.layout,
+    $('evo-clear-results')].filter(Boolean));
   const actions = $('evo-results-telemetry');
   actions.replaceChildren();
-  const matches = result ? recordings.filter(recording => evoMatchingResult(recording,results)?.id === result.id) : [];
+  const matches = recordings.filter(recording => evoMatchingResult(recording,results)?.id === result.id);
   for (const recording of matches) {
-    const label = matches.length === 1 ? 'Open Possible Recording Match' : 'Open Telemetry · ' + (evoDate(recording.recorded) || recording.name);
+    const label = matches.length === 1 ? 'Open Telemetry' : 'Open Telemetry · ' + (evoDate(recording.recorded) || recording.name);
     const button = evoAction(label, () => openEvoRecording(recording));
     addButtonIcon(button,'wave');
     actions.append(button);
   }
   actions.hidden = !matches.length;
-  const drivers = [...(result?.drivers ?? [])].sort((a,b) => Number(a.position)-Number(b.position));
-  const rows = drivers.map(driver => {
-    const splits = Array.isArray(driver.splits) ? driver.splits : [];
-    const position = Number.isInteger(driver.position) && driver.position >= 0 ? driver.position + 1 : '—';
-    const name = [driver.driver_name,driver.driver_surname].filter(Boolean).join(' ') || '—';
-    const car = carLabel('td',driver.car_name || '—',driver.car_name);
-    car.classList.add('classification-text');
-    const row = node('tr');
-    row.append(node('td',position),node('td',name,'classification-text classification-name'),car,
-      node('td',driver.laps ?? '—'),node('td',driver.diff_first || driver.total_time || '—'),
-      node('td',driver.best_lap || '—'),...[0,1,2].map(index => node('td',splits[index] || '—')));
-    return row;
-  });
-  $('evo-results-rows').replaceChildren(...rows);
-  $('evo-results-table').hidden = !rows.length;
-  const empty = $('evo-results-empty');
-  empty.hidden = Boolean(rows.length);
-  empty.querySelector('p').textContent = result ? 'This session has no driver results.' :
-    results.length ? 'Choose a session to view its results.' :
-      'Import an EVO .sessionresults.json file to view standings and sector times.';
+  const entries = result.drivers.map(driver => ({
+    driver:[driver.driver_name,driver.driver_surname].filter(Boolean).join(' '),
+    car:driver.car_name,
+    fields:{Position:Number.isInteger(driver.position) && driver.position >= 0 ? driver.position + 1 : undefined,
+      Laps:driver.laps,BestLapTime:evoResultSeconds(driver.best_lap)},
+    finishTime:driver.diff_first || driver.total_time,
+    bestSplits:Array.isArray(driver.splits) ? driver.splits.slice(0,3) : [],
+    laps:[]
+  }));
+  renderEventClassification(entries,{evo:true,race:/^race/i.test(result.session)});
 }
 
 function renderEvoLibrary() {
   const sorted = [...evoEntries].sort((a,b) => (b.recorded || '').localeCompare(a.recorded || '') || a.name.localeCompare(b.name));
   const recordings = sorted.filter(entry => entry.kind === 'recording');
   const results = sorted.filter(entry => entry.kind === 'results');
+  if (evoLoadedRecording && !results.some(entry => entry.id === evoResultId)) {
+    evoResultId = evoMatchingResult(evoLoadedRecording,results)?.id;
+    if (selected?.evoId) updateViewerResultsShortcut();
+  }
   renderEvoSessions(recordings,results);
   renderEvoResults(recordings,results);
 }
 
-$('evo-results-session').onchange = ({target}) => {
-  evoResultId = target.value;
-  renderEvoLibrary();
-};
 $('evo-clear-results').onclick = () => {
-  evoResultId = '';
-  renderEvoLibrary();
-  $('evo-results-session').focus();
+  clearEvoLoadedRecording();
+  $('results-open-recent').focus();
 };
 async function autoLoadNewEvoTelemetry(recordings, folder) {
   const baseline = folder !== evoScanFolder;
@@ -13129,70 +13542,122 @@ async function autoLoadNewEvoTelemetry(recordings, folder) {
   for (const recording of older) pendingEvoTelemetry.delete(recording.path);
   const request = evoChartRequest;
   try {
-    const result = await lmu.evoOpen(latest.id,0);
+    const segment = evoPreferredSegment(latest);
+    const result = await lmu.evoOpen(latest.id,segment,true);
     if (!pendingEvoTelemetry.has(latest.path)) return;
     if (windowFocus === 'background') return;
     pendingEvoTelemetry.delete(latest.path);
     if (request !== evoChartRequest) return;
-    if (!document.documentElement.hasAttribute('data-active-evo')) selectGame(true);
-    openEvoRecording(latest,result);
+    if (!document.documentElement.hasAttribute('data-active-evo')) selectGame(true,{restore:false});
+    void openEvoRecording(latest,result,segment);
   } catch {
     if (pendingEvoTelemetry.has(latest.path)) {
       pendingEvoTelemetry.set(latest.path,Date.now() + telemetryAutoLoadRetryDelay);
     }
   }
 }
-function openEvoRecording(recording,loadedResult) {
-  evoRecording = recording;
-  const select = $('evo-interval');
-  select.replaceChildren();
-  recording.intervals.forEach(([start,end],index) => {
-    const option = node('option', (index ? 'Beacon interval '+index : 'Whole recording') + ' · ' + lapTime(end-start));
-    option.value = index;
-    select.append(option);
-  });
-  $('evo-interval-control').hidden = recording.intervals.length <= 1;
-  showEvoTab('telemetry');
-  void drawEvoRecording(loadedResult);
-}
-async function drawEvoRecording(loadedResult) {
-  const request = ++evoChartRequest;
-  const recording = evoRecording;
-  const title = $('evo-recording-title');
-  const charts = $('evo-charts');
-  charts.replaceChildren();
-  title.textContent = 'Loading recording…';
-  try {
-    const result = loadedResult ?? await lmu.evoOpen(recording.id, Number($('evo-interval').value));
-    if (request !== evoChartRequest) return;
-    if (evoLoadedRecording?.id !== recording.id) {
-      evoLoadedRecording = recording;
-      renderEvoLibrary();
-    }
-    title.textContent = [result.car,result.track,lapTime(result.duration)].filter(Boolean).join(' · ');
-    for (const {name,unit,points,bounds} of result.charts) {
-      const padding = bounds[0] === bounds[1] ? 1 : (bounds[1] - bounds[0]) * .05;
-      const {svg,x,y} = suspensionPlot(charts,unit ? name+' ('+unit+')' : name,480,185,'Elapsed Time (s)',
-        [0,result.duration],[bounds[0]-padding,bounds[1]+padding]);
-      suspensionSvg(svg,'polyline',{points:points.map(([time,value]) => x(time)+','+y(value)).join(' '),
-        fill:'none',stroke:'var(--accent)','stroke-width':1.5});
-    }
-  } catch (error) {
-    if (request === evoChartRequest) title.textContent = error.message;
-  }
-}
-$('evo-interval').onchange = () => drawEvoRecording();
-$('evo-open-loaded').onclick = () => {
-  if (evoRecording?.id === evoLoadedRecording.id) showEvoTab('telemetry');
-  else openEvoRecording(evoLoadedRecording);
+const evoViewerNames = {
+  Speed:'Ground Speed', SPEED:'Ground Speed', Throttle:'Throttle Pos', THROTTLE:'Throttle Pos',
+  Brake:'Brake Pos', BRAKE:'Brake Pos', Steering:'Steering Pos', STEERANGLE:'Steering Pos',
+  RPMS:'Engine RPM', GEAR:'Gear', G_LAT:'G Force Lat', G_LON:'G Force Long', CLUTCH:'Clutch Pos',
+  FUEL:'Fuel Level', AIR_TEMP:'Ambient Temperature', ROAD_TEMP:'Track Temperature', AERO_BALANCE:'Aero Balance'
 };
-$('evo-clear-loaded').onclick = () => {
+const evoWheelChannels = {
+  SUS_TRAVEL:'Susp Pos', BRAKE_TEMP:'Brakes Temp', TYRE_PRESS:'TyresPressure',
+  L_SURF_TEMP:'TyresTempLeft', C_SURF_TEMP:'TyresTempCentre', R_SURF_TEMP:'TyresTempRight',
+  WHEEL_SPEED:'Wheel Speed'
+};
+
+function evoViewerChannels(result) {
+  const channels = {};
+  const traces = new Map(result.charts.map(chart => [chart.name,chart]));
+  function add(name,unit,points) {
+    const origin = points[0][0];
+    const step = (points.at(-1)[0] - origin) / (points.length - 1);
+    channels[name] = step > 0 && points.every(([time],index) => Math.abs(time - origin - index * step) < 1e-6)
+      ? {unit,origin,rate:1 / step,rows:points.map(point => point.slice(1))}
+      : {unit,rows:points};
+  }
+  for (const [prefix,name] of Object.entries(evoWheelChannels)) {
+    const names = ['LF','RF','LR','RR'].map(corner => prefix+'_'+corner);
+    const group = names.map(label => traces.get(label));
+    const first = group[0];
+    if (!first || !group.every(trace => trace?.unit === first.unit && trace.points.length === first.points.length &&
+      trace.points.every(([time],index) => time === first.points[index][0]))) continue;
+    const convert = name === 'Wheel Speed' && first.unit === 'm/s';
+    add(name,convert ? 'km/h' : first.unit,first.points.map(([time],index) =>
+      [time,...group.map(trace => trace.points[index][1] * (convert ? 3.6 : 1))]));
+    for (const label of names) traces.delete(label);
+  }
+  for (const {name,unit,points} of traces.values()) {
+    const acceleration = /^G_(LAT|LON)$/.test(name) && unit === 'm/s2';
+    const speed = evoViewerNames[name] === 'Ground Speed' && unit === 'm/s';
+    const factor = acceleration ? 1 / 9.80665 : speed ? 3.6 : 1;
+    add(evoViewerNames[name] || name,acceleration ? 'g' : speed ? 'km/h' : unit,
+      factor === 1 ? points : points.map(([time,value]) => [time,value * factor]));
+  }
+  const speed = traces.get('SPEED') ?? traces.get('Speed');
+  if (speed && ['km/h','m/s'].includes(speed.unit)) {
+    let distance = 0;
+    const factor = speed.unit === 'km/h' ? 1 / 3.6 : 1;
+    add('Lap Dist','m',speed.points.map(([time,value],index) => {
+      if (index) {
+        const [previousTime,previousSpeed] = speed.points[index-1];
+        distance += (time - previousTime) * (Math.max(0,value) + Math.max(0,previousSpeed)) * factor / 2;
+      }
+      return [time,distance];
+    }));
+  }
+  return channels;
+}
+
+function evoPreferredSegment(recording) {
+  return recording.intervals.length > 1 ? 1 : 0;
+}
+
+function evoCarClass(car) {
+  return /\b(GT[234]|GTE)\b/i.exec(car ?? '')?.[1].toUpperCase() || car;
+}
+function evoReferenceSession(path) {
+  const entry = evoEntries.find(recording => recording.kind === 'recording' && 'evo:'+recording.id === path);
+  return entry && evoViewerSession(entry);
+}
+function evoViewerSession(recording) {
+  const laps = recording.intervals.map(([start,end],id) => ({
+    id,number:id || (recording.communityId ? 1 : null),start:0,end:end-start,kind:id || recording.communityId ? 'complete' : 'Recording',
+    time:id || recording.communityId ? end-start : null,validity:'unconfirmed',sectors:[null,null,null]
+  }));
+  return {evoId:recording.id,path:'evo:'+recording.id,imported:true,
+    track:recording.track,trackName:recording.track,layout:recording.layout,trackLayout:recording.layout || recording.track,
+    carClass:evoCarClass(recording.car),
+    car:recording.car,driver:recording.driver,recorded:recording.recorded,communityId:recording.communityId,laps};
+}
+
+async function openEvoRecording(recording, loadedResult, segment = evoPreferredSegment(recording), {showViewer = true} = {}) {
   ++evoChartRequest;
-  evoLoadedRecording = evoRecording = null;
-  $('evo-charts').replaceChildren();
-  $('evo-interval-control').hidden = true;
-  $('evo-recording-title').textContent = 'Open a recording from Sessions.';
+  const session = evoViewerSession(recording);
+  const {laps} = session;
+  const active = laps[segment] ?? laps[0];
+  if (!active) return;
+  if (loadedResult) evoPreloadedTelemetry = {id:recording.id,segment:active.id,result:loadedResult};
+  evoLoadedRecording = recording;
+  evoResultId = evoResultsForLoadedRecording()?.id;
+  const opening = openSession(session,active);
+  if (showViewer) showEvoTab('telemetry');
+  await opening;
   renderEvoLibrary();
+}
+$('evo-open-loaded').onclick = () => showEvoTab('telemetry');
+function clearEvoLoadedRecording() {
+  ++evoChartRequest;
+  evoLoadedRecording = undefined;
+  evoResultId = undefined;
+  evoLapId = undefined;
+  if (selected?.evoId) clearLoadedSession();
+  renderEvoLibrary();
+}
+$('evo-clear-loaded').onclick = () => {
+  clearEvoLoadedRecording();
   $('evo-tabs').querySelector('[data-evo-tab="sessions"]').focus();
 };
 evoFavouritesOnly.onclick = () => {
@@ -13233,7 +13698,10 @@ async function refreshEvoFolder(choose = false) {
     }
     const changed = JSON.stringify(evoEntries) !== JSON.stringify(result.entries);
     evoEntries = result.entries;
-    if (changed) renderEvoLibrary();
+    if (changed) {
+      renderEvoLibrary();
+      if (isEvoWorkspace() && sharedEvoViews.has(evoCurrentTab)) void refreshEvoRecords(true);
+    }
     const folders = result.folders.join(' · ');
     status.title = [...result.folders,...result.errors].join('\n');
     status.textContent = folders ? folders + (result.errors.length ? ' · Some files could not be read.' : '') :
@@ -13248,22 +13716,22 @@ async function refreshEvoFolder(choose = false) {
 }
 $('evo-choose-folder').onclick = () => refreshEvoFolder(true);
 $('evo-refresh-files').onclick = () => refreshEvoFolder();
-const evoImportButtons = [$('import-evo-lap'),$('import-evo-results')];
+const evoImportButtons = [$('import-evo-lap')];
 async function importEvoFiles() {
   const status = $('evo-import-status');
   for (const button of evoImportButtons) button.disabled = true;
   try {
     const result = await lmu.importEvoLap();
     if (!result) return;
-    const initialImport = !evoEntries.length;
     const previousIds = new Set(evoEntries.map(entry => entry.id));
     evoEntries = result.entries;
-    if (evoResultId === '') {
-      const importedResults = evoEntries.filter(entry => entry.kind === 'results' && !previousIds.has(entry.id));
-      if (importedResults.length) evoResultId = importedResults[0].id;
+    const importedResult = evoEntries.find(entry => entry.kind === 'results' && !previousIds.has(entry.id));
+    if (importedResult) {
+      clearEvoLoadedRecording();
+      evoResultId = importedResult.id;
+      showEvoTab('results');
     }
     renderEvoLibrary();
-    if (initialImport && result.imported && !evoEntries.some(entry => entry.kind === 'recording')) showEvoTab('results');
     status.textContent = [result.imported ? 'Imported '+result.imported+' source file'+(result.imported === 1 ? '.' : 's.') : '',
       ...result.errors].filter(Boolean).join('\n');
     status.hidden = !status.textContent;
@@ -14153,7 +14621,10 @@ function scheduleWorkTimers() {
   clearInterval(sharedRecordsTimer);
   const inBackground = windowFocus === 'background';
   if (automaticBackgroundWorkAllowed()) {
-    friendSyncTimer = setInterval(() => void refreshFriendRecords(),inBackground ? 120_000 : 30_000);
+    friendSyncTimer = setInterval(() => {
+      if (isEvoWorkspace()) void refreshEvoRecords();
+      else void refreshFriendRecords();
+    },inBackground ? 120_000 : 30_000);
   }
   if (inBackground) return;
   localScanTimer = setInterval(scanLocalGames,5000);
@@ -14327,7 +14798,7 @@ async function readTrainerSession(session, laps, stillNeeded) {
   let points = [], corners = [];
   const dataByLap = new Map();
   try {
-    const channels = await lmu.lap(session.path, laps[0].id);
+    const channels = await readLapTelemetry(session,laps[0]);
     await waitForTrainerForeground();
     if (!stillNeeded()) return;
     const data = prepare(laps[0],channels);
@@ -14341,10 +14812,10 @@ async function readTrainerSession(session, laps, stillNeeded) {
   } catch { /* Lap timing remains available when GPS or channel data is missing. */ }
   await waitForTrainerForeground();
   if (!stillNeeded()) return;
-  const samples = await lmu.practiceReview(session.path, laps.map(lap => lap.id), corners.map(({from,to}) => [from,to]));
+  const samples = session.evoId ? [] : await lmu.practiceReview(session.path, laps.map(lap => lap.id), corners.map(({from,to}) => [from,to]));
   await waitForTrainerForeground();
   const samplesById = new Map(samples.map(sample => [sample.id,sample]));
-  const stintNumbers = practiceStints(session.laps);
+  const stintNumbers = session.evoId ? new Map(laps.map(lap => [lap.id,1])) : practiceStints(session.laps);
   const finalLaps = new Map(session.laps.filter(lap => stintNumbers.has(lap.id)).map(lap => [stintNumbers.get(lap.id),lap]));
   const groups = new Map();
   for (const lap of laps) {
@@ -14361,7 +14832,7 @@ async function readTrainerSession(session, laps, stillNeeded) {
       try {
         let data = dataByLap.get(lap.id);
         if (!data) {
-          const channels = await lmu.lap(session.path,lap.id);
+          const channels = await readLapTelemetry(session,lap);
           await waitForTrainerForeground();
           if (!stillNeeded()) return;
           data = prepare(lap,channels);
@@ -14402,7 +14873,7 @@ function trainerValues(stint, focus, offset) {
 function evaluateTrainerTrophies() {
   const awarded = new Map();
   const confirmedStints = [];
-  const recordings = [...sessions].sort((a,b) => b.recorded.localeCompare(a.recorded));
+  const recordings = (isEvoWorkspace() ? (selected?.evoId ? [selected] : []) : [...sessions]).sort((a,b) => b.recorded.localeCompare(a.recorded));
   for (const session of recordings) {
     const track = trainerTrackKey(session);
     if (!track) continue;
@@ -14452,7 +14923,7 @@ function trainerRecordingKey(session, laps = trainerTimedLaps(session)) {
 }
 
 function cachedTrainerStints(session) {
-  if (!session?.laps || session.imported) return [];
+  if (!session?.laps || (session.imported && !session.evoId)) return [];
   const cached = trainerCache.get(session.path);
   return cached && cached.key === trainerRecordingKey(session) ? cached.stints.map(stint => ({...stint,session})) : [];
 }
@@ -14467,14 +14938,14 @@ function trainingAnalysisAllowed() {
 }
 
 function loadDriverTrainer() {
-  trainerComparisonSessions = recentStintSessions(selected,session =>
+  trainerComparisonSessions = isEvoWorkspace() ? [] : recentStintSessions(selected,session =>
     trainerNormalize(session.driver) === trainerNormalize(selected.driver) &&
     trainerNormalize(session.car) === trainerNormalize(selected.car));
   const alternative = trainerComparisonSessions.find(session => session.path === trainerComparisonPath);
   if (!alternative) trainerComparisonPath = '';
   trainerReference = alternative ? {session:alternative} : reference;
   const recordings = [selected, trainerReference?.imported ? undefined : trainerReference?.session];
-  trainerRequest = [...new Map(recordings.filter(session => session?.laps && !session.imported && trainerTrackKey(session))
+  trainerRequest = [...new Map(recordings.filter(session => session?.laps && (!session.imported || session.evoId) && trainerTrackKey(session))
     .map(session => [session.path,session])).values()].map(trainerRecording);
   trainerErrors.clear();
   renderDriverTrainer();
@@ -15190,7 +15661,7 @@ function renderDriverTrainer() {
   const referenceSession = earlier?.session ?? reference?.session;
   const currentNote = !stint && currentSession ? (
     awaitingTrainerRecording(currentSession) ? '' :
-    currentSession.imported ? 'Imported recording' :
+    currentSession.imported && !currentSession.evoId ? 'Imported recording' :
     trainerErrors.has(currentSession.path) ? 'Could not load session telemetry' :
     'No stint with three usable timed laps') : '';
   const referenceReason = !earlier && referenceSession ? (

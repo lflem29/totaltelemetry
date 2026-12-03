@@ -1,5 +1,4 @@
-- Aligns EVO Sessions with the LMU layout and adds dedicated AC EVO settings.
-- Discovers EVO sessions and recordings automatically and opens EVO Telemetry when it loads a new recording.
-- Adds EVO Schedule with persistent Steam sign-in.
-- Adds EVO setup discovery and community sharing. Sharing requires TT Community Server 1.4.9 or later.
-
+- Uses the LMU Telemetry viewer and screen controls for Assetto Corsa EVO, including the existing display settings and Favourites styling.
+- Adds EVO Records, Trophy standings, Training lap times, and community lap upload, download, and comparison.
+- Keeps EVO community laps, records, and setups in separate catalogs. Update to TT Community Server 1.4.10 for the EVO lap and record catalogs.
+- Keeps the game selector above both Schedule websites.

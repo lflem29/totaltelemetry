@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = server ? '1.4.9' : '1.4.44';
+  const version = server ? '1.4.10' : '1.4.45';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +41,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.4.44', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.4.45', autoUploadFastestTelemetryPromptSeen: true,
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
       }));
@@ -73,6 +73,17 @@ async function main() {
       });
       assert.equal(evoCatalog.status, 200);
       assert.equal((await evoCatalog.json()).total, 0);
+      const evoLaps = await fetch('http://127.0.0.1:' + port + '/v1/evo/laps?page=1', {
+        headers: {Authorization: 'Bearer ' + key}, signal: AbortSignal.timeout(10_000),
+      });
+      assert.equal(evoLaps.status, 200);
+      assert.equal((await evoLaps.json()).total, 0);
+      const evoRecords = await fetch('http://127.0.0.1:' + port + '/v1/evo/track-records', {
+        method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+        body:JSON.stringify({client:null,records:[]}),signal:AbortSignal.timeout(10_000),
+      });
+      assert.equal(evoRecords.status,200);
+      assert.deepEqual((await evoRecords.json()).records,[]);
       assert.equal(await page.title(),'Total Telemetry Community Server');
       assert.ok((await page.locator('h1').innerText()).startsWith('Total Telemetry Community Server'+' '));
       const updates = await fetch('http://127.0.0.1:' + port + '/v1/public-updates', {
@@ -89,8 +100,8 @@ async function main() {
       await page.locator('#start:enabled').waitFor();
       await assert.rejects(fetch('http://127.0.0.1:' + port + '/v1/setups'));
     } else {
-      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.4.44');
-      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.4.44');
+      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.4.45');
+      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.4.45');
       assert.equal(await page.locator('#app-version').isVisible(),false);
       const updateSettings = await page.evaluate(() => lmu.settings());
       assert.equal(updateSettings.appVersion,version);
@@ -190,7 +201,8 @@ async function main() {
       await page.locator('#evo-session-filters select[name=track]').selectOption('Road Atlanta');
       assert.equal(await page.locator('#evo-session-rows tr').count(),1);
       await page.locator('#evo-session-rows').getByRole('button',{name:'Open Telemetry'}).click();
-      await page.waitForFunction(() => document.querySelectorAll('#evo-charts svg').length === 2);
+      await page.waitForFunction(() => ready && selected?.evoId && primary?.channels['Ground Speed'] && primary?.channels['Throttle Pos']);
+      assert.equal(await page.locator('#viewer').isVisible(),true);
       await page.locator('[data-evo-tab=sessions]').click();
       assert.match(await page.locator('#evo-loaded-session').innerText(),/Road Atlanta/);
       const resultsFixture = path.join(profile,'261203-1400_Practice.sessionresults.json');
@@ -201,7 +213,10 @@ async function main() {
         dialog.showOpenDialog = async () => ({canceled:false,filePaths:[filePath]});
       },resultsFixture);
       await page.locator('[data-evo-tab=results]').click();
-      await page.locator('#import-evo-results').click();
+      await page.locator('#event-results-empty').waitFor();
+      await page.locator('#results-open-recent').click();
+      await page.locator('#evo-imported-title').click();
+      await page.locator('#import-evo-lap').click();
       await page.locator('#evo-results-rows tr').waitFor();
       assert.match(await page.locator('#evo-results-title').innerText(),/Road Atlanta/);
       assert.match(await page.locator('#evo-results-rows').innerText(),/Example Driver/);
@@ -214,8 +229,8 @@ async function main() {
       await app.evaluate(() => {
         const original = globalThis.fetch;
         globalThis.fetch = (url,options) => String(url) === 'https://api.github.com/repos/lflem29/totaltelemetry/releases/latest'
-          ? Promise.resolve(Response.json({tag_name:'v1.4.45',assets:[
-            {name:'Total-Telemetry-1.4.45-Setup.exe',state:'uploaded',size:42,digest:'sha256:'+'a'.repeat(64)}
+          ? Promise.resolve(Response.json({tag_name:'v1.4.46',assets:[
+            {name:'Total-Telemetry-1.4.46-Setup.exe',state:'uploaded',size:42,digest:'sha256:'+'a'.repeat(64)}
           ]})) : original(url,options);
       });
       await page.evaluate(async () => {
@@ -223,7 +238,7 @@ async function main() {
         settings.publicDesktopUpdates = true;
         await checkTprUpdate(true);
       });
-      assert.match(await page.locator('#tpr-update-status').innerText(),/Total Telemetry 1.4.45 is ready to download/);
+      assert.match(await page.locator('#tpr-update-status').innerText(),/Total Telemetry 1.4.46 is ready to download/);
       await delay(400);
     }
     assert.deepEqual(errors, []);

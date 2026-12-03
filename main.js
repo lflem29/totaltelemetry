@@ -168,9 +168,10 @@ const maxSetupBytes = 512 * 1024;
 
 async function communityFetch(server, route, options = {}, endpoint = '/v1/laps') {
   const setup = endpoint === communitySetupEndpoint || endpoint === evoCommunitySetupEndpoint;
+  const recordSync = endpoint === '/v1/track-records' || endpoint === '/v1/evo/track-records';
   const id = randomUUID();
   const action = setup ? ({POST:'Uploading Setup',DELETE:'Removing Setup'})[options.method] ??
-    (route.startsWith('/') ? 'Downloading Setup' : 'Checking Community Setups') : endpoint === '/v1/track-records' ? 'Syncing Track Records' :
+    (route.startsWith('/') ? 'Downloading Setup' : 'Checking Community Setups') : recordSync ? 'Syncing Track Records' :
     endpoint.endsWith('/requests') && !route ? 'Checking Requests' :
     route.startsWith('/request/') ? 'Sending Request' :
     /^\/(accept|deny)\//.test(route) ? 'Sending Response' :
@@ -182,7 +183,7 @@ async function communityFetch(server, route, options = {}, endpoint = '/v1/laps'
   try {
     const response = await fetch(server.origin + endpoint + route, {
       ...options, headers:{...options.headers, Authorization:'Bearer ' + server.token},
-      signal:AbortSignal.timeout(endpoint === '/v1/track-records' ? 10_000 : 120_000), redirect:'error'
+      signal:AbortSignal.timeout(recordSync ? 10_000 : 120_000), redirect:'error'
     }).catch(() => { throw new Error('Could not reach the community server. Check its address, port and HTTPS setting.'); });
     const activity = {id,action,status:response.status,transferStep};
     if (response.ok) {
@@ -327,6 +328,39 @@ function trackRecordIdentity() {
   }
   return {client:config.trackRecordClientId,
     secret:safeStorage.decryptString(Buffer.from(config.trackRecordSecretEncrypted,'base64'))};
+}
+
+function evoTrackRecords(library, primaryDriver) {
+  const driverKey = primaryDriver?.trim().toLowerCase();
+  const records = new Map();
+  function seconds(raw) {
+    if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+    const parts = String(raw).trim().split(':');
+    if (parts.length > 3 || !parts.every(part => /^\d+(?:\.\d+)?$/.test(part))) return null;
+    const value = parts.reduce((sum,part) => sum * 60 + Number(part),0);
+    return value > 0 && value <= 86400 ? value : null;
+  }
+  for (const result of library) {
+    if (result.kind !== 'results' || !result.track || !Number.isFinite(Date.parse(result.recorded))) continue;
+    for (const item of result.drivers) {
+      const name = [item.driver_name,item.driver_surname].filter(value => typeof value === 'string').join(' ').trim();
+      const time = seconds(item.best_lap);
+      const car = typeof item.car_name === 'string' ? item.car_name.trim() : '';
+      if (!name || !time || !car || (driverKey && name.toLowerCase() !== driverKey)) continue;
+      const carClass = /\b(GT[234]|GTE)\b/i.exec(car)?.[1].toUpperCase() || car;
+      const driver = driverKey ? primaryDriver.trim() : name;
+      const layout = result.layout || result.track;
+      const key = JSON.stringify([result.track,layout,driver.toLowerCase(),car].map(value => value.toLowerCase()));
+      if (records.has(key) && records.get(key).time <= time) continue;
+      const sectors = [0,1,2].map(index => {
+        const sector = seconds(item.splits?.[index]);
+        return sector < time ? sector : null;
+      });
+      records.set(key,{driver,track:result.track,layout,car,carClass,gameVersion:'',
+        recorded:result.recorded,time,sectors,bestSectors:sectors,validity:'official',resultOnly:true});
+    }
+  }
+  return [...records.values()];
 }
 
 function recordingKeyFields(session) {
@@ -2889,6 +2923,9 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('read-trophy-standings', async ({sender}) => {
     if (sender !== win.webContents) throw new Error('Trophy Standings are available from the main window.');
     if (!publicSettings().communityConfigured) throw new Error('Connect a Community Server to see Trophy Standings.');
+    return readSharedRecordStandings('/v1/track-records');
+  });
+  async function readSharedRecordStandings(endpoint) {
     const server = configuredCommunity();
     const records = new Map();
     let epoch = null, cursor = 0;
@@ -2897,7 +2934,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       const response = await communityFetch(server,'',{
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({client:null,epoch,cursor,records:[]})
-      },'/v1/track-records');
+      },endpoint);
       const page = JSON.parse((await readCommunityBody(response,1024*1024)).toString('utf8'));
       if (typeof page.epoch !== 'string' || !Number.isSafeInteger(page.cursor) || page.cursor < 0 ||
           !Array.isArray(page.records) || (page.more && page.epoch === epoch && page.cursor <= cursor)) {
@@ -2911,7 +2948,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       ({epoch,cursor,more} = page);
     } while (more);
     return [...records.values()];
-  });
+  }
   const recordRequestDownloads = new Set();
   const recordRequestUploads = new Set();
   const recordRequestEndpoint = '/v1/track-records/requests';
@@ -3064,7 +3101,11 @@ if (primaryInstance) app.whenReady().then(async () => {
       if (temporary) await fs.promises.rm(temporary,{recursive:true,force:true}).catch(() => {});
     }
   });
-  ipcMain.handle('list-community-laps', async ({sender}, filters = {}) => {
+  ipcMain.handle('list-community-laps', async (event, filters = {}, game) => {
+    const {sender} = event;
+    const evo = game === 'evo';
+    if (evo) requireEvo(event);
+    const endpoint = evo ? '/v1/evo/laps' : '/v1/laps';
     const page = Number.isSafeInteger(filters.page) ? Math.max(1, filters.page) : 1;
     const sort = filters.sort === 'fastest' ? 'fastest' : 'newest';
     const params = new URLSearchParams({page:String(page), sort, match:'exact', revisions:'1'});
@@ -3076,10 +3117,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     const server = configuredCommunity();
     let response;
     try {
-      response = await communityFetch(server, '?' + params);
+      response = await communityFetch(server, '?' + params, {}, endpoint);
     } catch (error) {
       if (error.code !== 'COMMUNITY_NOT_FOUND') throw error;
-      response = await communityFetch(server, '');
+      response = await communityFetch(server, '', {}, endpoint);
     }
     const readList = async result => JSON.parse((await readCommunityBody(result, 2 * 1024 * 1024,
       filters.background ? undefined : (received, total) =>
@@ -3098,13 +3139,13 @@ if (primaryInstance) app.whenReady().then(async () => {
       }));
       if (params.has('track') && data.layoutOptionsScoped !== true) {
         const trackParams = new URLSearchParams({track:params.get('track'), match:'exact'});
-        const catalog = clean(await readList(await communityFetch(server, '?' + trackParams)));
+        const catalog = clean(await readList(await communityFetch(server, '?' + trackParams, {}, endpoint)));
         const layouts = new Set(catalog.map(lap => lap.layout).filter(Boolean));
         if (catalog.length >= 1000) {
           let trackPageCount = 1;
           for (let trackPage = 1; trackPage <= trackPageCount; trackPage++) {
             trackParams.set('page', String(trackPage));
-            const result = await readList(await communityFetch(server, '?' + trackParams));
+            const result = await readList(await communityFetch(server, '?' + trackParams, {}, endpoint));
             if (!Array.isArray(result.laps) || !Number.isSafeInteger(result.pageCount) || result.pageCount < 1) {
               throw new Error('Invalid community track layout list.');
             }
@@ -3118,7 +3159,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
 
     // Older servers expose their latest 1,000 uploads through the original endpoint.
-    const catalog = Array.isArray(data) ? data : await readList(await communityFetch(server, ''));
+    const catalog = Array.isArray(data) ? data : await readList(await communityFetch(server, '', {}, endpoint));
     if (!Array.isArray(catalog)) throw new Error('Invalid community lap list.');
     const all = clean(catalog.slice(0, 1000));
     const filterOptions = Object.fromEntries(fields.map(key => [key, [...new Set(all.filter(lap => key !== 'layout' || !params.has('track') ||
@@ -3132,12 +3173,14 @@ if (primaryInstance) app.whenReady().then(async () => {
     return {laps:matching.slice((current - 1) * 25, current * 25), total:matching.length,
       page:current, pageCount, limited:catalog.length >= 1000, ownerActions:data?.ownerActions === true, filterOptions};
   });
-  ipcMain.handle('remove-community-lap', async (_, id) => {
+  ipcMain.handle('remove-community-lap', async (event,id,game) => {
+    if (game === 'evo') requireEvo(event);
     if (typeof id !== 'string' || !communityId.test(id)) throw new Error('Invalid community lap.');
     const server = configuredCommunity();
     if (!config.communityOwnerEncrypted) throw new Error('Enter the owner password in Settings first.');
     const password = safeStorage.decryptString(Buffer.from(config.communityOwnerEncrypted, 'base64'));
-    const response = await communityFetch(server, '/' + id, {method:'DELETE', headers:{'x-tt-owner-password':password}});
+    const response = await communityFetch(server, '/' + id, {method:'DELETE', headers:{'x-tt-owner-password':password}},
+      game === 'evo' ? '/v1/evo/laps' : '/v1/laps');
     await discardCommunityBody(response);
   });
   const communityImports = new Set();
@@ -3413,12 +3456,89 @@ if (primaryInstance) app.whenReady().then(async () => {
       throw new Error('Assetto Corsa EVO support is unavailable in this build.');
     }
   }
+  ipcMain.handle('sync-evo-track-records', async (event) => {
+    requireEvo(event);
+    if (!publicSettings().communityConfigured) throw new Error('Connect a Community Server to see shared EVO records.');
+    const endpoint = '/v1/evo/track-records';
+    if (shareTrackRecords() && config.primaryDriver) {
+      const server = configuredCommunity();
+      const identity = trackRecordIdentity();
+      const candidates = evoTrackRecords(readEvoLibrary(), config.primaryDriver);
+      for (let offset = 0; offset < candidates.length; offset += 200) {
+        const response = await communityFetch(server,'',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...identity,driver:config.primaryDriver,epoch:null,cursor:0,
+            records:candidates.slice(offset,offset+200)})
+        },endpoint);
+        await discardCommunityBody(response);
+      }
+    }
+    return readSharedRecordStandings(endpoint);
+  });
+  ipcMain.handle('evo-local-track-records', (event) => {
+    requireEvo(event);
+    return evoTrackRecords(readEvoLibrary(),config.primaryDriver);
+  });
+  const evoLapCache = path.join(app.getPath('userData'),'evo-shared-laps');
+  const evoLapTransfers = new Set();
+  ipcMain.handle('evo-community-lap', async (event,action,id,segment) => {
+    requireEvo(event);
+    const server = configuredCommunity();
+    const endpoint = '/v1/evo/laps';
+    const operation = action+':'+id;
+    if (evoLapTransfers.has(operation)) throw new Error('This lap transfer is already running.');
+    evoLapTransfers.add(operation);
+    let temporary;
+    try {
+      temporary = await fs.promises.mkdtemp(path.join(app.getPath('temp'),'tt-evo-lap-'));
+      const archive = path.join(temporary,'lap.zip');
+      if (action === 'upload') {
+        const entry = readEvoLibrary().find(item => item.id === id && item.kind === 'recording' && !item.communityId);
+        if (!entry || !Number.isInteger(segment) || segment < 1 || segment >= entry.intervals.length) {
+          throw new Error('Select a timed beacon interval to share.');
+        }
+        const data = await backend('evo-shared-lap',{archive,source:entry.path,sidecar:entry.sidecar,segment,driver:config.primaryDriver});
+        const bytes = await fs.promises.readFile(archive);
+        if (bytes.length > communityMaxBytes) throw new Error('Lap ZIPs must be under 32 MiB.');
+        const details = {track:data.track,layout:data.layout || data.track,car:data.car,
+          carClass:/\b(GT[234]|GTE)\b/i.exec(data.car)?.[1].toUpperCase() || '',driver:config.primaryDriver,time:data.duration};
+        const headers = {'content-type':'application/zip','x-tt-lap':Buffer.from(JSON.stringify(details)).toString('base64url')};
+        const response = await communityFetch(server,'',{method:'POST',headers,body:bytes},endpoint);
+        return JSON.parse((await readCommunityBody(response,8192)).toString('utf8'));
+      }
+      if (action !== 'download' || !communityId.test(id)) throw new Error('Choose a community lap.');
+      const source = createHash('sha256').update(server.origin).digest('hex')+'-'+id;
+      const response = await communityFetch(server,'/'+id,{},endpoint);
+      const bytes = await readCommunityBody(response,communityMaxBytes);
+      if (createHash('sha256').update(bytes).digest('hex') !== id) throw new Error('The downloaded lap did not match the server listing.');
+      await fs.promises.writeFile(archive,bytes);
+      const metadata = await backend('evo-shared-lap',{archive,metadataOnly:true});
+      await fs.promises.mkdir(evoLapCache,{recursive:true});
+      const destination = path.join(evoLapCache,source+'.zip');
+      const staging = destination+'.'+randomUUID()+'.tmp';
+      try {
+        await fs.promises.copyFile(archive,staging,fs.constants.COPYFILE_EXCL);
+        await fs.promises.rename(staging,destination);
+      } finally { await fs.promises.rm(staging,{force:true}); }
+      const library = new Map(readEvoLibrary().map(entry => [entry.id,entry]));
+      const entry = {...metadata,id:'shared-'+source,kind:'recording',path:destination,communityId:id,
+        communityOrigin:server.origin,name:metadata.track+' · '+metadata.car,manualImport:true,intervals:[[0,metadata.duration]]};
+      library.set(entry.id,entry);
+      const entries = [...library.values()];
+      fs.writeFileSync(evoLibraryPath+'.tmp',JSON.stringify(entries));
+      fs.renameSync(evoLibraryPath+'.tmp',evoLibraryPath);
+      return entries;
+    } finally {
+      evoLapTransfers.delete(operation);
+      if (temporary) await fs.promises.rm(temporary,{recursive:true,force:true}).catch(() => {});
+    }
+  });
   const evoStem = filename => path.basename(filename, path.extname(filename)).replace(/\s+/g, ' ').toLowerCase();
   ipcMain.handle('evo-library', event => {
     requireEvo(event);
     return readEvoLibrary();
   });
-  ipcMain.handle('evo-open', (event, id, segment) => {
+  ipcMain.handle('evo-open', (event, id, segment, viewer) => {
     requireEvo(event);
     const entry = readEvoLibrary().find(item => item.id === id && item.kind === 'recording');
     if (!entry || !Number.isInteger(segment) || segment < 0 || segment >= entry.intervals.length) {
@@ -3427,7 +3547,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!fs.existsSync(entry.path) || (entry.sidecar && !fs.existsSync(entry.sidecar))) {
       throw new Error('The source file moved or was deleted. Import it again from its current location.');
     }
-    return backend('import-evo-lap', {path:entry.path, sidecar:entry.sidecar, segment});
+    if (entry.communityId) return backend('evo-shared-lap',{archive:entry.path});
+    return backend('import-evo-lap', {path:entry.path, sidecar:entry.sidecar, segment, viewer:viewer === true});
   });
   async function importEvoFiles(filePaths,{discovery = false} = {}) {
     const errors = [];
