@@ -163,34 +163,61 @@ function carNameKey(name) {
   return String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g,'');
 }
 const carManufacturers = {
+  abarth: ['Abarth','ABA'],
   adess: ['ADESS','ADE'],
+  alfaromeo: ['Alfa Romeo','ALFA'],
   alpine: ['Alpine','ALP','a424'],
   astonmartin: ['Aston Martin','AM','valkyrie','vantage'],
+  audi: ['Audi','AUD'],
   bmw: ['BMW','BMW','mhybridv8','m4lmgt3'],
   cadillac: ['Cadillac','CAD','vseriesr'],
+  caterham: ['Caterham','CAT'],
   chevrolet: ['Chevrolet','CHEV','corvette','z06lmgt3','c8rgte'],
+  dallara: ['Dallara','DAL'],
   duqueine: ['Duqueine','DUQ','d09'],
   ferrari: ['Ferrari','FER','499p','296lmgt3','488gte'],
   ford: ['Ford','FORD','mustang'],
   genesis: ['Genesis','GEN','gmr001'],
   ginetta: ['Ginetta','GIN','g61ltp325'],
   glickenhaus: ['Glickenhaus','SCG','scg007'],
+  honda: ['Honda','HON'],
+  hyundai: ['Hyundai','HYU'],
   isottafraschini: ['Isotta Fraschini','IF','tipo6'],
+  ktm: ['KTM','KTM'],
   lamborghini: ['Lamborghini','LAM','huracan','sc63'],
+  lancia: ['Lancia','LAN'],
   lexus: ['Lexus','LEX','rcflmgt3'],
   ligier: ['Ligier','LIG','jsp325','jsp320'],
+  lotus: ['Lotus','LOT'],
+  maserati: ['Maserati','MAS'],
+  mazda: ['Mazda','MAZ'],
   mclaren: ['McLaren','MCL','720s'],
   mercedes: ['Mercedes-AMG','AMG','mercedes','amg'],
+  mini: ['MINI','MINI'],
+  nissan: ['Nissan','NIS','datsun'],
   oreca: ['ORECA','ORECA','07gibson'],
   peugeot: ['Peugeot','PEU','9x8'],
   porsche: ['Porsche','POR','963','911'],
+  renault: ['Renault','REN'],
   toyota: ['Toyota','TOY','gr010','tr010'],
   vanwall: ['Vanwall','VAN','vandervell'],
+  volkswagen: ['Volkswagen','VW','vw'],
 };
 const manufacturerPrefixes = Object.entries(carManufacturers).flatMap(([id,[name,,...aliases]]) =>
   [name,...aliases].map(alias => [carNameKey(alias),id]));
 // Rasterised marks from Simple Icons (CC0); the Lexus emblem is from Wikimedia Commons (Lexus Logo.svg).
 const manufacturerBadgeImages = {
+  alfaromeo: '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',
+  audi: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABmJLR0QA/wD/AP+gvaeTAAADrUlEQVRoge3Xy29VVRQG8F8LCkUKiBSDjyqgMYgTKeIjGIRI/AMUDTrxEZ9DJcaJcWqc+RgZJyo1gehIrSgMNRSC9YGFRCVKixrxEV6Vlkqvg71O7u3pOeeq4/MlN+vuu7+19l5r77X2utSoUaNGjRo1atSoUeN/oqNi7lKsxHz8jm9wroA3G6uDfxZH8HOJzcuxAl34FcP4u4B3IW7AEpzB9zhe7UpCB7ZiP6bQaPmcwXZcH9xr8AZO5XgNfI1HMSscfAwHC3inwsbKsLka/RjL8aawD/fJBb11cAl2YlOMvwtHxnAZ1mORdAr9YWxeOPYZjmIu1kT0YDDkLSEPYggT6A2b8/EXduABKfon8Sl+ivl1ETDYE2v/2epId0uEhnC7mejC09I1aYQjz4duHmtj81kE94ZjeXSHjXPBOxtrdBVwN+BLzROetm5/TAyUKGfow6TmsW4s4XXgoxYHBipsbtK8rpOKHc0wD7uC+3b2401h4KjiaLZiTyi/H/LzEt5dMT+MQ/F9cwn3i5h/N+TuNntYgNHYcx+8FoqPt1FcHryjmIMDMe4r4O6MubuxJb7vKOCtjbl96JSqTSPWqsKTwXsFDoc3S9ooPRRKL8b4uRg/U8A9Lt3nOVJij0tlM49tYePZGL8U4wfb7GVp8IY7cQX+kGp9FXpDHs7JK3O8uejBD1K1GcePsejcf2mzVzWOS1WotzN+qHrQMjRCduZko4TXarOjDbedzSJ0YKpTSojFUtSqMBryupw8luNNSBG6Wop4F66SrtBEjjtSYnNUNZbi4mztVyWPn2ijtFzKlRHTk7io7O2IuXtwr/Ik7ou5/ZpJPKV9Ej8Vei9nRqYkrxe2Udwdih+EPFDC22xmGb2zhDsU8++F/KTNHhZJkZ/SErztobxLeizKsMb0h+yOCu6A5kP2YQVvo+kP2Y0V3IvwcXDfap3olp7nhvRcbyhR3mZmK7GggLtOqu2ZA4NSzc9jIV4ws5UoCuLGlj1+JfVI0yrFYumeZkd9RLqbp6VSuz42O4F3NJu5ManxGpGStk+zY90b8taQh6QrMy4l9m0RmKyZu1/Kr5NSg3hMCu7NUhtOumJb5Zq5DB2xsUGcN72lPY03sSq4K/A6TuR42Sk+LLXTs/CIZiPW+jkRNrKkXSVdjTM53vkIxhYV7XQePbhWOqrfpD80kwW82bHwMimSR/BLic1lUu8/LziHYnN5XCC15D3hzLfaP7Q1atSoUaNGjRo1atT4b/gHzwQmj4Y9rxwAAAAASUVORK5CYII=',
+  honda: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABmJLR0QA/wD/AP+gvaeTAAAFMklEQVRoge2ZS2heRRTHf7nNo7aa5Etta0SD1BqilRZsqa1taKyL2oUIKqKIpQh148KNFNQuVHAliAZciKAI6kIXvhAXJYpiiRpQkPrAaLQPm7Tm2aa2NUk/F+eMM5nO3Lnf18+V+cNl7p2Z85rHmTPnwgIW8P9GXRX924FWoKTlEqAFyLRPSctFQLO+nwTm9H1Cyzmt/0vrJrUcAcq1MOBKoBvYAqwBOoCrgaaizKvEOeAIcBj4HjgAfAH8EeocMuAu4DFgs1N3CvgFGAJ+BYaBcWBMy7+B01qCjGYZmFEZ9Vq2ansTMnNNQJs+y5BBWwVcC6wGljo69APPAe/GLL8U+EAFl4Gfgb3I6GfI0rge2BBjUANsUBklZAmuBfYBvzt6vc98wwBoQKaqDMyq4vVO+30OgzKynGqNDk/GPU5bE/AMcF7bPvf04ymHcHeA+Q6P+b211FzhD9JtgT6POu37TOVSYEor34swv9lj/nyttHbQ68m4KdKvT9snkX3ELodoW4So02PeXyutHQx4MlZF+t3h9Lkf4CX9mMD6ch8rPOZnqa07XYJ4MFdGW6Rvk8ovAy9mwDptOIhskhAmA0xiU1wNNiKOxKCMLOsQzgE/6vu6DFipHyM5Aoyfd7G1QiXzsMX7nsKe3CEc1rI9wx73MYsN/FnoLqZbIWz2vn1ZPoa1bMmQAwzktM3DhPe9lfieqQR1wCavLmXAmJbNGdCoH5XOQAm4MaleGl1IGOFiPEFzRstFGTYeSs1AaFRibrcS3BKoSw2m2Y/lDLsMZhNE/hIC6EnQFEGIR2oGjLcsZ1jFGyOdDUIz0MPF74PtgbrUDBiXO5thpyNlQGgG2pCIsVp0ISF0EVkuzCF6KgOm9aMh0tkg5hlCI1gUMdqUAUbXadeAVGgQY7ojQZeHGG3KjRoDTrsGLE4QxQzYjsRKlaIE3F6hLAOj63SGXKzBhhQxjEXq64E9CdoQHiK+72KyDK7Q8mSGPZZDm6ko073AVQl6FyuBx6uUBVbX4Qw45lVWw7QZuWh0JXiA3C36uPD0LSoLHAPqsQa0J4jGkTA3lorpBL5DLt2fAcexN71WYDlyct9JvsOYJb2JjQHHQNIo5hLRHKNQTDD/0vFfPMcTOrQ4fXdmwGDAshhGE+21QNHlAzBYjySqzNK4DvgpwXx1QsAo8CVwFOsO25Cs3ibiV0VXRh46tZxB8kWA3HDKwBMJ4o/In/6XyV/flwCvJXjEMiMGT2q/H8AGYt9quT5BnLeEhoBHkDtrDGeAh4FDOX1SM2B0/AasAQNabiM/usxj/gLpkBxk6nurlFGHvcoOgFW2T8tlSBKrUubngXdy6Hy8RTwD8mcOXQ9wub7vB2vA19gT+cEcBjEDDpCf1fAxAnwVacu7zJiQZRBvD8wBr+r7bsRjhBDbA/tzhMYQo4kNUgdyZgG8EuqwAntQ9REOtG4l7Dn8tEgRdEd4hdI1jcAn2j5CzoH7ADaF3ceFM7E2IHASL9VdEA1IIsHnd4PXrwP4VNvmkNzov/AFv4nE2r1InH8QeB14A3Fbg0je3vxRaUP2ThHv42MGeBoZpGnghPIaUr3WI/txF3CZGrsH+NBlEgvMrgGeBe7GHkzTyMY5osJGvWeW+Zdx85vJoNWRZ34vNSOxTSsSjptfTGuwf2HOAm8jB9hRX9HUX8oSsBPJ3WxUw5YnaC4WJ4DfEM/YD3xMTnRa6W9WkHCgAxm1Fn3Mr9XF2g6yxk3a0v0B6CaKJ5FZm9L3Q9is2wIWsIAC+AeTqH5qNAuqLwAAAABJRU5ErkJggg==',
+  hyundai: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABmJLR0QA/wD/AP+gvaeTAAADuklEQVRoge3YW4ydUxQH8N90OkV1St3KAwkeFHGr1CUiMS4ZkkqUusUDETQuLw0SFBGEJ4nEm2QUjx5E0ic8yLhGlLi1bm2GBkGrTTutttPOHA9rH+fMmX3O952Tpl6+f7JzvnPO3mv919p7rb3WR4UKFSpUqFChQs/oO4CyZuE4zMMRGEzPsBPj2J6e/8LUgVDaqwHzMYRzcDoW4TQcVnL9bvyA77EeX+M97OiWSDcGnI1rMYyLMbtg/kZ8KnamH0eKHTkJCzPr9+NjvI01+KYLbm0xgFvwIWpp7MH7eAbXieNQaxmrdHZOP07GMjyFd/BPi4wPcHPi0BPxB/B7E+m3ksC5TfNWZMi/3ItCcfyuxliLvN9wv+Id/w+L8W1avA3P44TMvCXCsGZle3B8jwbA5SIOWp1SE3FyXpGAezAhMsQIjm4z73BsyChZ3SPxQ/CciINWmRtETNSwF3e1E/KIhteHCxS+lFFUwxU9kF8mMlJOXg3L07zbRQqu4eFWITcKr/8pUmInXITJjKLtyp/TWVhqenLIjTER8HVcIO6TqSbDHIWt4uhcWqC4D5+0UfZTCeKDIvC/KyBeHyszMoaTAX+L1OyJNHmkBIHbOijbLR8zc3AVXtM4AmXGZhFrObyhka59kb4sLiA/F5sKlH4lEsFNwntvii0vS7p5PNqBy5I0Z62kYD8OLTCgvlMHY2wV5Uo79GOfVHqMpy+zOiyYn4QeLAMe78CFcPb+ugGfp0Xnd1iwqkciO8QxWimyxt3imHVa84vpt30O9SP0mWRtTQRGDvOwpQvS43hF3AlzMvKOMfMGbx63FpCHV9Pcx2CBSElT8hfYgyWJrxMBPFiCwMY2Mj5SXCEPiSO/RUqjcEMyYFxcFnX04+cC4qO4poTiOgbkM9OkOBqdcFYiPiVu8Gl4KAnaiTvSb8s7EF8v+oNucWUbeS8WrFuqUejlLjhwpyiYaqKAyhVs+0QvkDvfZbA6I/NH7QN3IV4XXt+r4dy2OFeUru2yylCPxImyvDWAd8tnwBPxgobXvxQtbCnMxn2imWhWNiaajrK9bytGzHTKiqb/B0W5skbUZjX8int10dA0Y0CUBaNmeu1dPI3rcYrpVWMr+vBkhvwfIhifFZXpRNN/o6JK7thSdtPUn6nR1F+SETyZCG3CLtFX1BuUC3FqgfwJ05v6dWVI9fpaZRCXiTcVZ4geYpHiG7SOXfKvVXZ2S+RAvtjqw7Hi5l6QPuuX2rggty19bhY7U6FChQoVKlSo8H/iX3zV1I3kGdROAAAAAElFTkSuQmCC',
+  ktm: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABmJLR0QA/wD/AP+gvaeTAAACH0lEQVRoge3WzYtOURzA8c+8lFFKUSxGCYmUWFB2rJCkibz8BTY2VrJhI4qNZkMhLzum2VlII4kQk5pSspC3zDA1FMI0xjwW95ncue659z7Tw2bOt87invM95/c75zn3dx8ikUgkEolEIpHITKVlGnNWoKvZieRwG/3/YuFzqP2HtrlKMu3T2MArnCxxtmF1YOwCPlaI86iRpJpJO97JP9UhtDUzWGtO375A8Bp2pLz9GEuNjWCT5PQ7A/Gu4Vfq+UQgTl/K6UBPwHuTF+R+QH4tOb0OXMqMPcWS+vzrBQewoULyNRyrO/Nwr8C7mk1+bYF8CIvwONN/A3Pr8zsxHpj/1p+qV5R8DduxFM9LvIPZDVwMiKPYhQ+Z/m5T7/SRgmCn6s7xkqQmJNdwuMTL/qLm43tA/ISfmb4zmc23SipUKNg6SfUqS2oM3yp4o5iVTuBwhUnp9hUrU/O3FLgvKpx8o+1BOvk2yUva6CIDmF1fo7fA+9zk5Gs4nd5AV4F4p2Sh81hoakkta1/wrILXXzC2N72BWwHpveSe9ZUEuttA8iNYjyclXk/dC40vnkx+leTNz5Mm6/ECDDaQZKgNSf5itONHgdctKQp7AuOD6dM/G5DG07vERuEaX6W9xLLUoeU5E5LvzSRHA17vpNCCA5jjb4ZxOdO3E8tz3CpckXxHSD5Su3OcAdxMPW/FmhzvoeTaRiKRSCQSiUQikRnMb6ZdxR8v2oJsAAAAAElFTkSuQmCC',
+  maserati: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABmJLR0QA/wD/AP+gvaeTAAADsUlEQVRogdWaS2xNQRjHf7eXW1WJejU2NohnxQL1aFErkdhppOIVjxUSISLRDUljI/GKYMVCsFKJUCRekYgFkXg1KiRShAoJ0XIp7bWYue53zr3nnnOmMxr/5OSeM/O9Zr55fN/MTeIW44AyoNOVghJXgjXmA/NcKnDdgBqg1rEOZygB3gGvgEQ/22KEhUBGPzNdKXE5hBrE+wqHepygArXyZD3wGRjiQpErD2zEa3AFsMaRLusoR03ejO95g9oTrMKFB7YDL4Bt+rsH2Aq0A1sc6LOOSfp3ANAL/CxQ98+wEnO3jyQ3fMoNZZRpGwIRNoRSwBNgkYHyYeK9woB/kdadMuD9ixRqQvYCh4GBMXiryXlgagy+JLAH+A10AINi8BZEozDkJjA8It9iwRc1HhoG3BB8jbEsDcAooFsIbUOFyWFYK3iWRaAfCzwTPN1atxW04F3TOwgfFnsF/a4Q2snAe5+OliiGRd0Hzurf76i1vAU1J4otixPE+8QQuiPAFS27y6fTCsq14AywVJQX64DH5HrzbhE6KWOJpu/CQex0Rgs/H4G2BOWtbAM+RdRxTtNb7f0sGshNrsoQ2vHkx0KjQ3gqUbt2hhjhd5xY6BpqPxgIrAqhLbRshuXGq1H7Ti9wPYZdsXAP1UNPQ+hOkO+BQyE8rZruXh9tLIomYVB1AE0CeEt+A9qKyJ0j6JpsGVsItULR/gAaGUL4nykBPAcEjdNTjFJyE62dwqcN+4QxnUBafO8uQJ/QsjJadql1q324Lwya7atLAR9EfTNwWXy/RgVrErNFfezxb5KR3Rfv9b66erxL7CXgovgeg3cjBG+c9MDAnthYh7dHs8MoiVqdsnVpVB4wAvghyh/i7biXom69e/OhCu/EnKXL1/rK5W7a7Ktbrstn+MqnxTXG5MgvgTfD+o6afOV4s6c0qudBJSUyNe0Gvml6mW5+QTXEKWSQZvtpjWvMAIMG7ACGGvBFwde4DKanxmdQoa9NXCHkBKIQTDwAcAq4bcgbhHYTJhMP3CE4JOgrngNz4zCYeOAkFpNtH6ImPn/Rl5uTg8BgVPx+FLWJTQc2hfAdR21mVcBmctnbtmJMLvAYdU5U5yu/RPAy6T9pqANuaVn/HEFLaQ3BDVgQU1a/IAn8It/4bDpqFabLaDH0ADvJP5T9jWqYVdi+/txAcKqZxSPgmGW91nCa8Hjngk2Ftj1QRfj5z0eUF6zA1Q36VdQNjUQa9d+J/wKFbim7inIYwvWfPZzjD2nwJ/F1wXcVAAAAAElFTkSuQmCC',
+  mazda: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABmJLR0QA/wD/AP+gvaeTAAAEGElEQVRoge3YW4iVVRQH8J/jjKJ2QRpJEgzSbqaV9RBOoKEVREx0gaj3LlAPkdKNgsIeCqK3QijGsqiHoocIopeiSYnCLJ2i6UJlmSamgTU5pXPpYe/Bz+Pe53zfOWfmpfnD5sDZa//Xf3/7ttZiGtP4f2NGm/lmYQFmxzY3/n8E/8Z2AMfa5bDZCSzAaqzEBbEtxBklxx/CfnyDQXyBj3CwST2lcDYew06MYbzNbSxyP4rFZUWVWYGLsRE3lLDfj32xDWM0/j8Tc3AWFuHMBjxjeBuP48sSGpOYi+ejiNxX+wxPYC3mV+Cej3XCh9lRh38Uzzl+lkpjCb7NkB7DC1helbQOVuDFyJ3yOYhzypJdJGyBFNGnbRZeixXRR8r3vqitLhZhT4agT7gmJxuzsTmjYY9wjpLoQH9m4Mva/2bUQ0f0mdLyQew/CfdmBgwIX2WqMTv6Tmm6u9b4NPyeMV4zNXqTWJPRtB/ziob3ZQzHhYk9hFOmSnX09aAQduR03VMc8FUdw+JEHkH3JArvjj5yu6HYdk0MOr+EcbEN41X0tFF4T+QcrqhlKWEpqgwqtp24XQgVqmImbosczfq/i/x1VaUNqrYiPXFMq3774ONM52YMVSAbwVMyd3RER7QZqcA7JP+wbYO9mc45wqHaIH8fp9pb6EqI74p9ZXl2Yb2QY8zN2PwCfyU6jiQELImT+bDEF3zNiS/3DLzeYMxI5N4QfdUidcD/lBHza4KgiG7hNfy8jqD7C/br69jtEA5jo+s5tVOOibOo7djdgKyIq7E9wTEsXHNL8U+if7uQE5TFjwmOw6LY1MGpgg48gKM1PFuF4Kv439FoW++wp/BHQudP5LdB5SwI10ivaHHPXtsEb5d0ZrgD3sw4a5g8ZLDOySsxsV/XNsm5LKPxjQ7hikzhyiadvS9UFmrxsLCdmsFlmf8H4Crp2W1p0hl0OvHt2Km5cGMCfRmNqwlpYmrf/haFNItbC1w3tcDTKZ2jH1Z4MLckDMbR24LjLuHu3qu1D9Gb0fZS0WhVxmhbC47hFtzcIsfWhK5xXFHWsJXlbxU3ZjT1p4xXSocVB4Ryy1RjoXAOa/WM4vLcoGcTA8aFYlOV0mGrmC9f4Hqm3sBOvJcZOKBC1bgFLJYP399V4jo+XajVpwiGhArFZFToZgmPXS6J6o/aSpNtyhCNC5HhRuGJbxXL8KQQmOX8bZJOkhqWC3vxdAOhPwjZ06BQnjkoJEl/O54YzROCw1OFuH85LsQl0snLBL4WVuWdBjrrYibuxM/yX6jdbTfu0Fr4kZzI9UL95tAkiD6EV3CdCrlCsxXnTmH5V+FSnIvzhO3RKGwYESpv3+M7IdD7JP6O1hmXxGSUzLuFYnGX4/XUISEfOCx86WlMYxptwn8EiMHWEYUNrQAAAABJRU5ErkJggg==',
+  mini: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABmJLR0QA/wD/AP+gvaeTAAACvElEQVRoge3XTahVVRTA8d97iiH4RfFQxLRwJA3CFPUlpIVhhIMUnWiRQRMngjpRFDWiQKiBc8GRCEYE2YfRJKLyKX5RUU1qoJT6zGeUTwKfH4O1L+94ua97znlen8H+w4Z7zt3rY5+91tp7kclkMplMJpP539LVAZ3j0IunMT29u4xz6MOtDti8L0zD2+jHnTRupdF47sdbmDpGPo7IS7iI2ziK9ZiF8WnMwob03238jhfHxNMWvIEhfI9FJeYvTnOH8HoH/SrFyuTI55hUQW5Skhkyyp3owjbxVeqwXCTos/inouxkfCcS/aua9k90iYT6AHMrCs/AROF8X00HlohF/CtyqAq/Yl1Nu7pFIn5aV0GBo2IXx9URHt/0vBRPlZCbmcYO9GA1PsIVzMcCHMBGHMJacQ78jDX4Ei/gWxzBKlFez5ew/RO+GenPR3HKcN1uN+ZgoSiNm5OOj3Ez/b4mYv03HBc5dxpPitB5BrMr2DuHx4oON+/AAJ4T8f1fbMebIm57cAav4KA40FrRL3aimcb5cRDvtrF7GYPFF90tJt0QX+xqG2UMX0WuJF0bcWyEubuxCxNK6G1mIPk02G5ikTLh9IQIoS+wBX9jntYh1IO9Sa4YQnPa2DirKWyKNIdQkQFxyLQqVTOxB8vwGfanxQ7gF2xK87aIErlTnBPv4Q/8iX0iaV9Oc9/ROok/VC4aKtGNC8n50fIJLqlZRssyAYfF4dEYg2KLe0eht1ck8I0m3UfwSBkFVfqBaXhfxHSDZSKBe9W7SvSJ+P668P46tuKvivpqsUIk7DH3Lqwdk5PMTTzfAb8q8Vpy5AflLoVL8GOS2dBBvyqxQtyNGg3Nq3jccEMzWyy00dBcEFeJh4qpos5fMnJLeVEcaFPul9FONfWLxKWu2NSfxUkPcVOfyWQymUwmk3nA3AXzgsOfLJdpeQAAAABJRU5ErkJggg==',
+  nissan: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABmJLR0QA/wD/AP+gvaeTAAAEPUlEQVRoge3ZW4iVVRQH8F+i4aVxvEU03gqK7qlYZmbRZYouzxL1UmAPZYRR9hDYBbKii1BJYUmIFVEh3TNsUiLILDUzyvBFsItZXqY0dRwdp4e1T+ebb06Nc+Y7k8H8YXPO/vbe/7X2be219qYPfTiqMRhDaingmIJ4jsUVmIapOBMjMDCVt2AXvsdqrMIKHChIftU4GwuwA+25tBc/pLS3QvnO1PacXtca47EEbUmZg1iGe3ChWDp5DBKzMwfvpzbtieOlxNkruBX7kvBf8QBGV8HTgPuxLXHtx6yCdKyIOixNwg6J6R9WAG89nk6c7XgTQwvg7SRkVRLws1gKRWMKfkoyVitmcBAj/0UiXqu65XKkaMCXGVn1RZC+kQi/VeCo/Avq8FWS+Y4emvrZiehHtR35PBqwJcmeUy3JOGFt2jC9GL26halJdgtOrobgZTECzxWoVHexIOnwencbnid6v0tBG6lK1GE7Dgs35YhwPNaLnj9eG726hUeUjciJ/1TpBrwtdn+r8mF1Uu316xJjlN2OQ/gO7+EmyiZqlM6n3yHhiB0NqEe/3LcDwsj04T/HWnyIkZlv0/BpJn+pCEBKaMCraMql5Zk6/TCvQp0m4XLn8RDW4PQKZZ/gYx038blY2x+ThalqQqOy6ZyUqTwMEzL5uTgV84W5LaE9878Rd+N27MkptCWXn4J7sQkLcVmOa6LYyCtT2TYch8mljXGLsLVNGK5r/CZci8ZcqsvU2Y4BFepMyHWoP54XPtd1OB83V5B5h4j8VuKE0sdSB5pxlbBKH+nstOUdqofxYCJsTmk/FikfOOtxDTZn6jTjRtyX4ZotwsplOAUf4AlhGbP4E9cmjhXivNI/U2EXrhRr7dkKI5DFxPS7OfNtoFhOg1J+lPBh8qZ4d6bOODEQm3Bnpk47ntR5JvaIQVmOxaUOrEu9IwLtRryi43XI79iQyZ+FGRU6Nk9MMbEUK9X5RswgzBTLdoaOe+kSsb9OS537Gn+kst24WvhqDRX4+9Cr+D+7Eq3ivglcj7fEfjig7DhVFUgUjHHKztxBsYfeVdnUIk7kdanB/Nrr1yUeE7qsk7H/XWGSsArNjuxgqxXqhWU8rIqrnMWi5y8UrFR3sDDp8Fo1jUeL8+GwcOZ6G9PFKtivB3txlhiBrXrx8hVjlW/p7uop2ZJEtFHc+dcaQ8Wp3y7C3B6/YQzBZ4lwg9rOxFjlC4U1CrzkrRMBTulK/eKiiDO4CL8kGavU4DpniLAGpUeJRTq7vNVghLA2pceSpTrGFYVjpvKT0U48qjorMV54paXnqX24rSAdu8QYvKj8KNEm4oi5whWudPgNT2VzhQvdlmm7RO9aub9xBp4SIWb+Ea9VmN+typdl2bQDz4iHwqpR1DPrAFwuwskLRMAzUjnyahHLbaN4fflchIWtBcmvGQar/GLZhz4cLfgLCqwmjdkHJzwAAAAASUVORK5CYII=',
+  renault: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAABmJLR0QA/wD/AP+gvaeTAAAEt0lEQVRogcWZeahVVRTGf097ZpllZa8ibKaIaMAym41KLEkhexCFDWhGWFLRAIaR2QBGYoMVRBgZZZRhYKhFqRVNNs9FgxU2YWmZaM/y3f44Z/u+/Z1777vDOdcPLrx3fmuvve65+6y99jqQn14ESulnNbCjsBuFlYDncpw3F40gDnCCsEHA78ZLwEktjrGi2oA36QnsS2A74XeSDb4EvNbaMCvrPOLAxgnbG9gg7HOzHd3SSMuoL3FQb5P8IkEPCdsIDAHel2sfA31aGG9Gk4jv6OnCDgC6hN2RXh9tY8a3KlhXf+BHCWSx8aeErQN2E7ZM2Cpg+6KDLSdNjd3AUGFHAVuE32Bjj0vHBD6l6GBdg4A/JIAnjS8RthrYAegwm4Vi8xswsMB4M9LUuBk4SNipxGt8Unp9GXCC2B0K/Ct2txQbco88Nd5v/A1hX5HsCWPS/18x27li+zewZ2FRix6USTcAewkbR3z3O0lS7adybZTY70OSXgO7p+DYM6lxhrC+wGfC3iHZE/z6h8S5f5awLuDAIr/AfJlsDbCzsInEd/9MYecaO1/YrsBaYfMKip0jiVPjNcL6Az8IW1Fm/OvCvwP6CZsmbAtwdL6hJ1oqk3xPvPlcJ6wbOL7M+FOIf4UrhA0AfhG2KN/Qs6nxEmG7EJfLT1fx87zY/ZwGHjTZ5jgtn9ATaWr8hOTBDLpN2H/AYVX8HEG8DKcKawe+FvYWcWHYsPwBHCOsA1gv7OEa/M0T+3XA7sIusLnGNhl7JgX6XZkjbBNJudyb9gP+kXEzhbUB7wn7gvhwVLcmUHld+p4w0wdX0Wwqf/FRNuelDUVONjV6ZnhC2J/ES6E3DU7HVFp6LwsLxWDd0tToudkfxpsa8K+53x/+YcTl9rX1Oh9IUuIGB48ZXyzM02GtGpCODX6eMf6ssDUk6TqjSufR7vQT1M94l/zdTpxWa1Wok8r59DnDBlmXphDvrscI81p+er3OgVtlvJ8pThZWAq5swD/twDfiZKnxZmr5PYj3jznGlwtbRXYF1KyLiO/EGcK8lp9dh9/7ZJyfKc6xOS9sMHYgeUY+EGcriTeyRmr5/Yk3sturzJdL3ygcB8NHO29eyz9ag7/HxX5t6iNovM11dpOxb5WuyXDODfJ8fngVP75/XC/Mn7lXc4odyGaFicK8ll9YxY+W0z8Rt+CvsjlOzCn2rVpUZXKv5ctN7jfhMmH13ISG1dvPr7V8uZ9/BZWX4c3UvgybUrUH0Gv5s4SNNdYpzBPB3IJiB6qnQK/lPyJJgX1IWinhemi3BN0tbBOwb5FfAJJOXJhwI8mGFqS1/LtpoBcT331tt/hmOKvg2IFsGfCA8VDLjyQpAb4V2+Vm+4iw9WQbwIVphky8GThY2DB6+kJXi103MFzsDiEuCKcVGrHJWynzjXeQPVMsMJsFwn4Fdiow3rLyZtZQ49OF+4nrWOITV0PlcrPyM/MSYYOBv4T5mfclYd5mbKm8oRte8t0r17zrMNLGNFUuNyvvG60ku1fcJfZtJL0l3yu2qfylhr439nZLp9lu8xfdQdo71Y+2W/yleK7lcrPy7nWJ7JvHy43nXi43qxeIA5wszF+K51Yu/w+xllhl2Lj8SwAAAABJRU5ErkJggg==',
+  volkswagen: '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',
   astonmartin: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAALCAYAAAA5vw7pAAACw0lEQVR4AayUWYiOURjHjy1L1qxhkD3LjS3LhS3JcmO/IUshW4Qi2eVC1pJIoVCSbEWUXaHkgqwhRGhmavaZZpqmmd/v63un6Zv5mubrq+d3/s973vOe5zznfc5pHEIogG9p5A9ztYNE60DHX0hnrBwTKGPSAWkkg7n2w1gYHGcMehJ6QDpjFZtAZyY9Ao0g0ZrQ0Qrcva5oL5gKwyGy1jhtwV1viWobaV7Dlzhv0MWgNbeB9uD8rgE39KeZBr2hGxjT2E3x67LLdGZEH2/l4Rocg2UwC0aDu4mEXJp86Af2I2EXjUF3oJZhKdoM3sNVWAnaU5q30BEuwg1YAo7z2yv4UZxR+MYoRI2JBP+aMWfysBQOg2uNbUiUAH1hPs0IWAV34DashmhyF/iE5xag3aM5By7MeSzFmzwfgn0wETTn3YZzEBxfgtqHxOwB7TzQ/CuPcYpB868vx3HBd9E1MBIWQMwMHHPizSR0PDgwD3WntqBzwVJBQibNAVgHP+A/7AUX/godBO7+V/QCuGMLUUvHv/sd/yM8hL4wAVz4ZvQ3aJbOHBwTd0Nz8N1Mz9UU/GpLTCB6cQZnCPSETWAClkkX/NOwBwzm7vzCvw/boQ9YWtatO+44N8BxnhPVRe9k3FEwwRWosUz4FH4bKALPg0l1x7cyzqK1LFkCNQf6y603x2bxwkDvUBfnTl7Cfwkm4Th1A8/Wt0m6e8d5tkwsg0X46gf0BTwC/9AJ1D7r31hreTY2ktwcmPxt3W8G0m0gD/xQ/AowgeloJzAwEqIzoO9BVNfTeOvNQE3eby0JN+MTfTVvNx7rt1QScNZhNP5eb53z+P/AHba8PBeWgf2T6R8Hz8ES+ol6/c1GP4N/z0vBQ28ZVdLXIEs1gShIOY417K1yHX83eFV6ATzD99byYN/CzwZvExP3lvMbLwlvN16lZlUAAAD///Ksso0AAAAGSURBVAMAGvex5/r9UeIAAAAASUVORK5CYII=',
   bmw: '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',
   cadillac: 'iVBORw0KGgoAAAANSUhEUgAAADAAAAATCAYAAADWOo4fAAAC+klEQVR4AdSXWchNURSA928ohKKkiBQyvBhClJQHyoM3IkmJB2UqSjxQPCgPKDI8KPFgiEyZh1DGFIqIB5ExMmQW4vtu52i795z7n/v/Un+tb6+911p7n732Pnufe5uFEL7BrybKNxNoz+SVrxR1TQTnylRDBxNwB6bQagXrYAns+k/wmJplJT2c63z0ZxNAh50Uj2EubISJMCliNvXJDWAkfeJxyusL8d8oyHXi2oIL/BLtYoc0AdqhuwU8g/4wLmIA9YbI1Ho6HcbvhIpg8s+JVzpbSJyA7acUbcAMj6FTzlBvyEE/S79q5+oe/uMFcW7uQJoE3cJfO6BhuQV0gUH/iIGMk8dqfEUXpiOxyjKLlPIdOJQ4ZqLL382e2G7WyBHiy8eJ23X4i8r0JPBkokuqPIHXJWsIs9AX4WFEekYwFRYvBieZh8+Ln5FXdy6Lk6c6ZlINFa/Qj8TjNbWdeo+INdSztvsU9jwZjsM7eys6i17Yz2Xg1R4/+wAxnk1UcA7qEuU7oPGLBaSvE9WqUofXQfP4hN/tr4UP9InlYNJ4keg/KiuB/Yn3TaLrU07cJPJYxAAzamQz8Z7DlAe0ldMWMVkJ7E4C+qLzJhXbxxC3pwpb8DWW3oyhpDthvURWAumrs48IPzRuZzWMn0BsHh/xNQYP8A7GUPZaxGQloH89hdfmfbSHaQQ6j3n4qsl3nO0KMIQYP5g/0V4MvgHefJdo+01ai66QvAScVAuiL4CD3UKfgDnwDm5HePXRrFmW0uMaXIZR8Aj8zeUPyaHUn4BfcmOcywLaFZKXgIGuhK/RYBq+813RroKH3JvKw2vMCux+4o2ZRv0tuOqokmg35j2tu9APFK9lf6oMo3Ee7OfY2rvRtp9fcM+Xz8FUKdUSqIwOwd8urk5rnD6gOfoquGpO2m+H1+YqbKPBmA5oV3ID2v8ed9CvYBNcAccwzjFNxtcWczGpNYGsUf25MB5HS3AifdD+PNfmLslYbNvAc2VMJ+ru1lF0o+Q3AAAA///S3ki/AAAABklEQVQDAG2FVqyrUYjKAAAAAElFTkSuQmCC',
@@ -886,6 +913,8 @@ function settingsFields() {
   if (!$('settings-panel-telemetry-data').hidden || $('telemetry-name-fields').childElementCount) renderTelemetryData();
   $('ignore-zero-lap-sessions').checked = settings.ignoreZeroLapSessions !== false;
   $('remember-record-each-car').checked = settings.rememberRecordEachCar === true;
+  $('remember-evo-record-each-car-row').hidden = settings.evoBetaBuild !== true;
+  $('remember-evo-record-each-car').checked = settings.rememberEvoRecordEachCar === true;
   $('auto-load-telemetry').checked = settings.autoLoadTelemetry !== false;
   const server = settings.communityServer;
   $('community-host').value = server?.host ?? '';
@@ -906,7 +935,7 @@ function settingsFields() {
   $('greyscale-when-paused').checked = settings.greyscaleWhenPaused === true;
   updateGameSelector();
   applyPausedAppearance();
-  $('analyse-training-in-background').checked = settings.analyseTrainingInBackground !== false;
+  $('analyse-training-in-background').checked = settings.analyseTrainingInBackground === true;
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
   $('show-all-tooltips').checked = settings.showAllTooltips === true;
   $('remember-popout-placement').checked = settings.rememberPopoutPlacement !== false;
@@ -1458,7 +1487,7 @@ function renderSetups() {
   $('setup-title').textContent = loadedSetup?.filename.replace(/\.(?:svm|carsetup)$/i,'') ?? 'Setups';
   if (!loadedSetup) return;
   const vehicle = setupVehicle(loadedSetup);
-  if (carProfileRow(vehicle,false) >= 0) {
+  if (!loadedSetup.evo && carProfileRow(vehicle,false) >= 0) {
     setVisualiserCarProfile($('setup-car-profile'),vehicle);
     $('setup-artwork').hidden = false;
   }
@@ -1476,39 +1505,79 @@ function renderSetupSection(workspace, section, ...cards) {
   content.parentElement.hidden = !visible.length;
 }
 
-function renderEvoSetupValues(workspace, setup, comparison) {
-  workspace.classList.toggle('comparing-setups',Boolean(comparison));
-  const card = (title, fields, headings) => setupCard(setup,comparison,title,fields,headings);
-  const corners = (title, rows) => ['Front','Rear'].map((axle,index) => {
-    const [left,right] = index === 0 ? ['FL','FR'] : ['RL','RR'];
-    const result = card(axle + ' ' + title,rows.map(([label,key]) => [label,left + key,right + key]),['Left','Right']);
-    result?.classList.add('setup-wide');
-    return result;
-  });
-  renderSetupSection(workspace,'basic',card('Fuel',[['Fuel Load','fuel']]),
-    card('Electronics',[['Traction Control 1','tc1'],['Traction Control 2','tc2'],['ABS','abs']]));
-  renderSetupSection(workspace,'powertrain',card('Differential',[['Preload','diffPreload']]));
-  renderSetupSection(workspace,'wheels',...corners('Wheels',[
-    ['Tyre Pressure','Pressure'],['Camber','Camber'],['Toe','Toe']
-  ]),card('Brakes',[['Brake Bias','brakeBias']]));
-  renderSetupSection(workspace,'suspension',...corners('Suspension',[
-    ['Wheel Rate','WheelRate'],['Bump Stop Range','BumpStopRange']
-  ]));
-  renderSetupSection(workspace,'dampers',...corners('Dampers',[
-    ['Slow Bump','SlowBump'],['Slow Rebound','SlowRebound']
-  ]));
-  renderSetupSection(workspace,'chassis',card('Chassis',[
-    ['Steering Ratio','steeringRatio'],['Front Anti-roll Bar Stiffness','frontArb'],
-    ['Rear Anti-roll Bar Stiffness','rearArb']
-  ]),card('Aero',[['Front Ride Height','frontRideHeight'],['Rear Ride Height','rearRideHeight'],['Rear Wing','rearWing']]));
+const evoSetupTabs = [
+  ['tyres','Tyres'],['electronics','Electronics'],['fuel','Fuel & Strategy'],
+  ['suspension','Suspension'],['dampers','Dampers'],['aero','Aero'],['notes','Notes']
+];
+
+function createEvoSetupViewer(workspace) {
+  const viewer = node('div',undefined,'evo-setup-viewer');
+  const tabs = node('div',undefined,'evo-setup-tabs');
+  tabs.id = workspace.id + '-categories';
+  tabs.setAttribute('role','tablist');
+  tabs.setAttribute('aria-label','Setup Categories');
+  viewer.append(tabs);
+  for (const [index,[key,label]] of evoSetupTabs.entries()) {
+    const id = workspace.id + '-evo-' + key;
+    const tab = node('button',label,'button-secondary');
+    tab.id = id + '-tab';
+    tab.type = 'button';
+    tab.tabIndex = index ? -1 : 0;
+    tab.setAttribute('role','tab');
+    tab.setAttribute('aria-selected',String(index === 0));
+    tab.setAttribute('aria-controls',id);
+    tabs.append(tab);
+    const panel = node('section',undefined,'evo-setup-panel');
+    panel.id = id;
+    panel.dataset.evoSetupPanel = key;
+    panel.tabIndex = 0;
+    panel.hidden = index !== 0;
+    panel.setAttribute('role','tabpanel');
+    panel.setAttribute('aria-labelledby',tab.id);
+    viewer.append(panel);
+  }
+  workspace.append(viewer);
+  bindTabs(tabs.id);
+  return viewer;
+}
+
+function renderEvoSetupValues(workspace, setup, comparison, notesLabels) {
+  const viewer = workspace.querySelector('.evo-setup-viewer') ?? createEvoSetupViewer(workspace);
+  const card = (title, rows) => setupCard(setup,comparison,title,rows);
+  const corners = rows => [['FL','Front Left'],['FR','Front Right'],['RL','Rear Left'],['RR','Rear Right']]
+    .map(([prefix,title]) => card(title,rows.map(([label,key]) => [label,prefix + key])));
+  const cards = {
+    tyres:corners([['Pressure','Pressure'],['Toe','Toe'],['Camber','Camber'],['Caster','Caster']]),
+    electronics:[card('Driver Aids',[
+      ['Traction Control','tc1'],['Traction Control 2','tc2'],['ABS','abs']
+    ]),card('Recording',[['Telemetry Laps','telemetryLaps']])],
+    fuel:[card('Fuel & Strategy',[['Fuel','fuel']])],
+    suspension:[
+      card('Front',[['Anti-roll Bar','frontArb'],['Steering Ratio','steeringRatio'],['Brake Bias','brakeBias']]),
+      card('Rear',[['Anti-roll Bar','rearArb'],['Differential Preload','diffPreload']]),
+      ...corners([['Wheel Rate','WheelRate'],['Bump Stop Range','BumpStopRange'],['Bump Stop Rate','BumpStopRate']])
+    ],
+    dampers:corners([['Slow Bump','SlowBump'],['Slow Rebound','SlowRebound']]),
+    aero:[card('Front',[['Ride Height','frontRideHeight']]),
+      card('Rear',[['Ride Height','rearRideHeight'],['Rear Wing','rearWing']])],
+    notes:[setupNotesCard(setup,comparison,notesLabels)]
+  };
+  for (const panel of viewer.querySelectorAll('[data-evo-setup-panel]')) {
+    const section = panel.dataset.evoSetupPanel;
+    const available = cards[section].filter(Boolean);
+    panel.replaceChildren(...(available.length ? available : [
+      node('p',section === 'notes' ? 'No notes available.' : 'No readable values for this category.','evo-setup-unavailable')
+    ]));
+  }
 }
 
 function renderSetupValues(workspace, loadedSetup, comparisonSetup, notesLabels = ['Loaded','Comparison']) {
+  workspace.classList.toggle('evo-setup-workspace',Boolean(loadedSetup.evo));
+  workspace.classList.toggle('comparing-setups',Boolean(comparisonSetup));
   if (loadedSetup.evo) {
-    renderEvoSetupValues(workspace,loadedSetup,comparisonSetup);
+    renderEvoSetupValues(workspace,loadedSetup,comparisonSetup,notesLabels);
     return;
   }
-  workspace.classList.toggle('comparing-setups',Boolean(comparisonSetup));
   const card = (...args) => setupCard(loadedSetup,comparisonSetup,...args);
   const axle = (...args) => setupAxle(card,...args);
   const setups = [loadedSetup,comparisonSetup];
@@ -2944,6 +3013,7 @@ function updateRecordsLoading() {
   for (const control of recordsFilters.querySelectorAll('select,button')) {
     control.disabled = initial || (control.id === 'record-version' && settings.shareTrackRecords === true && settings.communityConfigured);
   }
+  $('record-clear').disabled = initial;
   $('records-status').hidden = initial;
 }
 function refreshRecordsFromScan() {
@@ -3007,20 +3077,19 @@ function renderServerStatus() {
   const showSync = syncActive || (remaining > 0 && serverConnectionState === 'connected');
   if (!syncActive && showSync) serverStatusTimer = setTimeout(renderServerStatus,remaining);
   const connecting = serverConnectionState === 'disconnected' && syncActive;
-  const state = foreground || connecting ? 'busy' : serverConnectionState;
+  const state = foreground || showSync ? 'busy' : serverConnectionState;
   connection.dataset.state = state;
   connection.toggleAttribute('data-syncing',Boolean(foreground || showSync));
   const shortStatus = {
     'Downloading Requested Lap':'Downloading Lap','Uploading Requested Lap':'Uploading Lap'
   };
   const label = shortStatus[foreground] || foreground ||
-    (connecting ? 'Connecting' : state === 'connected' ? 'Connected' : 'Disconnected');
+    (connecting ? 'Connecting' : showSync ? 'Syncing' : state === 'connected' ? 'Connected' : 'Disconnected');
   $('server-connection-label').textContent = label;
   const encrypted = settings.communityServer?.https;
   const protocol = encrypted ? 'HTTPS (encrypted)' : 'HTTP (unencrypted)';
   connection.dataset.tooltipDefault = '';
   connection.dataset.tooltip = state === 'disconnected' ? label : label + ' via ' + protocol;
-  if (showSync && !foreground && !connecting) connection.dataset.tooltip += ' · Syncing with Community Server';
   connection.setAttribute('aria-label',connection.dataset.tooltip);
   connection.dataset.tooltipHeading = 'Community Server';
   const rows = [{title:'Status',status:label,
@@ -3028,7 +3097,6 @@ function renderServerStatus() {
   if (state !== 'disconnected') {
     rows.push({title:'Connection',status:protocol,tone:encrypted ? 'green' : 'orange'});
   }
-  if (showSync && !foreground && !connecting) rows.push({title:'Activity',status:'Syncing'});
   tooltipRows.set(connection,rows);
 }
 lmu.onCommunityActivity?.(({id,action,state,status,message,transferStep}) => {
@@ -3523,7 +3591,23 @@ async function updateRecordRequests(requests) {
 
 let friendRecords = [];
 let communityMinimumGameVersion = null;
-let unlockedRecordVersion = '';
+const unlockedRecordVersions = {lmu:'',evo:''};
+const gameRecordFilters = {lmu:{},evo:{}};
+const recordEachCarPreferences = {
+  lmu:{remember:'rememberRecordEachCar',value:'recordEachCar',checkbox:'remember-record-each-car'},
+  evo:{remember:'rememberEvoRecordEachCar',value:'evoRecordEachCar',checkbox:'remember-evo-record-each-car'}
+};
+
+function recordEachCarForGame(game) {
+  const {remember,value} = recordEachCarPreferences[game];
+  return gameRecordFilters[game].eachCar ?? (settings[remember] === true && settings[value] === true);
+}
+
+function setRecordEachCar(game,checked) {
+  const {remember,value} = recordEachCarPreferences[game];
+  gameRecordFilters[game].eachCar = checked;
+  if (settings[remember] === true) save({[value]:checked});
+}
 let notifiedRecord;
 function friendRecordBaselineKey() {
   const server = settings.communityServer;
@@ -4046,7 +4130,7 @@ async function loadTrophyStandings() {
   try {
     await refreshTrophyStandings();
   } catch (error) {
-    if (load === trophyLoad && connection === friendConnectionGeneration && view === 'trophies') {
+    if (load === trophyLoad && connection === friendConnectionGeneration && view === 'trophies' && !isEvoWorkspace()) {
       $('trophy-status').hidden = false;
       $('trophy-status').textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /,'');
       if (trophySnapshot?.generation !== connection) {
@@ -4251,6 +4335,7 @@ function renderRecords(lastSession) {
   const restoreNotifiedFocus = document.activeElement?.classList.contains('record-notification-target');
   const lastDimensions = lastSession && recordDimensions(lastSession);
   const evo = isEvoWorkspace();
+  const game = evo ? 'evo' : 'lmu';
   const primaryDriver = evo ? settings.evoDriver : settings.primaryDriver;
   const snapshot = activeTrophySnapshot();
   const candidates = evo ? evoLocalRecords.map(record => evoRecordCandidate(record)) : localRecordCandidates();
@@ -4318,11 +4403,11 @@ function renderRecords(lastSession) {
     versionSelect.replaceChildren(new Option(serverMinimum ||
       (serverMinimum === null ? 'Waiting for Server' : 'No Minimum Set'), serverMinimum ?? ''));
   } else {
-    const currentVersion = lastSession ? recordedGameVersion(lastSession.gameVersion) : unlockedRecordVersion;
+    const currentVersion = lastSession ? recordedGameVersion(lastSession.gameVersion) : unlockedRecordVersions[game];
     const versions = new Set([...(evo ? [] : resultGameVersions), ...candidates.map(({session}) => session.gameVersion)]
       .map(recordedGameVersion).filter(Boolean));
     setRecordOptions(versionSelect, 'All Versions', [...versions].sort((a, b) => compareVersions(b, a)), currentVersion);
-    unlockedRecordVersion = versionSelect.value;
+    unlockedRecordVersions[game] = versionSelect.value;
   }
 
   const minimum = versionSelect.value;
@@ -4626,11 +4711,13 @@ function renderRecords(lastSession) {
 }
 
 recordsFilters.addEventListener('change', () => { notifiedRecord = undefined; }, true);
-$('remember-record-each-car').onchange = ({target}) => {
-  save({rememberRecordEachCar:target.checked, recordEachCar:target.checked && $('record-each-car').checked});
-};
+for (const [game,{remember,value,checkbox}] of Object.entries(recordEachCarPreferences)) {
+  $(checkbox).onchange = ({target}) => {
+    save({[remember]:target.checked,[value]:target.checked && recordEachCarForGame(game)});
+  };
+}
 $('record-each-car').onchange = ({target}) => {
-  if (settings.rememberRecordEachCar === true) save({recordEachCar:target.checked});
+  setRecordEachCar(isEvoWorkspace() ? 'evo' : 'lmu',target.checked);
   renderRecords();
 };
 $('record-driver').onchange = () => renderRecords();
@@ -4641,7 +4728,7 @@ for (const [key] of recordFields) {
   };
 }
 $('record-version').onchange = event => {
-  unlockedRecordVersion = event.target.value;
+  unlockedRecordVersions[isEvoWorkspace() ? 'evo' : 'lmu'] = event.target.value;
   renderRecords();
 };
 $('record-last-session').onclick = () => {
@@ -4655,10 +4742,10 @@ $('record-clear').onclick = () => {
   setCompatibleReferencesOnly(false);
   $('hide-friend-records').checked = false;
   $('record-each-car').checked = false;
-  if (settings.rememberRecordEachCar === true) save({recordEachCar:false});
+  setRecordEachCar(isEvoWorkspace() ? 'evo' : 'lmu',false);
   for (const [key] of recordFields) $('record-' + key).value = '';
   $('record-driver').value = '';
-  unlockedRecordVersion = '';
+  unlockedRecordVersions[isEvoWorkspace() ? 'evo' : 'lmu'] = '';
   renderRecords();
 };
 
@@ -4818,7 +4905,7 @@ function renderSessionData() {
   }));
   $('session-data-open-results').hidden = !event;
   $('session-data-open-telemetry').hidden = !session || session.resultsOnly || !session.laps.length;
-  $('session-data-open-folder').hidden = !session?.resultsOnly || !settings.telemetry || !lmu.openLmuFolder;
+  $('session-data-open-folder').hidden = !session?.resultsOnly || !settings.telemetry || !lmu.openGameFolder;
   $('session-data-add-note').hidden = !session;
   const notes = session ? telemetryNotesFor(session).filter(note => note.scope === 'session') : [];
   $('session-data-notes').hidden = !notes.length;
@@ -4840,10 +4927,9 @@ for (const [button,view] of [['session-data-open-results','event-results'],['ses
 $('session-data-open-folder').onclick = async () => {
   setStatus($('session-data-status'),'');
   try {
-    await lmu.openLmuFolder('telemetry');
+    await lmu.openGameFolder('lmu','telemetry');
   } catch (error) {
-    setStatus($('session-data-status'),error.message.replace(/^Error invoking remote method 'open-lmu-folder': (Error: )?/, ''),
-      {error:true,temporary:false});
+    setStatus($('session-data-status'),requestErrorText(error),{error:true,temporary:false});
   }
 };
 sessionDataDialog.addEventListener('close',() => {
@@ -4965,14 +5051,7 @@ function recentSessionRow(session) {
     actions.append(results);
   }
   if (lmu.trashTelemetryRecording && session.recordingStamp) {
-    const remove = node('button',undefined,'button-secondary delete-session-telemetry');
-    addButtonIcon(remove,'trash');
-    remove.prepend(uiIcon('wave'));
-    remove.type = 'button';
-    remove.dataset.tooltip = 'Delete Session Telemetry';
-    remove.setAttribute('aria-label','Delete Session Telemetry for ' + trackTitle + ' · ' + dateLabel(session.recorded));
-    remove.onclick = () => confirmSessionDeletion(session,trackTitle);
-    actions.append(remove);
+    actions.append(deleteSessionTelemetryButton(session,trackTitle));
   }
   actions.append(sessionFavouriteButton('favouriteSessions',favouriteSessionKey(session),
     showFavouriteSessions,renderLibrary,favouriteSessionsFilter));
@@ -10297,7 +10376,7 @@ function renderAeroVisualiser() {
   const checkbox = $('aero-show-reference');
   checkbox.disabled = !visibleReferenceLap();
   const comparison = checkbox.checked ? visibleReferenceLap() : null;
-  const limits = settings.suspensionLimits;
+  const limits = isEvoWorkspace() ? settings.evoSuspensionLimits : settings.suspensionLimits;
   const phase = $('aero-phase').value;
   const distanceAxis = usesDistanceAxis();
   const drivers = chartDriverLabels();
@@ -10421,7 +10500,7 @@ function renderVisualiserLaps() {
   const checkbox = $('suspension-show-reference');
   checkbox.disabled = !visibleReferenceLap();
   const car = selected?.model || selected?.car;
-  const limits = settings.suspensionLimits ?? {};
+  const limits = (isEvoWorkspace() ? settings.evoSuspensionLimits : settings.suspensionLimits) ?? {};
   const carLimits = Object.hasOwn(limits,car) ? limits[car] : undefined;
   if (car !== suspensionCar) {
     suspensionCar = car;
@@ -10497,10 +10576,11 @@ suspensionLimits.forEach((label,index) => {
   input.step = 'any';
   input.onchange = () => {
     if (!suspensionCar) return;
-    const limits = settings.suspensionLimits ?? {};
+    const key = isEvoWorkspace() ? 'evoSuspensionLimits' : 'suspensionLimits';
+    const limits = settings[key] ?? {};
     const thresholds = Object.hasOwn(limits,suspensionCar) ? [...limits[suspensionCar]] : Array(6).fill(null);
     thresholds[index] = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
-    save({suspensionLimits:{...limits,[suspensionCar]:thresholds}});
+    save({[key]:{...limits,[suspensionCar]:thresholds}});
     renderVisualiserLaps();
   };
   field.append(input);
@@ -13451,6 +13531,19 @@ function selectGame(evo, {restore = true} = {}) {
   const root = document.documentElement;
   const changed = root.hasAttribute('data-active-evo') !== evo;
   if (changed) {
+    const from = evo ? 'lmu' : 'evo';
+    const to = evo ? 'evo' : 'lmu';
+    notifiedRecord = undefined;
+    $('record-each-car').checked = recordEachCarForGame(to);
+    for (const field of [...recordFields.map(([key]) => key),'driver']) {
+      const picker = $('record-'+field);
+      const value = gameRecordFilters[to][field] ?? '';
+      gameRecordFilters[from][field] = picker.value;
+      if (value && ![...picker.options].some(option => option.value === value)) {
+        picker.replaceChildren(new Option(value,value));
+      }
+      picker.value = value;
+    }
     gameCornerTimeLossOpen[evo ? 'lmu' : 'evo'] = cornerTimeLossOpen;
     gameTrainingFocus[evo ? 'lmu' : 'evo'] = trainerFocus;
     setTrainingFocus(gameTrainingFocus[evo ? 'evo' : 'lmu']);
@@ -13604,7 +13697,7 @@ function evoAction(label, handler) {
   button.onclick = handler;
   return button;
 }
-function evoMatchingResult(recording, results) {
+function evoMatchingResultCandidate(recording, results) {
   const start = Date.parse(recording.recorded);
   if (recording.communityId || !Number.isFinite(start) || !recording.track || !recording.car || !recording.layout) return null;
   const end = start + Math.max(0,recording.duration || 0) * 1000;
@@ -13615,7 +13708,7 @@ function evoMatchingResult(recording, results) {
     const time = Date.parse(result.recorded);
     if (!(time >= start - 60000 && time <= end + 300000)
       || trackCountryKey(result.track) !== trackCountryKey(recording.track)
-      || trackCountryKey(result.layout).split(' ')[0] !== trackCountryKey(recording.layout)) continue;
+      || trackCountryKey(result.layout) !== trackCountryKey(recording.layout)) continue;
     const entrants = result.drivers.filter(row => carNameKey(row.car_name) === carNameKey(recording.car)
       && (!driver || normaliseDriverName(evoDriverName(row)) === driver));
     if (!entrants.length) continue;
@@ -13625,9 +13718,12 @@ function evoMatchingResult(recording, results) {
     }
   }
   const confirmed = candidates.filter(candidate => candidate.confirmed);
-  if (confirmed.length === 1) return confirmed[0].result;
-  if (candidates.length === 1) return candidates[0].result;
+  if (confirmed.length === 1) return confirmed[0];
+  if (candidates.length === 1) return candidates[0];
   return null;
+}
+function evoMatchingResult(recording, results) {
+  return evoMatchingResultCandidate(recording,results)?.result ?? null;
 }
 const evoSessionFilters = $('evo-session-filters');
 function evoSessionFields(readCar = entry => entry.car, readClass = entry => evoDisplayClass(evoMetadataClass(entry.car,entry),entry.car)) {
@@ -13649,6 +13745,13 @@ function evoResultsDriver(result, driver) {
     : entry.is_current_driver === true);
   if (matching.length === 1) return matching[0];
   if (!driver && result.drivers.length === 1) return result.drivers[0];
+}
+
+function evoSessionLabel(entry) {
+  const session = entry?.session?.trim();
+  const mode = entry?.sessionMode;
+  return mode && session?.toLowerCase() !== mode.toLowerCase()
+    ? [session,mode].filter(Boolean).join(' · ') : session;
 }
 
 function renderEvoLoadedSession() {
@@ -13815,6 +13918,12 @@ function evoRecordingRow(recording, imported, result, driver) {
   if (resultsOnly ? evoResultId === recording.id : evoLoadedRecording?.id === recording.id) {
     track.append(node('small','Loaded','loaded-lap-label'));
   }
+  if (!resultsOnly && !recording.communityId && lmu.trashEvoRecording) {
+    buttons.append(deleteSessionTelemetryButton({
+      evoId:recording.id,path:'evo:'+recording.id,sourcePath:recording.path,recorded:recording.recorded,laps:timed,
+      best:Math.min(...timed.map(lap => lap.time))
+    },venue));
+  }
   buttons.append(sessionFavouriteButton('evoFavouriteSessions',recording.id,showEvoFavourites,
     renderEvoLibrary,evoFavouritesOnly));
   const position = driver?.position;
@@ -13833,7 +13942,7 @@ function evoRecordingRow(recording, imported, result, driver) {
     distance.textContent = measurement(length * laps,'km',0);
     distance.dataset.tooltip = 'Estimated from completed laps and circuit length';
   }
-  row.append(sessionDateCell(recording.recorded),track,recentSessionTypeCell(result?.session || recording.session),
+  row.append(sessionDateCell(recording.recorded),track,recentSessionTypeCell(evoSessionLabel(result) || recording.session),
     finish,node('td',best > 0 ? lapTime(best) : '—','session-metric session-best numeric-cell'),
     node('td',laps ?? '—','session-metric numeric-cell'),distance,reference,actions);
   return row;
@@ -13943,18 +14052,21 @@ function renderEvoResults(recordings, results) {
   $('evo-clear-results').hidden = false;
   const date = node('time',dateLabel(result.recorded));
   date.dateTime = result.recorded;
-  $('evo-results-meta').replaceChildren(...[date,recentSessionTypeCell(result.session).firstChild,
+  $('evo-results-meta').replaceChildren(...[date,recentSessionTypeCell(evoSessionLabel(result)).firstChild,
     result.layout && node('span',result.layout)].filter(Boolean));
   const actions = $('evo-results-telemetry');
   actions.replaceChildren();
-  const matches = recordings.filter(recording => evoMatchingResult(recording,results)?.id === result.id);
-  for (const recording of matches) {
-    const label = matches.length === 1 ? 'Open Telemetry' : 'Open Telemetry · ' + (evoDate(recording.recorded) || recording.name);
-    const button = evoAction(label, () => openEvoRecording(recording));
+  const matches = recordings.map(recording => ({recording,match:evoMatchingResultCandidate(recording,results)}))
+    .filter(({match}) => match?.result.id === result.id);
+  const confirmed = matches.filter(({match}) => match.confirmed);
+  const linked = matches.find(({recording}) => recording.id === evoLoadedRecording?.id) ??
+    (confirmed.length === 1 ? confirmed[0] : matches.length === 1 ? matches[0] : undefined);
+  actions.hidden = !linked;
+  if (linked) {
+    const button = evoAction('Open Telemetry', () => openEvoRecording(linked.recording));
     addButtonIcon(button,'wave');
     actions.append(button);
   }
-  actions.hidden = !matches.length;
   const player = evoResultsDriver(result,normaliseDriverName(settings.evoDriver));
   const entries = result.drivers.map(driver => ({
     driver:evoDriverName(driver),
@@ -14015,7 +14127,7 @@ async function autoLoadNewEvoTelemetry(recordings, folder) {
   for (const recording of older) pendingEvoTelemetry.delete(recording.path);
   const request = evoChartRequest;
   try {
-    const segment = evoPreferredSegment(latest);
+    const segment = evoPreferredSegment(evoViewerSession(latest));
     const result = await lmu.evoOpen(latest.id,segment,true);
     if (!gameEnabled('evo') || !pendingEvoTelemetry.has(latest.path)) return;
     if (windowFocus === 'background') return;
@@ -14110,8 +14222,12 @@ function evoViewerChannels(result) {
   return channels;
 }
 
-function evoPreferredSegment(recording) {
-  return recording.intervals.length > 1 ? 1 : 0;
+function evoPreferredSegment(session) {
+  const official = fastestValidLap(session);
+  if (official) return official.id;
+  const fastest = session.laps.reduce((best,item) =>
+    eligibleRecordLap(item) && (!best || item.time < best.time) ? item : best, null);
+  return fastest?.id ?? 0;
 }
 
 // Model and variant categories from the EVO dedicated-server car catalogue.
@@ -14210,10 +14326,13 @@ function evoReferenceSession(path) {
   return entry && evoViewerSession(entry);
 }
 function evoViewerSession(recording) {
-  const laps = recording.intervals.map(([start,end],id) => ({
-    id,number:id || (recording.communityId ? 1 : null),start:0,end:end-start,kind:id || recording.communityId ? 'complete' : 'Recording',
-    time:id || recording.communityId ? end-start : null,validity:'unconfirmed',sectors:[null,null,null]
-  }));
+  const laps = recording.intervals.map(([start,end],id) => {
+    const duration = end - start;
+    const complete = id > 0 || Boolean(recording.communityId);
+    const time = complete && Number.isFinite(duration) && duration > 0 ? duration : null;
+    return {id,number:id || (complete ? 1 : null),start:0,end:duration,kind:complete ? 'complete' : 'Recording',
+      time,validity:time === null ? 'untimed' : 'unconfirmed',sectors:[null,null,null]};
+  });
   const result = recording.communityId ? null : evoMatchingResult(recording,evoEntries.filter(entry => entry.kind === 'results'));
   const matching = result?.drivers.filter(row => carNameKey(row.car_name) === carNameKey(recording.car)
     && (!(recording.driver || settings.evoDriver) || normaliseDriverName(evoDriverName(row)) ===
@@ -14234,14 +14353,15 @@ function evoViewerSession(recording) {
     car:recording.car,driver:recording.driver,recorded:recording.recorded,communityId:recording.communityId,laps};
 }
 
-async function openEvoRecording(recording, loadedResult, segment = evoPreferredSegment(recording), {showViewer = true} = {}) {
+async function openEvoRecording(recording, loadedResult, segment, {showViewer = true} = {}) {
   ++evoChartRequest;
   const session = evoViewerSession(recording);
   const {laps} = session;
-  const active = laps[segment] ?? laps[0];
+  const active = laps[segment] ?? laps[evoPreferredSegment(session)];
   if (!active) return;
   if (loadedResult) evoPreloadedTelemetry = {id:recording.id,segment:active.id,result:loadedResult};
   evoLoadedRecording = recording;
+  evoLapId = active.id;
   evoResultId = evoResultsForLoadedRecording()?.id;
   const opening = openSession(session,active);
   if (showViewer) showEvoTab('telemetry');
@@ -14314,7 +14434,8 @@ for (const button of document.querySelectorAll('[data-evo-folder]')) {
 }
 let evoFolderRequest;
 async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}) {
-  if (!gameEnabled('evo') || evoFolderRequest?.manual || (!manual && evoFolderRequest)) return;
+  if (!gameEnabled('evo') || (deletingSession && sessionToDelete?.evoId) ||
+      evoFolderRequest?.manual || (!manual && evoFolderRequest)) return;
   const interruptedScan = Boolean(evoFolderRequest);
   const request = {manual};
   evoFolderRequest = request;
@@ -14342,12 +14463,12 @@ async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}
           (isEvoWorkspace() && sharedEvoViews.has(evoCurrentTab))) void refreshEvoRecords(true);
     }
     for (const key of ['motec','results','setups']) {
-      $('evo-folder-'+key).textContent = result.detected?.[key] || 'Not detected';
+      $('evo-folder-'+key).textContent = result.detected?.[key] || 'Folder not set';
     }
     renderEvoDriverSettings();
     const folders = result.folders.join(' · ');
     status.title = [...result.folders,...result.errors].join('\n');
-    status.textContent = folders ? folders + (result.errors.length ? ' · Some files could not be read.' : '') :
+    status.textContent = folders ? (result.errors.length ? 'Some files could not be read.' : '') :
       'EVO folder not found. Choose your EVO folder or import files manually.';
     await autoLoadNewEvoTelemetry(result.recordings, folders);
   } catch (error) {
@@ -14621,13 +14742,27 @@ let sessionToDelete;
 let sessionDeletionTimer;
 let deletingSession = false;
 
+function deleteSessionTelemetryButton(session,track) {
+  const remove = node('button',undefined,'button-secondary delete-session-telemetry');
+  addButtonIcon(remove,'trash');
+  remove.prepend(uiIcon('wave'));
+  remove.type = 'button';
+  remove.dataset.tooltip = 'Delete Session Telemetry';
+  remove.setAttribute('aria-label','Delete Session Telemetry for ' + track + ' · ' + dateLabel(session.recorded));
+  remove.onclick = () => confirmSessionDeletion(session,track);
+  return remove;
+}
+
 function confirmSessionDeletion(session,track) {
   if (movingTelemetry || choosingLmuFolder || deleteSessionDialog.open) return;
   const count = session.laps.length;
-  const best = session.best > 0 ? 'Best Lap ' + lapTime(session.best) : 'No recorded best lap';
+  const best = Number.isFinite(session.best) && session.best > 0 ? 'Best Lap ' + lapTime(session.best) : 'No recorded best lap';
   $('delete-session-details').textContent = [track,dateLabel(session.recorded),
     count + (count === 1 ? ' Lap of Telemetry' : ' Laps of Telemetry'),best].filter(Boolean).join(' · ');
   sessionToDelete = session;
+  $('delete-session-description').textContent = session.evoId
+    ? 'The telemetry recording goes to the Recycle Bin. Session results, uploaded copies and any MoTeC sidecar stay available.'
+    : 'The telemetry file goes to the Recycle Bin. XML results, shared lap times and uploaded copies stay available.';
   setStatus(deleteSessionStatus,'');
   deleteSessionButton.disabled = true;
   deleteSessionDialog.showModal();
@@ -14647,12 +14782,22 @@ deleteSessionButton.onclick = async () => {
   deleteSessionButton.disabled = cancelSessionDeletion.disabled = true;
   syncTelemetryMaintenanceButtons();
   try {
-    await lmu.trashTelemetryRecording(session.path,session.recordingStamp);
-    sessions = sessions.filter(recording => recording.path !== session.path);
-    clearMissingTelemetry(new Set([session.path]));
-    renderLibrary();
+    if (session.evoId) {
+      if (!evoFolderRequest?.manual) evoFolderRequest = undefined;
+      pendingEvoTelemetry.delete(session.sourcePath);
+      ++evoChartRequest;
+      evoEntries = await lmu.trashEvoRecording(session.evoId,session.sourcePath);
+      if (evoLoadedRecording?.id === session.evoId) clearEvoLoadedRecording(evoResultId);
+      if (referenceSessionPath === session.path || reference?.session.path === session.path) selectReferenceSession(undefined);
+      renderEvoLibrary();
+    } else {
+      await lmu.trashTelemetryRecording(session.path,session.recordingStamp);
+      sessions = sessions.filter(recording => recording.path !== session.path);
+      clearMissingTelemetry(new Set([session.path]));
+      renderLibrary();
+    }
     deleteSessionDialog.close();
-    $('recent-sessions-title').focus();
+    $(session.evoId ? 'evo-sessions-title' : 'recent-sessions-title').focus();
     notifySystem('Session telemetry moved to the Recycle Bin.');
   } catch (error) {
     setStatus(deleteSessionStatus,error.message.replace(/^Error invoking remote method '[^']+': Error: /,''),{error:true,temporary:false});
@@ -14660,7 +14805,8 @@ deleteSessionButton.onclick = async () => {
     deletingSession = movingTelemetry = false;
     deleteSessionButton.disabled = cancelSessionDeletion.disabled = false;
     syncTelemetryMaintenanceButtons();
-    void scan();
+    if (session.evoId) void refreshEvoFolder();
+    else void scan();
   }
 };
 const failedImportCleanupButtons = [$('trash-failed-imports'),$('maintenance-trash-failed-imports')];
@@ -14780,14 +14926,14 @@ for (const button of document.querySelectorAll('[data-folder]')) button.onclick 
     else button.focus();
   }
 };
-for (const button of document.querySelectorAll('[data-open-lmu-folder]')) button.onclick = async () => {
-  const status = $('folder-selection-status');
+for (const button of document.querySelectorAll('[data-open-lmu-folder],[data-open-evo-folder]')) button.onclick = async () => {
+  const {openLmuFolder,openEvoFolder} = button.dataset;
+  const status = $(openEvoFolder ? 'evo-folder-selection-status' : 'folder-selection-status');
   setStatus(status,'');
   try {
-    await lmu.openLmuFolder(button.dataset.openLmuFolder);
+    await lmu.openGameFolder(openEvoFolder ? 'evo' : 'lmu',openEvoFolder ?? openLmuFolder);
   } catch (error) {
-    setStatus(status,error.message.replace(/^Error invoking remote method 'open-lmu-folder': (Error: )?/, ''),
-      {error:true,temporary:false});
+    setStatus(status,requestErrorText(error),{error:true,temporary:false});
   }
 };
 const telemetryWorkbench = $('telemetry-workbench');
@@ -15339,7 +15485,7 @@ document.addEventListener('visibilitychange', scheduleRender);
     settings=await lmu.settings();
     updateGameSelector({startup:true});
     applyPausedAppearance();
-    $('record-each-car').checked = settings.rememberRecordEachCar === true && settings.recordEachCar === true;
+    $('record-each-car').checked = recordEachCarForGame(isEvoWorkspace() ? 'evo' : 'lmu');
     showRecordShareMode();
   } finally {
     finishStartup();
@@ -15609,7 +15755,7 @@ function trainerRecording(session) {
 }
 
 function trainingAnalysisAllowed() {
-  return settings.trainingEnabled === true && (view === 'trainer' || settings.analyseTrainingInBackground !== false);
+  return settings.trainingEnabled === true && (view === 'trainer' || settings.analyseTrainingInBackground === true);
 }
 
 function loadDriverTrainer() {

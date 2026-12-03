@@ -1,4 +1,4 @@
-- Added game controls and a default launch game under Settings → System → Games. LMU starts enabled and AC EVO starts disabled. TT skips scans and telemetry auto-loading for disabled games.
-- The Sharing tab now controls Track Records uploads for both games, with separate leaderboards.
-- Removed driver names from My Sessions and matched the green EVO Results button to LMU. Recent EVO sessions use the same weekday and time-of-day labels as LMU for the first seven days.
-- Added an update source setting with Community Server as the default and GitHub as an option. GitHub updates work independently of the Community Server connection.
+- Added an EVO setup viewer with Tyres, Electronics, Fuel & Strategy, Suspension, Dampers, Aero and Notes tabs. It shows values available in each saved setup and supports comparisons. The viewer leaves out car artwork.
+- Improved EVO session matching for track layouts and session names. Session results determine lap validity and record eligibility. Added a delete action for EVO telemetry in My Sessions.
+- Both games are enabled by default for new settings, with LMU as the default launch game. Track Records display preferences are saved per game, and background training analysis is off by default.
+- Improved telemetry and results buttons, sync status, and the session comparison layout. Added more manufacturer badges for EVO.

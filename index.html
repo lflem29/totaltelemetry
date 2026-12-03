@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.49</title>
+<title>Total Telemetry · v1.4.50</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -966,8 +966,8 @@
               <div class="stint-compare-results stint-compare-metrics"><table aria-label="Stint metrics">
                 <thead><tr>
                   <th scope="col">Metric</th>
-                  <th scope="col" class="selected-color">Current</th>
-                  <th scope="col" class="reference-color">Reference</th>
+                  <th scope="col">Current</th>
+                  <th scope="col">Reference</th>
                   <th scope="col" aria-label="Difference">+/-</th>
                 </tr></thead>
                 <tbody id="stint-compare-metrics"></tbody>
@@ -1112,7 +1112,8 @@
       </section>
       <section class="settings-section" aria-labelledby="settings-records-title">
         <h3 id="settings-records-title">Records</h3>
-        <label class="check"><input id="remember-record-each-car" type="checkbox" autocomplete="off"> Remember “Show Each Car Once for a Driver”</label>
+        <label class="check"><input id="remember-record-each-car" type="checkbox" autocomplete="off"> Remember “Show Each Car Once for a Driver” in LMU Records</label>
+        <label id="remember-evo-record-each-car-row" class="check" hidden><input id="remember-evo-record-each-car" type="checkbox" autocomplete="off"> Remember “Show Each Car Once for a Driver” in AC EVO Records</label>
       </section>
     </div>
     <div id="settings-panel-display" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-display" tabindex="0">
@@ -1221,14 +1222,14 @@
           <p id="previous-stats-driver-note">Includes this name in your local driving stats. Sharing uses your primary driver.</p>
           <p id="previous-stats-driver-status" role="status"></p>
         </section>
-        <section class="settings-section" aria-labelledby="settings-folders-title">
+        <section class="settings-section game-folder-settings" aria-labelledby="settings-folders-title">
           <h3 id="settings-folders-title">Game Folders</h3>
           <p>Choose the game installation to fill both paths, or select each folder separately.</p>
           <button type="button" data-folder="installation">Choose LMU Installation</button>
           <div class="folder-item">
             <div><strong>Telemetry</strong><p id="telemetry-path"></p></div>
             <div class="actions">
-              <button type="button" data-folder="telemetry">Choose Folder</button>
+              <button type="button" data-folder="telemetry" aria-label="Choose Telemetry Folder">Choose Folder</button>
               <button type="button" class="button-secondary" data-open-lmu-folder="telemetry" aria-label="Open Telemetry Folder">Open Folder</button>
             </div>
           </div>
@@ -1241,7 +1242,7 @@
           <div class="folder-item">
             <div><strong>Session Results</strong><p id="results-path"></p></div>
             <div class="actions">
-              <button type="button" data-folder="results">Choose Folder</button>
+              <button type="button" data-folder="results" aria-label="Choose Session Results Folder">Choose Folder</button>
               <button type="button" class="button-secondary" data-open-lmu-folder="results" aria-label="Open Results Folder">Open Folder</button>
             </div>
           </div>
@@ -1299,37 +1300,37 @@
         <h3 id="settings-evo-driver-title">Driver</h3>
         <label>Primary Driver <select id="evo-primary-driver"><option value="">Choose Your Driver</option></select></label>
       </section>
-      <section class="settings-section" aria-labelledby="settings-evo-folders-title">
+      <section class="settings-section game-folder-settings" aria-labelledby="settings-evo-folders-title">
         <h3 id="settings-evo-folders-title">Game Folders</h3>
-        <p>TT scans the EVO folder for MoTeC recordings and session results.</p>
+        <p>TT detects the AC EVO folder automatically. Choose the game folder to fill the paths, or select each folder separately.</p>
+        <button id="evo-choose-folder" type="button">Choose AC EVO Folder</button>
         <div class="folder-item">
-          <div><strong>AC EVO Folder</strong><p id="evo-folder-status" role="status">Folder detection runs when you open EVO.</p></div>
+          <div><strong>Telemetry</strong><p id="evo-folder-motec">Folder not set</p></div>
           <div class="actions">
-            <button id="evo-choose-folder" type="button" data-ui-icon="folder">Choose Folder</button>
-            <button id="evo-refresh-files" type="button" data-ui-icon="update" class="button-secondary">Refresh Sessions</button>
+            <button type="button" data-evo-folder="motec" aria-label="Choose Telemetry Folder">Choose Folder</button>
+            <button type="button" class="button-secondary" data-open-evo-folder="motec" aria-label="Open Telemetry Folder">Open Folder</button>
+            <button type="button" class="button-secondary" data-evo-folder="motec" data-evo-reset aria-label="Detect Telemetry Folder">Auto Detect</button>
           </div>
         </div>
         <div class="folder-item">
-          <div><strong>MoTeC</strong><p id="evo-folder-motec">Not detected</p></div>
+          <div><strong>Session Results</strong><p id="evo-folder-results">Folder not set</p></div>
           <div class="actions">
-            <button type="button" data-evo-folder="motec" data-ui-icon="folder" aria-label="Choose MoTeC Folder">Choose Folder</button>
-            <button type="button" class="button-secondary" data-evo-folder="motec" data-evo-reset aria-label="Detect MoTeC Folder">Auto Detect</button>
-          </div>
-        </div>
-        <div class="folder-item">
-          <div><strong>Results</strong><p id="evo-folder-results">Not detected</p></div>
-          <div class="actions">
-            <button type="button" data-evo-folder="results" data-ui-icon="folder" aria-label="Choose Results Folder">Choose Folder</button>
+            <button type="button" data-evo-folder="results" aria-label="Choose Session Results Folder">Choose Folder</button>
+            <button type="button" class="button-secondary" data-open-evo-folder="results" aria-label="Open Results Folder">Open Folder</button>
             <button type="button" class="button-secondary" data-evo-folder="results" data-evo-reset aria-label="Detect Results Folder">Auto Detect</button>
           </div>
         </div>
         <div class="folder-item">
-          <div><strong>Car Setups</strong><p id="evo-folder-setups">Not detected</p></div>
+          <div><strong>Setups</strong><p id="evo-folder-setups">Folder not set</p></div>
           <div class="actions">
-            <button type="button" data-evo-folder="setups" data-ui-icon="folder" aria-label="Choose Car Setups Folder">Choose Folder</button>
-            <button type="button" class="button-secondary" data-evo-folder="setups" data-evo-reset aria-label="Detect Car Setups Folder">Auto Detect</button>
+            <button type="button" data-evo-folder="setups" aria-label="Choose Setups Folder">Choose Folder</button>
+            <button type="button" class="button-secondary" data-open-evo-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
+            <button type="button" class="button-secondary" data-evo-folder="setups" data-evo-reset aria-label="Detect Setups Folder">Auto Detect</button>
           </div>
         </div>
+        <button id="evo-refresh-files" type="button" class="button-secondary">Refresh Sessions</button>
+        <p id="evo-folder-status" role="status"></p>
+        <p id="evo-folder-selection-status" role="status"></p>
       </section>
       </div>
       <div id="settings-panel-evo-channels" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-channels" tabindex="0" hidden></div>
@@ -1401,7 +1402,7 @@
           <label class="check"><input id="training-enabled" type="checkbox"> Enable Training</label>
         </div>
         <div class="settings-option">
-          <label class="check"><input id="analyse-training-in-background" type="checkbox" aria-describedby="background-training-help" checked disabled> Analyse Training in Background</label>
+          <label class="check"><input id="analyse-training-in-background" type="checkbox" aria-describedby="background-training-help" disabled> Analyse Training in Background</label>
           <p id="background-training-help">Analyse sessions and save Training data while you use other tabs. Training waits for Telemetry and Results to load and pauses when the app loses focus. Turn this off to limit analysis and cache writes to the Training tab.</p>
         </div>
       </section>

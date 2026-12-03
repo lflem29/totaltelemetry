@@ -352,6 +352,12 @@ function evoCompetitionClass(car, reported) {
   return car;
 }
 
+function splitEvoResultLayout(value) {
+  const layout = typeof value === 'string' ? value.trim() : '';
+  const match = /^(.+?)\s+(Time Attack|Hotstint|Race)$/i.exec(layout);
+  return match ? {layout:match[1],sessionMode:match[2]} : {layout};
+}
+
 function evoTrackRecords(library, primaryDriver) {
   const driverKey = primaryDriver?.trim().toLowerCase();
   const records = new Map();
@@ -371,7 +377,7 @@ function evoTrackRecords(library, primaryDriver) {
       if (!name || !time || !car || (driverKey && name.toLowerCase() !== driverKey)) continue;
       const carClass = evoCompetitionClass(car,item.car_class ?? item.carClass);
       const driver = driverKey ? primaryDriver.trim() : name;
-      const layout = result.layout || result.track;
+      const layout = splitEvoResultLayout(result.layout).layout || result.track;
       const gameVersion = result.gameVersion || '';
       const key = JSON.stringify([result.track,layout,driver,car,gameVersion].map(value => value.toLowerCase()));
       if (records.has(key) && records.get(key).time <= time) continue;
@@ -952,9 +958,10 @@ const settingsFileFields = new Map([
 ]);
 
 function enabledGames() {
-  if (evoBetaBuild !== true || !Array.isArray(config.enabledGames)) return ['lmu'];
-  const games = ['lmu','evo'].filter(game => config.enabledGames.includes(game));
-  return games.length ? games : ['lmu'];
+  const available = evoBetaBuild === true ? ['lmu','evo'] : ['lmu'];
+  if (!Array.isArray(config.enabledGames)) return available;
+  const games = available.filter(game => config.enabledGames.includes(game));
+  return games.length ? games : available;
 }
 
 function publicSettings() {
@@ -2216,6 +2223,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.favouriteSessions = [...new Set(changes.favouriteSessions.filter(key => typeof key === 'string' && key))];
     }
     if (evoBetaBuild === true) {
+      for (const key of ['rememberEvoRecordEachCar','evoRecordEachCar']) {
+        if (typeof changes[key] === 'boolean') config[key] = changes[key];
+      }
       if (isSettingsObject(changes.evoChannelView)) {
         const keys = [
           'enabled','presets','tyres','heights','hiddenGraphs','extraGraphChannels','graphOrder','graphPresets',
@@ -2229,7 +2239,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       }
       if (typeof changes.evoDriver === 'string') config.evoDriver = changes.evoDriver.trim().slice(0,160);
       for (const [key,validate] of [['evoTelemetryNames',displayFields.telemetryNames],
-        ['evoTelemetryDecimals',displayFields.telemetryDecimals],['evoHotTemperaturesByClass',settingsMap(temperatureMap)]]) {
+        ['evoTelemetryDecimals',displayFields.telemetryDecimals],['evoHotTemperaturesByClass',settingsMap(temperatureMap)],
+        ['evoSuspensionLimits',settingsMap(limits => Array.isArray(limits) && limits.length === 6 &&
+          limits.every(value => value === null || Number.isFinite(value)))]]) {
         if (Object.hasOwn(changes,key) && validate(changes[key])) config[key] = changes[key];
       }
     }
@@ -2743,12 +2755,16 @@ if (primaryInstance) app.whenReady().then(async () => {
     save();
     return publicSettings();
   });
-  ipcMain.handle('open-lmu-folder', async ({sender,senderFrame}, type) => {
-    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
-        !['telemetry','results','setups'].includes(type)) return;
-    const folder = type === 'setups' ? await findSetupRoot(config) : config[type];
+  ipcMain.handle('open-game-folder', async ({sender,senderFrame}, game, type) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
+    let folder;
+    if (game === 'lmu' && ['telemetry','results','setups'].includes(type)) {
+      folder = type === 'setups' ? await findSetupRoot(config) : config[type];
+    } else if (game === 'evo' && enabledGames().includes('evo') && Object.hasOwn(evoFolderNames,type)) {
+      folder = (await resolveEvoFolders())[type];
+    } else return;
     if (!folder || !(await fs.promises.stat(folder).catch(() => null))?.isDirectory()) {
-      throw new Error(type === 'setups' ? 'The LMU Setups folder was not found. Check the LMU installation location.'
+      throw new Error(game === 'lmu' && type === 'setups' ? 'The LMU Setups folder was not found. Check the LMU installation location.'
         : 'This folder is unavailable. Choose its location again.');
     }
     if (await shell.openPath(folder)) throw new Error('The folder could not be opened.');
@@ -3590,9 +3606,16 @@ if (primaryInstance) app.whenReady().then(async () => {
     return path.basename(result.filePath);
   });
   const evoLibraryPath = path.join(app.getPath('userData'), 'evo-library-v1.json');
+  function normalizeEvoLibraryEntry(entry) {
+    if (entry.kind === 'results') return {...entry,...splitEvoResultLayout(entry.layout)};
+    if (entry.kind === 'recording' && !entry.layout && entry.track?.toLowerCase() === 'oulton parkfosters') {
+      return {...entry,track:'Oulton Park',layout:'Fosters'};
+    }
+    return entry;
+  }
   function readEvoLibrary() {
     try {
-      return JSON.parse(fs.readFileSync(evoLibraryPath, 'utf8'));
+      return JSON.parse(fs.readFileSync(evoLibraryPath, 'utf8')).map(normalizeEvoLibraryEntry);
     } catch (error) {
       if (error.code === 'ENOENT') return [];
       throw error;
@@ -3645,11 +3668,12 @@ if (primaryInstance) app.whenReady().then(async () => {
     const unique = new Map();
     for (const record of standings.records) {
       const carClass = evoCompetitionClass(record.car,record.carClass);
-      const key = JSON.stringify([record.driver,record.track,record.layout,record.car,record.gameVersion]
+      const layout = splitEvoResultLayout(record.layout).layout || record.track;
+      const key = JSON.stringify([record.driver,record.track,layout,record.car,record.gameVersion]
         .map(value => String(value ?? '').trim().toLowerCase()));
       const previous = unique.get(key);
       if (!previous || record.time < previous.time || (record.time === previous.time && record.carClass === carClass)) {
-        unique.set(key,{...record,carClass});
+        unique.set(key,{...record,layout,carClass});
       }
     }
     return {...standings,records:[...unique.values()]};
@@ -3679,7 +3703,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         const data = await backend('evo-shared-lap',{archive,source:entry.path,sidecar:entry.sidecar,segment,driver:config.evoDriver});
         const bytes = await fs.promises.readFile(archive);
         if (bytes.length > communityMaxBytes) throw new Error('Lap ZIPs must be under 32 MiB.');
-        const details = {track:data.track,layout:data.layout || data.track,car:data.car,
+        const details = {track:entry.track || data.track,layout:entry.layout || data.layout || data.track,car:data.car,
           carClass:/\b(GT[234]|GTE)\b/i.exec(data.car)?.[1].toUpperCase() || '',driver:config.evoDriver,time:data.duration};
         const headers = {'content-type':'application/zip','x-tt-lap':Buffer.from(JSON.stringify(details)).toString('base64url')};
         const response = await communityFetch(server,'',{method:'POST',headers,body:bytes},endpoint);
@@ -3700,8 +3724,8 @@ if (primaryInstance) app.whenReady().then(async () => {
         await fs.promises.rename(staging,destination);
       } finally { await fs.promises.rm(staging,{force:true}); }
       const library = new Map(readEvoLibrary().map(entry => [entry.id,entry]));
-      const entry = {...metadata,id:'shared-'+source,kind:'recording',path:destination,communityId:id,
-        communityOrigin:server.origin,name:metadata.track+' · '+metadata.car,manualImport:true,intervals:[[0,metadata.duration]]};
+      const entry = normalizeEvoLibraryEntry({...metadata,id:'shared-'+source,kind:'recording',path:destination,communityId:id,
+        communityOrigin:server.origin,name:metadata.track+' · '+metadata.car,manualImport:true,intervals:[[0,metadata.duration]]});
       library.set(entry.id,entry);
       const entries = [...library.values()];
       fs.writeFileSync(evoLibraryPath+'.tmp',JSON.stringify(entries));
@@ -3713,6 +3737,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
   });
   const evoStem = filename => path.basename(filename, path.extname(filename)).replace(/\s+/g, ' ').toLowerCase();
+  const deletingEvoPaths = new Set();
   ipcMain.handle('evo-library', event => {
     requireEvo(event);
     return readEvoLibrary();
@@ -3728,6 +3753,34 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (entry.communityId) return backend('evo-shared-lap',{archive:entry.path});
     return backend('import-evo-lap', {path:entry.path, sidecar:entry.sidecar, segment, viewer:viewer === true});
+  });
+  ipcMain.handle('trash-evo-recording', async (event,id,filename) => {
+    requireEvo(event);
+    if (event.senderFrame !== win.webContents.mainFrame || !enabledGames().includes('evo')) {
+      throw new Error('EVO telemetry maintenance is unavailable.');
+    }
+    const entry = readEvoLibrary().find(item => item.id === id && item.path === filename &&
+      item.kind === 'recording' && !item.communityId);
+    if (!entry || !['.ld','.csv'].includes(path.extname(entry.path).toLowerCase()) || deletingEvoPaths.has(filename)) {
+      throw new Error('Choose a local EVO recording from My Sessions.');
+    }
+    deletingEvoPaths.add(filename);
+    try {
+      const stamp = await telemetryStamp(filename);
+      const unchanged = entry.sourceStamp
+        ? await evoSourceStamp(filename,entry.sidecar) === entry.sourceStamp
+        : 'recording-' + (await backend('import-evo-lap',{path:filename,sidecar:entry.sidecar})).fingerprint === id;
+      if (!unchanged || await telemetryStamp(filename) !== stamp) {
+        throw new Error('This recording changed. Review it again before deleting.');
+      }
+      await shell.trashItem(filename);
+      const entries = readEvoLibrary().filter(item => item.kind !== 'recording' || item.path !== filename);
+      fs.writeFileSync(evoLibraryPath+'.tmp',JSON.stringify(entries));
+      fs.renameSync(evoLibraryPath+'.tmp',evoLibraryPath);
+      return entries;
+    } finally {
+      deletingEvoPaths.delete(filename);
+    }
   });
   async function importEvoFiles(filePaths,{discovery = false} = {}) {
     const errors = [];
@@ -3746,6 +3799,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     for (const source of new Set(sources)) {
       if (discovery && !enabledGames().includes('evo')) return null;
+      if (deletingEvoPaths.has(source)) continue;
       try {
         const kind = source.toLowerCase().endsWith('.sessionresults.json') ? 'results' : 'recording';
         let sidecar;
@@ -3760,7 +3814,9 @@ if (primaryInstance) app.whenReady().then(async () => {
             (kind === 'results' ? Object.hasOwn(previous,'gameVersion') : Array.isArray(previous.channelNames))))) continue;
         const metadata = await backend('import-evo-lap', {path:source, sidecar});
         if (discovery && sourceStamp !== await evoSourceStamp(source,sidecar)) continue;
-        imported.push({...metadata, kind, id:kind+'-'+metadata.fingerprint, path:source, sidecar, sourceStamp});
+        imported.push(normalizeEvoLibraryEntry({
+          ...metadata,kind,id:kind+'-'+metadata.fingerprint,path:source,sidecar,sourceStamp
+        }));
       } catch (error) {
         errors.push(path.basename(source) + ' · ' + error.message);
       }
@@ -3768,6 +3824,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (discovery && !enabledGames().includes('evo')) return null;
     const library = new Map(readEvoLibrary().map(entry => [entry.id,entry]));
     for (const item of imported) {
+      if (deletingEvoPaths.has(item.path) || !fs.existsSync(item.path)) continue;
       const replaced = existing?.get(item.path);
       if (replaced && replaced.id !== item.id && library.get(replaced.id)?.path === item.path) library.delete(replaced.id);
       const previous = library.get(item.id);

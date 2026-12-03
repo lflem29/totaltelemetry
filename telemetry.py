@@ -1889,6 +1889,7 @@ def evo_setup_values(payload):
     electronics = message(root, 5)
     for field, key in ((1, 'tc1'), (2, 'tc2'), (3, 'abs')):
         add(key, electronics, field, digits=0, minimum=0)
+    add('telemetryLaps', electronics, 5, digits=0, minimum=0)
     aero = message(root, 6)
     add('frontRideHeight', aero, 2, 'mm', minimum=0)
     add('rearRideHeight', aero, 3, 'mm', minimum=0)
@@ -1903,6 +1904,7 @@ def evo_setup_values(payload):
             if group == 2:
                 add(side + 'WheelRate', values, 1, 'kN/m', 0.001, minimum=0)
                 add(side + 'BumpStopRange', message(values, 2), 1, 'mm', 1000, minimum=0)
+                add(side + 'BumpStopRate', message(values, 2), 2, 'N', minimum=0)
             elif group == 3:
                 add(side + 'SlowBump', values, 1, minimum=0)
                 add(side + 'SlowRebound', values, 3, minimum=0)
@@ -1910,6 +1912,7 @@ def evo_setup_values(payload):
                 add(side + 'Pressure', values, 1, 'psi', minimum=0)
                 add(side + 'Camber', values, 2, '°')
                 add(side + 'Toe', values, 3, '°', digits=3)
+                add(side + 'Caster', values, 4, '°')
     return fields
 
 
