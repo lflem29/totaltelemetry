@@ -502,7 +502,7 @@ async function refreshTrackRecords() {
   state.privateRequestsAvailable = privateRequestsAvailable;
   const identity = privateRequestsAvailable ? trackRecordIdentity() : null;
   const catalogGeneration = generation;
-  const catalogCurrent = () => !movingTelemetry && generation === catalogGeneration;
+  const catalogCurrent = () => enabledGames().includes('lmu') && !movingTelemetry && generation === catalogGeneration;
   const withdrawn = identity && capabilities.telemetryAvailability === true ? await withdrawnTelemetryKeys() : [];
   if (catalogCurrent() && indexedTelemetryGeneration === generation) {
     const withdrawnSet = new Set(withdrawn);
@@ -875,6 +875,7 @@ function watchFolders(win, windowFocus) {
   for (const watcher of watchers) watcher.close();
   watchers = [];
   clearTimeout(watchTimer);
+  if (!enabledGames().includes('lmu')) return;
   for (const folder of new Set([config.telemetry, config.secondaryTelemetry, config.results].filter(Boolean))) {
     try {
       const watcher = fs.watch(folder, () => {
@@ -950,15 +951,21 @@ const settingsFileFields = new Map([
   ['evo-temperatures', {evoHotTemperaturesByClass:settingsMap(temperatureMap)}]
 ]);
 
+function enabledGames() {
+  if (evoBetaBuild !== true || !Array.isArray(config.enabledGames)) return ['lmu'];
+  const games = ['lmu','evo'].filter(game => config.enabledGames.includes(game));
+  return games.length ? games : ['lmu'];
+}
+
 function publicSettings() {
-  const {evoRecordIdentity,discordWebhookEncrypted, platinumWebhookEncrypted, platinumWebhookSince, communityKeyEncrypted, communityOwnerEncrypted, trackRecordClientId, trackRecordSecretEncrypted,
+  const {evoRecordIdentity,evoShareTrackRecords,discordWebhookEncrypted, platinumWebhookEncrypted, platinumWebhookSince, communityKeyEncrypted, communityOwnerEncrypted, trackRecordClientId, trackRecordSecretEncrypted,
     previousRecordDriver, trackRecordDriverProfiles, ...preferences} = config;
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
-  return {...preferences, evoBetaBuild:evoBetaBuild === true, communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
+  return {...preferences, evoBetaBuild:evoBetaBuild === true, enabledGames:enabledGames(), communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
     discordWebhookConfigured:Boolean(discordWebhookEncrypted ?? defaultDiscordWebhook),
     communityConfigured:Boolean(communityKeyEncrypted || communityUsesBundledKey),
-    communityOwnerConfigured:Boolean(communityOwnerEncrypted), desktopUpdatesSupported:desktopUpdatesSupported(), publicDesktopEdition:app.getName() === publicProduct};
+    communityOwnerConfigured:Boolean(communityOwnerEncrypted), desktopUpdateSource:desktopUpdateSource(), desktopUpdatesSupported:desktopUpdatesSupported(), publicDesktopEdition:app.getName() === publicProduct};
 }
 
 async function writeSetupCopy(filename,bytes) {
@@ -1428,7 +1435,13 @@ function desktopUpdatesSupported() {
   return app.isPackaged && process.platform === 'win32' && [tprProduct, publicProduct].includes(app.getName());
 }
 
-const tprUpdateEndpoint = '/v1/tpr-updates';
+function desktopUpdateSource() {
+  return app.getName() === publicProduct && config.desktopUpdateSource === 'github' ? 'github' : 'community';
+}
+
+function communityUpdateEndpoint() {
+  return app.getName() === publicProduct ? '/v1/public-updates' : '/v1/tpr-updates';
+}
 const ttGithubRepository = 'lflem29/totaltelemetry';
 let cachedGithubUpdate;
 let githubUpdateCheckedAt = 0;
@@ -1496,10 +1509,10 @@ function requireCompatibleUpdateServer(serverVersion,minimum) {
   }
 }
 
-async function availableTprUpdate(server,signal) {
+async function availableCommunityUpdate(server,signal) {
   if (!trustedUpdateTransport(server)) throw new Error('Use HTTPS in Community Server settings to check for remote updates.');
   const timeout = AbortSignal.timeout(20_000);
-  const response = await fetch(server.origin + tprUpdateEndpoint,{
+  const response = await fetch(server.origin + communityUpdateEndpoint(),{
     headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:signal ? AbortSignal.any([signal,timeout]) : timeout
   });
   if (!response.ok) {
@@ -1515,7 +1528,7 @@ async function availableTprUpdate(server,signal) {
     return null;
   }
   if (!updateVersionPattern.test(update?.version ?? '') ||
-      update.filename !== 'Total-Telemetry-TPR-Edition-' + update.version + '-Setup.exe' ||
+      update.filename !== (app.getName() === publicProduct ? 'Total-Telemetry-' : 'Total-Telemetry-TPR-Edition-') + update.version + '-Setup.exe' ||
       !/^[a-f0-9]{64}$/.test(update.sha256 ?? '') ||
       !Number.isSafeInteger(update.size) || update.size <= 0 || update.size > maxUpdateSize) {
     throw new Error('The Community Server returned invalid update information.');
@@ -1540,7 +1553,7 @@ async function installDesktopUpdate(server,update,progress,signal) {
   let inactivityTimer;
   try {
     resetInactivityTimer();
-    const response = server ? await fetch(server.origin + tprUpdateEndpoint + '/' + update.filename,{
+    const response = server ? await fetch(server.origin + communityUpdateEndpoint() + '/' + update.filename,{
       headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:downloadSignal
     }) : await fetchGithubInstaller(update,downloadSignal);
     if (server && response.status === 409) {
@@ -2089,22 +2102,27 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('settings', () => ({...publicSettings(), appVersion: app.getVersion()}));
   let activeUpdate;
   win.once('closed',() => activeUpdate?.controller?.abort());
-  ipcMain.handle('tpr-update',async ({sender,senderFrame}, action, expectedVersion) => {
+  ipcMain.handle('tpr-update',async ({sender,senderFrame}, action, expectedVersion, expectedSource) => {
     if (sender !== win.webContents || senderFrame !== sender.mainFrame || !desktopUpdatesSupported()) return null;
     if (action === 'cancel') {
       if (!activeUpdate?.controller) return false;
       activeUpdate.controller.abort();
       return true;
     }
-    const github = app.getName() === publicProduct;
-    if (github ? config.publicDesktopUpdates !== true : !publicSettings().communityConfigured) return null;
-    if (action === 'check') return github ? checkGithubDesktopUpdate() : availableTprUpdate(configuredCommunity());
+    const source = desktopUpdateSource();
+    const github = source === 'github';
+    if (action === 'install' && expectedSource !== source) throw new Error('The update source changed. Check for updates again.');
+    if (!github && !publicSettings().communityConfigured) {
+      if (action === 'install') throw new Error('Connect a Community Server to download updates.');
+      return null;
+    }
+    if (action === 'check') return github ? checkGithubDesktopUpdate() : availableCommunityUpdate(configuredCommunity());
     if (action !== 'install' || activeUpdate) throw new Error('An update is already in progress or unavailable.');
     const controller = new AbortController();
     activeUpdate = {controller};
     try {
       const server = github ? null : configuredCommunity();
-      const update = await (github ? availableGithubUpdate(controller.signal) : availableTprUpdate(server,controller.signal));
+      const update = await (github ? availableGithubUpdate(controller.signal) : availableCommunityUpdate(server,controller.signal));
       if (!update || update.version !== expectedVersion) throw new Error('The available update changed. Check for updates again.');
       await installDesktopUpdate(server,update,(percent,stage) => {
         if (stage === 'installing') activeUpdate.controller = undefined;
@@ -2152,6 +2170,31 @@ if (primaryInstance) app.whenReady().then(async () => {
     await write(trainerCachePath,entries.filter(entry => !isEvoTrainerEntry(entry)));
   });
   ipcMain.handle('save-settings', (_, changes) => {
+    if (Object.hasOwn(changes,'enabledGames')) {
+      const requested = changes.enabledGames;
+      if (evoBetaBuild !== true || !Array.isArray(requested) ||
+          (!requested.includes('lmu') && !requested.includes('evo')) ||
+          !requested.every(game => game === 'lmu' || game === 'evo')) {
+        throw new Error('Choose at least one available game.');
+      }
+      const wasLmuEnabled = enabledGames().includes('lmu');
+      const next = {...config,enabledGames:['lmu','evo'].filter(game => requested.includes(game))};
+      save(next);
+      config = next;
+      if (wasLmuEnabled !== next.enabledGames.includes('lmu')) {
+        watchFolders(win, windowFocus);
+        automaticRecordSharePreference++;
+        lastAutomaticRecordShareCheck = undefined;
+      }
+      return publicSettings();
+    }
+    if (Object.hasOwn(changes,'launchGame')) {
+      if (!enabledGames().includes(changes.launchGame)) throw new Error('Choose an enabled game.');
+      const next = {...config,launchGame:changes.launchGame};
+      save(next);
+      config = next;
+      return publicSettings();
+    }
     const autoUploadPreferenceChanged = typeof changes.autoUploadFastestTelemetry === 'boolean' &&
       config.autoUploadFastestTelemetry !== changes.autoUploadFastestTelemetry;
     const popoutPreferenceChanged = typeof changes.keepPopoutsAboveMain === 'boolean' &&
@@ -2185,7 +2228,6 @@ if (primaryInstance) app.whenReady().then(async () => {
           .map(key => [key, changes.evoChannelView[key]]));
       }
       if (typeof changes.evoDriver === 'string') config.evoDriver = changes.evoDriver.trim().slice(0,160);
-      if (typeof changes.evoShareTrackRecords === 'boolean') config.evoShareTrackRecords = changes.evoShareTrackRecords;
       for (const [key,validate] of [['evoTelemetryNames',displayFields.telemetryNames],
         ['evoTelemetryDecimals',displayFields.telemetryDecimals],['evoHotTemperaturesByClass',settingsMap(temperatureMap)]]) {
         if (Object.hasOwn(changes,key) && validate(changes[key])) config[key] = changes[key];
@@ -2204,8 +2246,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (changes.colourSchemePromptVersion === app.getVersion()) config.colourSchemePromptVersion = app.getVersion();
     if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
-    if (app.getName() === publicProduct && typeof changes.publicDesktopUpdates === 'boolean') {
-      config.publicDesktopUpdates = changes.publicDesktopUpdates;
+    if (app.getName() === publicProduct && ['community','github'].includes(changes.desktopUpdateSource)) {
+      config.desktopUpdateSource = changes.desktopUpdateSource;
     }
     if (typeof changes.greyscaleWhenPaused === 'boolean') config.greyscaleWhenPaused = changes.greyscaleWhenPaused;
     if (typeof changes.analyseTrainingInBackground === 'boolean') config.analyseTrainingInBackground = changes.analyseTrainingInBackground;
@@ -3444,6 +3486,7 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   async function checkAutomaticRecordShare() {
     if ((windowFocus() === 'background' && config.allowBackgroundActivity !== true) ||
+        !enabledGames().includes('lmu') ||
         config.autoUploadFastestTelemetry !== true || automaticRecordShareRunning ||
         recordShare?.running || bestLapExportInProgress || reviewingRecordShare || movingTelemetry || !sessionIndex.length ||
         win.isDestroyed() || !publicSettings().communityConfigured) return;
@@ -3583,12 +3626,13 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!publicSettings().communityConfigured) throw new Error('Connect a Community Server to see shared EVO records.');
     const endpoint = '/v1/evo/track-records';
     const driver = config.evoDriver;
-    if (config.evoShareTrackRecords === true && driver) {
+    if (shareTrackRecords() && enabledGames().includes('evo') && driver) {
       const server = configuredCommunity();
-      const identity = evoTrackRecordIdentity();
       const candidates = evoTrackRecords(readEvoLibrary(), driver);
+      let identity;
       for (let offset = 0; offset < candidates.length; offset += 200) {
-        if (!config.evoShareTrackRecords || config.evoDriver !== driver) break;
+        if (!shareTrackRecords() || !enabledGames().includes('evo') || config.evoDriver !== driver) break;
+        identity ??= evoTrackRecordIdentity();
         const response = await communityFetch(server,'',{
           method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({...identity,driver,epoch:null,cursor:0,
@@ -3701,6 +3745,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       else errors.push(path.basename(sidecar) + ' · Select its matching .ld recording.');
     }
     for (const source of new Set(sources)) {
+      if (discovery && !enabledGames().includes('evo')) return null;
       try {
         const kind = source.toLowerCase().endsWith('.sessionresults.json') ? 'results' : 'recording';
         let sidecar;
@@ -3720,6 +3765,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         errors.push(path.basename(source) + ' · ' + error.message);
       }
     }
+    if (discovery && !enabledGames().includes('evo')) return null;
     const library = new Map(readEvoLibrary().map(entry => [entry.id,entry]));
     for (const item of imported) {
       const replaced = existing?.get(item.path);
@@ -3773,11 +3819,13 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   async function scanEvoFolders(overrides, customRoot) {
+    if (!enabledGames().includes('evo')) return null;
     const detected = await resolveEvoFolders(overrides,customRoot);
     const folders = [...new Set([detected.motec,detected.results].filter(Boolean))];
     const sources = [];
     const folderErrors = [];
     async function scan(folder,pattern) {
+      if (!enabledGames().includes('evo')) return;
       try {
         for (const entry of await fs.promises.readdir(folder,{withFileTypes:true})) {
           const filename = path.join(folder,entry.name);
@@ -3790,7 +3838,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (detected.motec) await scan(detected.motec,/\.ld$/i);
     if (detected.results) await scan(detected.results,/\.sessionresults\.json$/i);
+    if (!enabledGames().includes('evo')) return null;
     const imported = await importEvoFiles(sources,{discovery:true});
+    if (!imported) return null;
     const sourcePaths = new Set(sources);
     const recordings = imported.entries.filter(entry =>
       entry.kind === 'recording' && entry.sourceStamp && sourcePaths.has(entry.path)

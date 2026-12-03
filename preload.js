@@ -22,7 +22,7 @@ contextBridge.exposeInMainWorld('lmu', {
   transferSettingsFile: (action, category) => ipcRenderer.invoke('transfer-settings-file', action, category),
   confirmPrimaryDriver: name => ipcRenderer.invoke('confirm-primary-driver',name),
   checkTprUpdate: () => ipcRenderer.invoke('tpr-update','check'),
-  installTprUpdate: version => ipcRenderer.invoke('tpr-update','install',version),
+  installTprUpdate: (version,source) => ipcRenderer.invoke('tpr-update','install',version,source),
   cancelTprUpdate: () => ipcRenderer.invoke('tpr-update','cancel'),
   onTprUpdateProgress: callback => ipcRenderer.on('tpr-update-progress',(_,percent,stage) => callback(percent,stage)),
   resetSettings: () => ipcRenderer.invoke('reset-settings'),

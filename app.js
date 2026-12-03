@@ -872,9 +872,8 @@ function applyPausedAppearance() {
 }
 
 function settingsFields() {
-  $('public-desktop-updates-row').hidden = !settings.publicDesktopEdition;
-  $('public-desktop-updates').checked = settings.publicDesktopUpdates === true;
-  $('check-tpr-update').hidden = settings.publicDesktopEdition && settings.publicDesktopUpdates !== true;
+  $('desktop-update-source-row').hidden = !settings.publicDesktopEdition;
+  $('desktop-update-source').value = settings.desktopUpdateSource ?? 'community';
   $('settings-updates').hidden = !settings.desktopUpdatesSupported;
   $('settings-primary-driver').textContent = settings.primaryDriver || 'Awaiting Confirmation';
   $('settings-confirm-driver').hidden = !lmu.confirmPrimaryDriver || (!settings.primaryDriver && !primaryDriverChoices.length);
@@ -3542,7 +3541,7 @@ let friendSyncAfter = 0;
 let friendConnectionGeneration = 0;
 
 async function refreshFriendRecords(changed = false) {
-  if (!settings.communityConfigured || !lmu.syncTrackRecords) return;
+  if (!gameEnabled('lmu') || !settings.communityConfigured || !lmu.syncTrackRecords) return;
   if (friendSyncBusy) {
     friendSyncPending ||= changed;
     return;
@@ -3554,7 +3553,7 @@ async function refreshFriendRecords(changed = false) {
   try {
     const result = await lmu.syncTrackRecords();
     const {records,minimumGameVersion} = Array.isArray(result) ? {records:result,minimumGameVersion:null} : result;
-    if (generation !== friendConnectionGeneration) return;
+    if (!gameEnabled('lmu') || generation !== friendConnectionGeneration) return;
     communityServerVersion = result.serverVersion || '';
     const availabilityChanged = privateRequestsAvailable !== (result.privateRequestsAvailable === true);
     privateRequestsAvailable = result.privateRequestsAvailable === true;
@@ -3582,7 +3581,7 @@ async function refreshFriendRecords(changed = false) {
         : 'No official laps for your primary driver are available to share. Check that the LMU Results folder is set.';
     }
     const requests = lmu.trackRecordRequest ? await lmu.trackRecordRequest('list') : null;
-    if (generation !== friendConnectionGeneration) return;
+    if (!gameEnabled('lmu') || generation !== friendConnectionGeneration) return;
     setTrackRecordSyncNotice(syncStatus);
     lastServerSync = new Date();
     serverSyncError = false;
@@ -3610,7 +3609,11 @@ $('share-track-records').onchange = event => {
   void lmu.save({shareTrackRecords:checked}).then(() => {
     settings.shareTrackRecords = checked;
     renderLibrary();
+    refreshRecordsFromScan();
     if (checked) void refreshFriendRecords(true);
+    if (checked && gameEnabled('evo')) {
+      void Promise.resolve(evoRecordsRequest).then(() => refreshEvoRecords(true));
+    }
   }).catch(error => {
     event.target.checked = settings.shareTrackRecords === true;
     setStatus($('community-settings-status'),error.message,{error:true});
@@ -4306,7 +4309,7 @@ function renderRecords(lastSession) {
   if (drivers.has(currentDriver)) driverSelect.value = currentDriver;
 
   const versionSelect = $('record-version');
-  const locked = (evo ? settings.evoShareTrackRecords : settings.shareTrackRecords) === true && settings.communityConfigured;
+  const locked = settings.shareTrackRecords === true && settings.communityConfigured;
   const serverMinimum = evo ? snapshot?.minimumGameVersion ?? null : communityMinimumGameVersion;
   versionSelect.disabled = locked;
   const versionLock = $('record-version-lock');
@@ -4922,7 +4925,7 @@ function recentSessionRow(session) {
   const details = node('small');
   const carModel = session.model || session.car;
   const parts = [recordClassBadge(session) ?? recordClassLabel(session),
-    carModel && carLabel('span',carModel,session.model,session.car),session.driver].filter(Boolean);
+    carModel && carLabel('span',carModel,session.model,session.car)].filter(Boolean);
   for (const [index, part] of parts.entries()) {
     if (index) details.append(' · ');
     details.append(part);
@@ -5052,6 +5055,7 @@ $('auto-load-telemetry').onchange = event => {
 };
 
 async function autoLoadNewTelemetry(recordings, folder) {
+  if (!gameEnabled('lmu')) return false;
   const baseline = scannedTelemetryFolder !== folder;
   if (baseline) {
     scannedTelemetryFolder = folder;
@@ -5093,7 +5097,7 @@ async function autoLoadNewTelemetry(recordings, folder) {
 }
 
 async function scan() {
-  if (movingTelemetry) return;
+  if (!gameEnabled('lmu') || movingTelemetry) return;
   const initialScan = scanKey === undefined;
   const allowBackgroundScan = initialScan && !scanFailed;
   if (windowFocus === 'background' && !allowBackgroundScan) return;
@@ -5107,6 +5111,7 @@ async function scan() {
   const finishLoading = initialScan ? beginLoad('session-index','Loading session recordings','records') : undefined;
   try {
     const response = await lmu.scan(scanFailed ? undefined : scanRevision);
+    if (!gameEnabled('lmu')) return;
     if (windowFocus === 'background' && !allowBackgroundScan) return;
     if (response.moving || movingTelemetry) return;
     if (response.stale || telemetryFolder !== telemetryFolderKey() || resultsFolder !== settings.results) {
@@ -5169,7 +5174,7 @@ async function scan() {
     $('issue-list').replaceChildren(...response.errors.map(error => node('li', error)));
     renderLibrary();
     if (await autoLoadNewTelemetry(sessions,telemetryFolder)) return;
-    if (windowFocus === 'background' || document.documentElement.hasAttribute('data-active-evo')) return;
+    if (!gameEnabled('lmu') || windowFocus === 'background' || isEvoWorkspace()) return;
     if (!selected && eventRace.event?.telemetryPath) {
       const recording = sessions.find(item => item.path === eventRace.event.telemetryPath);
       if (recording?.laps.length) {
@@ -13250,6 +13255,12 @@ $('allow-background-activity').onchange = event => {
 function isEvoWorkspace() {
   return document.documentElement.hasAttribute('data-active-evo');
 }
+function gameEnabled(game) {
+  return (settings.enabledGames ?? ['lmu']).includes(game);
+}
+function launchGame() {
+  return gameEnabled(settings.launchGame) ? settings.launchGame : gameEnabled('lmu') ? 'lmu' : 'evo';
+}
 const sharedEvoViews = new Set(['trainer','records','trophies','setups']);
 const gameTrainingFocus = {lmu:0,evo:2};
 const gameCornerTimeLossOpen = {};
@@ -13295,13 +13306,14 @@ function evoRecordCandidate(record) {
 }
 
 async function refreshEvoRecords(force = false) {
+  if (!gameEnabled('evo')) return;
   if (evoRecordsRequest) return evoRecordsRequest;
   const connection = friendConnectionGeneration;
   const driver = settings.evoDriver;
   const request = (async () => {
     try {
       const local = await lmu.evoLocalTrackRecords();
-      if (connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
+      if (!gameEnabled('evo') || connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
       evoLocalRecords = local.sort((a,b) => b.recorded.localeCompare(a.recorded));
       if (isEvoWorkspace()) refreshRecordsFromScan();
       if (!force && evoTrophySnapshot?.generation === connection && Date.now() < evoRecordsAfter) {
@@ -13309,7 +13321,7 @@ async function refreshEvoRecords(force = false) {
         return;
       }
       const {records,minimumGameVersion} = await lmu.syncEvoTrackRecords();
-      if (connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
+      if (!gameEnabled('evo') || connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
       evoRecordsError = '';
       evoRecordsAfter = Date.now() + 30_000;
       evoSharedRecords = records;
@@ -13323,7 +13335,7 @@ async function refreshEvoRecords(force = false) {
         showTrophyStandings(evoTrophySnapshot);
       }
     } catch (error) {
-      if (connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
+      if (!gameEnabled('evo') || connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
       evoRecordsError = requestErrorText(error);
       if (isEvoWorkspace() && view === 'trophies' && !activeTrophySnapshot()) {
         $('trophy-content').hidden = true;
@@ -13342,14 +13354,81 @@ async function refreshEvoRecords(force = false) {
   }
 }
 
-function updateGameSelector() {
-  const enabled = settings.evoBetaBuild === true;
-  $('game-selector').hidden = !enabled;
-  $('lmu-default-logo').hidden = enabled;
-  $('settings-tab-evo').hidden = !enabled;
-  if (!enabled) selectGame(false);
+const gameControls = {lmu:$('enable-lmu'),evo:$('enable-evo')};
+const launchGameControl = $('launch-game');
+let savingGamePreferences = false;
+
+function updateGameSettings() {
+  for (const [game, control] of Object.entries(gameControls)) {
+    control.checked = gameEnabled(game);
+    control.disabled = savingGamePreferences || (control.checked && !gameEnabled(game === 'lmu' ? 'evo' : 'lmu'));
+  }
+  for (const option of launchGameControl.options) option.disabled = !gameEnabled(option.value);
+  launchGameControl.disabled = savingGamePreferences || !gameEnabled('lmu') || !gameEnabled('evo');
+  launchGameControl.value = launchGame();
+}
+
+function updateGameSelector({startup = false} = {}) {
+  const lmuEnabled = gameEnabled('lmu');
+  const evoEnabled = gameEnabled('evo');
+  const both = lmuEnabled && evoEnabled;
+  $('game-selector').hidden = !both;
+  if (!both) $('game-selector').open = false;
+  const logo = $('single-game-logo');
+  logo.hidden = both;
+  logo.src = lmuEnabled ? 'lmu-game-logo.png' : 'evo-game-logo.svg';
+  logo.alt = lmuEnabled ? 'Le Mans Ultimate' : 'Assetto Corsa EVO';
+  $('settings-games').hidden = settings.evoBetaBuild !== true;
+  for (const [id, enabled] of [['settings-tab-folders',lmuEnabled],['settings-tab-evo',evoEnabled]]) {
+    const tab = $(id);
+    if (!enabled && tab.getAttribute('aria-selected') === 'true') $('settings-tab-system').click();
+    tab.hidden = !enabled;
+  }
+  updateGameSettings();
+  if (startup) {
+    if (launchGame() === 'evo') selectGame(true);
+  } else if (!gameEnabled(isEvoWorkspace() ? 'evo' : 'lmu')) {
+    selectGame(evoEnabled);
+  }
   updateTrainingAvailability();
 }
+
+async function saveGamePreferences(change) {
+  if (savingGamePreferences) return;
+  const lmuEnabled = gameEnabled('lmu');
+  const evoEnabled = gameEnabled('evo');
+  savingGamePreferences = true;
+  updateGameSettings();
+  try {
+    const saved = await lmu.save(change);
+    settings.enabledGames = saved.enabledGames;
+    settings.launchGame = saved.launchGame;
+    if (!gameEnabled('lmu')) {
+      pendingTelemetry.clear();
+      scannedTelemetryFolder = undefined;
+    }
+    if (!gameEnabled('evo')) {
+      pendingEvoTelemetry.clear();
+      evoScanFolder = undefined;
+    }
+    updateGameSelector();
+    if (!lmuEnabled && gameEnabled('lmu')) void scan();
+    if (!evoEnabled && gameEnabled('evo')) void refreshEvoFolder();
+  } catch (error) {
+    notifySystem(requestErrorText(error),{error:true});
+  } finally {
+    savingGamePreferences = false;
+    updateGameSettings();
+  }
+}
+for (const control of Object.values(gameControls)) {
+  control.onchange = () => {
+    const games = Object.keys(gameControls).filter(game => gameControls[game].checked);
+    if (games.length) void saveGamePreferences({enabledGames:games});
+    else updateGameSettings();
+  };
+}
+launchGameControl.onchange = () => void saveGamePreferences({launchGame:launchGameControl.value});
 
 function updateTrainingAvailability() {
   const enabled = settings.trainingEnabled === true;
@@ -13368,7 +13447,7 @@ function updateTrainingAvailability() {
   }
 }
 function selectGame(evo, {restore = true} = {}) {
-  if (evo && settings.evoBetaBuild !== true) return;
+  if (!gameEnabled(evo ? 'evo' : 'lmu')) return;
   const root = document.documentElement;
   const changed = root.hasAttribute('data-active-evo') !== evo;
   if (changed) {
@@ -13427,7 +13506,7 @@ function selectGame(evo, {restore = true} = {}) {
     renderSetupLibrary();
   }
   if (evo) {
-    if (changed && evoCurrentTab === 'sessions') showEvoTab('sessions');
+    if (changed && ['sessions','results'].includes(evoCurrentTab)) showEvoTab(evoCurrentTab);
     if (changed && evoCurrentTab === 'telemetry') {
       if (restore && evoLoadedRecording) void openEvoRecording(evoLoadedRecording,undefined,evoLapId);
       else setView('viewer');
@@ -13711,7 +13790,7 @@ function evoRecordingRow(recording, imported, result, driver) {
   }
   if (result) {
     const label = 'Show Detailed Results';
-    action(label,'resultsList','session-open-results',openResults,
+    action(label,'summary','session-open-results',openResults,
       resultsOnly ? label : label + ' · Possible Telemetry Match');
   }
   const timed = resultsOnly ? [] : evoViewerSession(recording).laps.filter(entry => entry.time);
@@ -13724,10 +13803,9 @@ function evoRecordingRow(recording, imported, result, driver) {
   }
   const car = recording.car || driver?.car_name;
   const carClass = resultsOnly ? evoMetadataClass(car,driver) : evoMetadataClass(car,recording);
-  const driverName = recording.driver || evoDriverName(driver);
   const track = node('td',undefined,'recent-session-track');
   track.append(trackLabel('strong',venue,recording.track));
-  const parts = [evoClassBadge(carClass,car) ?? carClass,car && carLabel('span',car,car),driverName].filter(Boolean);
+  const parts = [evoClassBadge(carClass,car) ?? carClass,car && carLabel('span',car,car)].filter(Boolean);
   const details = node('small');
   for (const [index,part] of parts.entries()) {
     if (index) details.append(' · ');
@@ -13914,6 +13992,7 @@ $('evo-clear-results').onclick = () => {
   $('results-open-recent').focus();
 };
 async function autoLoadNewEvoTelemetry(recordings, folder) {
+  if (!gameEnabled('evo')) return;
   const baseline = folder !== evoScanFolder;
   if (baseline) {
     evoScanFolder = folder;
@@ -13938,7 +14017,7 @@ async function autoLoadNewEvoTelemetry(recordings, folder) {
   try {
     const segment = evoPreferredSegment(latest);
     const result = await lmu.evoOpen(latest.id,segment,true);
-    if (!pendingEvoTelemetry.has(latest.path)) return;
+    if (!gameEnabled('evo') || !pendingEvoTelemetry.has(latest.path)) return;
     if (windowFocus === 'background') return;
     pendingEvoTelemetry.delete(latest.path);
     if (request !== evoChartRequest) return;
@@ -14223,7 +14302,6 @@ function renderEvoDriverSettings() {
   picker.replaceChildren(new Option('Choose Your Driver',''));
   for (const name of [...names.values()].sort((a,b) => a.localeCompare(b))) option(picker,name,name);
   picker.value = current;
-  $('evo-share-track-records').checked = settings.evoShareTrackRecords === true;
 }
 $('evo-primary-driver').onchange = event => {
   save({evoDriver:event.target.value});
@@ -14231,16 +14309,12 @@ $('evo-primary-driver').onchange = event => {
   evoTrophySnapshot = undefined;
   void refreshEvoRecords(true);
 };
-$('evo-share-track-records').onchange = event => {
-  save({evoShareTrackRecords:event.target.checked});
-  void refreshEvoRecords(true);
-};
 for (const button of document.querySelectorAll('[data-evo-folder]')) {
   button.onclick = () => refreshEvoFolder({kind:button.dataset.evoFolder,reset:button.hasAttribute('data-evo-reset')});
 }
 let evoFolderRequest;
 async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}) {
-  if (settings.evoBetaBuild !== true || evoFolderRequest?.manual || (!manual && evoFolderRequest)) return;
+  if (!gameEnabled('evo') || evoFolderRequest?.manual || (!manual && evoFolderRequest)) return;
   const interruptedScan = Boolean(evoFolderRequest);
   const request = {manual};
   evoFolderRequest = request;
@@ -14253,7 +14327,7 @@ async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}
   if (manual || !evoScanFolder) status.textContent = 'Looking for EVO recordings and results…';
   try {
     const result = await (kind ? lmu.evoChooseFolder(kind,reset) : lmu.evoDiscover());
-    if (evoFolderRequest !== request) return;
+    if (evoFolderRequest !== request || !gameEnabled('evo')) return;
     if (!result) {
       status.textContent = previous;
       resumeScan = interruptedScan;
@@ -14264,7 +14338,8 @@ async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}
     if (changed) {
       renderEvoLibrary();
       if ($('settings-tab-evo').getAttribute('aria-selected') === 'true' && !telemetryNameFields.childElementCount) renderTelemetryData();
-      if (isEvoWorkspace() && sharedEvoViews.has(evoCurrentTab)) void refreshEvoRecords(true);
+      if ((settings.shareTrackRecords === true && automaticBackgroundWorkAllowed()) ||
+          (isEvoWorkspace() && sharedEvoViews.has(evoCurrentTab))) void refreshEvoRecords(true);
     }
     for (const key of ['motec','results','setups']) {
       $('evo-folder-'+key).textContent = result.detected?.[key] || 'Not detected';
@@ -14306,6 +14381,7 @@ async function importEvoFiles() {
       showEvoTab('results');
     }
     renderEvoLibrary();
+    if (settings.shareTrackRecords === true) void refreshEvoRecords(true);
     status.textContent = [result.imported ? 'Imported '+result.imported+' source file'+(result.imported === 1 ? '.' : 's.') : '',
       ...result.errors].filter(Boolean).join('\n');
     status.hidden = !status.textContent;
@@ -14429,8 +14505,10 @@ const installUpdateButton = $('install-tpr-update');
 const cancelUpdateButton = $('cancel-tpr-update');
 
 async function checkTprUpdate(interactive = false) {
-  if (!settings.desktopUpdatesSupported || (settings.publicDesktopEdition && settings.publicDesktopUpdates !== true) || updateInProgress || (!interactive && (updateDialog.open || !automaticBackgroundWorkAllowed()))) return;
+  if (!settings.desktopUpdatesSupported || updateInProgress || (!interactive && (updateDialog.open || !automaticBackgroundWorkAllowed()))) return;
+  const source = settings.desktopUpdateSource ?? 'community';
   updateInProgress = true;
+  $('desktop-update-source').disabled = true;
   installUpdateButton.hidden = true;
   const finishLoading = interactive ? beginLoad('check-update','Checking for updates') : undefined;
   if (interactive) {
@@ -14438,8 +14516,8 @@ async function checkTprUpdate(interactive = false) {
     if (!updateDialog.open) updateDialog.showModal();
   }
   try {
-    availableUpdate = await lmu.checkTprUpdate();
-    if (settings.publicDesktopEdition && settings.publicDesktopUpdates !== true) availableUpdate = undefined;
+    const update = await lmu.checkTprUpdate();
+    availableUpdate = update ? {...update,source} : undefined;
     if (availableUpdate && lastAnnouncedUpdateVersion !== availableUpdate.version) {
       lastAnnouncedUpdateVersion = availableUpdate.version;
       if (settings.notificationSound === true) playNotificationChime();
@@ -14449,47 +14527,50 @@ async function checkTprUpdate(interactive = false) {
     installUpdateButton.textContent = 'Install and Restart';
     const edition = settings.publicDesktopEdition ? 'Total Telemetry' : 'TPR Edition';
     updateStatus.textContent = availableUpdate ? edition + ' ' + availableUpdate.version + ' is ready to download.' :
-      settings.publicDesktopEdition ? 'No newer installer is available on GitHub.' :
-        'No newer installer is available from the configured Community Server.';
+      source === 'github' ? 'No newer installer is available on GitHub.' :
+        settings.communityConfigured ? 'No newer installer is available from the configured Community Server.' :
+        'Connect a Community Server to check for updates.';
   } catch (error) {
     availableUpdate = undefined;
     $('tpr-update-available').hidden = true;
     if (interactive) updateStatus.textContent = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
   } finally {
     updateInProgress = false;
+    $('desktop-update-source').disabled = false;
     finishLoading?.();
   }
 }
-$('public-desktop-updates').onchange = async ({target}) => {
-  const enabled = target.checked;
+$('desktop-update-source').onchange = async ({target}) => {
+  const source = target.value;
   target.disabled = true;
+  updateInProgress = true;
   try {
-    await lmu.save({publicDesktopUpdates:enabled});
-    settings.publicDesktopUpdates = enabled;
-    $('check-tpr-update').hidden = !enabled;
-    if (enabled) void checkTprUpdate();
-    else {
-      availableUpdate = undefined;
-      $('tpr-update-available').hidden = installUpdateButton.hidden = true;
-    }
+    const updated = await lmu.save({desktopUpdateSource:source});
+    settings.desktopUpdateSource = updated.desktopUpdateSource;
+    availableUpdate = undefined;
+    lastAnnouncedUpdateVersion = undefined;
+    $('tpr-update-available').hidden = installUpdateButton.hidden = true;
   } catch (error) {
-    target.checked = !enabled;
     notifySystem(error.message,{error:true});
   } finally {
+    target.value = settings.desktopUpdateSource ?? 'community';
     target.disabled = false;
+    updateInProgress = false;
   }
+  void checkTprUpdate();
 };
 $('check-tpr-update').onclick = () => void checkTprUpdate(true);
 $('tpr-update-available').onclick = () => { if (!updateDialog.open) updateDialog.showModal(); };
 installUpdateButton.onclick = async () => {
   if (!availableUpdate || updateInProgress) return;
   updateInProgress = true;
+  $('desktop-update-source').disabled = true;
   installUpdateButton.disabled = true;
   cancelUpdateButton.hidden = false;
   cancelUpdateButton.disabled = false;
   updateStatus.textContent = 'Downloading update…';
   try {
-    const result = await lmu.installTprUpdate(availableUpdate.version);
+    const result = await lmu.installTprUpdate(availableUpdate.version,availableUpdate.source);
     if (result?.cancelled) {
       updateStatus.textContent = 'Download cancelled.';
       installUpdateButton.textContent = 'Retry Download';
@@ -14503,6 +14584,7 @@ installUpdateButton.onclick = async () => {
     } else installUpdateButton.textContent = 'Retry Download';
   } finally {
     updateInProgress = false;
+    $('desktop-update-source').disabled = false;
     installUpdateButton.disabled = false;
     cancelUpdateButton.hidden = true;
   }
@@ -15203,8 +15285,10 @@ function scheduleWorkTimers() {
   const inBackground = windowFocus === 'background';
   if (automaticBackgroundWorkAllowed()) {
     friendSyncTimer = setInterval(() => {
-      if (isEvoWorkspace()) void refreshEvoRecords();
-      else void refreshFriendRecords();
+      const evo = isEvoWorkspace();
+      if (evo || settings.shareTrackRecords === true) void refreshEvoRecords();
+      if (!evo) void refreshFriendRecords();
+      if (!gameEnabled('lmu')) void checkTprUpdate();
     },inBackground ? 120_000 : 30_000);
   }
   if (inBackground) return;
@@ -15253,7 +15337,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   const finishStartup = beginLoad('startup','Starting Total Telemetry');
   try {
     settings=await lmu.settings();
-    updateGameSelector();
+    updateGameSelector({startup:true});
     applyPausedAppearance();
     $('record-each-car').checked = settings.rememberRecordEachCar === true && settings.recordEachCar === true;
     showRecordShareMode();
@@ -15275,7 +15359,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   renderLibrary();
   await promptForWelcomeV13();
   lmu.onFolderChange(scan);
-  if (!telemetryFolderKey() && !settings.results) {
+  if (gameEnabled('lmu') && !telemetryFolderKey() && !settings.results) {
     try {
       if (!settings.telemetryReminderSeen) {
         const reminder = $('first-run-telemetry');
@@ -15297,7 +15381,7 @@ document.addEventListener('visibilitychange', scheduleRender);
     }
   }
   await promptForColourScheme();
-  await promptForAutomaticRecordShare();
+  if (gameEnabled('lmu')) await promptForAutomaticRecordShare();
   renderLibrary({resetRecentSessions:true});
   headerCarAnimation.start();
   scanLocalGames();

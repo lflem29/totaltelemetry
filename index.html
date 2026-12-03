@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.48</title>
+<title>Total Telemetry · v1.4.49</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -14,7 +14,7 @@
     <div class="brand-icon-stack">
       <img class="brand-icon" src="total-telemetry-icon.png" alt="Total Telemetry" width="44" height="44">
     </div>
-    <img id="lmu-default-logo" class="game-logo" src="lmu-game-logo.png" alt="Le Mans Ultimate">
+    <img id="single-game-logo" class="game-logo" src="lmu-game-logo.png" alt="Le Mans Ultimate">
     <details id="game-selector" hidden>
       <summary aria-label="Switch game"><img id="active-game-logo" class="game-logo" src="lmu-game-logo.png" alt="Le Mans Ultimate"><span aria-hidden="true">⌄</span></summary>
       <div class="game-menu">
@@ -1298,7 +1298,6 @@
       <section class="settings-section" aria-labelledby="settings-evo-driver-title">
         <h3 id="settings-evo-driver-title">Driver</h3>
         <label>Primary Driver <select id="evo-primary-driver"><option value="">Choose Your Driver</option></select></label>
-        <label class="check"><input type="checkbox" id="evo-share-track-records"> Share EVO Track Records With Community Server</label>
       </section>
       <section class="settings-section" aria-labelledby="settings-evo-folders-title">
         <h3 id="settings-evo-folders-title">Game Folders</h3>
@@ -1341,7 +1340,7 @@
         <h3 id="settings-sharing-title">Community Sharing</h3>
         <div class="settings-option">
           <label class="check"><input id="share-track-records" type="checkbox" aria-describedby="share-records-note"> Share Track Records With Community Server</label>
-          <p id="share-records-note">Shares your driver name, best lap and sector timings, date, game version, track/layout and car/class details. Turning sharing off stops new uploads. Existing records stay on the server until removed.</p>
+          <p id="share-records-note">Shares your driver name, best lap and sector timings, date, game version, track/layout and car/class details for each enabled game. Turning sharing off stops new uploads. Existing records stay on the server until removed.</p>
         </div>
         <div class="settings-option">
           <label class="check"><input id="auto-upload-fastest-telemetry" type="checkbox" aria-describedby="auto-upload-fastest-telemetry-note"> Automatically Upload Telemetry for My Fastest Laps</label>
@@ -1375,6 +1374,19 @@
       </div>
     </div>
     <div id="settings-panel-system" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-system" tabindex="0" hidden>
+      <section id="settings-games" class="settings-section" aria-labelledby="settings-games-title" hidden>
+        <h3 id="settings-games-title">Games</h3>
+        <label class="check"><input id="enable-lmu" type="checkbox" aria-describedby="enabled-games-help"> Enable Le Mans Ultimate</label>
+        <label class="check"><input id="enable-evo" type="checkbox" aria-describedby="enabled-games-help"> Enable Assetto Corsa EVO</label>
+        <p id="enabled-games-help">At least one game must stay enabled.</p>
+        <label>Default Game
+          <select id="launch-game" aria-describedby="launch-game-help">
+            <option value="lmu">Le Mans Ultimate</option>
+            <option value="evo">Assetto Corsa EVO</option>
+          </select>
+        </label>
+        <p id="launch-game-help">Choose which enabled game opens when Total Telemetry starts.</p>
+      </section>
       <section class="settings-section" aria-labelledby="settings-performance-title">
         <h3 id="settings-performance-title">Performance</h3>
         <div class="settings-option">
@@ -1400,8 +1412,10 @@
       </section>
       <section class="settings-section" aria-labelledby="settings-updates-title" id="settings-updates" hidden>
         <h3 id="settings-updates-title">Updates</h3>
-        <label id="public-desktop-updates-row" class="check" hidden><input id="public-desktop-updates" type="checkbox"> Check for Desktop Updates From GitHub</label>
-        <button id="check-tpr-update" data-ui-icon="update" type="button" hidden>Check for Total Telemetry Updates</button>
+        <label id="desktop-update-source-row" hidden>Update Source
+          <select id="desktop-update-source"><option value="community">Community Server</option><option value="github">GitHub</option></select>
+        </label>
+        <button id="check-tpr-update" data-ui-icon="update" type="button">Check for Total Telemetry Updates</button>
       </section>
       <section class="settings-section" aria-labelledby="settings-reset-title">
         <h3 id="settings-reset-title">Reset</h3>
