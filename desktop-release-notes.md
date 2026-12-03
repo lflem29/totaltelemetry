@@ -1,2 +1,2 @@
-- Adds the Assetto Corsa EVO beta with native MoTeC import, EVO Sessions, Results and Telemetry.
-- Adds opt-in Public desktop update checks through the configured Community Server.
+- Shows the edition name and version in the Windows title bar. Removes the version label from the app header.
+- Preserves the existing app identity and saved-data folder.

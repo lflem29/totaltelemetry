@@ -99,7 +99,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
     }
     if (Date.now() < retryAfter) throw new Error('GitHub asked us to retry after ' + new Date(retryAfter).toLocaleTimeString() + '.');
 
-    const headers = {Authorization:'Bearer ' + token, 'User-Agent':'Total-Telemetry-' + edition,
+    const headers = {...(token ? {Authorization:'Bearer ' + token} : {}), 'User-Agent':'Total-Telemetry-' + edition,
       'X-GitHub-Api-Version':'2022-11-28'};
     async function github(url, options) {
       const response = await request(url,{redirect:'manual',...options,
@@ -211,7 +211,11 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
         lastReport = Date.now();
       };
       reportProgress();
-      let download = await github(api + '/releases/assets/' + asset.id,
+      const tag = label === 'Community Server' ? 'community-server-v' + version : 'v' + version;
+      const url = publicEdition && !token
+        ? 'https://github.com/' + publicRepository + '/releases/download/' + tag + '/' + encodeURIComponent(asset.name)
+        : api + '/releases/assets/' + asset.id;
+      let download = await github(url,
         {signal:downloadSignal,headers:{...headers,Accept:'application/octet-stream'}});
       if (download.status === 302 || download.status === 307) {
         const location = download.headers.get('location');

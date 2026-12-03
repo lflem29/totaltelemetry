@@ -1,0 +1,100 @@
+name: Build and publish Total Telemetry 1.4.41
+on:
+  push:
+    branches: [build-public-names-v1.4.41]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    if: github.repository == 'lflem29/totaltelemetry' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [desktop, server]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APP_KIND: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build from verified Windows runtimes
+        run: bash scripts/package-names.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-windows-names
+          path: packages/*
+          if-no-files-found: error
+          compression-level: 0
+  smoke:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [desktop, server]
+    env:
+      APP_KIND: ${{ matrix.app }}
+      EDITION: public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.app }}-windows-names
+      - name: Install or extract the exact release package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tpr = $env:EDITION -eq 'tpr'
+          if ($env:APP_KIND -eq 'desktop') {
+            $product = if ($tpr) { 'Total Telemetry TPR Edition' } else { 'Total Telemetry' }
+            $installer = Get-ChildItem -Filter '*-Setup.exe' | Select-Object -First 1
+            if (!$installer) { throw 'Desktop installer is missing.' }
+            if ($installer.VersionInfo.FileVersion -ne '1.4.41') { throw 'Unexpected installer version metadata.' }
+            $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru -Wait
+            if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)." }
+            $folder = Join-Path $env:LOCALAPPDATA "Programs\$product"
+            $python = Join-Path $folder 'resources/app/runtime/python.exe'
+            & $python -c "import duckdb; assert duckdb.sql('SELECT 42').fetchall() == [(42,)]"
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled telemetry backend failed.' }
+          } else {
+            $product = if ($tpr) { 'Total Telemetry Community Server TPR Edition' } else { 'Total Telemetry Community Server' }
+            $archive = Get-ChildItem -Filter '*-win-x64.zip' | Select-Object -First 1
+            if (!$archive) { throw 'Community Server archive is missing.' }
+            $folder = Join-Path $env:RUNNER_TEMP 'server-names'
+            Expand-Archive -LiteralPath $archive.FullName -DestinationPath $folder
+            $caddy = Join-Path $folder 'resources/caddy/caddy.exe'
+            & $caddy version
+            if ($LASTEXITCODE -ne 0) { throw 'Bundled HTTPS proxy failed.' }
+          }
+          $exe = Join-Path $folder "$product.exe"
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Application executable is missing.' }
+          "TT_RELEASE_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Exercise the packaged app on Windows
+        shell: bash
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.56.1
+          node scripts/smoke-names.cjs
+  publish:
+    needs: smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EDITION: public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-windows-names'
+          path: packages
+          merge-multiple: true
+      - name: Publish verified Windows packages
+        run: bash scripts/publish-names.sh

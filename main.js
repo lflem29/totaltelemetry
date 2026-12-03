@@ -1569,7 +1569,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   const win = new BrowserWindow({
     ...mainPlacement(),
     icon: windowIcon,
-    title: 'Total Telemetry', backgroundColor: '#101513',
+    title: app.getName() + ' · v' + app.getVersion(), backgroundColor: '#101513',
     webPreferences: {preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true}
   });
   app.on('second-instance', () => {

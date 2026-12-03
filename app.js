@@ -13920,8 +13920,8 @@ document.addEventListener('visibilitychange', scheduleRender);
   loadRecordNotifications();
   communityMinimumGameVersion = settings.communityMinimumGameVersion ?? null;
   if (settings.appVersion) {
-    $('app-version').textContent = 'v' + settings.appVersion;
-    $('app-version').hidden = false;
+
+
   }
   if (Number.isFinite(settings.summaryHeight)) setSummaryHeight(settings.summaryHeight);
   applySidebarWidth(settings.telemetrySidebarWidth);

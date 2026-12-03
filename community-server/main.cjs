@@ -167,9 +167,13 @@ function protectKey(key) {
   return safeStorage.encryptString(key).toString('base64');
 }
 
+function canCheckGithubUpdates() {
+  return Boolean(githubPuller && (publicUpdatesDirectory() || githubConfig.protectedToken));
+}
+
 function githubUpdateState() {
   return {enabled:Boolean(githubConfig.enabled), configured:Boolean(githubConfig.protectedToken),
-    busy:Boolean(githubCheck), status:githubStatus, serverRelease, serverDownloadStatus};
+    canCheck:canCheckGithubUpdates(), busy:Boolean(githubCheck), status:githubStatus, serverRelease, serverDownloadStatus};
 }
 
 function reportGithubUpdate(status) {
@@ -178,7 +182,7 @@ function reportGithubUpdate(status) {
 }
 
 async function checkGithubUpdates(serverDownload) {
-  if (!githubPuller || !githubConfig.protectedToken || githubCheck || pending) return;
+  if (!canCheckGithubUpdates() || githubCheck || pending) return;
   const check = new AbortController();
   githubCheck = check;
   const report = serverDownload ? status => {
@@ -191,7 +195,7 @@ async function checkGithubUpdates(serverDownload) {
   try {
     let token;
     try {
-      token = safeStorage.decryptString(Buffer.from(githubConfig.protectedToken,'base64'));
+      if (githubConfig.protectedToken) token = safeStorage.decryptString(Buffer.from(githubConfig.protectedToken,'base64'));
     } catch {
       throw new Error('Saved GitHub access could not be read. Enter a new token.');
     }
@@ -208,7 +212,7 @@ async function checkGithubUpdates(serverDownload) {
   } finally {
     githubCheck = undefined;
     report(check.signal.aborted ? (serverDownload ? '' : githubStatus) : status);
-    if (check.signal.aborted && githubConfig.protectedToken && !appQuitting) void checkGithubUpdates();
+    if (check.signal.aborted && canCheckGithubUpdates() && !appQuitting) void checkGithubUpdates();
   }
 }
 
@@ -275,7 +279,7 @@ else {
       githubPuller = createReleasePuller(updateFolder,undefined,undefined,app.getVersion(),Boolean(publicUpdatesDirectory()));
       try {
         const saved = JSON.parse(fs.readFileSync(githubConfigPath(),'utf8'));
-        if (typeof saved.protectedToken === 'string') {
+        if (publicUpdatesDirectory() || typeof saved.protectedToken === 'string') {
           githubConfig = {protectedToken:saved.protectedToken,enabled:saved.enabled === true};
         }
       } catch {}
@@ -397,7 +401,7 @@ else {
         protectedToken = protectKey(token);
         if (!protectedToken) throw new Error('Encrypted credential storage is unavailable.');
       }
-      if (enabled && !protectedToken) throw new Error('Enter a GitHub token before enabling automatic updates.');
+      if (enabled && !protectedToken && !publicUpdatesDirectory()) throw new Error('Enter a GitHub token before enabling automatic updates.');
       const next = {enabled:enabled === true,protectedToken};
       const destination = githubConfigPath();
       const temporary = destination + '.' + randomUUID();
@@ -411,8 +415,8 @@ else {
       serverDownloadStatus = '';
       serverRelease = undefined;
       githubCheck?.abort();
-      reportGithubUpdate(next.enabled ? 'GitHub access saved.' : 'Automatic downloads are off.');
-      if (next.protectedToken && !githubCheck) void checkGithubUpdates();
+      reportGithubUpdate(next.enabled ? 'Automatic downloads are enabled.' : 'Automatic downloads are off.');
+      if (canCheckGithubUpdates() && !githubCheck) void checkGithubUpdates();
       return githubUpdateState();
     });
     handle('community-host-record-summary', () => sharedLapSummary(settings.directory));

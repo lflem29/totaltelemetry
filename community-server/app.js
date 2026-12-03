@@ -29,18 +29,13 @@ function render() {
   $('server-settings').disabled = busy || !state || running;
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
   document.documentElement.toggleAttribute('data-public-edition',publicUpdates);
-  if (state) {
-    const edition = publicUpdates ? 'Public' : 'TPR';
-    $('server-edition-title').textContent = edition + ' Community Server';
-    document.title = 'Total Telemetry ' + edition + ' Community Server';
-  }
   $('tpr-updates').hidden = !state?.updatesDirectory && !publicUpdates;
   $('desktop-updates-heading').textContent = publicUpdates ? 'Public Updates' : 'TPR Updates';
   $('open-tpr-updates').textContent = publicUpdates ? 'Open Public Updates Folder' : 'Open TPR Updates Folder';
   $('public-updates-help').hidden = !publicUpdates;
   $('use-bundled-key').hidden = publicUpdates;
   $('github-token-help').textContent = publicUpdates
-    ? 'Use a Public repository token with read-only Contents access.'
+    ? 'Optional for Public releases. A read-only token increases the GitHub rate limit.'
     : 'Use a TPR repository token with read-only Contents access.';
   $('github-auto-pull-label').textContent = publicUpdates
     ? 'Automatically Download Public Desktop Releases'
@@ -141,7 +136,7 @@ function renderGithubUpdates(update, refreshSettings = false) {
   renderServerRelease();
   if (refreshSettings) $('github-auto-pull').checked = update.enabled;
   $('github-token').placeholder = update.configured ? 'Token Saved' : '';
-  $('check-github-updates').disabled = !update.configured || update.busy;
+  $('check-github-updates').disabled = !update.canCheck || update.busy;
   $('remove-github-token').disabled = !update.configured;
   $('github-update-status').textContent = update.status ||
     (update.enabled ? 'Checking every five minutes while the server app is open.' : 'Automatic downloads are off.');
@@ -153,7 +148,7 @@ async function saveGithubUpdates(remove = false) {
   $('remove-github-token').disabled = true;
   try {
     const update = await communityHost.saveGithubUpdates({
-      enabled:!remove && $('github-auto-pull').checked, token:remove ? '' : input.value.trim(), remove
+      enabled:(!remove || Boolean(state?.publicUpdatesDirectory)) && $('github-auto-pull').checked, token:remove ? '' : input.value.trim(), remove
     });
     input.value = '';
     renderGithubUpdates(update,true);

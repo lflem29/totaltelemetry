@@ -1,3 +1,3 @@
-- Adds a red Public Community Server theme and a local default at 127.0.0.1:8788.
-- Adds automatic Public GitHub desktop downloads and manual staging in the Public Updates folder.
-- Extracts future Public Server updates into edition-specific version folders under C:\.
+- Shows Total Telemetry Community Server in the Windows title bar and server heading.
+- Preserves the existing app identity and saved-data folder.
+- Public GitHub update checks and downloads work without a token.
