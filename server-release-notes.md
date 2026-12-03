@@ -1,2 +1,1 @@
-- Adds a game selector to Shared Activity with separate telemetry, record and setup totals for LMU and EVO.
-- Allows a separate minimum game version for each game's Track Records. The existing minimum carries over to LMU. EVO defaults to no minimum.
+- Rebuilds the TT Community Server alongside TT Desktop 1.4.47. This package carries forward the server features and configuration from 1.4.11.

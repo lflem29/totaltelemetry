@@ -725,11 +725,11 @@ const classOptimalTemperatureMax = {
   LMP2: {tyres: 92, brakes: 800},
   Hypercar: {tyres: 94, brakes: 850}
 };
-function hotTemperature(carClass, key) {
+function hotTemperature(carClass, key, evo = Boolean(selected?.evoId)) {
   const category = carClasses.includes(carClass) ? carClass : 'other';
-  const overrides = settings.hotTemperaturesByClass?.[category] ?? {};
+  const overrides = (evo ? settings.evoHotTemperaturesByClass : settings.hotTemperaturesByClass)?.[category] ?? {};
   if (Object.hasOwn(overrides, key)) return overrides[key];
-  if (Object.hasOwn(settings.hotTemperatures ?? {}, key)) return settings.hotTemperatures[key];
+  if (!evo && Object.hasOwn(settings.hotTemperatures ?? {}, key)) return settings.hotTemperatures[key];
   const fallback = temperatureThresholds.find(([channel]) => channel === key)?.[2];
   if (category === 'other' || fallback === undefined) return fallback;
   return (classOptimalTemperatureMax[category][key] ?? fallback) + 1;
@@ -945,21 +945,73 @@ function favouriteDistanceRow(label, km) {
   item.append(row);
   return item;
 }
+const evoTrackLengthsKm = {
+  'brands hatch': {gp:3.916, indy:1.944},
+  'circuit de spa francorchamps': {gp:7.004},
+  'donington park': {gp:4.020, national:3.186},
+  'fuji speedway': {gp:4.563},
+  imola: {gp:4.909},
+  kyalami: {gp:4.522},
+  'mount panorama': {gp:6.213},
+  'red bull ring': {gp:4.318, national:2.336},
+  'road atlanta': {gp:4.088},
+  suzuka: {gp:5.807}
+};
+function evoDistanceReport() {
+  const driver = normaliseDriverName(settings.evoDriver);
+  const cars = new Map();
+  const tracks = new Map();
+  let km = 0, laps = 0, uncounted = 0;
+  for (const result of evoEntries) {
+    if (result.kind !== 'results' || !driver) continue;
+    const layout = String(result.layout ?? '').trim().toLowerCase().split(/\s+/)[0];
+    const length = evoTrackLengthsKm[normaliseDriverName(result.track)]?.[layout];
+    for (const row of result.drivers) {
+      const name = [row.driver_name,row.driver_surname].filter(Boolean).join(' ');
+      if (normaliseDriverName(name) !== driver || !Number.isInteger(row.laps) || row.laps <= 0) continue;
+      if (!length) {
+        uncounted += row.laps;
+        continue;
+      }
+      const distance = length * row.laps;
+      km += distance;
+      laps += row.laps;
+      tracks.set(result.track,(tracks.get(result.track) ?? 0) + distance);
+      if (!row.car_name) continue;
+      const carClass = /\b(GT[234]|GTE)\b/i.exec(row.car_name)?.[1].toUpperCase() || 'Other';
+      if (!cars.has(carClass)) cars.set(carClass,new Map());
+      const group = cars.get(carClass);
+      group.set(row.car_name,(group.get(row.car_name) ?? 0) + distance);
+    }
+  }
+  const rank = (group, key, limit = group.size) => [...group]
+    .sort((a,b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0,limit)
+    .map(([name,km]) => ({[key]:name,km}));
+  return {uncounted, preferred:laps ? {
+    km,laps,
+    classDistanceKm:Object.fromEntries([...cars].map(([key,group]) => [key,[...group.values()].reduce((a,b) => a+b,0)])),
+    favouriteCars:Object.fromEntries([...cars].map(([key,group]) => [key,rank(group,'car',3)])),
+    favouriteTracks:rank(tracks,'track')
+  } : undefined};
+}
 function renderResultsDistance() {
   refreshPreviousStatsDriver();
-  $('results-distance').hidden = !settings.results;
+  const evo = isEvoWorkspace();
+  $('results-distance').hidden = evo ? !evoEntries.some(entry => entry.kind === 'results') : !settings.results;
   const report = distanceReport?.key === resultsDistanceKey() ? distanceReport : undefined;
   const totals = report?.data?.drivers ?? [];
   const driver = normaliseDriverName(settings.primaryDriver);
-  const preferred = driver ? totals.find(total => normaliseDriverName(total.name || total.id) === driver) : undefined;
+  const evoReport = evo ? evoDistanceReport() : null;
+  const preferred = evo ? evoReport.preferred
+    : driver ? totals.find(total => normaliseDriverName(total.name || total.id) === driver) : undefined;
   $('distance-total').textContent = preferred ? distanceNumber.format(convert('',preferred.km,'km')) + ' ' + displayUnit('','km') : '';
-  $('track-hours').hidden = !preferred;
+  $('track-hours').hidden = evo || !preferred;
   const hours = Math.round((preferred?.trackSeconds ?? 0) / 3600);
   $('track-hours-total').textContent = Number.isFinite(preferred?.trackSeconds)
     ? hours.toLocaleString() + (hours === 1 ? ' hour' : ' hours') : '—';
   $('favourite-cars').hidden = !preferred;
   const classDistance = preferred?.classDistanceKm ?? {};
-  const rankedClasses = carClasses.flatMap(carClass => carClass === 'LMP2'
+  const rankedClasses = (evo ? Object.keys(classDistance) : carClasses).flatMap(carClass => carClass === 'LMP2'
     ? ['WEC','ELMS'].map(lmp2Variant => ({carClass,lmp2Variant})) : [{carClass}])
     .map(category => ({category,label:recordClassLabel(category)}))
     .sort((a,b) => (classDistance[b.label] ?? 0) - (classDistance[a.label] ?? 0));
@@ -972,13 +1024,21 @@ function renderResultsDistance() {
       value.append(list);
     }
     const heading = node('dt');
-    heading.append(recordClassBadge(category,label));
+    heading.append(recordClassBadge(category,label) ?? label);
     return [heading, value];
   }));
   const tracks = preferred?.favouriteTracks ?? [];
   $('favourite-tracks').hidden = !tracks.length;
   $('favourite-track-list').replaceChildren(...tracks.map(({track,km}) => favouriteDistanceRow(trackLabel('span',track),km)));
   $('distance-confirm-driver').hidden = Boolean(settings.primaryDriver || !primaryDriverChoices.length);
+  if (evo) {
+    $('distance-confirm-driver').hidden = Boolean(settings.evoDriver) || $('results-distance').hidden;
+    $('distance-status').textContent = (!settings.evoDriver ? 'Choose your EVO driver to see their distance.'
+      : preferred ? 'Estimated from ' + preferred.laps.toLocaleString() + ' laps in EVO results.'
+      : 'No distance available for ' + settings.evoDriver + '.') +
+      (evoReport.uncounted ? ' Layout distance unavailable for ' + evoReport.uncounted.toLocaleString() + ' laps.' : '');
+    return;
+  }
   const problem = report?.data?.errors;
   $('distance-status').textContent = report?.error
     ?? (!report ? ''
@@ -1054,9 +1114,15 @@ function openDriverPicker() {
   fillDriverChoices(settings.primaryDriver);
   $('confirm-primary-driver').showModal();
 }
-$('distance-confirm-driver').onclick = $('settings-confirm-driver').onclick = () => {
+$('settings-confirm-driver').onclick = () => {
   if ($('folders').open) $('folders').close();
   openDriverPicker();
+};
+$('distance-confirm-driver').onclick = () => {
+  if (isEvoWorkspace()) {
+    $('settings-button').click();
+    $('evo-primary-driver').focus();
+  } else $('settings-confirm-driver').onclick();
 };
 $('primary-driver-choice').onchange = updateDriverConfirmation;
 $('primary-driver-later').onclick = () => $('confirm-primary-driver').close();
@@ -1121,6 +1187,8 @@ bindTabs('settings-tabs',() => {
   for (const panel of sharedGameSettings) {
     if (panel.controls[0].parentElement !== panel[game]) panel[game].append(...panel.controls);
   }
+  renderTelemetryData();
+  refreshUnitFields();
   resetSettingsScroll();
 });
 bindTabs('settings-telemetry-tabs',resetSettingsScroll);
@@ -4086,6 +4154,7 @@ function renderRecords(lastSession) {
   const restoreNotifiedFocus = document.activeElement?.classList.contains('record-notification-target');
   const lastDimensions = lastSession && recordDimensions(lastSession);
   const evo = isEvoWorkspace();
+  const primaryDriver = evo ? settings.evoDriver : settings.primaryDriver;
   const snapshot = activeTrophySnapshot();
   const candidates = evo ? evoLocalRecords.map(record => evoRecordCandidate(record)) : localRecordCandidates();
   let evoTelemetryIndex;
@@ -4096,7 +4165,7 @@ function renderRecords(lastSession) {
     if (!matching || (compatibleReferencesOnly && !matchesReferenceSession(evoViewerSession(matching.recording)))) return;
     return matching;
   }
-  if (snapshot?.ownKey === normaliseDriverName(settings.primaryDriver) && snapshot) {
+  if (snapshot?.ownKey === normaliseDriverName(primaryDriver) && snapshot) {
     for (const record of snapshot.ownSharedRecords) {
       const session = {...record,trackName:record.track,trackLayout:record.layout,trackLayoutVersion:record.layoutVersion};
       const bestLap = {time:record.time,sectors:record.sectors,validity:record.validity};
@@ -4107,7 +4176,7 @@ function renderRecords(lastSession) {
   const recordedDrivers = new Set((evo ? candidates.map(row => row.session) : sessions).map(session => normaliseDriverName(session.driver)));
   const activeFriends = evo ? (snapshot ? evoSharedRecords : []) : friendRecords;
   if (!$('hide-friend-records').checked) {
-    const primary = normaliseDriverName(settings.primaryDriver);
+    const primary = normaliseDriverName(primaryDriver);
     const verified = new Set(activeFriends.filter(record => record.requestable).map(friendDriverContestKey));
     for (const friend of activeFriends) {
       if ((primary && normaliseDriverName(friend.driver) === primary) ||
@@ -4143,7 +4212,7 @@ function renderRecords(lastSession) {
   if (drivers.has(currentDriver)) driverSelect.value = currentDriver;
 
   const versionSelect = $('record-version');
-  const locked = settings.shareTrackRecords === true && settings.communityConfigured;
+  const locked = (evo ? settings.evoShareTrackRecords : settings.shareTrackRecords) === true && settings.communityConfigured;
   const serverMinimum = evo ? snapshot?.minimumGameVersion ?? null : communityMinimumGameVersion;
   versionSelect.disabled = locked;
   const versionLock = $('record-version-lock');
@@ -4182,13 +4251,13 @@ function renderRecords(lastSession) {
         localTelemetry.get(contest).push(row);
       }
     }
-    if (!row.friend && !row.ownShared && (!row.session.resultOnly || settings.primaryDriver || recordedDrivers.has(driverKey)) &&
+    if (!row.friend && !row.ownShared && (!row.session.resultOnly || primaryDriver || recordedDrivers.has(driverKey)) &&
         recordMeetsMinimum(row.session,minimum) &&
         (!locked || serverMinimum !== null) &&
         (!localBest.has(contest) || row.bestLap.time < localBest.get(contest).bestLap.time)) {
       localBest.set(contest,row);
     }
-    const distinguishDriver = row.friend || !settings.primaryDriver;
+    const distinguishDriver = row.friend || !primaryDriver;
     const key = showEachCar
       ? JSON.stringify([contest,driverKey,row.dimensions[3].trim().toLowerCase()])
       : JSON.stringify([contest,distinguishDriver ? driverKey : null]);
@@ -4273,7 +4342,7 @@ function renderRecords(lastSession) {
       const imported = importedFriendRecordLap(friend,request);
       const ownRecord = localBest.get(recordContestKey(dimensions));
       const canCompare = ownRecord?.session.path && compatibleReferenceSessions(ownRecord.session,imported);
-      const canRequest = friend.requestable && privateRequestsAvailable && settings.primaryDriver && lmu.trackRecordRequest;
+      const canRequest = friend.requestable && privateRequestsAvailable && primaryDriver && lmu.trackRecordRequest;
       const canDownload = request?.status === 'uploaded';
       missingTelemetry = !imported && !friend.requestable && !canDownload;
       const transferring = pendingRecordRequests.has(friend.id) || pendingRecordTransfers.has(request?.id);
@@ -4331,7 +4400,7 @@ function renderRecords(lastSession) {
           }
         };
         referenceCell.append(action);
-      } else if (friend.requestable && !settings.primaryDriver) {
+      } else if (friend.requestable && !primaryDriver) {
         referenceCell.textContent = 'Confirm Your Driver Name';
       }
       if (canCompare) {
@@ -5059,7 +5128,18 @@ async function scan() {
     if (runningScanAgain) { runningScanAgain = false; void scan(); }
   }
 }
+const gameChannelKeys = new Set(['enabled', 'presets', 'tyres', 'heights', 'hiddenGraphs', 'extraGraphChannels', 'graphOrder', 'graphPresets', 'chartOverlays', 'deltaChannels', 'hiddenSummary', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures']);
+function viewChannelSetting(key) {
+  return isEvoWorkspace() ? settings.evoChannelView?.[key] : settings[key];
+}
 function save(change) {
+  if (isEvoWorkspace()) {
+    const scoped = Object.entries(change).filter(([key]) => gameChannelKeys.has(key));
+    if (scoped.length) {
+      change = {...change, evoChannelView:{...settings.evoChannelView,...Object.fromEntries(scoped)}};
+      for (const [key] of scoped) delete change[key];
+    }
+  }
   Object.assign(settings, change);
   void lmu.save(change).catch(error => { notifySystem(error.message, {error:true}); });
 }
@@ -5973,7 +6053,7 @@ function referenceAlignmentMessage() {
   return usesDistanceAxis() ? 'Reference distance is unavailable. Choose Time to compare the traces.'
     : 'Distance Delta requires lap-distance data for both laps.';
 }
-function tyreName() { return settings.tyres || 'TyresTempCentre'; }
+function tyreName() { return viewChannelSetting('tyres') || 'TyresTempCentre'; }
 const metricUnits = {speed:'metric',distance:'metric',temperature:'metric',pressure:'metric',fuel:'metric'};
 const imperialUnits = Object.fromEntries(Object.keys(metricUnits).map(key => [key,'imperial']));
 const unitPresets = {metricPsi:{...metricUnits,pressure:'imperial'},metric:metricUnits,imperial:imperialUnits};
@@ -6048,7 +6128,7 @@ function refreshUnitFields() {
   for (const text of document.querySelectorAll('[data-temperature-unit]')) text.textContent = unit;
   refreshTrainerColdThreshold();
   for (const input of document.querySelectorAll('[data-hot-temperature]')) {
-    input.value = temperatureInputValue(hotTemperature(input.dataset.carClass,input.dataset.hotTemperature));
+    input.value = temperatureInputValue(hotTemperature(input.dataset.carClass,input.dataset.hotTemperature,isEvoSettingsPanel()));
     input.setAttribute('aria-label',input.dataset.temperatureLabel + ' (' + unit + ')');
   }
 }
@@ -6081,7 +6161,14 @@ const wholeNumberTelemetry = new Set([
   'Brakes Temp', 'frontBrakes', 'rearBrakes', 'tyres', ...Object.keys(tyreChannels),
   'Steering Pos', 'Throttle Pos', 'Brake Pos', 'Clutch RPM', 'Engine Max RPM'
 ]);
-function telemetryDecimalPlaces(key, fallback = 1, overrides = settings.telemetryDecimals) {
+function isEvoSettingsPanel() {
+  return $('settings-tab-evo').getAttribute('aria-selected') === 'true';
+}
+function telemetryDisplaySetting(key, evo = Boolean(selected?.evoId)) {
+  return settings[evo ? 'evo'+key[0].toUpperCase()+key.slice(1) : key] ?? {};
+}
+
+function telemetryDecimalPlaces(key, fallback = 1, overrides = telemetryDisplaySetting('telemetryDecimals')) {
   if (key === 'Engine RPM' || key === 'Gear') return 0;
   const places = overrides?.[key] ??
     (Object.hasOwn(tyreChannels, key) ? overrides?.tyres : undefined);
@@ -6174,8 +6261,9 @@ const defaultTelemetryNames = new Map([
   ['Rear3rdDeflection', 'Rear Third-Element Deflection'],
   ['virtualEnergy', 'Virtual Energy Usage per Lap']
 ]);
-function telemetryName(key, fallback = defaultTelemetryNames.get(key) ?? key) {
-  return Object.hasOwn(settings.telemetryNames ?? {}, key) ? settings.telemetryNames[key] : fallback;
+function telemetryName(key, fallback = defaultTelemetryNames.get(key) ?? key, evo = Boolean(selected?.evoId)) {
+  const names = telemetryDisplaySetting('telemetryNames',evo);
+  return Object.hasOwn(names,key) ? names[key] : fallback;
 }
 function telemetryGraphName(key, fallback) {
   if (key !== 'tyres') return telemetryName(key, fallback);
@@ -6189,7 +6277,7 @@ const summaryChannelKeys = {
 };
 const defaultHiddenSummary = ['air', 'track'];
 function hiddenSummaryChannels() {
-  const hidden = new Set(settings.hiddenSummary ?? defaultHiddenSummary);
+  const hidden = new Set(viewChannelSetting('hiddenSummary') ?? defaultHiddenSummary);
   if (hidden.delete('brakes')) {
     hidden.add('frontBrakes');
     hidden.add('rearBrakes');
@@ -6197,7 +6285,7 @@ function hiddenSummaryChannels() {
   return hidden;
 }
 function orderSummaryOptions(options, keyOf) {
-  const ranks = new Map((settings.summaryChannelOrder ?? []).map((key, index) => [key, index]));
+  const ranks = new Map((viewChannelSetting('summaryChannelOrder') ?? []).map((key, index) => [key, index]));
   return options.sort((a, b) => (ranks.get(keyOf(a)) ?? Infinity) - (ranks.get(keyOf(b)) ?? Infinity));
 }
 const summaryTemperaturePairs = [
@@ -6231,7 +6319,7 @@ function availableSummaryChannels(names) {
 let extraSummary = {};
 
 function extraSummaryOptions(session) {
-  const chosen = new Set(settings.extraSummaryChannels);
+  const chosen = new Set(viewChannelSetting('extraSummaryChannels'));
   const names = availableSummaryChannels(session?.summaryChannels ?? []).filter(name => chosen.has(name) && !defaultSummaryChannels.has(name));
   const fetched = [...new Set(names.filter(name => name !== 'Ground Speed')
     .map(name => derivedSummaryChannels.get(name)?.[0] ?? name))];
@@ -6437,8 +6525,8 @@ async function openSummaryPoint(session, point, key, value, fromComparison = fal
 }
 
 function revealTelemetryGraph(graph) {
-  const hiddenGraphs = new Set(settings.hiddenGraphs ?? defaultHiddenGraphs);
-  const extraGraphChannels = new Set(settings.extraGraphChannels);
+  const hiddenGraphs = new Set(viewChannelSetting('hiddenGraphs') ?? defaultHiddenGraphs);
+  const extraGraphChannels = new Set(viewChannelSetting('extraGraphChannels'));
   const changedVisibility = hiddenGraphs.delete(graph);
   const added = !builtInGraphKeys.has(graph) && !extraGraphChannels.has(graph);
   if (added) extraGraphChannels.add(graph);
@@ -6731,13 +6819,13 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
     handle.setAttribute('aria-label', 'Resize ' + label + ' chart. Use arrow keys.');
     const getHeight = () => canvas.getBoundingClientRect().height;
     const setHeight = value => { canvas.style.height = Math.round(Math.min(650, Math.max(24, value))) + 'px'; };
-    const savedHeight = settings.summaryChartHeights?.[key];
+    const savedHeight = viewChannelSetting('summaryChartHeights')?.[key];
     if (Number.isFinite(savedHeight)) setHeight(savedHeight);
     attachChartResize(handle, getHeight, setHeight,
-      () => save({summaryChartHeights:{...settings.summaryChartHeights, [key]:getHeight()}}),
+      () => save({summaryChartHeights:{...viewChannelSetting('summaryChartHeights'), [key]:getHeight()}}),
       () => {
         canvas.style.removeProperty('height');
-        const heights = {...settings.summaryChartHeights};
+        const heights = {...viewChannelSetting('summaryChartHeights')};
         delete heights[key];
         save({summaryChartHeights:heights});
       });
@@ -8668,7 +8756,7 @@ function updateMergeCount() {
   }
 }
 function chartOverlayChannels(key) {
-  const saved = settings.chartOverlays?.[key] ?? (key === 'delta' ? settings.deltaChannels : []);
+  const saved = viewChannelSetting('chartOverlays')?.[key] ?? (key === 'delta' ? viewChannelSetting('deltaChannels') : []);
   return Array.isArray(saved) ? [...new Set(saved)].slice(0,maxChartOverlays) : [];
 }
 function openMerge(key, title, channelName, mergeButton) {
@@ -8690,7 +8778,7 @@ $('merge-form').onsubmit = event => {
   const column = graphScrollContainer();
   const scrollTop = column.scrollTop;
   const {key} = mergeChart;
-  save({chartOverlays:{...settings.chartOverlays,[key]:[...mergeChoices]}});
+  save({chartOverlays:{...viewChannelSetting('chartOverlays'),[key]:[...mergeChoices]}});
   $('merge-dialog').close();
   buildCharts();
   column.scrollTop = scrollTop;
@@ -8715,7 +8803,7 @@ function xBounds(width) {
   const left = 72 * textScale();
   return [left, Math.max(left + 3, width - 30 * textScale())];
 }
-function orderTelemetryGraphs(items, key, order = settings.graphOrder ?? []) {
+function orderTelemetryGraphs(items, key, order = viewChannelSetting('graphOrder') ?? []) {
   const rank = new Map(order.map((name, index) => [name,index]));
   const position = name => name === 'delta' ? -1 : rank.get(name) ?? Infinity;
   return [...items].sort((a,b) => position(key(a)) - position(key(b)));
@@ -8771,7 +8859,7 @@ function openDisplayPicker(title, key, options, apply) {
     displayPicker.graphLabels = new Map(options.map(([label,name]) => [name,label]));
     const order = orderTelemetryGraphs(options, ([,name]) => name).map(([,name]) => name);
     const listed = new Set(order);
-    displayPicker.graphOrder = [...order,...(settings.graphOrder ?? []).filter(name => !listed.has(name))];
+    displayPicker.graphOrder = [...order,...(viewChannelSetting('graphOrder') ?? []).filter(name => !listed.has(name))];
   }
   const list = $('graph-options');
   list.classList.toggle('summary-channel-options', isSummary);
@@ -8780,11 +8868,11 @@ function openDisplayPicker(title, key, options, apply) {
   for (const {setting} of summaryTemperaturePairs) {
     const input = $(setting);
     input.parentElement.hidden = !isSummary;
-    input.checked = settings[setting] === true;
+    input.checked = viewChannelSetting(setting) === true;
   }
   $('graph-options-search').value = '';
   $('graph-options-empty').hidden = true;
-  const hidden = key === 'hiddenSummary' ? hiddenSummaryChannels() : new Set(settings[key] ?? defaultHiddenGraphs);
+  const hidden = key === 'hiddenSummary' ? hiddenSummaryChannels() : new Set(viewChannelSetting(key) ?? defaultHiddenGraphs);
   list.replaceChildren(...options.map(([title, value, checked, noData]) => {
     const label = node('label');
     const checkbox = node('input');
@@ -8863,9 +8951,9 @@ function openGraphPicker(event) {
   if (dialog.open) return;
   const owner = event.currentTarget.ownerDocument;
   if (owner !== document) owner.body.append(dialog);
-  const chosen = new Set(settings.extraGraphChannels);
-  const hidden = new Set(settings.hiddenGraphs ?? defaultHiddenGraphs);
-  const names = new Set([...chosen, ...(settings.graphOrder ?? []).filter(name => name !== 'delta'), ...availableChannels(), ...sessions.flatMap(session => session.summaryChannels ?? [])]);
+  const chosen = new Set(viewChannelSetting('extraGraphChannels'));
+  const hidden = new Set(viewChannelSetting('hiddenGraphs') ?? defaultHiddenGraphs);
+  const names = new Set([...chosen, ...(viewChannelSetting('graphOrder') ?? []).filter(name => name !== 'delta'), ...(isEvoWorkspace() ? evoSettingsChannels() : [...availableChannels(), ...sessions.flatMap(session => session.summaryChannels ?? [])])]);
   const extra = [...names].filter(name => !builtInGraphKeys.has(name)).sort((a, b) => a.localeCompare(b))
     .map(name => [telemetryName(name), name, chosen.has(name) && !hidden.has(name)]);
   const options = [[deltaTitle(),'delta'], ...chartSpecs.map(([label,key]) => [telemetryGraphName(key,label),key]), ...extra];
@@ -8883,17 +8971,18 @@ $('choose-graphs').onclick=openGraphPicker;
 $('settings-graphs').onclick=openGraphPicker;
 const telemetryNameFields = $('telemetry-name-fields');
 function telemetryDecimalDefaultLabel(key) {
-  const inherited = key === 'tyres' ? null : {tyres:settings.telemetryDecimals?.tyres};
+  const inherited = key === 'tyres' ? null : {tyres:telemetryDisplaySetting('telemetryDecimals',isEvoSettingsPanel()).tyres};
   return 'Default (' + telemetryDecimalPlaces(key, summaryDecimalDefault(key), inherited) + ')';
 }
 
 function renderTelemetryData() {
-  const names = new Set([
+  const evo = isEvoSettingsPanel();
+  const names = evo ? evoSettingsChannels() : new Set([
     ...defaultTelemetryNames.keys(), ...Object.keys(settings.telemetryNames ?? {}),
     ...Object.keys(settings.telemetryDecimals ?? {}), ...Object.values(builtIn).flat(),
     ...summaryTemperatureOptions.map(([key]) => summaryChannelKeys[key] ?? key),
     ...derivedSummaryChannels.keys(),
-    ...availableChannels(), ...sessions.flatMap(session => session.summaryChannels ?? [])
+    ...(selected?.evoId ? [] : availableChannels()), ...sessions.flatMap(session => session.summaryChannels ?? [])
   ]);
   const channels = [...names].map(key => ({
     key,
@@ -8907,7 +8996,7 @@ function renderTelemetryData() {
     input.dataset.channel = key;
     input.maxLength = 80;
     input.placeholder = defaultTelemetryNames.get(key) ?? key;
-    input.value = telemetryName(key);
+    input.value = telemetryName(key,undefined,evo);
     input.setAttribute('aria-label', source + ' display name');
     const decimals = node('select');
     decimals.dataset.channel = key;
@@ -8915,13 +9004,13 @@ function renderTelemetryData() {
     decimals.disabled = key === 'Engine RPM' || key === 'Gear';
     option(decimals,telemetryDecimalDefaultLabel(key),'');
     for (let places = 0; places <= 6; places++) option(decimals,String(places),String(places));
-    decimals.value = decimals.disabled ? '0' : String(settings.telemetryDecimals?.[key] ?? '');
+    decimals.value = decimals.disabled ? '0' : String(telemetryDisplaySetting('telemetryDecimals',evo)[key] ?? '');
     row.append(node('span', source), input, decimals);
     return row;
   }));
   $('telemetry-names-search').value = '';
   telemetryNameFields.scrollTop = 0;
-  $('telemetry-data-status').textContent = '';
+  $('telemetry-data-status').textContent = evo && !channels.length ? 'Import an EVO recording to list its telemetry channels.' : '';
 }
 $('telemetry-names-search').oninput = event => {
   const query = event.target.value.trim().toLowerCase();
@@ -8933,17 +9022,23 @@ $('telemetry-names-search').oninput = event => {
 $('cancel-telemetry-names').onclick = renderTelemetryData;
 $('telemetry-names-form').onsubmit = event => {
   event.preventDefault();
-  const entries = [...telemetryNameFields.querySelectorAll('input[type=text]')]
-    .map(input => [input.dataset.channel, input.value.trim()])
-    .filter(([key, value]) => value && value !== (defaultTelemetryNames.get(key) ?? key));
-  const telemetryDecimals = {...settings.telemetryDecimals};
+  const evo = isEvoSettingsPanel();
+  const names = new Map(Object.entries(telemetryDisplaySetting('telemetryNames',evo)));
+  for (const input of telemetryNameFields.querySelectorAll('input[type=text]')) {
+    const key = input.dataset.channel;
+    const value = input.value.trim();
+    if (value && value !== (defaultTelemetryNames.get(key) ?? key)) names.set(key,value);
+    else names.delete(key);
+  }
+  const telemetryDecimals = {...telemetryDisplaySetting('telemetryDecimals',evo)};
   const decimalSelects = telemetryNameFields.querySelectorAll('select');
   for (const decimals of decimalSelects) {
     const key = decimals.dataset.channel;
     if (decimals.disabled || decimals.value === '') delete telemetryDecimals[key];
     else telemetryDecimals[key] = Number(decimals.value);
   }
-  save({telemetryNames:Object.fromEntries(entries), telemetryDecimals});
+  save(evo ? {evoTelemetryNames:Object.fromEntries(names),evoTelemetryDecimals:telemetryDecimals} :
+    {telemetryNames:Object.fromEntries(names),telemetryDecimals});
   for (const decimals of decimalSelects) {
     decimals.options[0].textContent = telemetryDecimalDefaultLabel(decimals.dataset.channel);
   }
@@ -8964,8 +9059,8 @@ function openSummaryChannelPicker(event) {
   const options = [
     ...summaryTemperatureOptions, ['virtualEnergy', 'Virtual Energy Usage per Lap']
   ].map(([key, label]) => [telemetryName(summaryChannelKeys[key] ?? key, label), key]);
-  const chosen = new Set(settings.extraSummaryChannels);
-  const names = availableSummaryChannels(selected?.summaryChannels ?? sessions.flatMap(session => session.summaryChannels ?? []));
+  const chosen = new Set(viewChannelSetting('extraSummaryChannels'));
+  const names = availableSummaryChannels(isEvoWorkspace() ? (selected?.summaryChannels ?? [...evoSettingsChannels()]) : (selected?.summaryChannels ?? sessions.flatMap(session => session.summaryChannels ?? [])));
   for (const name of [...names].filter(name => !defaultSummaryChannels.has(name)).sort((a, b) => a.localeCompare(b))) {
     options.push([extraSummaryName(name), name, chosen.has(name)]);
   }
@@ -8979,7 +9074,7 @@ $('graph-form').onsubmit=event=>{
   const isSummary = displayPicker.key === 'hiddenSummary';
   const hidden = isSummary ? hiddenSummaryChannels() : new Set();
   const selectionKey = isSummary ? 'extraSummaryChannels' : 'extraGraphChannels';
-  const chosen = new Set(isSummary ? settings[selectionKey] : []);
+  const chosen = new Set(isSummary ? viewChannelSetting(selectionKey) : []);
   const options = $('graph-options');
   for (const input of options.querySelectorAll('input[type="checkbox"]')) {
     const list = input.hasAttribute('data-extra-channel') ? chosen : hidden;
@@ -8999,7 +9094,7 @@ $('graph-form').onsubmit=event=>{
   if (isSummary && displayPicker.reordered) {
     const shown = [...options.querySelectorAll('input[type="checkbox"]')].map(input => input.value);
     const shownKeys = new Set(shown);
-    changes.summaryChannelOrder = [...shown, ...(settings.summaryChannelOrder ?? []).filter(key => !shownKeys.has(key))];
+    changes.summaryChannelOrder = [...shown, ...(viewChannelSetting('summaryChannelOrder') ?? []).filter(key => !shownKeys.has(key))];
   }
   if (!isSummary && displayPicker.reordered) changes.graphOrder = displayPicker.graphOrder;
   save(changes);
@@ -10412,8 +10507,8 @@ function buildCharts() {
   const loadedLabel = visibleReference ? loadedDriver : '';
   const loadedPrefix = lapReadingPrefix(loadedLabel);
   const referencePrefix = lapReadingPrefix(referenceLabel);
-  const hidden = new Set(settings.hiddenGraphs ?? defaultHiddenGraphs);
-  const chosen = new Set(settings.extraGraphChannels);
+  const hidden = new Set(viewChannelSetting('hiddenGraphs') ?? defaultHiddenGraphs);
+  const chosen = new Set(viewChannelSetting('extraGraphChannels'));
   const extra = [...chosen].filter(name => !builtInGraphKeys.has(name))
     .sort((a,b) => a.localeCompare(b)).map(name => [defaultTelemetryNames.get(name) ?? name,name]);
   const specs = orderTelemetryGraphs([...(visibleReference && canPlotDelta(visibleReference)
@@ -10531,7 +10626,7 @@ function buildCharts() {
         const column = graphScrollContainer();
         const scrollTop = column.scrollTop;
         const nextIndex = chartRows.indexOf(row);
-        save({hiddenGraphs:[...new Set([...(settings.hiddenGraphs ?? defaultHiddenGraphs), key])]});
+        save({hiddenGraphs:[...new Set([...(viewChannelSetting('hiddenGraphs') ?? defaultHiddenGraphs), key])]});
         buildCharts();
         column.scrollTop = scrollTop;
         const nextClose = chartRows[nextIndex]?.canvas.closest('.chart').querySelector('.chart-close');
@@ -10582,12 +10677,12 @@ function buildCharts() {
       row.cache = null;
       scheduleRender();
     };
-    const persist = () => save({heights:{...settings.heights,[key]:row.height}});
+    const persist = () => save({heights:{...viewChannelSetting('heights'),[key]:row.height}});
     const defaultHeight = key === 'delta' ? 285 : key === 'Ground Speed' ? 175 : 135;
-    setHeight(settings.heights?.[key] || defaultHeight);
+    setHeight(viewChannelSetting('heights')?.[key] || defaultHeight);
     attachChartResize(resizer, () => row.height, setHeight, persist, () => {
       setHeight(defaultHeight);
-      const heights = {...settings.heights};
+      const heights = {...viewChannelSetting('heights')};
       delete heights[key];
       save({heights});
     });
@@ -12427,7 +12522,7 @@ function populatePresets(target, selection = presetControls[target].select.value
   option(select,'Choose Preset','');
   const defaults = {presets:builtIn, graphPresets:builtInGraphPresets, colourPresets:builtInColourPresets}[target];
   for (const label of Object.keys(defaults)) option(select,label,'builtin:'+label);
-  for(const label of Object.keys(settings[target] || {}))option(select,label,'saved:'+label);
+  for(const label of Object.keys(viewChannelSetting(target) || {}))option(select,label,'saved:'+label);
   select.value = [...select.options].some(entry => entry.value === selection) ? selection : '';
   remove.disabled = !select.value.startsWith('saved:');
 }
@@ -12442,7 +12537,7 @@ $('preset').addEventListener('change',()=>{
     enabled=new Set(builtIn[key.slice(8)]);
     save({enabled:[...enabled]});
   }else{
-    const preset=settings.presets[key.slice(6)];
+    const preset=viewChannelSetting('presets')[key.slice(6)];
     enabled=new Set(preset.enabled);
     save({enabled:[...enabled],heights:preset.heights,tyres:preset.tyres || 'TyresTempCentre',
       ...(preset.colors ? {colors:preset.colors} : {}),
@@ -12471,7 +12566,7 @@ $('graph-preset').onchange=()=>{
         ...Object.fromEntries(activations.map(channel => [channel,true]))}} : {})
     });
   } else {
-    const {hiddenGraphs, extraGraphChannels, heights, graphOrder = [], chartOverlays = {delta:[]}} = settings.graphPresets[key.slice(6)];
+    const {hiddenGraphs, extraGraphChannels, heights, graphOrder = [], chartOverlays = {delta:[]}} = viewChannelSetting('graphPresets')[key.slice(6)];
     save({hiddenGraphs, extraGraphChannels, heights, graphOrder, chartOverlays, cornerTimeLossOpen});
   }
   if(ready)buildCharts();
@@ -12572,7 +12667,7 @@ for(const [target, controls] of Object.entries(presetControls)){
     const name = controls.select.value.slice(6);
     if (!await confirmInApp(controls.remove.ownerDocument,{title:'Remove Preset?',
       detail:'This removes the saved preset “' + name + '”.',action:'Remove Preset'})) return;
-    const presets = {...settings[target]};
+    const presets = {...viewChannelSetting(target)};
     delete presets[name];
     save({[target]:presets});
     populatePresets(target, '');
@@ -12590,19 +12685,19 @@ $('preset-form').addEventListener('submit',e=>{
     return;
   }
   const graphLayout = {
-    hiddenGraphs:[...(settings.hiddenGraphs ?? defaultHiddenGraphs)],
-    extraGraphChannels:[...(settings.extraGraphChannels || [])],
-    heights:{...settings.heights},
-    graphOrder:[...(settings.graphOrder ?? [])],
-    chartOverlays:{delta:chartOverlayChannels('delta'),...settings.chartOverlays}
+    hiddenGraphs:[...(viewChannelSetting('hiddenGraphs') ?? defaultHiddenGraphs)],
+    extraGraphChannels:[...(viewChannelSetting('extraGraphChannels') || [])],
+    heights:{...viewChannelSetting('heights')},
+    graphOrder:[...(viewChannelSetting('graphOrder') ?? [])],
+    chartOverlays:{delta:chartOverlayChannels('delta'),...viewChannelSetting('chartOverlays')}
   };
   const preset = presetTarget === 'graphPresets' ? graphLayout : {
     ...graphLayout, enabled:[...enabled], tyres:tyreName(), colors:{...settings.colors},
-    deltaChannels:settings.deltaChannels || [], hiddenSummary:settings.hiddenSummary ?? defaultHiddenSummary
+    deltaChannels:viewChannelSetting('deltaChannels') || [], hiddenSummary:viewChannelSetting('hiddenSummary') ?? defaultHiddenSummary
   };
   const savingGraphPreset = presetTarget === 'graphPresets';
   if (savingGraphPreset) cornerTimeLossOpen = false;
-  save({[presetTarget]:{...settings[presetTarget],[name]:preset},
+  save({[presetTarget]:{...viewChannelSetting(presetTarget),[name]:preset},
     ...(savingGraphPreset ? {cornerTimeLossOpen} : {})});
   if (savingGraphPreset && ready) buildCharts();
   populatePresets(presetTarget, 'saved:'+name);
@@ -13044,10 +13139,11 @@ function evoRecordCandidate(record) {
 async function refreshEvoRecords(force = false) {
   if (evoRecordsRequest) return evoRecordsRequest;
   const connection = friendConnectionGeneration;
+  const driver = settings.evoDriver;
   const request = (async () => {
     try {
       const local = await lmu.evoLocalTrackRecords();
-      if (connection !== friendConnectionGeneration) return;
+      if (connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
       evoLocalRecords = local.sort((a,b) => b.recorded.localeCompare(a.recorded));
       if (isEvoWorkspace()) refreshRecordsFromScan();
       if (!force && evoTrophySnapshot?.generation === connection && Date.now() < evoRecordsAfter) {
@@ -13055,11 +13151,11 @@ async function refreshEvoRecords(force = false) {
         return;
       }
       const {records,minimumGameVersion} = await lmu.syncEvoTrackRecords();
-      if (connection !== friendConnectionGeneration) return;
+      if (connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
       evoRecordsError = '';
       evoRecordsAfter = Date.now() + 30_000;
       evoSharedRecords = records;
-      const ownKey = normaliseDriverName(settings.primaryDriver);
+      const ownKey = normaliseDriverName(settings.evoDriver);
       const {activityContests,...standings} = calculateTrophyStandings(records,ownKey);
       evoTrophySnapshot = {generation:connection,minimumGameVersion,ownKey,...standings,activityContests,
         ownSharedRecords:records.filter(record => ownKey && normaliseDriverName(record.driver) === ownKey),
@@ -13069,7 +13165,7 @@ async function refreshEvoRecords(force = false) {
         showTrophyStandings(evoTrophySnapshot);
       }
     } catch (error) {
-      if (connection !== friendConnectionGeneration) return;
+      if (connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
       evoRecordsError = requestErrorText(error);
       if (isEvoWorkspace() && view === 'trophies' && !activeTrophySnapshot()) {
         $('trophy-content').hidden = true;
@@ -13082,7 +13178,10 @@ async function refreshEvoRecords(force = false) {
   })();
   evoRecordsRequest = request;
   try { await request; }
-  finally { if (evoRecordsRequest === request) evoRecordsRequest = undefined; }
+  finally {
+    if (evoRecordsRequest === request) evoRecordsRequest = undefined;
+    if (driver !== settings.evoDriver) void refreshEvoRecords(true);
+  }
 }
 
 function updateGameSelector() {
@@ -13109,8 +13208,17 @@ function selectGame(evo, {restore = true} = {}) {
     }
     resetLoadedTelemetry();
     clearEventResults();
+    $('trainer-trophy-dialog').close();
+    trainerRequest = [];
+    trainerHistory.clear();
+    trainerAchievementSource = undefined;
   }
   root.toggleAttribute('data-active-evo',evo);
+  if (changed) {
+    enabled = new Set(viewChannelSetting('enabled') || builtIn.Driving);
+    setupPresets();
+    evaluateTrainerTrophies();
+  }
   root.toggleAttribute('data-evo-telemetry',evo && evoCurrentTab === 'telemetry');
   root.toggleAttribute('data-evo-shared-view',evo && sharedEvoViews.has(evoCurrentTab));
   if (!evo) root.removeAttribute('data-evo-results-empty');
@@ -13131,6 +13239,8 @@ function selectGame(evo, {restore = true} = {}) {
     communityFilters.reset();
     const tab = $(evo ? 'browse-evo-community-laps' : 'browse-community-laps');
     (evo ? $('evo-sessions') : communityPanelHome).append(communityPanel);
+    (evo ? $('evo-library-content') : $('library').querySelector('.library-content')).append($('results-distance'));
+    renderResultsDistance();
     communityPanel.setAttribute('aria-labelledby',tab.id);
     communityPanel.hidden = tab.getAttribute('aria-selected') !== 'true';
     if (!communityPanel.hidden) void loadCommunityPage(1);
@@ -13553,6 +13663,7 @@ function renderEvoLibrary() {
     if (selected?.evoId) updateViewerResultsShortcut();
   }
   renderEvoSessions(recordings,results);
+  if (isEvoWorkspace()) renderResultsDistance();
   renderEvoResults(recordings,results);
 }
 
@@ -13609,8 +13720,29 @@ const evoWheelChannels = {
   WHEEL_SPEED:'Wheel Speed'
 };
 
+function evoChannelKey(name) {
+  return Object.hasOwn(evoViewerNames,name) ? evoViewerNames[name] : name;
+}
+
+function evoSettingsChannels() {
+  const channels = new Set(selected?.evoId ? availableChannels() : []);
+  for (const entry of evoEntries) {
+    if (entry.kind !== 'recording') continue;
+    const names = new Set(entry.channelNames ?? []);
+    for (const [prefix,key] of Object.entries(evoWheelChannels)) {
+      const corners = ['LF','RF','LR','RR'].map(corner => prefix+'_'+corner);
+      if (corners.every(name => names.has(name))) {
+        channels.add(key);
+        for (const name of corners) names.delete(name);
+      }
+    }
+    for (const name of names) channels.add(evoChannelKey(name));
+  }
+  return channels;
+}
+
 function evoViewerChannels(result) {
-  const channels = {};
+  const channels = Object.create(null);
   const traces = new Map(result.charts.map(chart => [chart.name,chart]));
   function add(name,unit,points) {
     const origin = points[0][0];
@@ -13634,7 +13766,7 @@ function evoViewerChannels(result) {
     const acceleration = /^G_(LAT|LON)$/.test(name) && unit === 'm/s2';
     const speed = evoViewerNames[name] === 'Ground Speed' && unit === 'm/s';
     const factor = acceleration ? 1 / 9.80665 : speed ? 3.6 : 1;
-    add(evoViewerNames[name] || name,acceleration ? 'g' : speed ? 'km/h' : unit,
+    add(evoChannelKey(name),acceleration ? 'g' : speed ? 'km/h' : unit,
       factor === 1 ? points : points.map(([time,value]) => [time,value * factor]));
   }
   const speed = traces.get('SPEED') ?? traces.get('Speed');
@@ -13726,9 +13858,39 @@ for (const [controls,reset] of [
     controls.querySelector('select[name]').focus();
   };
 }
-const evoFolderButtons = [$('evo-choose-folder'),$('evo-refresh-files')];
+const evoFolderButtons = [$('evo-choose-folder'),$('evo-refresh-files'),...document.querySelectorAll('[data-evo-folder]')];
+function renderEvoDriverSettings() {
+  const picker = $('evo-primary-driver');
+  const current = settings.evoDriver || '';
+  const names = new Map();
+  for (const result of evoEntries) {
+    if (result.kind !== 'results') continue;
+    for (const driver of result.drivers) {
+      const name = [driver.driver_name,driver.driver_surname].filter(value => typeof value === 'string').join(' ').trim();
+      if (name) names.set(normaliseDriverName(name),name);
+    }
+  }
+  if (current) names.set(normaliseDriverName(current),current);
+  picker.replaceChildren(new Option('Choose Your Driver',''));
+  for (const name of [...names.values()].sort((a,b) => a.localeCompare(b))) option(picker,name,name);
+  picker.value = current;
+  $('evo-share-track-records').checked = settings.evoShareTrackRecords === true;
+}
+$('evo-primary-driver').onchange = event => {
+  save({evoDriver:event.target.value});
+  if (isEvoWorkspace()) renderResultsDistance();
+  evoTrophySnapshot = undefined;
+  void refreshEvoRecords(true);
+};
+$('evo-share-track-records').onchange = event => {
+  save({evoShareTrackRecords:event.target.checked});
+  void refreshEvoRecords(true);
+};
+for (const button of document.querySelectorAll('[data-evo-folder]')) {
+  button.onclick = () => refreshEvoFolder(button.dataset.evoFolder,button.hasAttribute('data-evo-reset'));
+}
 let evoFolderBusy = false;
-async function refreshEvoFolder(choose = false) {
+async function refreshEvoFolder(choose = false, reset = false) {
   if (settings.evoBetaBuild !== true || evoFolderBusy) return;
   evoFolderBusy = true;
   const status = $('evo-folder-status');
@@ -13736,7 +13898,7 @@ async function refreshEvoFolder(choose = false) {
   for (const button of evoFolderButtons) button.disabled = true;
   if (choose || !evoScanFolder) status.textContent = 'Looking for EVO recordings and results…';
   try {
-    const result = await (choose ? lmu.evoChooseFolder() : lmu.evoDiscover());
+    const result = await (choose ? lmu.evoChooseFolder(choose,reset) : lmu.evoDiscover());
     if (!result) {
       status.textContent = previous;
       return;
@@ -13745,8 +13907,13 @@ async function refreshEvoFolder(choose = false) {
     evoEntries = result.entries;
     if (changed) {
       renderEvoLibrary();
+      if ($('settings-tab-evo').getAttribute('aria-selected') === 'true' && !telemetryNameFields.childElementCount) renderTelemetryData();
       if (isEvoWorkspace() && sharedEvoViews.has(evoCurrentTab)) void refreshEvoRecords(true);
     }
+    for (const key of ['motec','results','setups']) {
+      $('evo-folder-'+key).textContent = result.detected?.[key] || 'Not detected';
+    }
+    renderEvoDriverSettings();
     const folders = result.folders.join(' · ');
     status.title = [...result.folders,...result.errors].join('\n');
     status.textContent = folders ? folders + (result.errors.length ? ' · Some files could not be read.' : '') :
@@ -13759,7 +13926,7 @@ async function refreshEvoFolder(choose = false) {
     for (const button of evoFolderButtons) button.disabled = false;
   }
 }
-$('evo-choose-folder').onclick = () => refreshEvoFolder(true);
+$('evo-choose-folder').onclick = () => refreshEvoFolder('root');
 $('evo-refresh-files').onclick = () => refreshEvoFolder();
 const evoImportButtons = [$('import-evo-lap')];
 async function importEvoFiles() {
@@ -13770,6 +13937,7 @@ async function importEvoFiles() {
     if (!result) return;
     const previousIds = new Set(evoEntries.map(entry => entry.id));
     evoEntries = result.entries;
+    renderEvoDriverSettings();
     const importedResult = evoEntries.find(entry => entry.kind === 'results' && !previousIds.has(entry.id));
     if (importedResult) {
       clearEvoLoadedRecording();
@@ -13823,9 +13991,10 @@ for (const category of [...carClasses, 'other']) {
     input.dataset.temperatureLabel = classLabel + ' ' + label;
     input.addEventListener('change', () => {
       if (input.validity.badInput) return;
-      const byClass = settings.hotTemperaturesByClass ?? {};
+      const setting = isEvoSettingsPanel() ? 'evoHotTemperaturesByClass' : 'hotTemperaturesByClass';
+      const byClass = settings[setting] ?? {};
       const threshold = Number.isFinite(input.valueAsNumber) ? temperatureSettingValue(input.valueAsNumber) : null;
-      save({hotTemperaturesByClass: {...byClass, [category]: {...byClass[category], [key]: threshold}}});
+      save({[setting]: {...byClass, [category]: {...byClass[category], [key]: threshold}}});
       renderSessionSummary();
     });
     cell.append(input);
@@ -13841,14 +14010,15 @@ for (const button of settingsFileButtons) {
     for (const control of settingsFileButtons) control.disabled = true;
     setStatus(status, '');
     try {
-      const result = await lmu.transferSettingsFile(action, category);
+      const fileCategory = category === 'temperatures' && isEvoSettingsPanel() ? 'evo-temperatures' : category;
+      const result = await lmu.transferSettingsFile(action,fileCategory);
       if (!result) return;
       if (action === 'import') {
         settings = result.settings;
         if (category === 'display') {
           cornerTimeLossOpen = settings.cornerTimeLossOpen !== false;
           applySessionDetailsPin(settings.sessionDetailsPinned === true);
-          enabled = new Set(settings.enabled ?? builtIn.Driving);
+          enabled = new Set(viewChannelSetting('enabled') ?? builtIn.Driving);
           setupPresets();
           if (Number.isFinite(settings.summaryHeight)) setSummaryHeight(settings.summaryHeight);
           else {
@@ -14131,12 +14301,12 @@ let choosingLmuFolder = false;
 for (const id of ['settings-button','empty-folders']) $(id).onclick = () => {
   if (choosingLmuFolder) return;
   settingsFields();
-  if (!telemetryNameFields.childElementCount) renderTelemetryData();
   if (id === 'empty-folders') {
     $('settings-tab-folders').click();
     $('settings-tab-lmu-folders').click();
   }
   else if (document.documentElement.hasAttribute('data-active-evo')) $('settings-tab-evo').click();
+  renderTelemetryData();
   $('folders').showModal();
   resetSettingsScroll();
 };
@@ -14732,7 +14902,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   if (Number.isFinite(settings.summaryHeight)) setSummaryHeight(settings.summaryHeight);
   applySidebarWidth(settings.telemetrySidebarWidth);
   applyAppearance();
-  enabled=new Set(settings.enabled || builtIn.Driving);
+  enabled=new Set(viewChannelSetting('enabled') || builtIn.Driving);
   setupPresets();
   renderRecordNotifications();
   showTelemetrySidebar('track');
@@ -14795,7 +14965,7 @@ $('trainer-recent-comparison').onchange = event => {
   trainerComparisonPath = event.target.value;
   loadDriverTrainer();
 };
-let trainerTrack;
+const trainerTrackByGame = {lmu:undefined,evo:undefined};
 let trainerFocus = 0;
 let trainerCorner;
 let trainerRequest = [];
@@ -14915,10 +15085,19 @@ function trainerValues(stint, focus, offset) {
   return stint.laps.map(lap => focus === 2 ? lap.time : (focus === 0 ? lap.brakes : lap.exits)[offset]);
 }
 
+function activeTrainingHistory() {
+  return isEvoWorkspace() ? evoEntries : sessions;
+}
+
+function activeTrainingRecordings(source = activeTrainingHistory()) {
+  return isEvoWorkspace() ? source.filter(entry => entry.kind === 'recording' && !entry.communityId)
+    .map(evoViewerSession) : source;
+}
+
 function evaluateTrainerTrophies() {
   const awarded = new Map();
   const confirmedStints = [];
-  const recordings = (isEvoWorkspace() ? (selected?.evoId ? [selected] : []) : [...sessions]).sort((a,b) => b.recorded.localeCompare(a.recorded));
+  const recordings = [...activeTrainingRecordings()].sort((a,b) => (b.recorded ?? '').localeCompare(a.recorded ?? ''));
   for (const session of recordings) {
     const track = trainerTrackKey(session);
     if (!track) continue;
@@ -15031,10 +15210,11 @@ async function analyseDriverTrainer() {
       if (!trainingAnalysisAllowed()) break;
       request = trainerRequest;
       const selection = pendingSelection();
-      if (!selection && trainerAchievementSource !== sessions) {
-        trainerAchievementSource = sessions;
+      const source = activeTrainingHistory();
+      if (!selection && trainerAchievementSource !== source) {
+        trainerAchievementSource = source;
         trainerHistory.clear();
-        for (const session of sessions) {
+        for (const session of activeTrainingRecordings(source)) {
           if (!trainerTrackKey(session)) continue;
           const recording = trainerRecording(session);
           if (trainerCache.get(session.path)?.key !== recording.key) trainerHistory.set(session.path,recording);
@@ -15047,8 +15227,8 @@ async function analyseDriverTrainer() {
       const {session,laps,key} = recording;
       const path = session.path;
       const isSelected = () => trainerRequest.some(item => item.session.path === path && item.key === key);
-      const stillNeeded = () => trainingAnalysisAllowed() && (isSelected() ||
-        (!selection && !pendingSelection() && trainerAchievementSource === sessions));
+      const stillNeeded = () => trainingAnalysisAllowed() && Boolean(session.evoId) === isEvoWorkspace() &&
+        (isSelected() || (!selection && !pendingSelection() && trainerAchievementSource === activeTrainingHistory()));
       const finishLoading = selection ? beginLoad('trainer-session','Loading Training telemetry','trainer') : undefined;
       try {
         if (!selection) await new Promise(resolve => setTimeout(resolve,0));
@@ -15073,7 +15253,7 @@ async function analyseDriverTrainer() {
     await saveCache();
     trainerLoading = false;
     if (windowFocus !== 'background' && trainingAnalysisAllowed() &&
-        (request !== trainerRequest || trainerAchievementSource !== sessions)) {
+        (request !== trainerRequest || trainerAchievementSource !== activeTrainingHistory())) {
       void analyseDriverTrainer();
     }
   }
@@ -15586,7 +15766,10 @@ function renderTrainerTrophies() {
   }
   $('trainer-trophy-progress').textContent = earned + ' of ' + total + ' unlocked achievements earned';
   $('trainer-percent').textContent = (total ? Math.round(100 * earned / total) : 0) + '%';
-  trainerTrack = trainerTracks.has(trainerTrack) ? trainerTrack : trainerTracks.keys().next().value;
+  const game = isEvoWorkspace() ? 'evo' : 'lmu';
+  const previousTrack = trainerTrackByGame[game];
+  const trainerTrack = trainerTracks.has(previousTrack) ? previousTrack : trainerTracks.keys().next().value;
+  trainerTrackByGame[game] = trainerTrack;
   const detail = trainerTracks.get(trainerTrack);
   $('trainer-trophy-track').textContent = detail?.name ?? '';
   $('trainer-streak').textContent = detail ? 'Clean Lap Streak · Current ' + detail.streak + ' · Best ' + detail.best : '';
@@ -15609,7 +15792,7 @@ function renderTrainerTrophies() {
       node('span', track.earned.size + '/' + trainerTrophies.length, 'trainer-track-count'));
     button.dataset.tooltip = track.name;
     button.setAttribute('aria-pressed',key === trainerTrack);
-    button.onclick = () => { trainerTrack = key; renderTrainerTrophies(); $('trainer-tracks').querySelector('[aria-pressed=true]')?.focus(); };
+    button.onclick = () => { trainerTrackByGame[game] = key; renderTrainerTrophies(); $('trainer-tracks').querySelector('[aria-pressed=true]')?.focus(); };
     return button;
   }));
 }
@@ -15852,7 +16035,12 @@ $('trainer-focus').onclick = event => {
   setTrainingFocus(Number(button.dataset.focus));
   renderDriverTrainer();
 };
-$('trainer-trophies').onclick = () => { renderTrainerTrophies(); $('trainer-trophy-dialog').showModal(); };
+$('trainer-trophies').onclick = () => {
+  evaluateTrainerTrophies();
+  renderTrainerTrophies();
+  const dialog = $('trainer-trophy-dialog');
+  if (!dialog.open) dialog.showModal();
+};
 const trainerResize = new ResizeObserver(() => { if (view === 'trainer') renderDriverTrainer(); });
 trainerResize.observe($('trainer-map'));
 trainerResize.observe($('trainer-plot'));

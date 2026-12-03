@@ -94,7 +94,7 @@ h1,h2,p{margin:0}h1{font-size:calc(42.0px * var(--text-scale));letter-spacing:-.
 .game-menu{position:absolute;top:calc(100% + 5px);left:0;width:max-content;display:grid;gap:3px;padding:4px;background:var(--panel);border:1px solid var(--rule);border-radius:5px}
 .game-menu button{display:flex;align-items:center;gap:9px;text-align:left}
 .game-menu button[aria-pressed=true]{border-color:var(--accent)}
-:root[data-active-evo] main > :not(#evo-workspace,#viewer,#viewer-empty,#event-results-empty,#trainer,#records,#trophy-standings,#setups),:root[data-active-evo] .masthead nav:not(#evo-tabs){display:none}
+:root[data-active-evo] main > :not(#evo-workspace,#viewer,#viewer-empty,#event-results-empty,#trainer,#trainer-trophy-dialog,#records,#trophy-standings,#setups),:root[data-active-evo] .masthead nav:not(#evo-tabs){display:none}
 :root[data-active-evo]:not([data-evo-telemetry]) :is(#viewer,#viewer-empty),
 :root[data-active-evo]:not([data-evo-shared-view]) :is(#trainer,#records,#trophy-standings,#setups),
 :root[data-active-evo][data-evo-shared-view] #evo-workspace,
@@ -506,7 +506,7 @@ main{min-width:0;grid-area:2/1}
 .session-favourites-filter{
   flex:none;padding:4px 12px;border-color:#806000;color:#ffce40;font-weight:650
 }
-button.session-favourites-filter[aria-pressed="true"]{background:#806000;color:#fff4ad}
+button.session-favourites-filter[aria-pressed="true"]{background:#806000;color:#fff4ad;box-shadow:none}
 button.session-favourites-filter[aria-pressed="true"]:hover:not(:disabled){background:#946d00}
 #delete-session-dialog p{margin-block:8px}
 .reference-explanation-trigger{display:inline-block}
@@ -1944,3 +1944,5 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 #evo-workspace:has(#evo-schedule:not([hidden])){padding:0}
 #evo-schedule:has(#evo-schedule-retry:not([hidden])){padding:16px}
 #evo-workspace:has(#evo-schedule:not([hidden])) #evo-import-status{display:none}
+
+#evo-library-content:has(> #evo-sessions[hidden]){display:none}

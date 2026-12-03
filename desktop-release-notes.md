@@ -1,4 +1,4 @@
-- Aligns EVO Results and its empty prompt with LMU, and adds compatible-reference filters to EVO Sessions and Imported Laps.
-- Aligns EVO Favourites and Trophies buttons, and adds Folders, Channels and Temperature Warning Thresholds tabs under AC EVO settings.
-- Keeps a snapshot of either Schedule page visible behind the game selector, then restores the live page.
-- Supports the Community Server's separate LMU and EVO minimum game versions.
+- Adds Total Distance Driven, Favourite Car by Class and Favourite Track to EVO My Sessions using the LMU panel layout. Distance is estimated from completed laps on known layouts.
+- Matches the EVO Favourites Only button to LMU, including the selected yellow styling.
+- Adds EVO driver selection and automatic detection of the MoTeC, Results and Car Setups folders, with individual folder overrides.
+- Keeps EVO telemetry channel preferences and Training Achievements separate from LMU.

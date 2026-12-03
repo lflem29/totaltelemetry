@@ -924,11 +924,12 @@ const settingsFileFields = new Map([
       settingsList(preset.hiddenGraphs) && settingsList(preset.extraGraphChannels) &&
       displayFields.heights(preset.heights) && (preset.graphOrder === undefined || settingsList(preset.graphOrder)) &&
       (preset.chartOverlays === undefined || displayFields.chartOverlays(preset.chartOverlays)))}],
-  ['temperatures', {hotTemperatures:temperatureMap, hotTemperaturesByClass:settingsMap(temperatureMap)}]
+  ['temperatures', {hotTemperatures:temperatureMap, hotTemperaturesByClass:settingsMap(temperatureMap)}],
+  ['evo-temperatures', {evoHotTemperaturesByClass:settingsMap(temperatureMap)}]
 ]);
 
 function publicSettings() {
-  const {discordWebhookEncrypted, platinumWebhookEncrypted, platinumWebhookSince, communityKeyEncrypted, communityOwnerEncrypted, trackRecordClientId, trackRecordSecretEncrypted,
+  const {evoRecordIdentity,discordWebhookEncrypted, platinumWebhookEncrypted, platinumWebhookSince, communityKeyEncrypted, communityOwnerEncrypted, trackRecordClientId, trackRecordSecretEncrypted,
     previousRecordDriver, trackRecordDriverProfiles, ...preferences} = config;
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
@@ -2096,18 +2097,37 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
   });
   const trainerCachePath = path.join(app.getPath('userData'), 'driver-trainer-v1.json');
-  ipcMain.handle('read-trainer-cache', async event => {
-    if (event.sender !== win.webContents) return [];
+  const evoTrainerCachePath = path.join(app.getPath('userData'), 'evo-driver-trainer-v1.json');
+  const readTrainerEntries = async filename => {
     try {
-      const entries = JSON.parse(await fs.promises.readFile(trainerCachePath,'utf8'));
+      const entries = JSON.parse(await fs.promises.readFile(filename,'utf8'));
       return Array.isArray(entries) ? entries : [];
     } catch { return []; }
+  };
+  const isEvoTrainerEntry = entry => typeof entry?.[0] === 'string' && entry[0].startsWith('evo:');
+  ipcMain.handle('read-trainer-cache', async event => {
+    if (event.sender !== win.webContents) return [];
+    const legacy = await readTrainerEntries(trainerCachePath);
+    const entries = legacy.filter(entry => !isEvoTrainerEntry(entry));
+    if (evoBetaBuild !== true) return entries;
+    const evo = new Map(legacy.filter(isEvoTrainerEntry));
+    for (const entry of (await readTrainerEntries(evoTrainerCachePath)).filter(isEvoTrainerEntry)) evo.set(...entry);
+    return [...entries,...evo];
   });
   ipcMain.handle('write-trainer-cache', async (event, entries) => {
     if (event.sender !== win.webContents || !Array.isArray(entries)) return;
-    const temporary = trainerCachePath + '.tmp';
-    await fs.promises.writeFile(temporary,JSON.stringify(entries),'utf8');
-    await fs.promises.rename(temporary,trainerCachePath);
+    async function write(filename,cache) {
+      const temporary = filename + '.' + randomUUID() + '.tmp';
+      try {
+        await fs.promises.writeFile(temporary,JSON.stringify(cache),'utf8');
+        await fs.promises.rename(temporary,filename);
+      } finally {
+        await fs.promises.rm(temporary,{force:true}).catch(() => {});
+      }
+    }
+    // Keep the old file intact until its EVO entries have been written separately.
+    if (evoBetaBuild === true) await write(evoTrainerCachePath,entries.filter(isEvoTrainerEntry));
+    await write(trainerCachePath,entries.filter(entry => !isEvoTrainerEntry(entry)));
   });
   ipcMain.handle('save-settings', (_, changes) => {
     const autoUploadPreferenceChanged = typeof changes.autoUploadFastestTelemetry === 'boolean' &&
@@ -2129,6 +2149,21 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (Array.isArray(changes.favouriteSessions)) {
       config.favouriteSessions = [...new Set(changes.favouriteSessions.filter(key => typeof key === 'string' && key))];
+    }
+    if (evoBetaBuild === true) {
+      if (isSettingsObject(changes.evoChannelView)) {
+        const keys = ['enabled', 'presets', 'tyres', 'heights', 'hiddenGraphs', 'extraGraphChannels', 'graphOrder', 'graphPresets', 'chartOverlays', 'deltaChannels', 'hiddenSummary', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures'];
+        const fields = settingsFileFields.get('display');
+        config.evoChannelView = Object.fromEntries(keys
+          .filter(key => Object.hasOwn(changes.evoChannelView,key) && fields[key](changes.evoChannelView[key]))
+          .map(key => [key, changes.evoChannelView[key]]));
+      }
+      if (typeof changes.evoDriver === 'string') config.evoDriver = changes.evoDriver.trim().slice(0,160);
+      if (typeof changes.evoShareTrackRecords === 'boolean') config.evoShareTrackRecords = changes.evoShareTrackRecords;
+      for (const [key,validate] of [['evoTelemetryNames',displayFields.telemetryNames],
+        ['evoTelemetryDecimals',displayFields.telemetryDecimals],['evoHotTemperaturesByClass',settingsMap(temperatureMap)]]) {
+        if (Object.hasOwn(changes,key) && validate(changes[key])) config[key] = changes[key];
+      }
     }
     if (evoBetaBuild === true && Array.isArray(changes.evoFavouriteSessions)) {
       config.evoFavouriteSessions = [...new Set(changes.evoFavouriteSessions.filter(key => typeof key === 'string' && key))];
@@ -2305,13 +2340,10 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   const communitySetupTransfers = new Set();
   async function evoSetupRoot() {
-    const candidates = [config.evoFolder && path.join(config.evoFolder,'Car Setups'),
-      path.join(app.getPath('home'),'Saved Games','ACE','Car Setups'),
-      path.join(app.getPath('documents'),'ACE','Car Setups')].filter(Boolean);
-    for (const candidate of candidates) {
-      const root = await fs.promises.realpath(candidate).catch(() => undefined);
-      if (root && (await fs.promises.stat(root).catch(() => null))?.isDirectory()) return root;
-    }
+    const {setups} = await resolveEvoFolders();
+    if (!setups) return;
+    const root = await fs.promises.realpath(setups).catch(() => undefined);
+    if (root && (await fs.promises.stat(root).catch(() => null))?.isDirectory()) return root;
   }
 
   function safeEvoSetupName(value) {
@@ -2411,7 +2443,7 @@ if (primaryInstance) app.whenReady().then(async () => {
           const bytes = await fs.promises.readFile(real);
           const {filename,car,track} = entry;
           const headers = {'content-type':'application/octet-stream',
-            'x-tt-setup':Buffer.from(JSON.stringify({filename,car,track,driver:config.primaryDriver})).toString('base64url')};
+            'x-tt-setup':Buffer.from(JSON.stringify({filename,car,track,driver:config.evoDriver})).toString('base64url')};
           const result = await readSetupReply(await communityFetch(server,'',{method:'POST',headers,body:bytes},endpoint));
           if (!communityId.test(result?.id ?? '')) throw new Error('The server did not confirm the setup upload.');
           return result;
@@ -2493,6 +2525,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
   ipcMain.handle('transfer-settings-file', async (_, action, category) => {
     const fields = settingsFileFields.get(category);
+    if (category === 'evo-temperatures' && evoBetaBuild !== true) throw new Error('EVO settings are unavailable.');
     if (!fields || !['import', 'export'].includes(action)) throw new Error('Invalid settings file request.');
     const title = category === 'display' ? 'Display Settings' : 'Temperature Settings';
     const filters = [{name:'JSON settings file', extensions:['json']}];
@@ -3477,18 +3510,38 @@ if (primaryInstance) app.whenReady().then(async () => {
       throw new Error('Assetto Corsa EVO support is unavailable in this build.');
     }
   }
+  function evoTrackRecordIdentity() {
+    const driver = config.evoDriver;
+    if (!driver) throw new Error('Choose your AC EVO driver first.');
+    let identity = config.evoRecordIdentity;
+    if (identity?.driver !== driver) {
+      if (!safeStorage.isEncryptionAvailable() ||
+          (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
+        throw new Error('Secure storage is required for AC EVO Track Records.');
+      }
+      identity = {driver,client:randomUUID(),
+        encrypted:safeStorage.encryptString(randomBytes(32).toString('hex')).toString('base64')};
+      const next = {...config,evoRecordIdentity:identity};
+      save(next);
+      config = next;
+    }
+    return {client:identity.client,secret:safeStorage.decryptString(Buffer.from(identity.encrypted,'base64'))};
+  }
+
   ipcMain.handle('sync-evo-track-records', async (event) => {
     requireEvo(event);
     if (!publicSettings().communityConfigured) throw new Error('Connect a Community Server to see shared EVO records.');
     const endpoint = '/v1/evo/track-records';
-    if (shareTrackRecords() && config.primaryDriver) {
+    const driver = config.evoDriver;
+    if (config.evoShareTrackRecords === true && driver) {
       const server = configuredCommunity();
-      const identity = trackRecordIdentity();
-      const candidates = evoTrackRecords(readEvoLibrary(), config.primaryDriver);
+      const identity = evoTrackRecordIdentity();
+      const candidates = evoTrackRecords(readEvoLibrary(), driver);
       for (let offset = 0; offset < candidates.length; offset += 200) {
+        if (!config.evoShareTrackRecords || config.evoDriver !== driver) break;
         const response = await communityFetch(server,'',{
           method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({...identity,driver:config.primaryDriver,epoch:null,cursor:0,
+          body:JSON.stringify({...identity,driver,epoch:null,cursor:0,
             records:candidates.slice(offset,offset+200)})
         },endpoint);
         await discardCommunityBody(response);
@@ -3498,7 +3551,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
   ipcMain.handle('evo-local-track-records', (event) => {
     requireEvo(event);
-    return evoTrackRecords(readEvoLibrary(),config.primaryDriver);
+    return evoTrackRecords(readEvoLibrary(),config.evoDriver);
   });
   const evoLapCache = path.join(app.getPath('userData'),'evo-shared-laps');
   const evoLapTransfers = new Set();
@@ -3518,11 +3571,11 @@ if (primaryInstance) app.whenReady().then(async () => {
         if (!entry || !Number.isInteger(segment) || segment < 1 || segment >= entry.intervals.length) {
           throw new Error('Select a timed beacon interval to share.');
         }
-        const data = await backend('evo-shared-lap',{archive,source:entry.path,sidecar:entry.sidecar,segment,driver:config.primaryDriver});
+        const data = await backend('evo-shared-lap',{archive,source:entry.path,sidecar:entry.sidecar,segment,driver:config.evoDriver});
         const bytes = await fs.promises.readFile(archive);
         if (bytes.length > communityMaxBytes) throw new Error('Lap ZIPs must be under 32 MiB.');
         const details = {track:data.track,layout:data.layout || data.track,car:data.car,
-          carClass:/\b(GT[234]|GTE)\b/i.exec(data.car)?.[1].toUpperCase() || '',driver:config.primaryDriver,time:data.duration};
+          carClass:/\b(GT[234]|GTE)\b/i.exec(data.car)?.[1].toUpperCase() || '',driver:config.evoDriver,time:data.duration};
         const headers = {'content-type':'application/zip','x-tt-lap':Buffer.from(JSON.stringify(details)).toString('base64url')};
         const response = await communityFetch(server,'',{method:'POST',headers,body:bytes},endpoint);
         return JSON.parse((await readCommunityBody(response,8192)).toString('utf8'));
@@ -3598,7 +3651,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         const sourceStamp = discovery ? await evoSourceStamp(source,sidecar) : undefined;
         const previous = existing?.get(source);
         if (discovery && (!sourceStamp || (previous?.sourceStamp === sourceStamp &&
-            (kind !== 'results' || Object.hasOwn(previous,'gameVersion'))))) continue;
+            (kind === 'results' ? Object.hasOwn(previous,'gameVersion') : Array.isArray(previous.channelNames))))) continue;
         const metadata = await backend('import-evo-lap', {path:source, sidecar});
         if (discovery && sourceStamp !== await evoSourceStamp(source,sidecar)) continue;
         imported.push({...metadata, kind, id:kind+'-'+metadata.fingerprint, path:source, sidecar, sourceStamp});
@@ -3631,59 +3684,69 @@ if (primaryInstance) app.whenReady().then(async () => {
     return JSON.stringify(stats.map((stat,index) => [files[index],stat.size,stat.mtimeMs]));
   }
 
-  async function scanEvoFolders(customFolder) {
-    const roots = customFolder ? [customFolder] : [...new Set([
-      path.join(app.getPath('home'),'Saved Games','ACE'),
-      path.join(app.getPath('documents'),'ACE')
-    ])];
-    const folders = [];
+  const evoFolderNames = {motec:'MoTeC',results:'Results',setups:'Car Setups'};
+
+  async function resolveEvoFolders(overrides = config.evoFolders, customRoot = config.evoFolder) {
+    const roots = [customRoot,path.join(app.getPath('home'),'Saved Games','ACE'),
+      path.join(app.getPath('documents'),'ACE')].filter(Boolean);
+    let root = '';
+    let contents = [];
+    for (const candidate of new Set(roots)) {
+      const found = await fs.promises.readdir(candidate,{withFileTypes:true}).catch(() => undefined);
+      if (found) {
+        root = candidate;
+        contents = found;
+        break;
+      }
+    }
+    const detected = {root};
+    for (const [key,name] of Object.entries(evoFolderNames)) {
+      const entry = contents.find(item => item.name.toLowerCase() === name.toLowerCase() &&
+        (item.isDirectory() || item.isSymbolicLink()));
+      // Earlier versions accepted a direct recording/results folder as the root.
+      const direct = customRoot === root && key !== 'setups' &&
+        !contents.some(item => Object.values(evoFolderNames).some(label => label.toLowerCase() === item.name.toLowerCase()));
+      detected[key] = overrides?.[key] || (entry ? path.join(root,entry.name) : direct ? root : '');
+    }
+    return detected;
+  }
+
+  async function scanEvoFolders(overrides, customRoot) {
+    const detected = await resolveEvoFolders(overrides,customRoot);
+    const folders = [...new Set([detected.motec,detected.results].filter(Boolean))];
     const sources = [];
     const folderErrors = [];
-    async function scan(folder,recursive) {
+    async function scan(folder,pattern) {
       try {
         for (const entry of await fs.promises.readdir(folder,{withFileTypes:true})) {
           const filename = path.join(folder,entry.name);
-          if (entry.isDirectory() && recursive) await scan(filename,true);
-          else if (entry.isFile() && /(?:\.ld|\.sessionresults\.json)$/i.test(entry.name)) sources.push(filename);
+          if (entry.isDirectory()) await scan(filename,pattern);
+          else if (entry.isFile() && pattern.test(entry.name)) sources.push(filename);
         }
       } catch (error) {
-        if (error.code !== 'ENOENT') folderErrors.push(folder + ' · ' + error.message);
-      }
-    }
-    for (const folder of roots) {
-      let entries;
-      try {
-        entries = await fs.promises.readdir(folder,{withFileTypes:true});
-      } catch (error) {
-        if (error.code === 'ENOENT') continue;
         folderErrors.push(folder + ' · ' + error.message);
-        break;
       }
-      folders.push(folder);
-      const gameFolders = entries.filter(entry => entry.isDirectory() && /^(motec|results)$/i.test(entry.name));
-      if (customFolder && !gameFolders.length) await scan(folder,true);
-      else {
-        for (const entry of gameFolders) await scan(path.join(folder,entry.name),true);
-        if (customFolder) await scan(folder,false);
-      }
-      break;
     }
+    if (detected.motec) await scan(detected.motec,/\.ld$/i);
+    if (detected.results) await scan(detected.results,/\.sessionresults\.json$/i);
     const imported = await importEvoFiles(sources,{discovery:true});
     const sourcePaths = new Set(sources);
     const recordings = imported.entries.filter(entry =>
       entry.kind === 'recording' && entry.sourceStamp && sourcePaths.has(entry.path)
     ).sort((a,b) => (b.recorded || '').localeCompare(a.recorded || '') || a.name.localeCompare(b.name));
-    return {...imported, recordings, folders, errors:[...folderErrors,...imported.errors]};
+    return {...imported, recordings, folders, detected, errors:[...folderErrors,...imported.errors]};
   }
 
   let pendingEvoScan;
   let pendingEvoFolder;
   function discoverEvoFiles() {
-    const folder = config.evoFolder;
-    if (pendingEvoScan && pendingEvoFolder === folder) return pendingEvoScan;
+    const overrides = config.evoFolders;
+    const customRoot = config.evoFolder;
+    const key = JSON.stringify([customRoot,overrides]);
+    if (pendingEvoScan && pendingEvoFolder === key) return pendingEvoScan;
     const previous = pendingEvoScan;
-    pendingEvoFolder = folder;
-    const scan = Promise.resolve(previous).catch(() => {}).then(() => scanEvoFolders(folder));
+    pendingEvoFolder = key;
+    const scan = Promise.resolve(previous).catch(() => {}).then(() => scanEvoFolders(overrides,customRoot));
     pendingEvoScan = scan;
     const clear = () => { if (pendingEvoScan === scan) pendingEvoScan = undefined; };
     void scan.then(clear,clear);
@@ -3694,13 +3757,23 @@ if (primaryInstance) app.whenReady().then(async () => {
     requireEvo(event);
     return discoverEvoFiles();
   });
-  ipcMain.handle('evo-choose-folder',async event => {
+  ipcMain.handle('evo-choose-folder',async (event,kind = 'root',reset = false) => {
     requireEvo(event);
-    const result = await dialog.showOpenDialog(win,{
-      title:'Choose an Assetto Corsa EVO Folder',defaultPath:config.evoFolder || app.getPath('home'),properties:['openDirectory']
-    });
-    if (result.canceled || !result.filePaths[0]) return null;
-    const next = {...config,evoFolder:result.filePaths[0]};
+    if (kind !== 'root' && !Object.hasOwn(evoFolderNames,kind)) throw new Error('Unknown AC EVO folder.');
+    const current = await resolveEvoFolders();
+    const next = {...config,evoFolders:{...config.evoFolders}};
+    if (reset === true) {
+      if (kind === 'root') delete next.evoFolder;
+      else delete next.evoFolders[kind];
+    } else {
+      const result = await dialog.showOpenDialog(win,{
+        title:'Choose the AC EVO ' + (evoFolderNames[kind] || 'game') + ' folder',
+        defaultPath:current[kind] || current.root || app.getPath('home'),properties:['openDirectory']
+      });
+      if (result.canceled || !result.filePaths[0]) return null;
+      if (kind === 'root') next.evoFolder = result.filePaths[0];
+      else next.evoFolders[kind] = result.filePaths[0];
+    }
     save(next);
     config = next;
     return discoverEvoFiles();

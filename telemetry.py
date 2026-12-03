@@ -1703,6 +1703,7 @@ def evo_native(path, sidecar=None, segment=None, viewer=False):
         if not 414 <= pointer < data_start < size:
             raise ValueError('The MoTeC channel table is invalid.')
         channels = {}
+        source_channels = []
         visited = set()
         while pointer:
             if pointer in visited or len(visited) >= 4096 or not 414 <= pointer <= data_start - EVO_DESCRIPTOR.size:
@@ -1715,10 +1716,15 @@ def evo_native(path, sidecar=None, segment=None, viewer=False):
             format_char = {(7, 2): 'e', (7, 4): 'f', (8, 8): 'd'}.get((kind, width))
             if kind in (0, 3, 5):
                 format_char = {2: 'h', 4: 'i'}.get(width)
-            if not label or not format_char or not rate or count < 2:
+            if not raw_name or not format_char or not rate or count < 2:
                 continue
             if offset < data_start or offset + count * width > size or not scale or not -20 <= dec <= 20:
-                raise ValueError(f'The MoTeC {label} channel has invalid sample data.')
+                if label:
+                    raise ValueError(f'The MoTeC {label} channel has invalid sample data.')
+                continue
+            source_channels.append(raw_name)
+            if not label:
+                continue
             channels[label] = (offset, count, width, rate, shift, mul, scale, dec, format_char, evo_string(unit))
         if not channels:
             raise ValueError('The recording has no supported driving channels.')
@@ -1760,7 +1766,7 @@ def evo_native(path, sidecar=None, segment=None, viewer=False):
             digest = hashlib.sha256()
             for block in iter(lambda: file.read(1024 * 1024), b''):
                 digest.update(block)
-            return {**metadata, 'fingerprint': digest.hexdigest()}
+            return {**metadata, 'channelNames': source_channels, 'fingerprint': digest.hexdigest()}
         if not isinstance(segment, int) or not 0 <= segment < len(intervals):
             raise ValueError('Choose a valid recording interval.')
         start, end = intervals[segment]
@@ -1836,8 +1842,8 @@ def evo_file(payload):
     result = import_evo_lap(payload)
     if 'segment' in payload:
         return result
-    result.pop('charts')
-    return {**result, 'intervals': [[0, result['duration']]],
+    channel_names = [chart['name'] for chart in result.pop('charts')]
+    return {**result, 'channelNames': channel_names, 'intervals': [[0, result['duration']]],
             'fingerprint': hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
@@ -1878,7 +1884,10 @@ def evo_shared_lap(payload):
                     or not last < time <= duration + 1e-6 or time < -1e-6 or not math.isfinite(value)):
                 raise ValueError('The EVO lap has invalid samples.')
             last = time
-    return {key: result.get(key, '') for key in ('track', 'layout', 'car', 'duration', 'recorded', 'driver')} if payload.get('metadataOnly') else result
+    if payload.get('metadataOnly'):
+        return {**{key: result.get(key, '') for key in ('track', 'layout', 'car', 'duration', 'recorded', 'driver')},
+                'channelNames': [chart['name'] for chart in charts]}
+    return result
 
 
 if __name__ == '__main__':
