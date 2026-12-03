@@ -1,1 +1,2 @@
-- The compact map and Track View show a checkered Start/Finish marker and S2 and S3 boundary ticks when recorded data is available.
+- Aero Platform and Suspension Visualiser display higher-resolution side profiles for 34 cars, including the four GTE models.
+- Dynamic Rake vs Speed shows a straight trend line for each lap alongside the speed-band medians and shaded spread.

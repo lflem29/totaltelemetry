@@ -9347,7 +9347,7 @@ function setVisualiserCarProfile(profile,session) {
   const row = carProfileRow(session);
   const label = session?.model || session?.car || 'Unknown car';
   profile.setAttribute('aria-label',row >= carProfileModels.length
-    ? label + ' · generic car silhouette' : label + ' · pixel-art profile');
+    ? label + ' · generic car silhouette' : label + ' · side profile');
   profile.style.setProperty('--car-profile-row', (row / (carProfileModels.length + 1)) * 100 + '%');
 }
 
@@ -9811,7 +9811,20 @@ function renderAeroRakeSpeed(laps, speedUnit) {
     return;
   }
   const first = bands[0], last = bands.at(-1);
+  const trends = series.map(points => {
+    if (points.size < 2) return [];
+    const entries = [...points];
+    const meanBand = entries.reduce((sum,[band]) => sum+band,0)/entries.length;
+    const meanRake = entries.reduce((sum,[,[,median]]) => sum+median,0)/entries.length;
+    const variance = entries.reduce((sum,[band]) => sum+(band-meanBand)**2,0);
+    const covariance = entries.reduce((sum,[band,[,median]]) => sum+(band-meanBand)*(median-meanRake),0);
+    const slope = covariance/variance;
+    const speeds = entries.map(([band]) => band);
+    return [Math.min(...speeds),Math.max(...speeds)].map(band =>
+      [band*20+10,meanRake+slope*(band-meanBand)]);
+  });
   const values = series.flatMap(points => [...points.values()].flat());
+  values.push(...trends.flatMap(line => line.map(([,rake]) => rake)));
   const speedAt = kmh => convert('Ground Speed',kmh,'km/h');
   const {svg,x,y,left,right} = suspensionPlot(host,title,480,185,'Ground speed ('+speedUnit+')',
     [speedAt(first*20),speedAt((last+1)*20)],[Math.min(0,...values)-1,Math.max(0,...values)+1]);
@@ -9826,8 +9839,6 @@ function renderAeroRakeSpeed(laps, speedUnit) {
       if (segment.length > 1) {
         const band = segment.map(point => coords(point,0)).concat([...segment].reverse().map(point => coords(point,2)));
         suspensionSvg(svg,'polygon',{points:band.join(' '),fill:colour,opacity:.18});
-        suspensionSvg(svg,'polyline',{points:segment.map(point => coords(point,1)).join(' '),
-          fill:'none',stroke:colour,'stroke-width':2,'stroke-dasharray':index ? '5 4' : 'none'});
       }
       for (const [px, [,median]] of segment) suspensionSvg(svg,'circle',{cx:px,cy:y(median),r:2.5,fill:colour});
       segment = [];
@@ -9838,7 +9849,14 @@ function renderAeroRakeSpeed(laps, speedUnit) {
     }
     draw();
   });
-  svg.parentElement.append(node('small','Median and middle 80% · Brake ≤ 5% · Lateral acceleration ≤ 0.20 g'));
+  trends.forEach((line,index) => {
+    if (!line.length) return;
+    const [[lowSpeed,lowRake],[highSpeed,highRake]] = line;
+    suspensionSvg(svg,'line',{class:'aero-rake-trend',x1:x(speedAt(lowSpeed)),x2:x(speedAt(highSpeed)),
+      y1:y(lowRake),y2:y(highRake),stroke:index ? 'var(--reference)' : 'var(--accent)',
+      'stroke-width':2,'stroke-dasharray':index ? '5 4' : 'none'});
+  });
+  svg.parentElement.append(node('small','Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral acceleration ≤ 0.20 g'));
 }
 
 function renderAeroVisualiser() {
