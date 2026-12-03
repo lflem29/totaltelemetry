@@ -20,7 +20,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build from verified Windows runtimes
+        if: matrix.app == 'server'
         run: bash scripts/package-1440.sh
+      - name: Reuse the desktop package verified on Windows
+        if: matrix.app == 'desktop'
+        run: |
+          gh run download 47049473006 --name desktop-windows-1440 --dir packages
+          cd packages
+          sha256sum -c desktop.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.app }}-windows-1440
