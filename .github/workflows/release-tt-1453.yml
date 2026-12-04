@@ -4,7 +4,7 @@ on:
     branches: [build-tt-1453]
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -18,12 +18,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build from verified Windows runtimes
         run: bash scripts/package-names.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-windows-names
-          path: packages/*
-          if-no-files-found: error
-          compression-level: 0
+      - name: Stage packages in a draft release
+        run: |
+          gh release create v1.4.53 --draft --target "$GITHUB_SHA" --title 'v1.4.53' --notes 'Windows test packages'
+          gh release upload v1.4.53 packages/* --clobber
   smoke:
     needs: build
     runs-on: windows-2025
@@ -36,13 +34,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: desktop-windows-names
+      - name: Download the draft packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.4.53 --dir packages
       - name: Install or extract the exact release package
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          Set-Location packages
           $tpr = $env:EDITION -eq 'tpr'
           if ($env:APP_KIND -eq 'desktop') {
             $product = if ($tpr) { 'Total Telemetry TPR Edition' } else { 'Total Telemetry' }
@@ -83,9 +84,10 @@ jobs:
       EDITION: public
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: desktop-windows-names
-          path: packages
+      - name: Download the draft packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.4.53 --dir packages
       - name: Publish verified Windows packages
         run: bash scripts/publish-tt-1453.sh
