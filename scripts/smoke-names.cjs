@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.009';
+  const version = '1.5.010';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +41,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.009', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.5.010', autoUploadFastestTelemetryPromptSeen: true,
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         trainingEnabled: true, analyseTrainingInBackground: true,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
@@ -102,9 +102,29 @@ async function main() {
       await page.locator('#start:enabled').waitFor();
       await assert.rejects(fetch('http://127.0.0.1:' + port + '/v1/setups'));
     } else {
-      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.5.009');
-      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.5.009');
+      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.5.010');
+      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.5.010');
       assert.equal(await page.locator('#app-version').isVisible(),false);
+      const fontFaces = await page.evaluate(async () => (await document.fonts.load('600 14px Manrope')).map(font => font.status));
+      assert.deepEqual(fontFaces,['loaded']);
+      await page.locator('#settings-button').click();
+      await page.locator('#settings-tab-display').click();
+      const radius = page.getByRole('slider',{name:'Corner Radius'});
+      assert.equal(await radius.inputValue(),'16');
+      await radius.fill('24');
+      await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--interface-radius') === '24px');
+      const theme = page.locator('#colour-preset');
+      for (const [name,background] of [
+        ['Midnight & Electric Blue','#0b0e1b'], ['Graphite & Mint','#101415'],
+        ['Espresso & Copper','#191310'], ['Dusk & Rose','#19151e'],
+      ]) {
+        await theme.selectOption({label:name});
+        await page.waitForFunction(expected => document.documentElement.style.getPropertyValue('--bg') === expected,background);
+        assert.equal(await radius.inputValue(),'24');
+      }
+      await radius.fill('16');
+      await page.locator('#folders').evaluate(dialog=>dialog.close());
+
       await page.waitForFunction(() => $('schedule-tab').querySelector('img')?.naturalWidth === 96);
       assert.equal(await page.locator('#trainer-tab,[data-evo-tab="trainer"],#trainer,#training-enabled,#analyse-training-in-background').count(),0);
       await page.waitForFunction(() => {
@@ -266,6 +286,12 @@ async function main() {
       assert.equal(await emptyTelemetry.getByRole('button').count(),1);
       await emptyTelemetry.getByRole('button',{name:'Open a Recent Session'}).click();
       await page.locator('#evo-sessions-title[aria-selected=true]').waitFor();
+      for (const tab of ['#evo-imported-title','#browse-evo-community-laps']) {
+        await page.locator(tab).click();
+        await page.locator(tab + '[aria-selected=true]').waitFor();
+        await page.locator('[data-evo-tab=sessions]').click();
+        await page.locator('#evo-sessions-title[aria-selected=true]').waitFor();
+      }
       await page.locator('#evo-imported-title').click();
       await page.locator('#import-evo-lap').click();
       const imported = page.locator('#evo-imported-rows tr').first();
@@ -284,6 +310,7 @@ async function main() {
       await page.locator('#settings-tab-general').click();
       await page.locator('#session-row-action').selectOption('telemetry');
       await page.locator('#folders').evaluate(dialog => dialog.close());
+      await page.locator('#evo-imported-title').click();
       await imported.locator('td').first().click();
       await page.locator('[data-evo-tab=telemetry][aria-pressed=true]').waitFor();
       await page.locator('[data-evo-tab=sessions]').click();
@@ -325,7 +352,10 @@ async function main() {
       await page.locator('#results-open-recent').click();
       await page.locator('#evo-imported-title').click();
       await page.locator('#import-evo-lap').click();
-      await page.locator('#evo-results-rows tr').waitFor();
+      await page.locator('#evo-results-rows tr').waitFor({timeout:15000}).catch(async error => {
+        console.error('EVO import state:', await page.locator('#evo-import-status').textContent(), errors);
+        throw error;
+      });
       assert.match(await page.locator('#evo-results-title').innerText(),/Road Atlanta/);
       assert.match(await page.locator('#evo-results-rows').innerText(),/Example Driver/);
       assert.equal(await page.locator('#evo-results-telemetry').isVisible(),false);
@@ -336,7 +366,13 @@ async function main() {
       assert.equal(await page.locator('#evo-results-table').isVisible(),false);
       await page.locator('#game-selector summary').click();
       await page.locator('#switch-lmu').click();
-      await page.locator('#library-tab').waitFor();
+      await page.locator('#library-tab').click();
+      for (const tab of ['#comparison-laps-title','#browse-community-laps']) {
+        await page.locator(tab).click();
+        await page.locator(tab + '[aria-selected=true]').waitFor();
+        await page.locator('#library-tab').click();
+        await page.locator('#recent-sessions-title[aria-selected=true]').waitFor();
+      }
       assert.equal(await page.evaluate(async () => (await lmu.save({desktopUpdateSource:'github'})).desktopUpdateSource),'github');
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-general').click();

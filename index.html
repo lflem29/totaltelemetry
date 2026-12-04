@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.009</title>
+<title>Total Telemetry · v1.5.010</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -40,6 +40,10 @@
       <button type="button" data-evo-tab="setups" data-ui-icon="sliders" aria-pressed="false" aria-controls="setups">Setups</button>
       <button type="button" class="icon-button" data-evo-tab="schedule" aria-pressed="false" aria-controls="evo-schedule"><img src="acevo-icon.png" alt="" width="16" height="16">acevo.gg</button>
     </nav>
+    <div id="schedule-zoom" role="group" aria-label="Website zoom" hidden>
+      <button id="schedule-zoom-out" class="button-secondary" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+      <button id="schedule-zoom-in" class="button-secondary" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+    </div>
   </div>
   <div class="head-right"><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path class="server-sync-arrows" d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/><path class="server-disconnected-mark" d="M6.5 6.5l11 11m0-11-11 11" stroke-width="2.8"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
   <span id="header-car-lane" aria-hidden="true">
@@ -806,6 +810,15 @@
               <select id="play-rate" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
             </div>
           </section>
+          <div id="third-lap-controls-home" hidden>
+            <div id="third-lap-controls" class="actions" hidden>
+              <button id="add-third-lap" type="button" class="chart-edit button-secondary">+ Add Third Lap</button>
+              <div id="third-lap-chip" hidden>
+                <button id="toggle-third-lap" type="button" class="chart-edit button-secondary" aria-pressed="true" title="Toggle third trace"></button>
+                <button id="remove-third-lap" type="button" class="chart-edit button-secondary" aria-label="Remove third lap">×</button>
+              </div>
+            </div>
+          </div>
           <section id="telemetry-graphs-panel" aria-label="Telemetry Graphs">
             <div id="reference-trace-status" hidden>
               <span class="loading-line loading-line-compact" aria-hidden="true"></span>
@@ -815,22 +828,24 @@
           </section>
         </div>
         <div id="telemetry-graphs-toolbar" class="plot-footer">
-          <button id="reset-zoom" data-ui-icon="reset" class="button-secondary">Reset Zoom</button>
-          <button id="unpin" data-ui-icon="unlock" class="button-secondary" disabled>Unlock Cursor</button>
-          <div class="graph-axis-switch" role="group" aria-label="Telemetry graph horizontal axis">
-            <button type="button" data-graph-axis="distance" data-ui-icon="ruler" data-tooltip="Plot by distance" aria-pressed="true" disabled>Distance</button>
-            <button type="button" data-graph-axis="time" data-ui-icon="clock" data-tooltip="Plot by elapsed time" aria-pressed="false" disabled>Time</button>
-          </div>
-          <div class="sector-zoom" role="group" aria-label="Zoom To Sector">
-            <button type="button" data-zoom-sector="1" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 1" aria-label="Zoom To Sector 1" disabled>Sector 1</button>
-            <button type="button" data-zoom-sector="2" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 2" aria-label="Zoom To Sector 2" disabled>Sector 2</button>
-            <button type="button" data-zoom-sector="3" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 3" aria-label="Zoom To Sector 3" disabled>Sector 3</button>
-          </div>
-          <div id="graph-preset-actions" class="actions">
-            <select id="graph-preset" aria-label="Active telemetry graph preset"></select>
-            <button id="save-graph-preset" data-ui-icon="save" type="button" aria-label="Save Preset for Telemetry Graphs">Save Preset</button>
-            <button id="remove-graph-preset" class="button-secondary" type="button" disabled>Remove Preset</button>
-            <button id="choose-graphs" data-ui-icon="sliders" type="button" data-tooltip="Select Active Telemetry Graphs" aria-label="Select Active Telemetry Graphs">Active Graphs</button>
+          <div class="graph-toolbar-controls">
+            <button id="reset-zoom" aria-label="Reset Zoom" title="Reset Zoom" data-ui-icon="reset" class="button-secondary"><span class="icon-button-label">Reset Zoom</span><span class="graph-compact-label" aria-hidden="true">Reset</span></button>
+            <button id="unpin" aria-label="Unlock Cursor" title="Unlock Cursor" data-ui-icon="unlock" class="button-secondary" disabled><span class="icon-button-label">Unlock Cursor</span><span class="graph-compact-label" aria-hidden="true">Unlock</span></button>
+            <div class="graph-axis-switch" role="group" aria-label="Telemetry graph horizontal axis">
+              <button type="button" data-graph-axis="distance" aria-label="Distance" title="Plot by distance" data-ui-icon="ruler" data-tooltip="Plot by distance" aria-pressed="true" disabled>Distance</button>
+              <button type="button" data-graph-axis="time" aria-label="Time" title="Plot by elapsed time" data-ui-icon="clock" data-tooltip="Plot by elapsed time" aria-pressed="false" disabled>Time</button>
+            </div>
+            <div class="sector-zoom" role="group" aria-label="Zoom To Sector">
+              <button type="button" data-zoom-sector="1" data-sector-short="S1" title="Zoom To Sector 1" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 1" aria-label="Zoom To Sector 1" disabled>Sector 1</button>
+              <button type="button" data-zoom-sector="2" data-sector-short="S2" title="Zoom To Sector 2" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 2" aria-label="Zoom To Sector 2" disabled>Sector 2</button>
+              <button type="button" data-zoom-sector="3" data-sector-short="S3" title="Zoom To Sector 3" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 3" aria-label="Zoom To Sector 3" disabled>Sector 3</button>
+            </div>
+            <div id="graph-preset-actions" class="actions">
+              <select id="graph-preset" aria-label="Active telemetry graph preset"></select>
+              <button id="save-graph-preset" title="Save Graph Preset" data-ui-icon="save" type="button" aria-label="Save Preset for Telemetry Graphs"><span class="icon-button-label">Save Preset</span><span class="graph-compact-label" aria-hidden="true">Save</span></button>
+              <button id="remove-graph-preset" data-ui-icon="trash" aria-label="Remove Graph Preset" title="Remove Graph Preset" class="button-secondary" type="button" disabled><span class="icon-button-label">Remove Preset</span><span class="graph-compact-label" aria-hidden="true">Remove</span></button>
+              <button id="choose-graphs" title="Active Graphs" data-ui-icon="sliders" type="button" data-tooltip="Select Active Telemetry Graphs" aria-label="Select Active Telemetry Graphs"><span class="icon-button-label">Active Graphs</span><span class="graph-compact-label" aria-hidden="true">Graphs</span></button>
+            </div>
           </div>
           <div id="viewer-message" role="status" hidden></div>
         </div>
@@ -839,9 +854,10 @@
       <aside class="telemetry" id="telemetry-sidebar">
         <div class="telemetry-head">
           <div class="telemetry-tabs" role="group" aria-label="Sidebar controls">
-            <button id="show-track-view" data-ui-icon="circuit" type="button" aria-controls="track-location" aria-pressed="true">Track View</button>
-            <button id="show-telemetry-channels" data-ui-icon="wave" type="button" aria-controls="telemetry-channels-panel" aria-pressed="false">Telemetry Channels</button>
+            <button id="show-track-view" data-ui-icon="circuit" type="button" aria-controls="track-location" aria-pressed="true">Track</button>
+            <button id="show-telemetry-channels" data-ui-icon="wave" type="button" aria-controls="telemetry-channels-panel" aria-pressed="false">Telemetry</button>
             <button id="show-telemetry-bookmarks" data-ui-icon="bookmark" type="button" aria-controls="telemetry-bookmarks" aria-pressed="false">Notes</button>
+            <button id="show-telemetry-segments" type="button" aria-controls="telemetry-segments" aria-pressed="false">Segments</button>
           </div>
         </div>
         <div id="telemetry-panels">
@@ -862,6 +878,11 @@
             </div>
             <p id="telemetry-bookmarks-empty">Add a note for this lap or session. Lock the cursor for a point or zoom in for a zone.</p>
             <ul id="telemetry-bookmark-list"></ul>
+          </section>
+          <section id="telemetry-segments" aria-label="Saved Segments" hidden>
+            <button id="save-telemetry-segment" type="button">Save as Segment</button>
+            <p id="telemetry-segment-status" role="status"></p>
+            <ul id="telemetry-segment-list"></ul>
           </section>
           <section id="track-location" aria-label="Track View" hidden>
             <div class="track-location-toolbar">
@@ -896,11 +917,11 @@
           <section id="session-summary" class="session-summary" aria-labelledby="session-summary-title">
             <div class="session-summary-header">
               <div class="telemetry-tabs" role="tablist" aria-label="Session Views">
-                <button id="session-summary-title" data-ui-icon="summary" type="button" role="tab" aria-controls="session-summary-panel" aria-selected="true">Session Summary</button>
-                <button id="compare-sessions" data-ui-icon="compare" type="button" role="tab" aria-controls="compare-sessions-panel" aria-selected="false" tabindex="-1" disabled>Compare Sessions</button>
+                <button id="session-summary-title" data-ui-icon="summary" type="button" role="tab" aria-controls="session-summary-panel" aria-selected="true">Summary</button>
+                <button id="compare-sessions" data-ui-icon="compare" type="button" role="tab" aria-controls="compare-sessions-panel" aria-selected="false" tabindex="-1" disabled>Compare</button>
               </div>
               <div class="session-summary-actions">
-                <button id="choose-summary-channels" data-ui-icon="sliders" type="button" aria-haspopup="dialog">Select Channels</button>
+                <button id="choose-summary-channels" data-ui-icon="sliders" type="button" aria-label="Select Channels" title="Select Channels" aria-haspopup="dialog"><span class="summary-channels-label">Select Channels</span><span class="summary-channels-short" aria-hidden="true">Channels</span></button>
                 <button id="export-summary-image" data-ui-icon="camera" class="button-secondary" type="button" aria-label="Export Image for Vehicle Performance" data-tooltip="Export Image for Vehicle Performance"></button>
                 <button id="toggle-summary-fullscreen" data-ui-icon="full" type="button" aria-haspopup="dialog" aria-label="Full Screen Session Summary" data-tooltip="Full Screen Session Summary"></button>
                 <button id="pop-out-summary" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Session Summary" data-tooltip="Pop Out Session Summary"></button>
@@ -916,11 +937,21 @@
                   <div id="practice-tabs" class="view-tabs" role="tablist" aria-label="Driver Performance Views">
                     <button id="practice-tab-overview" type="button" role="tab" aria-selected="true" aria-controls="practice-overview">Overview</button>
                     <button id="practice-tab-consistency" type="button" role="tab" aria-selected="false" aria-controls="practice-consistency" tabindex="-1">Lap and Sector Consistency</button>
+                    <button id="practice-tab-segments" type="button" role="tab" aria-selected="false" aria-controls="practice-segments" tabindex="-1">Saved Segments</button>
                   </div>
                   <p id="practice-status" role="status"></p>
                   <div id="practice-content">
                     <div id="practice-overview" role="tabpanel" aria-labelledby="practice-tab-overview" tabindex="0"></div>
                     <div id="practice-consistency" role="tabpanel" aria-labelledby="practice-tab-consistency" tabindex="0" hidden></div>
+                    <section id="practice-segments" role="tabpanel" aria-labelledby="practice-tab-segments" tabindex="0" hidden>
+                      <div class="actions">
+                        <select id="segment-timing-picker" aria-label="Saved segment"></select>
+                        <button id="measure-segment" type="button">Calculate Times</button>
+                        <button id="show-segment-range" type="button" class="button-secondary">View in Telemetry</button>
+                      </div>
+                      <p id="segment-timing-status" role="status"></p>
+                      <div id="segment-timing-results" class="table-wrap"></div>
+                    </section>
                   </div>
                 </section>
                 <section id="session-highlights" aria-label="Session Charts">
@@ -1153,9 +1184,13 @@
         </details>
         <div class="appearance-settings">
           <label class="check"><input id="show-all-tooltips" type="checkbox"> Show All Tooltips</label>
-          <div class="text-scale-setting">
+          <div class="appearance-range-setting">
             <label for="text-scale">Text scale</label><output id="text-scale-value" for="text-scale">100%</output>
             <input type="range" id="text-scale" min="75" max="150" step="5" value="100">
+          </div>
+          <div class="appearance-range-setting">
+            <label for="interface-corner-radius">Corner Radius</label><output id="interface-corner-radius-value" for="interface-corner-radius">16 px</output>
+            <input type="range" id="interface-corner-radius" min="0" max="28" value="16">
           </div>
         </div>
       </section>
@@ -1172,7 +1207,7 @@
         <div class="viewer-settings-actions">
           <button id="settings-graphs">Main Graphs</button>
           <button id="settings-channels" aria-describedby="settings-channel-note">Telemetry Channels</button>
-          <button id="settings-summary">Session Summary</button>
+          <button id="settings-summary">Summary</button>
         </div>
         <p id="settings-channel-note" hidden>Open a recording to choose its telemetry channels.</p>
         <div class="appearance-settings">
@@ -1420,6 +1455,7 @@
           <li>Pete R</li>
           <li>Declan A</li>
           <li>Max F</li>
+          <li>Joshua F</li>
         </ul>
       </section>
       <section class="settings-section" aria-labelledby="settings-map-data-title">
@@ -1581,6 +1617,22 @@
   </form>
 </dialog>
 <dialog id="preset-dialog"><form id="preset-form" method="dialog"><h2 id="preset-dialog-title">Save Telemetry Preset</h2><label>Preset name<input id="preset-name" required maxlength="60"></label><div class="actions"><button class="button-secondary" type="button" id="cancel-preset">Cancel</button><button>Save</button></div></form></dialog>
+<dialog id="third-lap-dialog" aria-labelledby="third-lap-title">
+  <form method="dialog">
+    <h2 id="third-lap-title">Add Comparison Lap</h2>
+    <select id="third-lap-picker" aria-label="Compatible laps"></select>
+    <p id="third-lap-picker-empty" hidden>No other compatible laps are available.</p>
+    <div class="actions"><button value="cancel" class="button-secondary">Cancel</button><button id="confirm-third-lap" value="add">Add Lap</button></div>
+  </form>
+</dialog>
+<dialog id="telemetry-segment-dialog" aria-labelledby="telemetry-segment-title">
+  <form method="dialog">
+    <h2 id="telemetry-segment-title">Save Segment</h2>
+    <p id="telemetry-segment-range"></p>
+    <label>Segment name<input id="telemetry-segment-name" required maxlength="60" autofocus></label>
+    <div class="actions"><button value="cancel" class="button-secondary" formnovalidate>Cancel</button><button value="save">Save</button></div>
+  </form>
+</dialog>
 <dialog id="telemetry-bookmark-dialog" aria-labelledby="telemetry-bookmark-title">
   <h2 id="telemetry-bookmark-title">Add Telemetry Note</h2>
   <p id="telemetry-bookmark-position"></p>

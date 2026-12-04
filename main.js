@@ -54,6 +54,14 @@ function validTelemetryNote(entry) {
     (entry.reference === null || (typeof entry.reference?.path === 'string' && Number.isInteger(entry.reference.lapId)));
 }
 
+function validTelemetrySegment(entry) {
+  return typeof entry?.id === 'string' && typeof entry.name === 'string' &&
+    Boolean(entry.name.trim()) && entry.name.length <= 60 && ['lmu','evo'].includes(entry.game) &&
+    [entry.track,entry.layout].every(value => typeof value === 'string' && Boolean(value.trim())) &&
+    Number.isFinite(entry.from) && Number.isFinite(entry.to) &&
+    entry.from >= 0 && entry.to <= 1 && entry.from < entry.to;
+}
+
 function notesForLapExport(session, lap, options) {
   const notes = [];
   for (const entry of config.telemetryBookmarks ?? []) {
@@ -935,6 +943,7 @@ const displayFields = {
   interfaceColour:settingsColour, interfaceColourMode:value => ['green', 'orange', 'custom'].includes(value),
   interfaceBackgroundColour:settingsColour, graphBackgroundColour:settingsColour,
   racingLineSpread:value => [1, 2, 3].includes(value),
+  interfaceCornerRadius:value => Number.isInteger(value) && value >= 0 && value <= 28,
   textScalePercent:value => Number.isInteger(value) && value >= 75 && value <= 150,
   telemetryGraphScrollPercent:value => Number.isInteger(value) && value >= 10 && value <= 200 &&
     value % (value <= 100 ? 10 : 25) === 0,
@@ -2006,6 +2015,13 @@ if (primaryInstance) app.whenReady().then(async () => {
     evo:{url:new URL('https://acevo.gg/daily-races'),partition:'persist:evo-schedule',name:'EVO Daily Racing'}
   };
   const schedulePages = new Map();
+  const scheduleZoom = {lmu:100,evo:100};
+  ipcMain.handle('set-schedule-zoom', ({sender,senderFrame}, game, percent) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        !Object.hasOwn(scheduleZoom,game) || !Number.isInteger(percent) || percent < 60 || percent > 160) return;
+    scheduleZoom[game] = percent;
+    if (scheduleGame === game && scheduleView) scheduleView.webContents.setZoomFactor(percent/100);
+  });
   let scheduleGame;
   let scheduleView;
   let scheduleReady = false;
@@ -2068,6 +2084,7 @@ if (primaryInstance) app.whenReady().then(async () => {
             !new URLSearchParams(destination.hash.slice(1)).has('access_token')) schedulePages.set(game,destination.href);
       };
       contents.on('did-navigate', rememberSchedulePage);
+      contents.on('did-finish-load', () => contents.setZoomFactor(scheduleZoom[game]/100));
       contents.on('did-navigate-in-page', (event,url,isMainFrame) => {
         if (isMainFrame) rememberSchedulePage(event,url);
       });
@@ -2238,6 +2255,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.keepPopoutsAboveMain !== changes.keepPopoutsAboveMain;
     const allowed = ['shareTrackRecords', 'notificationSound', 'autoLoadTelemetry', 'suspensionLimits', 'trainerColdTyreTemperature', 'measurementUnits', 'turboPressureReference', 'limit', 'heights', 'enabled', 'presets', 'graphPresets', 'graphOrder', 'cornerTimeLossOpen', 'tyres', 'colors', 'speedActivations', 'deltaChannels', 'chartOverlays', 'hotTemperatures', 'hotTemperaturesByClass', 'hiddenGraphs', 'hiddenSummary', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures', 'interfaceColour', 'elementColours', 'colourPresets', 'interfaceColourMode', 'interfaceBackgroundColour', 'graphBackgroundColour', 'textScalePercent', 'racingLineSpread', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'summaryHeight', 'telemetrySidebarWidth', 'extraGraphChannels', 'telemetryNames', 'telemetryDecimals', 'telemetryReminderSeen'];
     for (const key of allowed) if (Object.hasOwn(changes, key)) config[key] = changes[key];
+    if (displayFields.interfaceCornerRadius(changes.interfaceCornerRadius)) {
+      config.interfaceCornerRadius = changes.interfaceCornerRadius;
+    }
     if (displayFields.telemetryGraphScrollPercent(changes.telemetryGraphScrollPercent)) {
       config.telemetryGraphScrollPercent = changes.telemetryGraphScrollPercent;
     }
@@ -2277,6 +2297,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (evoBetaBuild === true && Array.isArray(changes.evoFavouriteSessions)) {
       config.evoFavouriteSessions = [...new Set(changes.evoFavouriteSessions.filter(key => typeof key === 'string' && key))];
+    }
+    if (Array.isArray(changes.telemetrySegments)) {
+      config.telemetrySegments = changes.telemetrySegments.filter(validTelemetrySegment);
     }
     if (Array.isArray(changes.telemetryBookmarks)) {
       config.telemetryBookmarks = changes.telemetryBookmarks.filter(validTelemetryNote);
@@ -3915,7 +3938,8 @@ if (primaryInstance) app.whenReady().then(async () => {
       fs.writeFileSync(evoLibraryPath+'.tmp', JSON.stringify(entries));
       fs.renameSync(evoLibraryPath+'.tmp',evoLibraryPath);
     }
-    return {entries,errors,imported:imported.length};
+    const importedResultId = imported.find(item => item.kind === 'results' && library.has(item.id))?.id;
+    return {entries,errors,imported:imported.length,importedResultId};
   }
 
   async function evoSourceStamp(source,sidecar) {

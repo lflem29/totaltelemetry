@@ -616,6 +616,22 @@ const visualiserNames = ['aero','suspension'];
 $('setups-tab').onclick = () => setView('setups');
 let finishScheduleLoading;
 let schedulePresentation = 0;
+const scheduleZoom = {lmu:100,evo:100};
+const scheduleZoomButtons = [
+  {button:$('schedule-zoom-out'),step:-10,limit:60},
+  {button:$('schedule-zoom-in'),step:10,limit:160}
+];
+function renderScheduleZoom(game) {
+  for (const {button,limit} of scheduleZoomButtons) button.disabled = scheduleZoom[game] === limit;
+}
+for (const {button,step} of scheduleZoomButtons) {
+  button.onclick = () => {
+    const game = isEvoWorkspace() ? 'evo' : 'lmu';
+    scheduleZoom[game] += step;
+    renderScheduleZoom(game);
+    void lmu.setScheduleZoom(game,scheduleZoom[game]).catch(console.warn);
+  };
+}
 function syncScheduleView() {
   if (!lmu.showSchedule) return;
   const evo = document.documentElement.hasAttribute('data-active-evo');
@@ -623,6 +639,8 @@ function syncScheduleView() {
   const panel = $(prefix+'schedule');
   const retry = $(prefix+'schedule-retry');
   const active = evo ? !panel.hidden : view === 'schedule';
+  $('schedule-zoom').hidden = !active;
+  if (active) renderScheduleZoom(evo ? 'evo' : 'lmu');
   const keepBackdrop = active && retry.hidden && $('game-selector').open;
   const obscured = !retry.hidden || keepBackdrop || document.querySelector('dialog[open]');
   const top = !active ? false : obscured ? null : Math.ceil(panel.getBoundingClientRect().top);
@@ -868,7 +886,22 @@ function interfaceColourFields() {
   $('interface-colour').value = backgroundColour(settings.interfaceColour, greenInterfaceColour);
   for (const {key,input,defaultColour} of elementColourFields) input.value = elementColour(key,defaultColour);
 }
+const cornerRadiusControl = $('interface-corner-radius');
+function applyCornerRadius(value) {
+  const radius = Number.isInteger(value) && value >= 0 && value <= 28 ? value : 16;
+  const cssValue = radius + 'px';
+  document.documentElement.style.setProperty('--interface-radius',cssValue);
+  for (const popup of popoutWindows.values()) {
+    if (!popup.closed) popup.document.documentElement.style.setProperty('--interface-radius',cssValue);
+  }
+  cornerRadiusControl.value = radius;
+  cornerRadiusControl.setAttribute('aria-valuetext',radius + ' pixels');
+  $('interface-corner-radius-value').value = radius + ' px';
+}
+cornerRadiusControl.oninput = () => applyCornerRadius(cornerRadiusControl.valueAsNumber);
+cornerRadiusControl.onchange = () => save({interfaceCornerRadius:cornerRadiusControl.valueAsNumber});
 function applyAppearance() {
+  applyCornerRadius(settings.interfaceCornerRadius);
   const root = document.documentElement;
   const interfaceColour = activeInterfaceColour();
   root.style.setProperty('--interface-colour', interfaceColour);
@@ -5475,6 +5508,7 @@ lapHistoryPlot.onkeydown = event => {
 };
 function selectLap(nextLap) {
   if (!nextLap || nextLap.id === lap?.id) return;
+  clearThirdLap();
   lap = nextLap;
   $('lap-select').value = lap.id;
   paintLapHistory();
@@ -5519,12 +5553,10 @@ function selectReferenceSession(path, lapId, prepared) {
     applyReferenceTelemetry(prepared);
   } else void readReference();
 }
-function fillReferences() {
-  const carSelect = $('car-select'), refSelect = $('reference-select');
-  const currentCar = carSelect.value;
+function compatibleLapPool() {
   const eligibleSessions = selected.evoId ? [selected,...evoEntries.filter(entry =>
     entry.kind === 'recording' && entry.id !== selected.evoId).map(evoViewerSession)] : sessions;
-  const pool = (lap.kind === 'complete' ? eligibleSessions : []).filter(s =>
+  return (lap.kind === 'complete' ? eligibleSessions : []).filter(s =>
     s.path === selected.path || matchesReferenceSession(s))
     .flatMap(session => session.laps.filter(item => item.kind === 'complete' &&
       (session.path !== selected.path || item.id !== lap.id)).map(lap => ({session, lap})))
@@ -5533,6 +5565,11 @@ function fillReferences() {
       .map(session => ({session,lap:session.lap,imported:true})) : [])
     .sort((a,b) => Number(b.lap.validity === 'official') - Number(a.lap.validity === 'official') ||
       (a.lap.time ?? Infinity) - (b.lap.time ?? Infinity));
+}
+function fillReferences() {
+  const carSelect = $('car-select'), refSelect = $('reference-select');
+  const currentCar = carSelect.value;
+  const pool = compatibleLapPool();
   const imported = (settings.comparisonLaps ?? []).find(entry => entry.path === referenceSessionPath);
   const target = selected.evoId ? evoReferenceSession(referenceSessionPath) :
     imported ?? sessions.find(session => session.path === referenceSessionPath);
@@ -5634,6 +5671,7 @@ function openRecentSession(session, initialView) {
 
 async function openSession(value, initialLap, comparison, bookmarkReference, {initialView = 'viewer', automatic = false} = {}) {
   if (!value.laps.length) return;
+  clearThirdLap();
   if (!automatic) cancelPendingTelemetryRetries();
   selected = value;
   if (eventRace.event && !sameEventResult(eventRace.event,resultForSession(value))) clearEventResults();
@@ -5669,6 +5707,7 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
   return readPrimary();
 }
 function resetLoadedTelemetry() {
+  clearThirdLap();
   pendingSessionResults = false;
   ++loadGeneration;
   activeLoads.delete('primary-lap');
@@ -5678,6 +5717,7 @@ function resetLoadedTelemetry() {
   ready = referenceLoading = pinned = false;
   renderReferenceLoading();
   selected = lap = reference = primary = secondary = undefined;
+  renderSavedSegments();
   readoutRows = [];
   $('channel-list').replaceChildren(node('p','No lap loaded.'));
   if (channelDialog.open) showChannelMode(!$('channel-order-pane').hidden);
@@ -6152,6 +6192,7 @@ async function readPrimary() {
   trackProjection = undefined;
   pinned = false;
   updatePin();
+  $('third-lap-controls-home').append($('third-lap-controls'));
   $('charts').replaceChildren();
   $('channel-list').replaceChildren();
   $('position').hidden = true;
@@ -6183,6 +6224,7 @@ async function readPrimary() {
     updatePin();
     if (pendingSessionResults) loadResultsForOpenedSession();
     resetZoom();
+    renderSavedSegments();
     const readingReference = readReference(preloaded);
     finishLoading();
     const referenceGeneration = loadGeneration;
@@ -7256,8 +7298,10 @@ function selectSummaryCategory(category) {
   exportImage.dataset.tooltip = 'Export Image for ' + summaryViews[category][1];
   exportImage.setAttribute('aria-label',exportImage.dataset.tooltip);
   $('driver-performance').parentElement.scrollTop = 0;
-  if (driver) void updatePracticeReview();
-  else redrawSummaryPlots();
+  if (driver) {
+    renderSavedSegments();
+    void updatePracticeReview();
+  } else redrawSummaryPlots();
 }
 $('show-driver-performance').onclick = () => selectSummaryCategory('driver');
 $('show-vehicle-performance').onclick = () => selectSummaryCategory('vehicle');
@@ -8059,10 +8103,16 @@ function drawRaceChart(chart, field, positions, width, height) {
   });
 }
 
-const practiceTabs = bindTabs('practice-tabs', () => { $('practice-content').scrollTop = 0; });
+const practiceTabs = bindTabs('practice-tabs', () => {
+  $('practice-content').scrollTop = 0;
+  $('practice-status').hidden = !$('practice-segments').hidden;
+  if (!$('practice-segments').hidden) renderSavedSegments();
+});
 function clearPracticePanels() {
   practiceLapLabels.disconnect();
-  for (const tab of practiceTabs) $(tab.getAttribute('aria-controls')).replaceChildren();
+  for (const tab of practiceTabs) {
+    if (tab.id !== 'practice-tab-segments') $(tab.getAttribute('aria-controls')).replaceChildren();
+  }
 }
 
 
@@ -11022,6 +11072,75 @@ function wheelTraceControls(chartKey, channelName, colour, redraw) {
   return {controls, hiddenWheels, updateSwatches};
 }
 
+const thirdLapChannels = new Set(['Ground Speed','Brake Pos','Throttle Pos','Steering Pos']);
+const thirdLapColour = '#68cfc0';
+const thirdLapDashes = [9,4];
+let thirdLap, thirdLapHidden = false, thirdLapRead = 0;
+function clearThirdLap() {
+  thirdLap = undefined;
+  thirdLapRead++;
+  $('add-third-lap').disabled = false;
+  if (thirdLapDialog.open) thirdLapDialog.close();
+}
+function renderThirdLapControls() {
+  const enabled = ready && Boolean(secondary) && lap?.kind === 'complete';
+  if (thirdLap?.key === referenceKey(reference)) clearThirdLap();
+  $('third-lap-controls').hidden = !enabled;
+  $('add-third-lap').hidden = Boolean(thirdLap);
+  $('third-lap-chip').hidden = !thirdLap;
+  $('toggle-third-lap').textContent = thirdLap?.label ?? '';
+  $('toggle-third-lap').setAttribute('aria-pressed',String(!thirdLapHidden));
+}
+function redrawThirdLap() {
+  for (const row of chartRows) if (thirdLapChannels.has(row.key)) row.cache = null;
+  renderThirdLapControls();
+  scheduleRender();
+}
+const thirdLapDialog = $('third-lap-dialog');
+const thirdLapPicker = $('third-lap-picker');
+let thirdLapChoices = [];
+$('add-third-lap').onclick = ({currentTarget}) => {
+  const owner = currentTarget.ownerDocument;
+  if (thirdLapDialog.ownerDocument !== owner) owner.body.append(thirdLapDialog);
+  if (!ready || !secondary || thirdLapDialog.open) return;
+  const mainKey = referenceKey(reference);
+  thirdLapChoices = compatibleLapPool().filter(item => referenceKey(item) !== mainKey);
+  thirdLapPicker.replaceChildren(...thirdLapChoices.map(({session,lap},index) =>
+    new Option([lapTimingLabel(lap),session.driver,session.car].filter(Boolean).join(' · '),String(index))));
+  $('third-lap-picker-empty').hidden = Boolean(thirdLapChoices.length);
+  thirdLapPicker.hidden = !thirdLapChoices.length;
+  $('confirm-third-lap').disabled = !thirdLapChoices.length;
+  thirdLapDialog.returnValue = '';
+  thirdLapDialog.showModal();
+};
+thirdLapDialog.addEventListener('close',async () => {
+  const choice = thirdLapChoices[Number(thirdLapPicker.value)];
+  if (thirdLapDialog.returnValue !== 'add' || !choice || !ready || !secondary || !selected || !lap) return;
+  const path = selected.path, current = lap.id;
+  const request = ++thirdLapRead;
+  $('add-third-lap').disabled = true;
+  try {
+    const data = prepare(choice.lap,await readLapTelemetry(choice.session,choice.lap,choice.imported));
+    if (request !== thirdLapRead || selected?.path !== path || lap?.id !== current ||
+        !secondary || referenceKey(choice) === referenceKey(reference)) return;
+    if (usesDistanceAxis() && !data.useDistance) throw new Error('This lap has no usable distance trace.');
+    if (![...thirdLapChannels].some(name => data.channels[name]?.rows.length)) {
+      throw new Error('This lap has no driving traces to display.');
+    }
+    thirdLap = {data,key:referenceKey(choice),
+      label:[choice.lap.number == null ? 'Third lap' : 'Lap ' + choice.lap.number,lapTimingLabel(choice.lap)].join(' · ')};
+    thirdLapHidden = false;
+    redrawThirdLap();
+    $('toggle-third-lap').focus();
+  } catch (error) {
+    if (request === thirdLapRead && selected?.path === path && lap?.id === current) message(error.message);
+  } finally {
+    if (request === thirdLapRead) $('add-third-lap').disabled = false;
+  }
+});
+$('toggle-third-lap').onclick = () => { thirdLapHidden = !thirdLapHidden; redrawThirdLap(); };
+$('remove-third-lap').onclick = () => { clearThirdLap(); redrawThirdLap(); $('add-third-lap').focus(); };
+
 function visibleReferenceLap() {
   return $('show-track-reference').checked && secondary && (!usesDistanceAxis() || secondary.useDistance) ? secondary : null;
 }
@@ -11088,6 +11207,7 @@ telemetryGraphsPanel.addEventListener('wheel', event => {
 }, {passive:false});
 
 function buildCharts() {
+  renderThirdLapControls();
   updateActiveLapComparison();
   cornerEventMarkers = [];
   selectedCorner = undefined;
@@ -11111,6 +11231,10 @@ function buildCharts() {
       const channel = key === 'tyres' ? tyreName() : key;
       return !evo || graphHasLapData(primary,channel) || graphHasLapData(visibleReference,channel);
     }), ([,key]) => key);
+  const thirdLapControls = $('third-lap-controls');
+  $('third-lap-controls-home').append(thirdLapControls);
+  const thirdLapHost = specs.some(([,key]) => key === 'Ground Speed') ? 'Ground Speed' :
+    specs.find(([,key]) => thirdLapChannels.has(key))?.[1];
   const activationControls = new Map(speedActivations.map(([channel]) => [channel, []]));
   const widestDelta = usesDistanceAxis() ? Math.max(lap.end - lap.start, secondary ? secondary.lap.end - secondary.lap.start : 0)
     : convert('', Math.max(primary.extent[1], secondary?.extent[1] ?? 0), 'm');
@@ -11147,6 +11271,7 @@ function buildCharts() {
     edit.setAttribute('aria-label', edit.textContent + ' for ' + title);
     edit.onclick = () => openMerge(key, title, channelName, edit);
     head.append(edit);
+    if (key === thirdLapHost) head.append(thirdLapControls);
     const exportImage = node('button', undefined, 'chart-edit chart-export button-secondary');
     addButtonIcon(exportImage, 'camera');
     exportImage.type = 'button';
@@ -11502,8 +11627,10 @@ function baseChart(row, width, height, ratio) {
   });
   const visibleReference = visibleReferenceLap();
   const second = visibleReference && name !== 'delta' ? trace(visibleReference,name,elapsed) : [];
+  const extra = secondary && thirdLap && !thirdLapHidden && thirdLapChannels.has(name) &&
+    (elapsed || thirdLap.data.useDistance) ? trace(thirdLap.data,name,elapsed) : [];
   let low = Infinity, high = -Infinity;
-  for (const points of [first,second]) for (const [at,values] of points) {
+  for (const points of [first,second,extra]) for (const [at,values] of points) {
     if (at < range[0] || at > range[1]) continue;
     for (const value of values) if (Number.isFinite(value)) { low = Math.min(low,value); high = Math.max(high,value); }
   }
@@ -11659,6 +11786,21 @@ function baseChart(row, width, height, ratio) {
       }
       ctx.stroke();
     }
+  }
+  if (extra.length) {
+    ctx.strokeStyle = thirdLapColour;
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash(thirdLapDashes);
+    ctx.beginPath();
+    let started = false;
+    for (const [at,[value]] of extra) {
+      if (!Number.isFinite(value)) { started = false; continue; }
+      if (started) ctx.lineTo(x(at),y(value));
+      else ctx.moveTo(x(at),y(value));
+      started = true;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
   if (name === 'Ground Speed') paintSpeedActivations(ctx, x, y);
   else if (row.hasSpeedTrace) {
@@ -12094,7 +12236,8 @@ function inspectTrackLocation(x, y) {
 const telemetrySidebarViews = {
   track:{button:$('show-track-view'), panel:trackPanel, title:'Track View'},
   channels:{button:$('show-telemetry-channels'), panel:$('telemetry-channels-panel'), title:'Telemetry Channels'},
-  bookmarks:{button:$('show-telemetry-bookmarks'), panel:$('telemetry-bookmarks'), title:'Notes'}
+  bookmarks:{button:$('show-telemetry-bookmarks'), panel:$('telemetry-bookmarks'), title:'Notes'},
+  segments:{button:$('show-telemetry-segments'), panel:$('telemetry-segments')}
 };
 function showTelemetrySidebar(panel) {
   const views = Object.entries(telemetrySidebarViews);
@@ -12115,12 +12258,172 @@ function showTelemetrySidebar(panel) {
   $('viewer-divider').hidden = sidebar.hidden;
   $('telemetry-divider').hidden = !docked.length || summaryDetached;
   if (!telemetrySidebarViews.bookmarks.panel.hidden) renderTelemetryBookmarks();
+  if (activePanel === 'segments') renderSavedSegments();
   scheduleRender();
 }
 for (const [key, {button,panel,title}] of Object.entries(telemetrySidebarViews)) {
   button.onclick = () => showTelemetrySidebar(key);
-  $('pop-out-' + key).onclick = () => togglePanelPopout(key,panel,title);
+  if (title) $('pop-out-' + key).onclick = () => togglePanelPopout(key,panel,title);
 }
+
+function segmentTrack(session) {
+  if (!session) return null;
+  const track = (session.trackName || session.track || '').trim();
+  const layout = (session.trackLayout || session.track || '').trim();
+  return track && layout ? {game:session.evoId ? 'evo' : 'lmu',track,layout} : null;
+}
+function segmentMatchesTrack(segment, session) {
+  const track = segmentTrack(session);
+  return track && segment.game === track.game &&
+    trackCountryKey(segment.track) === trackCountryKey(track.track) &&
+    trackCountryKey(segment.layout) === trackCountryKey(track.layout);
+}
+function savedSegments() {
+  return (settings.telemetrySegments ?? []).filter(segment => segmentMatchesTrack(segment,selected));
+}
+function segmentDistanceRange(segment,data) {
+  const [start,end] = data.extent;
+  return [segment.from,segment.to].map(part => start + part * (end - start));
+}
+function segmentTimeRange(segment,data) {
+  return segmentDistanceRange(segment,data).map(data.timeAt);
+}
+function viewSavedSegment(segment) {
+  if (!segment || !ready || !primary?.useDistance) return;
+  const next = segmentTimeRange(segment,primary).map(time => graphPosition(primary,time));
+  zoomToTelemetryRange(next);
+}
+const segmentDialog = $('telemetry-segment-dialog');
+const segmentPicker = $('segment-timing-picker');
+let segmentDraft, segmentTimingContext, segmentTimingRequest = 0;
+function renderSavedSegments() {
+  const all = savedSegments();
+  const active = segmentPicker.value;
+  $('save-telemetry-segment').disabled = !ready || !primary?.useDistance || lap?.kind !== 'complete' || !segmentTrack(selected);
+  $('telemetry-segment-status').textContent = all.length
+    ? 'Select a saved segment to zoom to it.'
+    : 'Select a range on a complete lap to save a segment for this layout.';
+  $('telemetry-segment-list').replaceChildren(...all.map(segment => {
+    const row = node('li');
+    const open = node('button',segment.name);
+    open.type = 'button';
+    open.disabled = !ready || !primary?.useDistance;
+    open.onclick = () => viewSavedSegment(segment);
+    const remove = node('button','Remove','button-secondary');
+    remove.type = 'button';
+    remove.setAttribute('aria-label','Remove segment ' + segment.name);
+    remove.onclick = async () => {
+      if (!await confirmInApp(document,{title:'Remove Segment?',detail:segment.name,action:'Remove Segment'})) return;
+      save({telemetrySegments:(settings.telemetrySegments ?? []).filter(item => item.id !== segment.id)});
+      renderSavedSegments();
+    };
+    row.append(open,remove);
+    return row;
+  }));
+  segmentPicker.replaceChildren(...all.map(segment => new Option(segment.name,segment.id)));
+  if (all.some(segment => segment.id === active)) segmentPicker.value = active;
+  const context = JSON.stringify([selected?.path,segmentPicker.value]);
+  if (context !== segmentTimingContext) {
+    segmentTimingContext = context;
+    resetSegmentTiming();
+  }
+  $('show-segment-range').disabled = !segmentPicker.value || !ready || !primary?.useDistance;
+}
+function resetSegmentTiming() {
+  segmentTimingRequest++;
+  $('measure-segment').disabled = !segmentPicker.value;
+  $('segment-timing-results').replaceChildren();
+  $('segment-timing-status').textContent = segmentPicker.value
+    ? 'Compare eligible laps from this session and up to five recent sessions on this layout.'
+    : 'Save a segment from the Segments sidebar to compare lap times.';
+}
+$('save-telemetry-segment').onclick = () => {
+  if (!ready || !primary?.useDistance || lap?.kind !== 'complete') return;
+  const track = segmentTrack(selected);
+  if (!track || isWholeLapRange(range)) {
+    $('telemetry-segment-status').textContent = 'Drag across a graph to select the range first.';
+    return;
+  }
+  const [start,end] = primary.extent;
+  const [from,to] = range.map(pos => Math.max(0,Math.min(1,
+    (primary.distanceAt(graphTime(primary,pos)) - start) / (end - start))));
+  if (!(to > from)) return;
+  segmentDraft = {...track,from,to};
+  $('telemetry-segment-name').value = '';
+  segmentDialog.returnValue = '';
+  $('telemetry-segment-range').textContent = track.track + ' · ' + track.layout;
+  segmentDialog.showModal();
+};
+segmentDialog.addEventListener('close',() => {
+  const name = $('telemetry-segment-name').value.trim();
+  if (segmentDialog.returnValue !== 'save' || !segmentDraft || !name) return;
+  const entry = {...segmentDraft,name,id:crypto.randomUUID()};
+  save({telemetrySegments:[...(settings.telemetrySegments ?? []),entry]});
+  renderSavedSegments();
+  segmentPicker.value = entry.id;
+  renderSavedSegments();
+});
+segmentDialog.querySelector('form').addEventListener('submit',event => {
+  if (event.submitter?.value === 'save' && !$('telemetry-segment-name').value.trim()) event.preventDefault();
+});
+segmentPicker.onchange = renderSavedSegments;
+$('show-segment-range').onclick = () => viewSavedSegment(savedSegments().find(segment => segment.id === segmentPicker.value));
+
+$('measure-segment').onclick = async () => {
+  const segment = savedSegments().find(item => item.id === segmentPicker.value);
+  const current = selected;
+  if (!segment || !current) return;
+  const request = ++segmentTimingRequest;
+  const status = $('segment-timing-status');
+  const output = $('segment-timing-results');
+  $('measure-segment').disabled = true;
+  output.replaceChildren();
+  status.textContent = 'Measuring segment times…';
+  const pool = current.evoId
+    ? evoEntries.filter(entry => entry.kind === 'recording').map(evoViewerSession)
+    : sessions;
+  const recent = pool.filter(session => session.path !== current.path && segmentMatchesTrack(segment,session) &&
+    session.laps.some(eligibleRecordLap)).sort((a,b) => (b.recorded ?? '').localeCompare(a.recorded ?? '')).slice(0,5);
+  const jobs = [current,...recent].flatMap(session => session.laps.filter(eligibleRecordLap)
+    .map(item => ({session,item})));
+  const results = [];
+  let skipped = 0;
+  for (const {session,item} of jobs) {
+    if (request !== segmentTimingRequest || selected?.path !== current.path) return;
+    try {
+      const data = session.path === current.path && primary?.lap === item
+        ? primary : prepare(item,await readLapTelemetry(session,item));
+      if (!data.useDistance) { skipped++; continue; }
+      const [start,end] = segmentTimeRange(segment,data);
+      if (Number.isFinite(end - start) && end > start) results.push({session,item,time:end - start});
+      else skipped++;
+    } catch { skipped++; }
+  }
+  if (request !== segmentTimingRequest || selected?.path !== current.path) return;
+  $('measure-segment').disabled = false;
+  status.textContent = results.length + ' of ' + jobs.length + ' eligible laps measured' +
+    (skipped ? ' · ' + skipped + ' lacked readable distance data' : '') +
+    (results.some(row => row.item.validity === 'unconfirmed') ? ' · Includes unconfirmed laps' : '') + '.';
+  if (!results.length) return;
+  const best = Math.min(...results.map(row => row.time));
+  const table = node('table');
+  table.setAttribute('aria-label','Saved segment times');
+  const heading = table.createTHead().insertRow();
+  for (const label of ['Session','Lap','Time','vs best']) {
+    const cell = node('th',label);
+    cell.scope = 'col';
+    heading.append(cell);
+  }
+  const body = table.createTBody();
+  for (const {session,item,time} of results) {
+    const row = body.insertRow();
+    const gap = time - best;
+    row.append(node('td',session.path === current.path ? 'Current session' : dateLabel(session.recorded)),
+      node('td',String(item.number ?? item.id)),node('td',time.toFixed(3) + ' s'),
+      node('td',gap < .0005 ? 'Best' : '+' + gap.toFixed(3) + ' s'));
+  }
+  output.append(table);
+};
 
 function telemetryNotesFor(session) {
   if (!session) return [];
@@ -13312,6 +13615,26 @@ const builtInColourPresets = {
     interfaceColour:'#704387', interfaceBackgroundColour:'#1b1522', graphBackgroundColour:'#231b2b',
     elementColours:{header:'#21192a',panel:'#21172b',raised:'#352842',control:'#42334e',rule:'#564461',
       fg:'#f8effa',muted:'#c6b4d0',accent:'#dfa5f4',reference:'#ffd47e','graph-grid':'#493650','map-surface':'#21192a'}
+  },
+  'Midnight & Electric Blue': {
+    interfaceColour:'#294bd4', interfaceBackgroundColour:'#0b0e1b', graphBackgroundColour:'#111728',
+    elementColours:{header:'#101426',panel:'#151b30',raised:'#202946',control:'#2b3655',rule:'#3e4c70',
+      fg:'#f0f3ff',muted:'#aab4d0',accent:'#88afff',reference:'#ffbc79','graph-grid':'#303b57','map-surface':'#131b2d'}
+  },
+  'Graphite & Mint': {
+    interfaceColour:'#0c6150', interfaceBackgroundColour:'#101415', graphBackgroundColour:'#171e20',
+    elementColours:{header:'#161c1e',panel:'#1a2224',raised:'#263335',control:'#304044',rule:'#415357',
+      fg:'#ebf7f2',muted:'#a6bdba',accent:'#7ff0bc',reference:'#ffbc91','graph-grid':'#314446','map-surface':'#181f21'}
+  },
+  'Espresso & Copper': {
+    interfaceColour:'#87452c', interfaceBackgroundColour:'#191310', graphBackgroundColour:'#231a16',
+    elementColours:{header:'#211814',panel:'#281d18',raised:'#382921',control:'#48342a',rule:'#655044',
+      fg:'#faf0e7',muted:'#c8b3a4',accent:'#ffc28e',reference:'#86d6e5','graph-grid':'#4b3a32','map-surface':'#241b17'}
+  },
+  'Dusk & Rose': {
+    interfaceColour:'#793852', interfaceBackgroundColour:'#19151e', graphBackgroundColour:'#211d29',
+    elementColours:{header:'#211b28',panel:'#282130',raised:'#372c40',control:'#463853',rule:'#5c4b68',
+      fg:'#f9eff6',muted:'#c8b2c8',accent:'#ffa7c6',reference:'#a4dcf1','graph-grid':'#45374f','map-surface':'#241e2c'}
   }
 };
 
@@ -13326,6 +13649,7 @@ function colourPresetSettings() {
 }
 
 let presetTarget = 'presets';
+const allTelemetryChannelsPreset = 'builtin:All Telemetry Channels';
 const presetControls = {
   presets:{select:$('preset'), save:$('save-preset'), remove:$('remove-preset'), title:'Save Telemetry Channel Preset'},
   graphPresets:{select:$('graph-preset'), save:$('save-graph-preset'), remove:$('remove-graph-preset'), title:'Save Telemetry Graph Preset'},
@@ -13335,6 +13659,7 @@ function populatePresets(target, selection = presetControls[target].select.value
   const {select, remove} = presetControls[target];
   select.replaceChildren();
   option(select,'Choose Preset','');
+  if (target === 'presets') option(select,'All Telemetry Channels',allTelemetryChannelsPreset);
   const defaults = {presets:activeChannelPresets(), graphPresets:activeGraphPresets(), colourPresets:builtInColourPresets}[target];
   for (const label of Object.keys(defaults)) option(select,label,'builtin:'+label);
   for(const label of Object.keys(viewChannelSetting(target) || {}))option(select,label,'saved:'+label);
@@ -13349,7 +13674,7 @@ $('preset').addEventListener('change',()=>{
   $('remove-preset').disabled = !key.startsWith('saved:');
   if(!key)return;
   if(key.startsWith('builtin:')){
-    enabled=new Set(activeChannelPresets()[key.slice(8)]);
+    enabled=new Set(key === allTelemetryChannelsPreset ? availableChannels() : activeChannelPresets()[key.slice(8)]);
     save({enabled:[...enabled]});
   }else{
     const preset=viewChannelSetting('presets')[key.slice(6)];
@@ -13624,20 +13949,20 @@ $('reference-select').onchange=()=>{
   fillReferences();
   void readReference();
 };
-$('library-tab').onclick=()=>setView('library');
-$('results-tab').onclick = () => setView('event-results');
-$('viewer-tab').onclick=()=>setView('viewer');
-$('viewer-open-recent').onclick = $('results-open-recent').onclick = () => {
-  if (document.documentElement.hasAttribute('data-active-evo')) {
+function showMySessions() {
+  if (isEvoWorkspace()) {
     showEvoTab('sessions');
     $('evo-sessions-title').click();
-    $('evo-sessions-title').focus();
-    return;
+    return $('evo-sessions-title');
   }
   setView('library');
   $('recent-sessions-title').click();
-  $('recent-sessions-title').focus();
-};
+  return $('recent-sessions-title');
+}
+$('library-tab').onclick = showMySessions;
+$('results-tab').onclick=()=>setView('event-results');
+$('viewer-tab').onclick=()=>setView('viewer');
+$('viewer-open-recent').onclick = $('results-open-recent').onclick = () => showMySessions().focus();
 $('records-tab').onclick=()=>setView('records');
 
 function initHeaderCarAnimation() {
@@ -14291,7 +14616,7 @@ function showEvoTab(tab) {
   syncScheduleView();
 }
 for (const button of $('evo-tabs').querySelectorAll('button')) {
-  button.onclick = () => showEvoTab(button.dataset.evoTab);
+  button.onclick = button.dataset.evoTab === 'sessions' ? showMySessions : () => showEvoTab(button.dataset.evoTab);
 }
 function evoDate(value) {
   const time = new Date(value);
@@ -15223,10 +15548,9 @@ async function importEvoFiles() {
   try {
     const result = await lmu.importEvoLap();
     if (!result) return;
-    const previousIds = new Set(evoEntries.map(entry => entry.id));
     evoEntries = result.entries;
     renderEvoDriverSettings();
-    const importedResult = evoEntries.find(entry => entry.kind === 'results' && !previousIds.has(entry.id));
+    const importedResult = evoEntries.find(entry => entry.id === result.importedResultId);
     if (importedResult) {
       clearEvoLoadedRecording();
       evoResultId = importedResult.id;
@@ -16123,7 +16447,7 @@ function togglePanelPopout(key, panel, title) {
     scheduleRender();
   });
   popup.addEventListener('beforeunload', () => {
-    for (const dialog of [graphDialog,mergeDialog,presetDialog,channelDialog,bookmarkDialog,deleteTelemetryNoteDialog]) {
+    for (const dialog of [graphDialog,mergeDialog,presetDialog,channelDialog,bookmarkDialog,deleteTelemetryNoteDialog,thirdLapDialog]) {
       if (dialog.ownerDocument !== doc) continue;
       dialog.close();
       document.body.append(dialog);

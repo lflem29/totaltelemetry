@@ -1,11 +1,9 @@
-## Total Telemetry 1.5.009
+## Total Telemetry 1.5.010 · Interface test build
 
-- AC EVO is enabled alongside LMU by default. Saved game preferences are respected.
-- EVO Track View supports scrubbing and corner feedback across the bundled layouts, including Suzuka West and Nürburgring Touristenfahrten. Selecting a telemetry range zooms the map to that section.
-- EVO Aero animates body movement and shows Front Downforce Share vs Speed. Suspension shows bump stop travel on recordings that include it.
-- Improved scrubbing responsiveness when telemetry windows are popped out.
-- The EVO schedule tab is labeled acevo.gg, and the LMU RaceControl tab uses its official icon.
-- General settings can open My Sessions in the last used game. Imported Laps follows the Session Behaviour setting.
-- Training and its settings have been removed.
+- The redesigned interface has coloured labels on the top tabs, floating telemetry cards, compact one-row toolbars, and clearer resize grips.
+- Display settings include a live Corner Radius slider and four additional themes: Midnight & Electric Blue, Graphite & Mint, Espresso & Copper, and Dusk & Rose.
+- LMU and AC EVO can add a third driving trace, save segments for the same track layout, and select the All Telemetry Channels preset.
+- The Sessions tab returns to My Sessions in either game. RaceControl and acevo.gg have website zoom controls.
+- Added Joshua F to the contributor list.
 
-The existing Community Server 1.5.0 supports this desktop release.
+Works with the existing Community Server.
