@@ -4,16 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.54</title>
+<title>Total Telemetry · v1.5.0</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
 <body>
 <header class="masthead">
   <div class="brand">
-    <div class="brand-icon-stack">
-      <img class="brand-icon" src="total-telemetry-icon.png" alt="Total Telemetry" width="44" height="44">
-    </div>
     <img id="single-game-logo" class="game-logo" src="lmu-game-logo.png" alt="Le Mans Ultimate">
     <details id="game-selector" hidden>
       <summary aria-label="Switch game"><img id="active-game-logo" class="game-logo" src="lmu-game-logo.png" alt="Le Mans Ultimate"><span aria-hidden="true">⌄</span></summary>
@@ -129,7 +126,7 @@
         </div>
         <div id="evo-sessions-empty" class="list-empty"><p role="status">No EVO sessions found. Check the game folder in Settings → AC EVO.</p></div>
         <div id="evo-sessions-loading" class="session-list-loading" role="status" hidden>
-          <span class="telemetry-load-lights" data-sweep aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="loading-line" aria-hidden="true"></span>
           Loading Sessions…
         </div>
         <div class="table-wrap lap-list-table recent-session-table" id="evo-session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden>
@@ -472,7 +469,7 @@
           </div>
           <div id="recent-empty-state" class="list-empty"><p id="recent-sessions-no-matches" role="status" hidden>No recent sessions match these filters.</p></div>
           <div id="recent-sessions-loading" class="session-list-loading" role="status" hidden>
-            <span class="telemetry-load-lights" data-sweep aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="loading-line" aria-hidden="true"></span>
             Loading Sessions…
           </div>
           <div id="empty" class="list-empty" hidden>
@@ -851,8 +848,8 @@
             </div>
           </section>
           <section id="telemetry-graphs-panel" aria-label="Telemetry Graphs">
-            <div id="reference-trace-status" class="telemetry-load-lights" data-sweep hidden>
-              <i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i>
+            <div id="reference-trace-status" hidden>
+              <span class="loading-line loading-line-compact" aria-hidden="true"></span>
               <span id="reference-trace-announcement" class="header-activity-status" role="status"></span>
             </div>
             <div id="charts"></div>
@@ -999,7 +996,7 @@
 </main>
 <div id="loading-screen" aria-hidden="true">
   <div class="loading-screen-card">
-    <div id="loading-screen-lights" class="telemetry-load-lights" data-sweep><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <span id="loading-screen-line" class="loading-line" aria-hidden="true"></span>
     <p id="loading-screen-label">Starting Total Telemetry</p>
   </div>
 </div>

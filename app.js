@@ -352,12 +352,11 @@ const screenLoadKeys = new Set(['startup','session-index','primary-lap',
 const loadingScreen = $('loading-screen');
 const referenceTraceStatus = $('reference-trace-status');
 const referenceTraceAnnouncement = $('reference-trace-announcement');
-const loadingScreenLights = $('loading-screen-lights');
-const loadingScreenBulbs = [...loadingScreenLights.children];
+const loadingScreenLine = $('loading-screen-line');
 let loadingScreenTimer;
 function renderLoadingScreen() {
   const visibleLoads = [...activeLoads].filter(([,entry]) => !entry.views.length || entry.views.includes(view));
-  const foreground = visibleLoads.findLast(([key]) => screenLoadKeys.has(key))?.[1];
+  const [foregroundKey,foreground] = visibleLoads.findLast(([key]) => screenLoadKeys.has(key)) ?? [];
   const status = $('header-loading-status');
   const label = foreground?.label ?? visibleLoads.findLast(([key]) => key !== 'reference-lap')?.[1].label ?? '';
   if (status.textContent !== label) status.textContent = label;
@@ -368,9 +367,11 @@ function renderLoadingScreen() {
     return;
   }
   $('loading-screen-label').textContent = foreground.label;
-  loadingScreenLights.toggleAttribute('data-sweep',foreground.progress == null);
-  const lit = foreground.progress == null ? 0 : Math.ceil(foreground.progress * loadingScreenBulbs.length);
-  loadingScreenBulbs.forEach((bulb,index) => bulb.classList.toggle('is-lit',index < lit));
+  loadingScreenLine.classList.toggle('loading-line-compact',foregroundKey === 'primary-lap' || foregroundKey === 'trainer-session');
+  const hasProgress = Number.isFinite(foreground.progress);
+  loadingScreenLine.toggleAttribute('data-determinate',hasProgress);
+  if (hasProgress) loadingScreenLine.style.setProperty('--loading-progress',
+    Math.max(0,Math.min(1,foreground.progress)) * 100 + '%');
   if (loadingScreen.hidden && loadingScreenTimer === undefined) {
     loadingScreenTimer = setTimeout(() => {
       loadingScreenTimer = undefined;
@@ -777,12 +778,14 @@ const classOptimalTemperatureMax = {
   Hypercar: {tyres: 94, brakes: 850}
 };
 function hotTemperature(carClass, key, evo = Boolean(selected?.evoId)) {
-  const category = carClasses.includes(carClass) ? carClass : 'other';
-  const overrides = (evo ? settings.evoHotTemperaturesByClass : settings.hotTemperaturesByClass)?.[category] ?? {};
+  const category = evo ? carClass || 'other' : carClasses.includes(carClass) ? carClass : 'other';
+  const byClass = evo ? settings.evoHotTemperaturesByClass : settings.hotTemperaturesByClass;
+  const overrides = byClass?.[category] ?? {};
   if (Object.hasOwn(overrides, key)) return overrides[key];
+  if (evo && category !== 'GT3' && Object.hasOwn(byClass?.other ?? {}, key)) return byClass.other[key];
   if (!evo && Object.hasOwn(settings.hotTemperatures ?? {}, key)) return settings.hotTemperatures[key];
   const fallback = temperatureThresholds.find(([channel]) => channel === key)?.[2];
-  if (category === 'other' || fallback === undefined) return fallback;
+  if (!Object.hasOwn(classOptimalTemperatureMax,category) || fallback === undefined) return fallback;
   return (classOptimalTemperatureMax[category][key] ?? fallback) + 1;
 }
 const orangeInterfaceColour = '#f59e42';
@@ -6380,6 +6383,7 @@ function refreshUnitFields() {
   const unit = displayUnit('','°C');
   for (const text of document.querySelectorAll('[data-temperature-unit]')) text.textContent = unit;
   refreshTrainerColdThreshold();
+  renderTemperatureThresholdRows(isEvoSettingsPanel());
   for (const input of document.querySelectorAll('[data-hot-temperature]')) {
     input.value = temperatureInputValue(hotTemperature(input.dataset.carClass,input.dataset.hotTemperature,isEvoSettingsPanel()));
     input.setAttribute('aria-label',input.dataset.temperatureLabel + ' (' + unit + ')');
@@ -6890,17 +6894,21 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
 
 
   const session = selected;
-  let points = (session?.laps ?? []).filter(lap => lap.kind !== 'partial').map(lap => ({
-    lap,
-    lapNumber: lap.number,
-    label: lap.number == null ? 'Opening segment' : 'Lap ' + lap.number,
-    value: readings?.[lap.id],
-    second: secondReadings?.[lap.id]
-  }));
-  if (isUsage) {
+  let points = (session?.laps ?? [])
+    .filter(lap => session.evoId ? lap.kind === 'complete' : lap.kind !== 'partial')
+    .map(lap => ({
+      lap,
+      lapNumber: lap.number,
+      label: lap.number == null ? 'Opening segment' : 'Lap ' + lap.number,
+      value: readings?.[lap.id],
+      second: secondReadings?.[lap.id]
+    }));
+  if (isUsage && !session?.evoId) {
     points = points.filter(point => Number.isFinite(point.value)).sort((a, b) => a.lapNumber - b.lapNumber);
   }
-  const thresholdFor = channel => convert('',hotTemperature(selected?.carClass,
+  const temperatureClass = selected?.evoId
+    ? evoTemperatureClassKey(evoDisplayClass(selected.evoClass,selected.car)) : selected?.carClass;
+  const thresholdFor = channel => convert('',hotTemperature(temperatureClass,
     ['frontBrakes','rearBrakes'].includes(channel) ? 'brakes' : channel),'°C');
   const threshold = thresholdFor(firstKey);
   const secondThreshold = pair ? thresholdFor(secondKey) : undefined;
@@ -14879,33 +14887,64 @@ $('racing-line-spread').onchange = event => {
   save({racingLineSpread:Number(event.target.value)});
   scheduleRender();
 };
-for (const category of [...carClasses, 'other']) {
-  const row = node('tr');
-  const classLabel = category === 'other' ? 'Unclassified' : category;
-  const heading = node('th', classLabel);
-  heading.scope = 'row';
-  row.append(heading);
-  for (const [key, label] of temperatureThresholds) {
-    const cell = node('td');
-    const input = node('input');
-    input.type = 'number';
-    input.step = 'any';
-    input.placeholder = 'Off';
-    input.dataset.hotTemperature = key;
-    input.dataset.carClass = category;
-    input.dataset.temperatureLabel = classLabel + ' ' + label;
-    input.addEventListener('change', () => {
-      if (input.validity.badInput) return;
-      const setting = isEvoSettingsPanel() ? 'evoHotTemperaturesByClass' : 'hotTemperaturesByClass';
-      const byClass = settings[setting] ?? {};
-      const threshold = Number.isFinite(input.valueAsNumber) ? temperatureSettingValue(input.valueAsNumber) : null;
-      save({[setting]: {...byClass, [category]: {...byClass[category], [key]: threshold}}});
-      renderSessionSummary();
-    });
-    cell.append(input);
-    row.append(cell);
+function evoTemperatureClassKey(label) {
+  const key = trackCountryKey(label);
+  return /^gt[234]$/.test(key) ? key.toUpperCase() : key || 'other';
+}
+
+function evoTemperatureClasses() {
+  const labels = new Map();
+  const add = (category,car) => {
+    const label = evoDisplayClass(category,car);
+    if (label) {
+      const key = evoTemperatureClassKey(label);
+      if (!labels.has(key)) labels.set(key,label);
+    }
+  };
+  add('Single Make');
+  for (const category of new Set([...evoClassesByModel.values(),...evoClassesByPreset.values()])) add(category);
+  for (const entry of evoEntries) {
+    if (entry.kind === 'results') {
+      for (const driver of entry.drivers) add(evoMetadataClass(driver.car_name,driver),driver.car_name);
+    } else add(evoMetadataClass(entry.car,entry),entry.car);
   }
-  $('class-temperature-thresholds').append(row);
+  if (selected?.evoId) add(selected.evoClass,selected.car);
+  return [...labels].sort(([,a],[,b]) => a.localeCompare(b,undefined,{numeric:true}));
+}
+
+function renderTemperatureThresholdRows(evo) {
+  const classes = evo ? evoTemperatureClasses() : [...carClasses.map(label => [label,label]),['other','Unclassified']];
+  const table = $('class-temperature-thresholds');
+  const signature = JSON.stringify([evo,classes]);
+  if (table.dataset.classes === signature) return;
+  table.replaceChildren(...classes.map(([category,classLabel]) => {
+    const row = node('tr');
+    const heading = node('th',classLabel);
+    heading.scope = 'row';
+    row.append(heading);
+    for (const [key,label] of temperatureThresholds) {
+      const cell = node('td');
+      const input = node('input');
+      input.type = 'number';
+      input.step = 'any';
+      input.placeholder = 'Off';
+      input.dataset.hotTemperature = key;
+      input.dataset.carClass = category;
+      input.dataset.temperatureLabel = classLabel + ' ' + label;
+      input.addEventListener('change', () => {
+        if (input.validity.badInput) return;
+        const setting = evo ? 'evoHotTemperaturesByClass' : 'hotTemperaturesByClass';
+        const byClass = settings[setting] ?? {};
+        const threshold = Number.isFinite(input.valueAsNumber) ? temperatureSettingValue(input.valueAsNumber) : null;
+        save({[setting]: {...byClass,[category]: {...byClass[category],[key]:threshold}}});
+        renderSessionSummary();
+      });
+      cell.append(input);
+      row.append(cell);
+    }
+    return row;
+  }));
+  table.dataset.classes = signature;
 }
 const settingsFileButtons = [...document.querySelectorAll('[data-settings-file]')];
 for (const button of settingsFileButtons) {

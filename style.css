@@ -82,15 +82,15 @@ button,input,select{font:inherit;color:inherit;border:1px solid var(--rule);back
   input[type="checkbox"]:disabled{opacity:.5;cursor:default}
 }
 h1,h2,p{margin:0}h1{font-size:calc(42.0px * var(--text-scale));letter-spacing:-.035em;font-weight:650}h2{font-size:calc(21.0px * var(--text-scale));font-weight:650}p,small{color:var(--muted)}
-.masthead{position:relative;min-height:60px;display:flex;flex-wrap:wrap;gap:7px 16px;align-items:center;padding:6px 20px;border-bottom:1px solid var(--rule);background:var(--header,#131a16)}.brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:calc(23.8px * var(--text-scale));white-space:nowrap}.brand small{display:block;font:calc(12.6px * var(--text-scale))/1.6 Consolas,monospace;letter-spacing:.18em}.brand-icon{width:calc(44px * var(--text-scale));height:auto;flex:none}nav,.head-right,.actions{display:flex;align-items:center;gap:9px}
+.masthead{position:relative;min-height:60px;display:flex;flex-wrap:wrap;gap:7px 16px;align-items:center;padding:6px 20px;border-bottom:1px solid var(--rule);background:var(--header,#131a16)}.brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:calc(23.8px * var(--text-scale));white-space:nowrap}nav,.head-right,.actions{display:flex;align-items:center;gap:9px}
 .head-right{justify-content:flex-end;margin-left:auto;flex:1 0 0;min-width:min-content;gap:6px}
 .head-right button{flex:none}
 .masthead :is(nav,.head-right) button{font-size:calc(16.6px * var(--text-scale));line-height:1.3;min-height:32px;padding:6px 8px}
 .brand{position:relative}
-.brand-icon-stack{display:grid;justify-items:center;gap:2px}
 .game-logo{width:90px;height:22px;object-fit:contain}
 #game-selector{position:relative;font:600 13px system-ui;z-index:20}
-#game-selector summary{display:flex;align-items:center;gap:8px;cursor:pointer;padding:4px 6px;background:var(--control);border:1px solid var(--rule);border-radius:4px}
+#game-selector summary{display:flex;align-items:center;min-height:42px;gap:8px;cursor:pointer;padding:6px 9px;background:var(--control);border:1px solid var(--rule);border-radius:4px}
+#game-selector summary .game-logo{height:26px}
 .game-menu{position:absolute;top:calc(100% + 5px);left:0;width:max-content;display:grid;gap:3px;padding:4px;background:var(--panel);border:1px solid var(--rule);border-radius:5px}
 .game-menu button{display:flex;align-items:center;gap:9px;text-align:left}
 .game-menu button[aria-pressed=true]{border-color:var(--accent)}
@@ -341,36 +341,28 @@ main{min-width:0;grid-area:2/1}
   border:1px solid var(--rule);border-radius:12px;background:var(--panel);
   text-align:center;box-shadow:0 12px 40px #0005;
 }
-#loading-screen-lights{
-  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(4px,1.2vw,14px);
-  padding:clamp(6px,1.6vw,16px);border:2px solid #555d67;border-radius:8px;background:#181b1f;
+.loading-line{
+  --loading-line-length:48px;--loading-line-segment:18px;
+  display:block;flex:none;width:var(--loading-line-length);height:3px;border-radius:8px;overflow:hidden;
+  background:color-mix(in srgb,#ff636b 24%,var(--panel))
 }
-.telemetry-load-lights i{
-  display:block;position:relative;width:100%;aspect-ratio:1;background:#58292f;
-  clip-path:polygon(20% 0,80% 0,80% 20%,100% 20%,100% 80%,80% 80%,80% 100%,20% 100%,20% 80%,0 80%,0 20%,20% 20%);
+.loading-line-compact{--loading-line-length:32px;--loading-line-segment:12px;height:2px}
+.loading-line::before{
+  content:"";display:block;width:var(--loading-line-segment);height:100%;border-radius:inherit;
+  background:#ff636b;animation:loading-line-sweep 1.25s ease-in-out infinite alternate
 }
+.loading-line[data-determinate]::before{width:var(--loading-progress);animation:none;transform:none}
+@keyframes loading-line-sweep{to{transform:translateX(calc(var(--loading-line-length) - var(--loading-line-segment)))}}
+:root[data-window-focus="background"] .loading-line::before{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){
+  .loading-line:not([data-determinate])::before{
+    animation:none;transform:translateX(calc((var(--loading-line-length) - var(--loading-line-segment)) / 2))
+  }
+}
+.loading-screen-card #loading-screen-line{margin-inline:auto}
 .session-list-loading:not([hidden]){display:flex;align-items:center;justify-content:center;gap:12px;padding:24px 8px}
 :is(#recent-sessions-panel,#evo-my-sessions):has(> .recent-session-table:not([hidden])) > .session-list-loading{display:none}
-.session-list-loading .telemetry-load-lights{display:grid;grid-template-columns:repeat(6,10px);gap:4px;padding:5px;border:1px solid #555d67;border-radius:4px;background:#181b1f;--lens-highlight:2px}
 :is(#recent-sessions-panel,#evo-my-sessions)[data-sessions-loading] > :is(#recent-empty-state,#empty,#evo-sessions-empty){display:none}
-.telemetry-load-lights i::after{
-  content:"";position:absolute;inset:0;background:#ff4954;box-shadow:inset 0 var(--lens-highlight,4px) #ff9d8b;opacity:0;
-}
-.telemetry-load-lights i.is-lit::after{opacity:1}
-.telemetry-load-lights i:nth-child(2){--light-on:14%}
-.telemetry-load-lights i:nth-child(3){--light-on:28%}
-.telemetry-load-lights i:nth-child(4){--light-on:42%}
-.telemetry-load-lights i:nth-child(5){--light-on:56%}
-.telemetry-load-lights i:nth-child(6){--light-on:70%}
-@keyframes loading-screen-progress{from{opacity:0}to{opacity:1}}
-.telemetry-load-lights[data-sweep] i::after{
-  --on:var(--light-on,0%);
-  animation:loading-screen-progress 2.4s linear(0 0% var(--on),1 var(--on) 88%,0 88% 100%) infinite;
-}
-:root[data-window-focus="background"] .telemetry-load-lights i::after{animation-play-state:paused}
-@media(prefers-reduced-motion:reduce){
-  .telemetry-load-lights[data-sweep] i::after{animation:none;opacity:1}
-}
 #loading-screen-label{color:var(--fg);font-size:clamp(16px,2.4vw,24px);font-weight:650;margin:16px 0 0}
 .appearance-settings{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:8px}
 #interface-colour,#interface-background-colour,#graph-background-colour{width:55px;height:36px}
@@ -474,10 +466,9 @@ main{min-width:0;grid-area:2/1}
 #track > .record-class-badge{margin-inline-start:.55em;vertical-align:middle}
 .chart-plot{position:relative}
 #reference-trace-status{
-  --lens-highlight:1px;
   position:absolute;inset-block-start:calc(12px * var(--text-scale) + 6px);
   inset-inline-end:calc(30px * var(--text-scale) + 6px);
-  display:grid;grid-template-columns:repeat(6,8px);gap:3px;padding:4px 5px;
+  padding:5px 6px;
   border:1px solid var(--rule);border-radius:4px;background:var(--panel);pointer-events:none;
 }
 .viewer-lap-details{font-size:.78em;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
