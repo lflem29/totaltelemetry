@@ -179,7 +179,7 @@ async function main() {
       assert.equal(await page.locator('#library .loaded-sessions > div').count(),3);
       assert.equal(await page.locator('#fastest-shared-lap dt').textContent(),'Suggested Reference Lap');
       assert.equal(await page.locator('#event-show-race-chat').textContent(),'Race Chat');
-      assert.equal(await page.locator('#compare-sessions').textContent(),'Compare Sessions');
+      assert.equal(await page.locator('#compare-sessions').textContent(),'Compare');
       await page.locator('#settings-button').click();
       assert.equal(await page.locator('#show-all-tooltips').isChecked(),false);
       await page.getByRole('tab',{name:'General',exact:true}).click();
