@@ -1678,14 +1678,16 @@ button:not([role="separator"]),select,#game-selector :is(summary,.game-menu) {
     border-radius:var(--tab-radius);
   }
   .masthead-actions nav {align-items:center;gap:7px}
-  .masthead-actions nav button {
+  .masthead .masthead-actions nav button {
     position:relative;
     padding:6px 11px;
     border:1px solid color-mix(in srgb,var(--rule) 70%,var(--panel));
     border-radius:var(--tab-radius);
     background:var(--panel);
     color:color-mix(in oklab,var(--view-fill) 47%,var(--background-text,#fff));
-    font-weight:620;
+    font-size:calc(18.5px * var(--text-scale));
+    font-weight:500;
+    letter-spacing:-.032em;
     text-transform:none;
   }
   .masthead-actions nav button:hover:not(.active) {
@@ -1697,6 +1699,7 @@ button:not([role="separator"]),select,#game-selector :is(summary,.game-menu) {
     border-color:var(--tab-outline);
     background:linear-gradient(var(--raised),var(--bg));
     color:color-mix(in oklab,var(--view-fill) 37%,var(--background-text,#fff));
+    font-weight:560;
     box-shadow:none;
   }
   .masthead-actions nav button:focus-visible {
@@ -1707,10 +1710,10 @@ button:not([role="separator"]),select,#game-selector :is(summary,.game-menu) {
   @media (1440px <= width <= 1536px) {
     .masthead {column-gap:9px;padding-inline:12px}
     .masthead-actions nav {gap:6px}
-    .masthead-actions nav button {padding-inline:8px}
+    .masthead .masthead-actions nav button {padding-inline:8px}
     .masthead:has(#schedule-zoom:not([hidden])) .head-right {gap:4px}
     .masthead-actions:has(#schedule-zoom:not([hidden])) nav {gap:4px}
-    .masthead-actions:has(#schedule-zoom:not([hidden])) nav button {padding-inline:6px}
+    .masthead-actions:has(#schedule-zoom:not([hidden])) nav button {padding-inline:6px;font-size:calc(17.5px * var(--text-scale))}
     #schedule-zoom button {min-width:30px}
   }
   @media (min-width:1440px) {
@@ -1766,22 +1769,15 @@ button:not([role="separator"]),select,#game-selector :is(summary,.game-menu) {
 #telemetry-workbench .session-details-pinned > #telemetry-graphs-panel > #charts > .chart:first-child {margin-top:0}
 #telemetry-workbench .session-details-pinned > .map-card > .card-head {background:var(--telemetry-card)}
 #telemetry-workbench :is(#viewer-divider,button.resize) {background:transparent}
-#telemetry-workbench button.resize::before {
-  width:26px;
-  height:10px;
-  background:
-    linear-gradient(currentColor,currentColor) center calc(50% - 2px) / 14px 1px no-repeat,
-    linear-gradient(currentColor,currentColor) center calc(50% + 2px) / 14px 1px no-repeat;
+#telemetry-workbench :is(#viewer-divider,button.resize)::before {
+  width:18px;
+  height:3px;
+  border-radius:999px;
+  background:currentColor;
 }
 #telemetry-workbench #viewer-divider::before {
-  width:10px;
-  height:26px;
-  background:
-    linear-gradient(currentColor,currentColor) calc(50% - 2px) center / 1px 14px no-repeat,
-    linear-gradient(currentColor,currentColor) calc(50% + 2px) center / 1px 14px no-repeat;
-}
-#telemetry-workbench :is(#viewer-divider,button.resize):is(:hover,:focus-visible)::before {
-  background-color:var(--raised);
+  width:3px;
+  height:18px;
 }
 .session-summary {container:summary-toolbar / inline-size}
 .session-summary-header {

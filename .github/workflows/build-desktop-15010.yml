@@ -62,3 +62,21 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.56.1
           node scripts/smoke-names.cjs
+  stage-release:
+    needs: smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Total-Telemetry-1.5.010-Windows-test-build
+          path: packages
+      - name: Upload the verified installer to the draft release
+        run: |
+          (cd packages && sha256sum -c desktop.sha256)
+          release=$(gh release view v1.5.010 -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
+          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$release" >/dev/null
+          gh release upload v1.5.010 -R "$GITHUB_REPOSITORY" packages/*
