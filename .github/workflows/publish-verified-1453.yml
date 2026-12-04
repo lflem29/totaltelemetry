@@ -1,0 +1,25 @@
+name: Publish the Windows-tested TT 1.4.53 package
+on:
+  push:
+    branches: [publish-verified-tt-1453]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-windows-names
+          path: packages
+          run-id: 47264473705
+          github-token: ${{ github.token }}
+      - name: Verify, upload and publish the tested installer
+        run: |
+          (cd packages && sha256sum -c desktop.sha256)
+          gh release upload v1.4.53 packages/Total-Telemetry-1.4.53-Setup.exe --clobber
+          bash scripts/publish-tt-1453.sh
