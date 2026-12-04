@@ -1364,6 +1364,7 @@ button:is(.delete-imported-lap,.delete-session-telemetry).button-secondary:is(:h
 
 .viewer-empty{height:100%;min-height:0;display:grid;place-items:center;padding:24px;overflow:auto}
 .viewer-empty-panel{width:min(100%,480px);text-align:center;border:1px solid var(--rule);border-radius:10px;background:var(--panel);padding:32px 24px}
+:is(#viewer-empty,#event-results-empty) .viewer-empty-panel{width:min(100%,calc(560px * var(--text-scale)))}
 .viewer-empty-panel h1{margin:0;font-size:calc(28px * var(--text-scale))}
 .viewer-empty-panel p{color:var(--muted);margin:8px 0 22px}
 .viewer-empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
@@ -1452,6 +1453,13 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 }
 /* Pixel profiles from the 2026, 2023 and 2024 ACO Le Mans guides and the 2025 Road to Le Mans guide. */
 .visualiser-car-profile{background-image:url("visualiser-car-profiles.webp")}
+[data-evo-wireframe] .suspension-profile-art .visualiser-car-profile,
+[data-evo-wireframe] .aero-platform-car .visualiser-car-profile{
+  background-size:contain;background-position:center
+}
+[data-evo-wireframe] .suspension-profile-art .visualiser-car-profile{background-image:url("evo-car-wireframe.svg")}
+[data-evo-wireframe] .aero-car-body{background-image:url("evo-car-wireframe.svg#body")}
+[data-evo-wireframe] .aero-car-wheels{background-image:url("evo-car-wireframe.svg#wheels")}
 #suspension-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px}
 #suspension-limits label{display:grid;gap:4px}
 #suspension-limits input{width:100%;min-width:0}
@@ -1936,10 +1944,10 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 
 #event-race-length{font-size:calc(26px * var(--text-scale));line-height:1.15;color:var(--accent);white-space:nowrap}
 
-#driver-lap-times-table{max-height:60vh}
-#driver-lap-times-content th{position:sticky;top:0}
-#driver-lap-times-content :is(th,td){padding:6px 12px}
-#driver-lap-times-content :is(th,td):last-child{text-align:right}
+:is(#driver-lap-times-table,#evo-driver-recorded-laps .table-wrap){max-height:60vh}
+:is(#driver-lap-times-content,#evo-driver-recorded-laps) th{position:sticky;top:0}
+:is(#driver-lap-times-content,#evo-driver-recorded-laps) :is(th,td){padding:6px 12px}
+:is(#driver-lap-times-content,#evo-driver-recorded-laps) :is(th,td):last-child{text-align:right}
 
 .results-classification-layout{display:flex;flex:1;min-height:0;gap:10px}
 :is(#event-classification,#evo-results-table){min-width:0}

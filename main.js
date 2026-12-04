@@ -3715,7 +3715,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       temporary = await fs.promises.mkdtemp(path.join(app.getPath('temp'),'tt-evo-lap-'));
       const archive = path.join(temporary,'lap.zip');
       if (action === 'upload') {
-        const entry = readEvoLibrary().find(item => item.id === id && item.kind === 'recording' && !item.communityId);
+        const entry = readEvoLibrary().find(item => item.id === id && item.kind === 'recording' && !item.communityId && !item.singleLapArchive);
         if (!entry || !Number.isInteger(segment) || segment < 1 || segment >= entry.intervals.length) {
           throw new Error('Select a timed beacon interval to share.');
         }
@@ -3770,7 +3770,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!fs.existsSync(entry.path) || (entry.sidecar && !fs.existsSync(entry.sidecar))) {
       throw new Error('The source file moved or was deleted. Import it again from its current location.');
     }
-    if (entry.communityId) return backend('evo-shared-lap',{archive:entry.path});
+    if (entry.communityId || entry.singleLapArchive) return backend('evo-shared-lap',{archive:entry.path});
     return backend('import-evo-lap', {path:entry.path, sidecar:entry.sidecar, segment, viewer:viewer === true});
   });
   ipcMain.handle('evo-summary', (event,id,channels) => {
@@ -3780,7 +3780,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     const entry = readEvoLibrary().find(item => item.id === id && item.kind === 'recording');
     if (!entry) throw new Error('Recording is no longer in the EVO library.');
-    return backend('evo-summary', {path:entry.path, sidecar:entry.sidecar, archive:entry.communityId ? entry.path : undefined, channels});
+    return backend('evo-summary', {path:entry.path, sidecar:entry.sidecar, archive:entry.communityId || entry.singleLapArchive ? entry.path : undefined, channels});
   });
   ipcMain.handle('remove-evo-imported-lap', (event,id,filename) => {
     requireEvo(event);
@@ -4001,7 +4001,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     requireEvo(event);
     const result = await dialog.showOpenDialog(win, {
       title:'Import Assetto Corsa EVO Files', properties:['openFile','multiSelections'],
-      filters:[{name:'EVO telemetry and results', extensions:['ld','ldx','csv','json']}]
+      filters:[{name:'EVO telemetry and results', extensions:['ld','ldx','csv','json','zip']}]
     });
     return result.canceled ? null : importEvoFiles(result.filePaths);
   });

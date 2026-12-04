@@ -1,4 +1,4 @@
-- Fixed EVO Compare Sessions to use MoTeC fuel, temperature and speed data. Removed Virtual Energy and game-version fields from the EVO views where they do not apply.
-- Matched empty Results and Telemetry screens in LMU and EVO. My Sessions shows its loading indicator during the initial scan only.
-- Removed EVO Telemetry side-profile artwork. Added Open Folder for LMU Secondary Telemetry and changed LMU Schedule to RaceControl.
-- EVO Track Records use the Community Server date cutoff when connected.
+- Added official EVO sector times and driver lap details in Results.
+- Restored EVO reference laps when switching games. Session sharing now picks the best eligible lap.
+- Added EVO single-lap ZIP imports and linked MoTeC telemetry to official Records where the recording is unambiguous.
+- Added a generic wireframe to the EVO Suspension and Aero visualisers.

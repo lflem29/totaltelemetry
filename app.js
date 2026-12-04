@@ -4366,7 +4366,7 @@ function renderRecords(lastSession) {
   function matchedEvoTelemetry(session,bestLap) {
     evoTelemetryIndex ??= indexEvoRecordTelemetry();
     const key = evoTelemetryRecordKey(session.trackName,session.trackLayout,session.model || session.car,session.driver,bestLap.time);
-    const matching = evoTelemetryIndex.get(key);
+    const matching = evoTelemetryIndex.exact.get(key) ?? evoTelemetryIndex.linked.get(key);
     if (!matching || (compatibleReferencesOnly && !matchesReferenceSession(evoViewerSession(matching.recording)))) return;
     return matching;
   }
@@ -4536,7 +4536,7 @@ function renderRecords(lastSession) {
     if (evo) {
       const matching = matchedEvoTelemetry(session,bestLap);
       if (matching) {
-        telemetryCell.textContent = 'Ready to Open';
+        telemetryCell.textContent = matching.recordedTime ? 'MoTeC · ' + lapTime(matching.recordedTime) : 'Ready to Open';
         bindOpenableRow(row,() => openEvoRecording(matching.recording,undefined,matching.lapId));
         referenceCell.append(evoReferenceButton(matching.recording,matching.lapId));
       } else telemetryCell.textContent = 'No Telemetry';
@@ -5727,14 +5727,14 @@ const exportBestLapButton = $('export-best-lap');
 let exportingBestLap = false;
 function updateBestLapExport() {
   const evo = selected?.evoId;
-  const label = evo ? 'Share Lap with Community Server' : 'Share Your Best Lap from This Session';
+  const label = evo ? 'Share Best Lap with Community Server' : 'Share Your Best Lap from This Session';
   if (exportBestLapButton.dataset.shareLabel !== label) {
     exportBestLapButton.dataset.shareLabel = label;
     const text = [...exportBestLapButton.childNodes].find(child => child.nodeType === Node.TEXT_NODE);
     if (text) text.nodeValue = label;
   }
   exportBestLapButton.disabled = evo
-    ? exportingBestLap || !settings.communityConfigured || !lap?.number || Boolean(selected.communityId)
+    ? exportingBestLap || !settings.communityConfigured || Boolean(selected.communityId) || !evoPreferredSegment(selected)
     : exportingBestLap || selected?.imported || !(selected?.best > 0);
 }
 const discordWebhookInput = $('discord-webhook');
@@ -5775,8 +5775,10 @@ let recordShareBatch, recordShareReviewing = false;
 
 function showRecordShareMode() {
   const automatic = settings.autoUploadFastestTelemetry === true;
-  recordShareButton.hidden = automatic;
-  $('automatic-record-share-note').hidden = !automatic;
+  const evo = isEvoWorkspace();
+  recordShareButton.hidden = evo || automatic;
+  $('automatic-record-share-note').hidden = evo || !automatic;
+  $('evo-record-share-note').hidden = !evo;
 }
 
 async function setAutomaticRecordShare(enabled) {
@@ -5848,6 +5850,7 @@ function renderRecordShare() {
 }
 
 function refreshRecordShareCount() {
+  if (isEvoWorkspace()) return;
   const unfinishedBatch = recordShareBatch?.total && recordShareBatch.rows.some(lap => lap.state === 'queued' || lap.state === 'failed');
   if (view === 'records' && settings.autoUploadFastestTelemetry !== true && settings.communityConfigured && settings.primaryDriver &&
       !recordShareDialog.open && !recordShareBatch?.running && !unfinishedBatch) {
@@ -5856,6 +5859,7 @@ function refreshRecordShareCount() {
 }
 
 async function reviewRecordShare() {
+  if (isEvoWorkspace()) return;
   if (recordShareReviewing || recordShareBatch?.running) return;
   recordShareReviewing = true;
   recordShareBatch = undefined;
@@ -5873,6 +5877,7 @@ async function reviewRecordShare() {
 }
 
 recordShareButton.onclick = async () => {
+  if (isEvoWorkspace()) return;
   if (recordShareBatch && !recordShareBatch.running &&
       recordShareBatch.rows.some(lap => lap.state === 'queued') &&
       !recordShareBatch.rows.some(lap => lap.state === 'failed')) {
@@ -5994,9 +5999,11 @@ exportBestLapButton.onclick = async () => {
   if (exportBestLapButton.disabled) return;
   if (!selected?.evoId) return openBestLapExport(selected);
   const {evoId} = selected;
-  const segment = lap.id;
-  if (!await confirmInApp(document,{title:'Share Lap?',
-    detail:'Share this EVO lap with your Community Server.',action:'Share Lap'})) return;
+  const segment = evoPreferredSegment(selected);
+  if (!segment) return;
+  const best = selected.laps.find(item => item.id === segment);
+  if (!await confirmInApp(document,{title:'Share Best Lap?',
+    detail:'Share ' + lapTime(best.time) + ' from this EVO session with your Community Server.',action:'Share Best Lap'})) return;
   if (exportingBestLap) return;
   exportingBestLap = true;
   updateBestLapExport();
@@ -7434,6 +7441,9 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
       if (!evo) {
         row.setAttribute('aria-controls','driver-lap-times-content');
         bindOpenableRow(row,() => showDriverLapTimes(entry,row),'Show Lap Times');
+      } else {
+        row.setAttribute('aria-controls','evo-driver-lap-times');
+        bindOpenableRow(row,() => entry.openLapTimes(),'Show Lap Times');
       }
     } else driver.append('—');
     const car = node('td',undefined,'classification-name');
@@ -7448,6 +7458,12 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     if (!evo) row.append(ledCell);
     if (showRaceTime) row.append(timeCell);
     row.append(lapCell);
+    if (evo) {
+      for (let index = 0; index < 3; index++) {
+        const split = evoResultSeconds(entry.bestSplits?.[index]);
+        row.append(node('td',split > 0 && split < model.best ? number(split,3) : '—'));
+      }
+    }
     if (!evo) row.append(node('td',speed > 0 ? measurement(speed,'km/h',1) : '—'));
     Object.assign(model,{row,positionLabel,placesChanged,ledCell,timeCell,lapCell,
       overallLed:timedPositions.length ? new Set(timedPositions.filter(lap => lap.position === 1).map(lap => lap.number)).size : '—',
@@ -10107,6 +10123,8 @@ function suspensionAtCursor(data) {
 }
 
 function updateSuspensionProfiles(comparison,baselines) {
+  const evo = isEvoWorkspace();
+  $('suspension-profiles').toggleAttribute('data-evo-wireframe',evo);
   $('suspension-profiles').hidden = !primary;
   if (!primary) {
     $('suspension-set-zero').disabled = true;
@@ -10116,8 +10134,11 @@ function updateSuspensionProfiles(comparison,baselines) {
     const {card,profile,readings,placeholderNote} = suspensionProfileCards[index];
     card.hidden = !data;
     if (!data) continue;
-    profile.hidden = isEvoWorkspace();
-    if (profile.hidden) placeholderNote.hidden = true;
+    if (evo) {
+      carProfileSessions.delete(profile);
+      placeholderNote.hidden = true;
+      profile.setAttribute('aria-label','Generic sports car side profile');
+    }
     else setVisualiserCarProfile(profile,index ? reference?.session : selected,placeholderNote);
     const values = suspensionAtCursor(data);
     if (!index) $('suspension-set-zero').disabled = !values.some(Number.isFinite);
@@ -10655,16 +10676,19 @@ const aeroPlatformLaps = [...$('aero-platform').children].map((lane,index) => {
 });
 
 function updateAeroPlatform(comparison) {
-  const hideArtwork = isEvoWorkspace();
-  $('aero-platform').hidden = hideArtwork;
-  $('aero-layout').querySelector('.aero-axles').hidden = hideArtwork;
+  const evo = isEvoWorkspace();
+  $('aero-platform').toggleAttribute('data-evo-wireframe',evo);
   const visualHeight = value => Math.max(-10,Math.min(140,value));
   for (const [index,data] of [primary,comparison].entries()) {
     const state = aeroPlatformLaps[index];
     const {lane,profile,body,output,readings,placeholderNote} = state;
     lane.hidden = !data;
     output.hidden = index === 1 && !data;
-    if (data && !hideArtwork) setVisualiserCarProfile(profile,index ? reference?.session : selected,placeholderNote);
+    if (evo) {
+      carProfileSessions.delete(profile);
+      placeholderNote.hidden = true;
+      profile.setAttribute('aria-label','Generic sports car ride-height diagram');
+    } else if (data) setVisualiserCarProfile(profile,index ? reference?.session : selected,placeholderNote);
     const time = data && inGraphExtent(data,cursor) ? graphTime(data,cursor) : NaN;
     const front = Number.isFinite(time) ? aeroRideHeight(data,'FrontRideHeight',time) : NaN;
     const rear = Number.isFinite(time) ? aeroRideHeight(data,'RearRideHeight',time) : NaN;
@@ -13555,25 +13579,29 @@ function evoTelemetryRecordKey(track,layout,car,driver,time) {
 
 function indexEvoRecordTelemetry() {
   const results = evoEntries.filter(entry => entry.kind === 'results');
-  const index = new Map();
+  const exact = new Map(), linked = new Map();
   for (const recording of evoEntries) {
     if (recording.kind !== 'recording') continue;
-    let driver = recording.driver;
-    if (!recording.communityId) {
-      const linked = evoMatchingResult(recording,results);
-      const cars = linked?.drivers.filter(entry => String(entry.car_name ?? '').trim().toLowerCase() ===
-        String(recording.car ?? '').trim().toLowerCase());
-      if (cars?.length !== 1) continue;
-      driver = [cars[0].driver_name,cars[0].driver_surname].filter(Boolean).join(' ');
-    }
+    const archive = recording.communityId || recording.singleLapArchive;
+    const result = archive ? null : evoMatchingResult(recording,results);
+    const entrants = result ? evoRecordingEntrants(recording,result) : [];
+    const entrant = entrants.length === 1 ? entrants[0] : undefined;
+    const driver = archive ? recording.driver : evoDriverName(entrant);
     if (!driver) continue;
     recording.intervals.forEach(([start,end],lapId) => {
-      if (!lapId && !recording.communityId) return;
+      if (!lapId && !archive) return;
       const key = evoTelemetryRecordKey(recording.track,recording.layout || recording.track,recording.car,driver,end-start);
-      index.set(key,{recording,lapId});
+      exact.set(key,{recording,lapId});
     });
+    const officialTime = evoResultSeconds(entrant?.best_lap);
+    if (!(officialTime > 0)) continue;
+    const session = evoViewerSession(recording);
+    const lapId = evoPreferredSegment(session);
+    if (!lapId) continue;
+    const key = evoTelemetryRecordKey(result.track,result.layout || result.track,recording.car,driver,officialTime);
+    linked.set(key,linked.has(key) ? null : {recording,lapId,recordedTime:session.laps[lapId].time});
   }
-  return index;
+  return {exact,linked};
 }
 
 function evoRecordCandidate(record) {
@@ -13753,7 +13781,9 @@ function selectGame(evo, {restore = true} = {}) {
         reference:{path:referenceSessionPath,lapId:referenceSessionLapId}};
     } else if (selected?.evoId) {
       evoLapId = lap?.id;
+      evoViewerReference = {path:referenceSessionPath,lapId:referenceSessionLapId};
     }
+    referenceSessionPath = referenceSessionLapId = undefined;
     resetLoadedTelemetry();
     clearEventResults();
     $('trainer-trophy-dialog').close();
@@ -13762,6 +13792,7 @@ function selectGame(evo, {restore = true} = {}) {
     trainerAchievementSource = undefined;
   }
   root.toggleAttribute('data-active-evo',evo);
+  showRecordShareMode();
   if (changed) {
     cornerTimeLossOpen = gameCornerTimeLossOpen[evo ? 'evo' : 'lmu'] ?? (viewChannelSetting('cornerTimeLossOpen') !== false);
     enabled = new Set(viewChannelSetting('enabled') || activeChannelPresets().Driving);
@@ -13800,12 +13831,12 @@ function selectGame(evo, {restore = true} = {}) {
   if (evo) {
     if (changed && ['sessions','results'].includes(evoCurrentTab)) showEvoTab(evoCurrentTab);
     if (changed && evoCurrentTab === 'telemetry') {
-      if (restore && evoLoadedRecording) void openEvoRecording(evoLoadedRecording,undefined,evoLapId);
+      if (restore && evoLoadedRecording) void restoreEvoRecording();
       else setView('viewer');
     }
     if (changed && sharedEvoViews.has(evoCurrentTab)) {
       if (evoCurrentTab === 'trainer' && evoLoadedRecording) {
-        void openEvoRecording(evoLoadedRecording,undefined,evoLapId,{showViewer:false}).then(() => {
+        void restoreEvoRecording({showViewer:false}).then(() => {
           if (isEvoWorkspace() && evoCurrentTab === 'trainer') showEvoTab('trainer');
         });
       }
@@ -13838,6 +13869,7 @@ $('switch-evo').onclick = () => selectGame(true);
 let evoEntries = [];
 let evoCurrentTab = 'sessions';
 let evoLapId;
+let evoViewerReference;
 let evoPreloadedTelemetry;
 let lmuViewerSelection;
 let evoLoadedRecording = null;
@@ -13867,7 +13899,7 @@ function showEvoTab(tab) {
   }
   if (tab === 'telemetry') {
     if (selected?.evoId || !evoLoadedRecording) setView('viewer');
-    else void openEvoRecording(evoLoadedRecording,undefined,evoLapId);
+    else void restoreEvoRecording();
   }
   if (tab === 'results') setView('event-results');
   if (sharedEvoViews.has(tab)) setView(tab);
@@ -13897,20 +13929,24 @@ function evoAction(label, handler) {
   button.onclick = handler;
   return button;
 }
+function evoRecordingEntrants(recording, result) {
+  const driver = normaliseDriverName(recording.driver || settings.evoDriver);
+  return result.drivers.filter(row => carNameKey(row.car_name) === carNameKey(recording.car)
+    && (!driver || normaliseDriverName(evoDriverName(row)) === driver));
+}
+
 function evoMatchingResultCandidate(recording, results) {
   const start = Date.parse(recording.recorded);
-  if (recording.communityId || !Number.isFinite(start) || !recording.track || !recording.car || !recording.layout) return null;
+  if (recording.communityId || recording.singleLapArchive || !Number.isFinite(start) || !recording.track || !recording.car || !recording.layout) return null;
   const end = start + Math.max(0,recording.duration || 0) * 1000;
   const lapTimes = recording.intervals.slice(1).map(([from,to]) => to-from);
-  const driver = normaliseDriverName(recording.driver || settings.evoDriver);
   const candidates = [];
   for (const result of results) {
     const time = Date.parse(result.recorded);
     if (!(time >= start - 60000 && time <= end + 300000)
       || trackCountryKey(result.track) !== trackCountryKey(recording.track)
       || trackCountryKey(result.layout) !== trackCountryKey(recording.layout)) continue;
-    const entrants = result.drivers.filter(row => carNameKey(row.car_name) === carNameKey(recording.car)
-      && (!driver || normaliseDriverName(evoDriverName(row)) === driver));
+    const entrants = evoRecordingEntrants(recording,result);
     if (!entrants.length) continue;
     const confirmed = entrants.filter(row => lapTimes.some(lap => Math.abs(lap - evoResultSeconds(row.best_lap)) <= 0.05));
     if (confirmed.length === 1 || Math.abs(time - start) <= 300000 || Math.abs(time - end) <= 300000) {
@@ -14221,7 +14257,7 @@ function renderEvoSessions(recordings, results) {
   const favouritesOnly = showEvoFavourites();
   const importedRecordings = recordings.filter(recording => recording.manualImport ?? !recording.sourceStamp);
   const linkedResults = new Set([...resultMatches.values()].map(result => result?.id));
-  const recent = [...recordings,...results.filter(result => !linkedResults.has(result.id))]
+  const recent = [...recordings.filter(recording => !recording.singleLapArchive),...results.filter(result => !linkedResults.has(result.id))]
     .sort((a,b) => (b.recorded || '').localeCompare(a.recorded || '') || a.name.localeCompare(b.name));
   const readCar = entry => entry.car || resultDrivers.get(entry.id)?.car_name;
   const readClass = entry => {
@@ -14307,6 +14343,24 @@ function evoResultSeconds(value) {
   return parts.reduce((seconds,part) => seconds * 60 + Number(part),0);
 }
 
+function showEvoDriverLapTimes(driver, recording) {
+  const best = evoResultSeconds(driver.best_lap);
+  $('evo-driver-lap-times-title').textContent = evoDriverName(driver) + ' · Lap Times';
+  $('evo-driver-official-timing').textContent =
+    'Official result · ' + (driver.laps ?? '—') + ' laps · Best lap ' + (best > 0 ? lapTime(best) : '—');
+  const laps = recording ? evoViewerSession(recording).laps.filter(lap => lap.time > 0) : [];
+  $('evo-driver-recorded-laps').hidden = !laps.length;
+  $('evo-driver-laps-unavailable').hidden = Boolean(laps.length);
+  $('evo-driver-lap-rows').replaceChildren(...laps.map(lap => {
+    const row = node('tr');
+    row.append(node('td',String(lap.number)),node('td',lapTime(lap.time)));
+    return row;
+  }));
+  $('evo-driver-lap-times').showModal();
+}
+
+$('close-evo-driver-lap-times').onclick = () => $('evo-driver-lap-times').close();
+
 function renderEvoResults(recordings, results) {
   const result = results.find(entry => entry.id === evoResultId);
   syncResultsView();
@@ -14339,6 +14393,16 @@ function renderEvoResults(recordings, results) {
       CarNumber:driver.car_number,Laps:driver.laps,BestLapTime:evoResultSeconds(driver.best_lap)},
     finishTime:driver.diff_first || driver.total_time,
     bestSplits:Array.isArray(driver.splits) ? driver.splits.slice(0,3) : [],
+    openLapTimes:() => {
+      const driverMatches = matches.filter(({recording}) => {
+        const entrants = evoRecordingEntrants(recording,result);
+        return entrants.length === 1 && entrants[0] === driver;
+      });
+      const confirmed = driverMatches.filter(({match}) => match.confirmed);
+      const linked = driverMatches.find(({recording}) => recording.id === evoLoadedRecording?.id)
+        ?? (confirmed.length === 1 ? confirmed[0] : driverMatches.length === 1 ? driverMatches[0] : undefined);
+      showEvoDriverLapTimes(driver,linked?.recording);
+    },
     laps:[]
   }));
   const filter = $('evo-class-filter');
@@ -14592,12 +14656,12 @@ function evoReferenceSession(path) {
 function evoViewerSession(recording) {
   const laps = recording.intervals.map(([start,end],id) => {
     const duration = end - start;
-    const complete = id > 0 || Boolean(recording.communityId);
+    const complete = id > 0 || Boolean(recording.communityId || recording.singleLapArchive);
     const time = complete && Number.isFinite(duration) && duration > 0 ? duration : null;
     return {id,number:id || (complete ? 1 : null),start:0,end:duration,kind:complete ? 'complete' : 'Recording',
       time,validity:time === null ? 'untimed' : 'unconfirmed',sectors:[null,null,null]};
   });
-  const result = recording.communityId ? null : evoMatchingResult(recording,evoEntries.filter(entry => entry.kind === 'results'));
+  const result = recording.communityId || recording.singleLapArchive ? null : evoMatchingResult(recording,evoEntries.filter(entry => entry.kind === 'results'));
   const matching = result?.drivers.filter(row => carNameKey(row.car_name) === carNameKey(recording.car)
     && (!(recording.driver || settings.evoDriver) || normaliseDriverName(evoDriverName(row)) ===
       normaliseDriverName(recording.driver || settings.evoDriver)));
@@ -14618,7 +14682,11 @@ function evoViewerSession(recording) {
     car:recording.car,driver:recording.driver,recorded:recording.recorded,communityId:recording.communityId,laps};
 }
 
-async function openEvoRecording(recording, loadedResult, segment, {showViewer = true} = {}) {
+function restoreEvoRecording(options) {
+  return openEvoRecording(evoLoadedRecording,undefined,evoLapId,{...options,bookmarkReference:evoViewerReference});
+}
+
+async function openEvoRecording(recording, loadedResult, segment, {showViewer = true, bookmarkReference} = {}) {
   ++evoChartRequest;
   const session = evoViewerSession(recording);
   const {laps} = session;
@@ -14628,7 +14696,8 @@ async function openEvoRecording(recording, loadedResult, segment, {showViewer = 
   evoLoadedRecording = recording;
   evoLapId = active.id;
   evoResultId = evoResultsForLoadedRecording()?.id;
-  const opening = openSession(session,active);
+  evoViewerReference = undefined;
+  const opening = openSession(session,active,undefined,bookmarkReference);
   if (showViewer) showEvoTab('telemetry');
   await opening;
   renderEvoLibrary();
@@ -14639,6 +14708,7 @@ function clearEvoLoadedRecording(resultId) {
   evoLoadedRecording = undefined;
   evoResultId = resultId;
   evoLapId = undefined;
+  evoViewerReference = undefined;
   if (selected?.evoId) clearLoadedSession();
   renderEvoLibrary();
 }

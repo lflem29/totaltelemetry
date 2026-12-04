@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 464 168" fill="none" stroke="#aebbc8" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+  <style>
+    svg:has(#body:target) #wheels, svg:has(#wheels:target) #body { visibility: hidden; }
+  </style>
+  <g id="body">
+    <path d="M58 146C31 143 12 136 10 125V101C10 94 22 89 24 74L25 61 16 51H40Q47 51 54 57M36 60C55 57 69 56 82 50 129 28 171 17 217 18 266 17 278 25 316 47L327 53C383 54 424 65 449 83 455 88 457 93 450 100 446 105 445 119 448 128L455 137Q456 142 447 143L408 146M115 146H350"/>
+    <path d="M122 53C152 36 185 28 219 27 261 27 279 42 306 62H171C147 62 130 60 122 55ZM171 62V146"/>
+  </g>
+  <g id="wheels">
+    <circle cx="86" cy="119" r="41"/><circle cx="86" cy="119" r="29"/>
+    <circle cx="379" cy="119" r="41"/><circle cx="379" cy="119" r="29"/>
+  </g>
+</svg>

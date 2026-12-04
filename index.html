@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.4.52</title>
+<title>Total Telemetry · v1.4.53</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -188,6 +188,7 @@
             <th scope="col">Pos.</th><th scope="col">Class</th><th scope="col" class="classification-text">Driver</th>
             <th scope="col" class="classification-text">Car</th><th scope="col">Laps</th>
             <th scope="col" id="evo-results-race-time" hidden>Total Time / Gap</th><th scope="col">Best Lap</th>
+            <th scope="col">S1</th><th scope="col">S2</th><th scope="col">S3</th>
           </tr></thead><tbody id="evo-results-rows"></tbody></table>
         </div>
       </div>
@@ -700,6 +701,7 @@
         </div>
         <div class="records-upload">
           <button id="share-record-laps" data-ui-icon="share" type="button">Upload the Telemetry for My Fastest Laps to the Community Server</button>
+          <p id="evo-record-share-note" hidden>Share an EVO session’s best lap from the Telemetry tab.</p>
           <p id="automatic-record-share-note" hidden>Telemetry for your fastest laps is automatically uploaded to the Community Server.</p>
           <span id="record-share-progress" role="status"></span>
         </div>
@@ -1016,6 +1018,23 @@
       </table>
     </div>
   </div>
+</dialog>
+<dialog id="evo-driver-lap-times" aria-labelledby="evo-driver-lap-times-title">
+  <div class="dialog-title">
+    <h2 id="evo-driver-lap-times-title">Lap Times</h2>
+    <button id="close-evo-driver-lap-times" class="button-secondary" type="button" autofocus>Close</button>
+  </div>
+  <p id="evo-driver-official-timing"></p>
+  <p id="evo-driver-laps-unavailable" hidden>Lap-by-lap times are unavailable for this driver.</p>
+  <section id="evo-driver-recorded-laps" hidden>
+    <h3>MoTeC recording</h3>
+    <div class="table-wrap" role="region" aria-label="Recorded lap times" tabindex="0">
+      <table>
+        <thead><tr><th scope="col">Recorded Lap</th><th scope="col">Lap Time</th></tr></thead>
+        <tbody id="evo-driver-lap-rows"></tbody>
+      </table>
+    </div>
+  </section>
 </dialog>
 <dialog id="welcome-v13" aria-labelledby="welcome-v13-title" aria-describedby="welcome-v13-note">
   <h2 id="welcome-v13-title">Welcome to v1.3</h2>
@@ -1355,7 +1374,7 @@
           <p id="share-records-note">Shares your driver name, best lap and sector timings, date, game version, track/layout and car/class details for each enabled game. Turning sharing off stops new uploads. Existing records stay on the server until removed.</p>
         </div>
         <div class="settings-option">
-          <label class="check"><input id="auto-upload-fastest-telemetry" type="checkbox" aria-describedby="auto-upload-fastest-telemetry-note"> Automatically Upload Telemetry for My Fastest Laps</label>
+          <label class="check"><input id="auto-upload-fastest-telemetry" type="checkbox" aria-describedby="auto-upload-fastest-telemetry-note"> Automatically Upload Telemetry for My Fastest LMU Laps</label>
           <p id="auto-upload-fastest-telemetry-note">Uploads your fastest eligible lap for each track layout and class when the Community Server has no equal or faster telemetry. Lap and session notes stay private.</p>
         </div>
         <button id="manage-track-records" class="button-secondary" type="button" disabled>Manage Shared Records and Lap Access</button>

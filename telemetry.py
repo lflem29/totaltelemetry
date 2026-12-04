@@ -1987,6 +1987,12 @@ def evo_file(payload):
     if path.suffix.lower() == '.ld':
         sidecar = Path(payload['sidecar']) if payload.get('sidecar') else None
         return evo_native(path, sidecar, payload.get('segment'), payload.get('viewer') is True)
+    if path.suffix.lower() == '.zip':
+        if path.stat().st_size > 32 * 1024 * 1024:
+            raise ValueError('Lap ZIPs must be under 32 MiB.')
+        metadata = evo_shared_lap({'archive': path, 'metadataOnly': True})
+        return {**metadata, 'name': path.stem, 'singleLapArchive': True, 'intervals': [[0, metadata['duration']]],
+                'fingerprint': hashlib.sha256(path.read_bytes()).hexdigest()}
     result = import_evo_lap(payload)
     if 'segment' in payload:
         return result
