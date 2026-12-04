@@ -14,7 +14,7 @@ Under the LMU installation, the app normally reads these folders:
 
 | Game data | Usual location within `UserData` | Used for |
 | --- | --- | --- |
-| Telemetry recordings | `Telemetry` | `.duckdb` recordings, charts, references, and Training |
+| Telemetry recordings | `Telemetry` | `.duckdb` recordings, charts, and references |
 | Session results | `Log/Results` | `.xml` classification, driver lap times, and results-based records |
 | Car setups | `player/Settings/<track variant>` | Local and downloaded LMU `.svm` files |
 
@@ -45,10 +45,6 @@ Use **Active Graphs**, **Add Channels**, and **Telemetry Channels** to select an
 **Session Summary** has **Driver Performance** and **Vehicle Performance** views. Review lap and sector consistency, corner variation, and post-corner speed. Inspect available tyre, brake, engine, and other vehicle channels. **Session Comparison** brings together stint metrics, available channels, and session conditions. Use the filters to compare laps or stints under similar conditions.
 
 Track View, Telemetry Channels, Notes, Session Summary, and Telemetry Graphs can pop out and dock. **Settings → Display** has options to keep pop-outs above the main window, remember their position and size across restarts, and lock the layout to **1920 × 1080** or the available desktop space.
-
-## Training
-
-Open a recorded session in Telemetry, then select **Training**. Choose a focus such as consistent braking or corner exits and use the corner map, priorities, and traces to find changes from lap to lap. Where available, add a comparison stint, show fastest-lap or fastest-corner traces, show ABS or TC, or exclude laps below your cold-tyre threshold. Use **View Corner in Telemetry** to inspect a recommended corner in detail. **Training Achievements** tracks progress as tracks and exercises become available.
 
 ## Aero and Suspension visualisers
 
@@ -86,8 +82,8 @@ Community lap uploads are a deliberate share. Automatic track-record sync sends 
 - **Records** lists fastest eligible laps and sectors by track, layout, and car class. Filter by track, layout, class, car, driver or **Minimum Game Version**. Use **Filter by Last Session** to start with its combination, or **Hide Friends’ Records** to see only your own. The minimum includes the selected version and newer versions. When track-record sharing is active, the Community Server supplies the minimum. Purple highlights mark the fastest displayed lap or sector. The adjacent delta shows the gap to the relevant benchmark. The Records trophy icons reflect the awards in Trophies.
 - Enable **Share Track Records With Community Server** in **Settings → Sharing** after confirming your primary driver. An official timed lap from telemetry can qualify. A sufficiently recent server also accepts eligible XML-only results as timing records. XML-only entries lack a downloadable telemetry trace. To share an eligible comparison trace, keep the corresponding telemetry recording.
 - Open a record marked **Ready to Open** to view its telemetry. For eligible remote records, use **Request Telemetry** and follow the request in the record or Notifications. When access is granted, the trace can be downloaded for comparison. **Compare Best Laps** is available when the app has compatible telemetry for the comparison. Notifications also report record changes and system notices.
-- **Trophies** shows community standings, trophy activity, awards by track, friend comparisons, and opportunities to move up. Award calculations use eligible shared records grouped by track, layout and car class, including the server’s minimum game version. The standings award 5 points for platinum in contests with at least three drivers, 3 for gold, 2 for silver, and 1 for bronze. Training Achievements are shown separately in Training.
-- **Schedule** opens the LMU Portal in the app for event information. It requires an internet connection.
+- **Trophies** shows community standings, trophy activity, awards by track, friend comparisons, and opportunities to move up. Award calculations use eligible shared records grouped by track, layout and car class, including the server’s minimum game version. The standings award 5 points for platinum in contests with at least three drivers, 3 for gold, 2 for silver, and 1 for bronze.
+- **RaceControl** opens the LMU portal, and **acevo.gg** opens EVO’s daily races. Both require an internet connection.
 
 ## Connect to a Community Server
 
@@ -95,7 +91,7 @@ Community lap uploads are a deliberate share. Automatic track-record sync sends 
 2. Open **Settings → Sharing → Community Server Connection**, fill in the host and port separately, select **Use HTTPS** if the host uses it, paste the key, then choose **Save Community Server**. TPR Edition can come with connection defaults. Update them if your host supplies a different endpoint.
 3. Use the connection indicator to review server communication if the app cannot connect. Leave **Owner Password** for server administration. Hosts can store it in their desktop client and use **Manage Shared Records and Lap Access**, the community lap browser, or the community setup browser to administer shared content.
 
-A Community Server is optional for local telemetry, results, Training, and local setup viewing. See the companion guide for hosting, storage, permissions, backups, HTTPS, and TPR updates. [Community Server guide](community-server/README.md)
+A Community Server is optional for local telemetry, results, and local setup viewing. See the companion guide for hosting, storage, permissions, backups, HTTPS, and TPR updates. [Community Server guide](community-server/README.md)
 
 ## Settings and troubleshooting
 
@@ -113,7 +109,7 @@ A Community Server is optional for local telemetry, results, Training, and local
 - **Missing race classification or driver laps.** Check that **Session Results** points to LMU’s `UserData/Log/Results` and the corresponding XML exists.
 - **No compatible reference or setup.** Check the exact track variant and car class. Setup comparisons also require the same car. Refresh the Community Setups list or refocus the app after changing local setup files.
 - **Setup download failed.** Verify **Choose LMU installation** points to the copy of the game you use and that you can write to `UserData/player/Settings`. Download writes to LMU’s matching variant folder.
-- **Background work while racing.** Turn off **Allow Background Activity** to resume automatic community work on refocus. Turn off **Analyse Training in Background** to limit Training analysis and cache writes to its tab.
+- **Background work while racing.** Turn off **Allow Background Activity** to resume automatic community work on refocus.
 - **Blank window or startup trouble.** Include the app version, the tab or action involved, and whether a session was loaded when reporting it. If present, attach `render-diagnostics.log` from the edition’s folder under Windows `%APPDATA%`. For an updater issue, include `last-update.log` if available. Keep access keys, owner passwords, and webhooks private.
 
 ## Editions and updates
