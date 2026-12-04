@@ -236,8 +236,11 @@ async function main() {
       await page.waitForFunction(() => ready && selected?.evoId && primary?.channels['Ground Speed'] && primary?.channels['Throttle Pos']);
       assert.equal(await page.locator('#viewer').isVisible(),true);
       await page.waitForFunction(() => evoSummaryRead?.data?.Speed?.laps['0']);
-      assert.equal(await page.locator('#session-charts .summary-chart').filter({hasText:'Top Speed'})
-        .locator('.summary-chart-empty').count(),0);
+      // The CSV has no lap beacons. It loads as an opening recording segment,
+      // which the lap-aligned summary must exclude.
+      assert.equal(await page.evaluate(() => selected.laps.some(lap => lap.kind === 'complete')),false);
+      await page.locator('#session-charts .summary-chart').filter({hasText:'Top Speed'})
+        .locator('.summary-chart-empty').waitFor();
       await page.locator('[data-evo-tab=sessions]').click();
       assert.match(await page.locator('#evo-loaded-session').innerText(),/Road Atlanta/);
       const resultsFixture = path.join(profile,'261203-1400_Practice.sessionresults.json');
