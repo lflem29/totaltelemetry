@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.0';
+  const version = '1.5.009';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,8 +41,9 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.0', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.5.009', autoUploadFastestTelemetryPromptSeen: true,
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
+        trainingEnabled: true, analyseTrainingInBackground: true,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
       }));
     }
@@ -84,9 +85,10 @@ async function main() {
       });
       assert.equal(evoRecords.status,200);
       assert.deepEqual((await evoRecords.json()).records,[]);
-      assert.equal(await page.title(),'Total Telemetry Community Server');
-      assert.ok((await page.locator('h1').innerText()).startsWith('Total Telemetry Community Server'+' '));
-      const updates = await fetch('http://127.0.0.1:' + port + '/v1/public-updates', {
+      const serverName = tpr ? 'Total Telemetry Community Server TPR Edition' : 'Total Telemetry Community Server';
+      assert.equal(await page.title(),serverName);
+      assert.ok((await page.locator('h1').innerText()).startsWith(serverName+' '));
+      const updates = await fetch('http://127.0.0.1:' + port + (tpr ? '/v1/tpr-updates' : '/v1/public-updates'), {
         headers:{Authorization:'Bearer ' + key}, signal:AbortSignal.timeout(10_000)
       });
       assert.deepEqual(await updates.json(),{update:null,serverVersion:version});
@@ -100,13 +102,20 @@ async function main() {
       await page.locator('#start:enabled').waitFor();
       await assert.rejects(fetch('http://127.0.0.1:' + port + '/v1/setups'));
     } else {
-      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.5.0');
-      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.5.0');
+      await page.waitForFunction(expected => document.title === expected,'Total Telemetry · v1.5.009');
+      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle()),'Total Telemetry · v1.5.009');
       assert.equal(await page.locator('#app-version').isVisible(),false);
+      await page.waitForFunction(() => $('schedule-tab').querySelector('img')?.naturalWidth === 96);
+      assert.equal(await page.locator('#trainer-tab,[data-evo-tab="trainer"],#trainer,#training-enabled,#analyse-training-in-background').count(),0);
+      await page.waitForFunction(() => {
+        const logo = document.querySelector('#active-game-logo');
+        return logo.naturalHeight > 0 && logo.offsetWidth / logo.offsetHeight > 4.2 &&
+          getComputedStyle(logo).objectFit === 'cover';
+      });
       const updateSettings = await page.evaluate(() => lmu.settings());
       assert.equal(updateSettings.appVersion,version);
-      assert.equal(Boolean(updateSettings.evoBetaBuild),!tpr);
-      assert.deepEqual(updateSettings.enabledGames,tpr ? ['lmu'] : ['lmu','evo']);
+      assert.equal(Boolean(updateSettings.evoBetaBuild),true);
+      assert.deepEqual(updateSettings.enabledGames,['lmu','evo']);
       assert.equal(updateSettings.desktopUpdateSource,'community');
       await assert.rejects(page.evaluate(() => lmu.save({enabledGames:[]})), /Choose at least one/);
       await page.locator('#setups-tab').waitFor();
@@ -197,16 +206,59 @@ async function main() {
       },fixture);
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-system').click();
-      assert.equal(await page.getByRole('checkbox',{name:'Enable Assetto Corsa EVO (Beta)'}).isChecked(),true);
+      assert.equal(await page.getByRole('checkbox',{name:'Enable Assetto Corsa EVO'}).isChecked(),true);
       await page.locator('#enable-evo').uncheck();
       await page.waitForFunction(() => !gameEnabled('evo'));
       assert.equal(await page.locator('#enable-lmu').isDisabled(),true);
-      assert.equal(await page.locator('#launch-game').inputValue(),'lmu');
+      assert.equal(await page.locator('#launch-game').inputValue(),'lmu:sessions');
       await page.locator('#enable-evo').check();
       await page.waitForFunction(() => gameEnabled('evo'));
       await page.locator('#folders').evaluate(dialog => dialog.close());
       await page.locator('#game-selector summary').click();
       await page.locator('#switch-evo').click();
+      const evoSchedule = page.getByRole('button',{name:'acevo.gg',exact:true});
+      await evoSchedule.waitFor();
+      assert.equal(await evoSchedule.evaluate(button => getComputedStyle(button).textTransform),'none');
+      await page.waitForFunction(() => document.querySelector('[data-evo-tab="schedule"] img')?.naturalWidth === 96);
+      assert.ok(await evoSchedule.evaluate(button => button.querySelector('img').getBoundingClientRect().width >
+        parseFloat(getComputedStyle(button).fontSize) * 1.45));
+      const mapFolder = path.join(path.dirname(exe),'resources','track-maps');
+      await fs.access(path.join(mapFolder,'README.txt'));
+      const {layouts} = JSON.parse(await fs.readFile(path.join(mapFolder,'evo-layouts.json'),'utf8'));
+      assert.equal(layouts.length,36);
+      assert.equal(layouts.find(entry => entry.track === 'Road Atlanta' && entry.layout === 'GP')?.mapStatus,'timing-line-mapped');
+      const installedMaps = await page.evaluate(async entries => Promise.all(entries.map(({track,layout}) =>
+        lmu.evoTrackMap(track,layout))),layouts);
+      for (const [{track,layout,mapStatus},map] of layouts.map((item,index) => [item,installedMaps[index]])) {
+        assert.equal(map.track,track);
+        assert.equal(map.layout,layout);
+        assert.equal(map.license,'ODbL-1.0');
+        const bridgeToGantry = track === 'Nurburgring' && layout === 'Touristenfahrten';
+        assert.equal(Boolean(map.source.timingLine?.finish),bridgeToGantry);
+        if (bridgeToGantry) assert.notDeepEqual(map.points[0],map.points.at(-1));
+        else assert.deepEqual(map.points[0],map.points.at(-1));
+        assert.equal(Boolean(map.source.startFinishNode || map.source.timingLine),mapStatus==='timing-line-mapped');
+      }
+      for (const entry of layouts.filter(({track,layout}) =>
+        (track === 'Suzuka' && layout === 'West') || layout === 'Touristenfahrten')) {
+        assert.equal(entry.mapStatus,'timing-line-mapped');
+        const progress = await page.evaluate(async ({track,layout}) => {
+          const geometry = await lmu.evoTrackMap(track,layout);
+          const map = createCentrelineMap(geometry,{useDistance:true,lap:{kind:'complete'},
+            extent:[0,geometry.lengthMeters],distanceAt:fraction => fraction * geometry.lengthMeters});
+          return [map.positionAt(0),map.positionAt(.5),map.positionAt(1),map.corners.length];
+        },entry);
+        assert.deepEqual(progress[0],[0,0]);
+        assert.notDeepEqual(progress[0],progress[1]);
+        if (entry.layout === 'West') assert.ok(Math.hypot(...progress[2]) < 1e-6);
+        else assert.notDeepEqual(progress[0],progress[2]);
+        assert.ok(progress[3] > 0);
+      }
+      await page.locator('#settings-button').click();
+      await page.getByRole('tab',{name:'About',exact:true}).click();
+      const about = page.getByRole('tabpanel',{name:'About',exact:true});
+      assert.match(await about.innerText(),/Open Database License/);
+      await page.locator('#folders').evaluate(dialog => dialog.close());
       await page.locator('[data-evo-tab=telemetry]').click();
       const emptyTelemetry = page.locator('#viewer-empty');
       await emptyTelemetry.waitFor();
@@ -221,6 +273,24 @@ async function main() {
       assert.deepEqual(await page.locator('#evo-imported-table th').allTextContents(),
         (await page.locator('#imported-laps-table th').allTextContents()).filter(label => label !== 'Game Version'));
       assert.equal(await imported.getByRole('button',{name:/Delete This Lap from My Database/}).count(),1);
+      await imported.locator('td').first().click();
+      await page.waitForFunction(() => ready && selected?.evoId && evoLoadedRecording);
+      assert.equal(await page.locator('#evo-imported-title').getAttribute('aria-selected'),'true');
+      assert.equal(await page.locator('#viewer').isVisible(),false);
+      await page.locator('#evo-open-loaded').click();
+      await page.locator('#viewer').waitFor();
+      await page.locator('[data-evo-tab=sessions]').click();
+      await page.locator('#settings-button').click();
+      await page.locator('#settings-tab-general').click();
+      await page.locator('#session-row-action').selectOption('telemetry');
+      await page.locator('#folders').evaluate(dialog => dialog.close());
+      await imported.locator('td').first().click();
+      await page.locator('[data-evo-tab=telemetry][aria-pressed=true]').waitFor();
+      await page.locator('[data-evo-tab=sessions]').click();
+      await page.locator('#settings-button').click();
+      await page.locator('#settings-tab-general').click();
+      await page.locator('#session-row-action').selectOption('load');
+      await page.locator('#folders').evaluate(dialog => dialog.close());
       await page.locator('#evo-sessions-title').click();
       await page.locator('#evo-session-rows tr').waitFor();
       await page.locator('#evo-session-filters select[name=track]').selectOption('Road Atlanta');
@@ -259,24 +329,31 @@ async function main() {
       assert.match(await page.locator('#evo-results-title').innerText(),/Road Atlanta/);
       assert.match(await page.locator('#evo-results-rows').innerText(),/Example Driver/);
       assert.equal(await page.locator('#evo-results-telemetry').isVisible(),false);
-      await page.locator('#evo-clear-results').click();
+      assert.equal(await page.locator('#evo-clear-results,#clear-results-session').count(),0);
+      await page.locator('[data-evo-tab=sessions]').click();
+      await page.locator('#evo-clear-loaded').click();
+      await page.locator('[data-evo-tab=results]').click();
       assert.equal(await page.locator('#evo-results-table').isVisible(),false);
       await page.locator('#game-selector summary').click();
       await page.locator('#switch-lmu').click();
       await page.locator('#library-tab').waitFor();
-      await app.evaluate(() => {
-        const original = globalThis.fetch;
-        globalThis.fetch = (url,options) => String(url) === 'https://api.github.com/repos/lflem29/totaltelemetry/releases/latest'
-          ? Promise.resolve(Response.json({tag_name:'v1.5.1',assets:[
-            {name:'Total-Telemetry-1.5.1-Setup.exe',state:'uploaded',size:42,digest:'sha256:'+'a'.repeat(64)}
-          ]})) : original(url,options);
-      });
-      await page.evaluate(async () => {
-        const saved = await lmu.save({desktopUpdateSource:'github'});
-        settings.desktopUpdateSource = saved.desktopUpdateSource;
-        await checkTprUpdate(true);
-      });
-      assert.match(await page.locator('#tpr-update-status').innerText(),/Total Telemetry 1.5.1 is ready to download/);
+      assert.equal(await page.evaluate(async () => (await lmu.save({desktopUpdateSource:'github'})).desktopUpdateSource),'github');
+      await page.locator('#settings-button').click();
+      await page.locator('#settings-tab-general').click();
+      await page.locator('#launch-game').selectOption('last-used:sessions');
+      await page.waitForFunction(() => settings.launchGame === 'last-used');
+      await page.locator('#folders').evaluate(dialog => dialog.close());
+      await page.locator('#game-selector summary').click();
+      await page.locator('#switch-evo').click();
+      await page.locator('[data-evo-tab=results]').click();
+      await page.reload();
+      await page.locator('#evo-my-sessions').waitFor();
+      assert.equal(await page.locator('#evo-sessions-title').getAttribute('aria-selected'),'true');
+      await page.locator('#game-selector summary').click();
+      await page.locator('#switch-lmu').click();
+      await page.reload();
+      await page.locator('#recent-sessions-panel').waitFor();
+      assert.equal(await page.locator('#recent-sessions-title').getAttribute('aria-selected'),'true');
       await delay(400);
     }
     assert.deepEqual(errors, []);

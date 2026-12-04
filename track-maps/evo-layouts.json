@@ -1,0 +1,227 @@
+{
+  "game": "AC EVO",
+  "version": "0.9",
+  "sources": [
+    "https://github.com/zino1337/acevo-server#tracks",
+    "https://zap-hosting.com/en/help/articles/assetto-corsa-evo-tracks-and-layouts"
+  ],
+  "layouts": [
+    {
+      "track": "Brands Hatch",
+      "layout": "GP",
+      "lengthMeters": 3916,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Brands Hatch",
+      "layout": "Indy",
+      "lengthMeters": 1944,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Circuit Of The Americas",
+      "layout": "GP",
+      "lengthMeters": 5515,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Circuit Of The Americas",
+      "layout": "National",
+      "lengthMeters": 3702,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Circuit de Spa Francorchamps",
+      "layout": "GP",
+      "lengthMeters": 7004,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Donington Park",
+      "layout": "GP",
+      "lengthMeters": 4020,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Donington Park",
+      "layout": "National",
+      "lengthMeters": 3149,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Fuji Speedway",
+      "layout": "GP",
+      "lengthMeters": 4549,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Fuji Speedway",
+      "layout": "GP Short",
+      "lengthMeters": 4526,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Imola",
+      "layout": "GP",
+      "lengthMeters": 4909,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Kyalami",
+      "layout": "GP",
+      "lengthMeters": 4522,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Laguna Seca",
+      "layout": "GP",
+      "lengthMeters": 3602,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Monza",
+      "layout": "GP",
+      "lengthMeters": 5793,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Mount Panorama",
+      "layout": "GP",
+      "lengthMeters": 6213,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Nurburgring",
+      "layout": "24h",
+      "lengthMeters": 25947,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Nurburgring",
+      "layout": "Gp Strecke",
+      "lengthMeters": 5148,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Nurburgring",
+      "layout": "Nordschleife",
+      "lengthMeters": 20832,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Nurburgring",
+      "layout": "Sprint",
+      "lengthMeters": 3629,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Nurburgring",
+      "layout": "Touristenfahrten",
+      "lengthMeters": 19300,
+      "mapStatus": "timing-line-mapped",
+      "note": "Full Nordschleife outline. Tourist timing runs from bridge to gantry. The cursor is unavailable until those points are verified."
+    },
+    {
+      "track": "Oulton Park",
+      "layout": "International",
+      "lengthMeters": 4333,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Oulton Park",
+      "layout": "Fosters",
+      "lengthMeters": 2662,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Paul Ricard",
+      "layout": "Layout 1A-V2",
+      "lengthMeters": 5770,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Paul Ricard",
+      "layout": "Layout 1C-V2",
+      "lengthMeters": 5842,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Paul Ricard",
+      "layout": "Layout 3A",
+      "lengthMeters": 3793,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Paul Ricard",
+      "layout": "Layout 3C",
+      "lengthMeters": 3841,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Red Bull Ring",
+      "layout": "GP",
+      "lengthMeters": 4318,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Red Bull Ring",
+      "layout": "National",
+      "lengthMeters": 2336,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Road Atlanta",
+      "layout": "GP",
+      "lengthMeters": 4088,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Sebring International Raceway",
+      "layout": "GP",
+      "lengthMeters": 5954,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Suzuka",
+      "layout": "GP",
+      "lengthMeters": 5807,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Suzuka",
+      "layout": "East",
+      "lengthMeters": 2243,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Suzuka",
+      "layout": "West",
+      "lengthMeters": 3466,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Watkins Glen International",
+      "layout": "GP Inner Loop",
+      "lengthMeters": 5552,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Watkins Glen International",
+      "layout": "Short Inner Loop",
+      "lengthMeters": 3943,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Watkins Glen International",
+      "layout": "GP",
+      "lengthMeters": 5435,
+      "mapStatus": "timing-line-mapped"
+    },
+    {
+      "track": "Watkins Glen International",
+      "layout": "Short",
+      "lengthMeters": 3907,
+      "mapStatus": "timing-line-mapped"
+    }
+  ]
+}

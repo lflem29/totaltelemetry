@@ -62,7 +62,6 @@ let manualReference = undefined;
 let loadGeneration = 0, ready = false;
 let view = 'library';
 let windowFocus = 'main';
-let resumeTrainerAnalysis;
 const listScrollPositions = new Map();
 const listScrollContainers = {
   library:['library','session-wrap','imported-laps-table','results-distance'],
@@ -348,7 +347,7 @@ for (const button of document.querySelectorAll('[data-ui-icon]')) {
 
 const activeLoads = new Map();
 const screenLoadKeys = new Set(['startup','session-index','primary-lap',
-  'event-results','schedule','trophies','trainer-session']);
+  'event-results','schedule','trophies']);
 const loadingScreen = $('loading-screen');
 const referenceTraceStatus = $('reference-trace-status');
 const referenceTraceAnnouncement = $('reference-trace-announcement');
@@ -367,7 +366,7 @@ function renderLoadingScreen() {
     return;
   }
   $('loading-screen-label').textContent = foreground.label;
-  loadingScreenLine.classList.toggle('loading-line-compact',foregroundKey === 'primary-lap' || foregroundKey === 'trainer-session');
+  loadingScreenLine.classList.toggle('loading-line-compact',foregroundKey === 'primary-lap');
   const hasProgress = Number.isFinite(foreground.progress);
   loadingScreenLine.toggleAttribute('data-determinate',hasProgress);
   if (hasProgress) loadingScreenLine.style.setProperty('--loading-progress',
@@ -436,6 +435,7 @@ const australianDateTime = new Intl.DateTimeFormat('en-AU', {
   hour:'numeric', minute:'2-digit', second:'2-digit'
 });
 const australianDate = new Intl.DateTimeFormat('en-AU', {day:'2-digit', month:'2-digit', year:'numeric'});
+const recordCutoffDate = new Intl.DateTimeFormat('en-AU', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
 function recordingDate(value) {
   const text = value ?? '';
   const timestamp = text.match(/\d{4}-\d{2}-\d{2}T\d{2}_\d{2}_\d{2}Z(?=\.duckdb$|$)/i)?.[0] ?? text;
@@ -631,21 +631,41 @@ function syncScheduleView() {
   const presentation = ++schedulePresentation;
   const backdrop = $('schedule-menu-backdrop');
   const backdropGame = evo ? 'evo' : 'lmu';
-  if (!keepBackdrop || backdrop.dataset.game !== backdropGame) {
+  const restoringLiveView = Number.isInteger(top) && !backdrop.hidden && backdrop.dataset.game === backdropGame;
+  const clearBackdrop = () => {
     backdrop.hidden = true;
     backdrop.removeAttribute('src');
-  }
-  void lmu.showSchedule(top,backdropGame,keepBackdrop).then(frame => {
-    if (!frame || !keepBackdrop || presentation !== schedulePresentation || !$('game-selector').open) return;
+  };
+  const afterPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  if ((!keepBackdrop && !restoringLiveView) || backdrop.dataset.game !== backdropGame) clearBackdrop();
+  void lmu.showSchedule(top,backdropGame,keepBackdrop).then(async frame => {
+    if (presentation !== schedulePresentation) return;
+    if (restoringLiveView) {
+      await afterPaint();
+      if (presentation === schedulePresentation) clearBackdrop();
+      return;
+    }
+    if (!frame || !keepBackdrop || !$('game-selector').open) return;
     backdrop.dataset.game = backdropGame;
     backdrop.style.top = frame.top + 'px';
     backdrop.style.width = frame.width + 'px';
     backdrop.style.height = frame.height + 'px';
     backdrop.src = frame.src;
-    backdrop.hidden = false;
+    try {
+      await backdrop.decode();
+      if (presentation !== schedulePresentation || !$('game-selector').open) return;
+      backdrop.hidden = false;
+      await afterPaint();
+    } catch {
+      if (presentation === schedulePresentation) clearBackdrop();
+    }
+    if (presentation === schedulePresentation && $('game-selector').open) {
+      await lmu.showSchedule(null,backdropGame,true,true);
+    }
   }).catch(() => {
     if (!Number.isInteger(top) || panel.hidden ||
         evo !== document.documentElement.hasAttribute('data-active-evo')) return;
+    clearBackdrop();
     $(prefix+'schedule-status').textContent = evo ? 'EVO Daily Racing could not be loaded.' : 'RaceControl could not be loaded.';
     retry.hidden = false;
   }).finally(() => finish?.());
@@ -681,14 +701,12 @@ const navigationViews = {
   'library-tab':'library',
   'results-tab':'event-results',
   'viewer-tab':'viewer',
-  'trainer-tab':'trainer',
   'records-tab':'records',
   'open-trophy-standings':'trophies',
   'schedule-tab':'schedule',
   'setups-tab':'setups'
 };
 function setView(name, recordScope) {
-  if (name === 'trainer' && settings.trainingEnabled !== true) name = 'library';
   const changingView = name !== view;
   if (changingView) {
     if (view === 'records') notifiedRecord = undefined;
@@ -711,7 +729,6 @@ function setView(name, recordScope) {
   renderLoadingScreen();
   $('schedule').hidden = name !== 'schedule';
   syncScheduleView();
-  $('trainer').hidden = name !== 'trainer';
   $('setups').hidden = name !== 'setups';
   if (name === 'setups' && changingView) void setupFileAction('library');
   $('library').hidden = name !== 'library';
@@ -745,15 +762,6 @@ function setView(name, recordScope) {
         void refreshTrophyStandings().catch(() => {});
       }
     }
-  }
-  if (name === 'trainer') {
-    const telemetrySelection = JSON.stringify([selected?.path,lap?.id,reference?.session.path,reference?.lap.id]);
-    if (telemetrySelection !== trainerTelemetrySelection) {
-      trainerTelemetrySelection = telemetrySelection;
-      trainerComparisonPath = '';
-      trainerCorner = undefined;
-    }
-    loadDriverTrainer();
   }
   if (name === 'trophies' && changingView) {
     if (isEvoWorkspace()) void refreshEvoRecords();
@@ -827,10 +835,6 @@ const interfaceColourOptions = [
   ['warning','Warnings and Time Loss','#ff8787'], ['graph-grid','Graph Grid','#2a382e'],
   ['graph-axis','Graph Axes and Labels','#a4b3a7'], ['map-surface','Track Map Background','#111915'],
   ['map-brake','Track Map Braking','#ff4545'], ['map-throttle','Track Map Throttle','#32e260'],
-  ['abs','ABS Trace','#ff626c'], ['tc','Traction Control Trace','#45d4df'],
-  ['cold','Cold Tyre Trace','#91d5ff'], ['prior-stint','Previous Stint Traces','#e0787d'],
-  ['other-laps','Other Lap Traces','#90ac98'], ['fastest-corner','Fastest Corner Trace','#b28aff'],
-  ['trophy','Earned Training Achievements','#f2cd79']
 ];
 const elementColour = (key, fallback) => backgroundColour(settings.elementColours?.[key],fallback);
 const elementColourFields = interfaceColourOptions.map(([key,label,defaultColour]) => {
@@ -901,7 +905,6 @@ function applyAppearance() {
   $('text-scale-value').value = (settings.textScalePercent ?? 100) + '%';
   for (const chart of chartRows) chart.cache = null;
   if (selected) paintLapHistory();
-  if (view === 'trainer') renderDriverTrainer();
   scheduleRender();
 }
 function applyPausedAppearance() {
@@ -945,7 +948,6 @@ function settingsFields() {
   $('greyscale-when-paused').checked = settings.greyscaleWhenPaused === true;
   updateGameSelector();
   applyPausedAppearance();
-  $('analyse-training-in-background').checked = settings.analyseTrainingInBackground === true;
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
   $('show-all-tooltips').checked = settings.showAllTooltips === true;
   $('remember-popout-placement').checked = settings.rememberPopoutPlacement !== false;
@@ -1516,70 +1518,48 @@ function renderSetupSection(workspace, section, ...cards) {
   content.parentElement.hidden = !visible.length;
 }
 
-const evoSetupTabs = [
-  ['tyres','Tyres'],['electronics','Electronics'],['fuel','Fuel & Strategy'],
-  ['suspension','Suspension'],['dampers','Dampers'],['aero','Aero'],['notes','Notes']
-];
-
-function createEvoSetupViewer(workspace) {
-  const viewer = node('div',undefined,'evo-setup-viewer');
-  const tabs = node('div',undefined,'evo-setup-tabs');
-  tabs.id = workspace.id + '-categories';
-  tabs.setAttribute('role','tablist');
-  tabs.setAttribute('aria-label','Setup Categories');
-  viewer.append(tabs);
-  for (const [index,[key,label]] of evoSetupTabs.entries()) {
-    const id = workspace.id + '-evo-' + key;
-    const tab = node('button',label,'button-secondary');
-    tab.id = id + '-tab';
-    tab.type = 'button';
-    tab.tabIndex = index ? -1 : 0;
-    tab.setAttribute('role','tab');
-    tab.setAttribute('aria-selected',String(index === 0));
-    tab.setAttribute('aria-controls',id);
-    tabs.append(tab);
-    const panel = node('section',undefined,'evo-setup-panel');
-    panel.id = id;
-    panel.dataset.evoSetupPanel = key;
-    panel.tabIndex = 0;
-    panel.hidden = index !== 0;
-    panel.setAttribute('role','tabpanel');
-    panel.setAttribute('aria-labelledby',tab.id);
-    viewer.append(panel);
-  }
-  workspace.append(viewer);
-  bindTabs(tabs.id);
-  return viewer;
-}
-
 function renderEvoSetupValues(workspace, setup, comparison, notesLabels) {
-  const viewer = workspace.querySelector('.evo-setup-viewer') ?? createEvoSetupViewer(workspace);
-  const card = (title, rows) => setupCard(setup,comparison,title,rows);
-  const corners = rows => [['FL','Front Left'],['FR','Front Right'],['RL','Rear Left'],['RR','Rear Right']]
-    .map(([prefix,title]) => card(title,rows.map(([label,key]) => [label,prefix + key])));
-  const cards = {
-    tyres:corners([['Pressure','Pressure'],['Toe','Toe'],['Camber','Camber'],['Caster','Caster']]),
-    electronics:[card('Driver Aids',[
-      ['Traction Control','tc1'],['Traction Control 2','tc2'],['ABS','abs']
-    ]),card('Recording',[['Telemetry Laps','telemetryLaps']])],
-    fuel:[card('Fuel & Strategy',[['Fuel','fuel']])],
-    suspension:[
-      card('Front',[['Anti-roll Bar','frontArb'],['Steering Ratio','steeringRatio'],['Brake Bias','brakeBias']]),
-      card('Rear',[['Anti-roll Bar','rearArb'],['Differential Preload','diffPreload']]),
-      ...corners([['Wheel Rate','WheelRate'],['Bump Stop Range','BumpStopRange'],['Bump Stop Rate','BumpStopRate']])
-    ],
-    dampers:corners([['Slow Bump','SlowBump'],['Slow Rebound','SlowRebound']]),
-    aero:[card('Front',[['Ride Height','frontRideHeight']]),
-      card('Rear',[['Ride Height','rearRideHeight'],['Rear Wing','rearWing']])],
-    notes:[setupNotesCard(setup,comparison,notesLabels)]
-  };
-  for (const panel of viewer.querySelectorAll('[data-evo-setup-panel]')) {
-    const section = panel.dataset.evoSetupPanel;
-    const available = cards[section].filter(Boolean);
-    panel.replaceChildren(...(available.length ? available : [
-      node('p',section === 'notes' ? 'No notes available.' : 'No readable values for this category.','evo-setup-unavailable')
-    ]));
+  let viewer = workspace.querySelector('.evo-setup-viewer');
+  if (!viewer) {
+    viewer = node('div',undefined,'evo-setup-viewer');
+    workspace.append(viewer);
   }
+  const card = (title, rows, headings) => setupCard(setup,comparison,title,rows,headings);
+  const cornerHeadings = ['FL','FR','RL','RR'];
+  const corners = (title, rows) => card(title,
+    rows.map(([label,key]) => [label,...cornerHeadings.map(prefix => prefix + key)]),cornerHeadings);
+  const axleHeadings = ['Front','Rear'];
+  const suspension = corners('Suspension',[['Wheel Rate','WheelRate'],
+    ['Bump Stop Rate','BumpStopRate'],['Bump Stop Range','BumpStopRange']]);
+  const axles = card('Suspension',[
+    ['Anti-roll Bar','frontArb','rearArb'],['Brake Bias','brakeBias',undefined],['Steering Ratio','steeringRatio',undefined],
+    ['Differential Preload',undefined,'diffPreload']
+  ],axleHeadings);
+  if (suspension && axles) {
+    const table = axles.querySelector('table');
+    table.setAttribute('aria-label','Suspension axle settings');
+    suspension.append(table);
+  }
+
+  let notes = setupNotesCard(setup,comparison,notesLabels);
+  if (!notes) {
+    notes = node('section',undefined,'setup-card setup-notes');
+    notes.append(node('h3','Notes'),node('p','No notes recorded.'));
+  }
+  notes.tabIndex = 0;
+  notes.setAttribute('aria-label','Setup notes');
+  viewer.replaceChildren(...[
+    setupColumn(
+      corners('Tyres',[['Pressure','Pressure'],['Toe','Toe'],['Camber','Camber'],['Caster','Caster']]),
+      corners('Dampers',[['Slow Bump','SlowBump'],['Slow Rebound','SlowRebound']])
+    ),
+    setupColumn(suspension ?? axles, card('Aero',[
+      ['Ride Height','frontRideHeight','rearRideHeight'],['Rear Wing',undefined,'rearWing']
+    ],axleHeadings)),
+    setupColumn(card('Electronics',[
+      ['Traction Control','tc1'],['Traction Control 2','tc2'],['ABS','abs'],['Telemetry Laps','telemetryLaps']
+    ]),card('Fuel & Strategy',[['Fuel','fuel']]),notes)
+  ].filter(Boolean));
 }
 
 function renderSetupValues(workspace, loadedSetup, comparisonSetup, notesLabels = ['Loaded','Comparison']) {
@@ -2208,12 +2188,15 @@ function confirmInApp(owner, {title,detail,action}) {
   message.id = 'app-confirmation-detail';
   const form = node('form',undefined,'actions');
   form.method = 'dialog';
-  const cancel = node('button','Cancel','button-secondary');
+  const cancel = node('button',action ? 'Cancel' : 'Close','button-secondary');
   cancel.value = 'cancel';
   cancel.autofocus = true;
-  const confirm = node('button',action);
-  confirm.value = 'confirm';
-  form.append(cancel,confirm);
+  form.append(cancel);
+  if (action) {
+    const confirm = node('button',action);
+    confirm.value = 'confirm';
+    form.append(confirm);
+  }
   dialog.append(heading,message,form);
   owner.body.append(dialog);
   return new Promise(resolve => {
@@ -2381,10 +2364,10 @@ function bindOpenableRow(row, open, title = 'Open in Telemetry Viewer') {
   };
 }
 
-function importedLapRow(entry,open,referenceAction,remove) {
+function importedLapRow(entry,open,referenceAction,remove,rowActionLabel) {
   const row = node('tr');
   row.dataset.focusKey = entry.path;
-  bindOpenableRow(row,open);
+  bindOpenableRow(row,open,rowActionLabel);
   const cells = referenceLapCells(entry.driver,entry.trackName || entry.track,entry.trackLayout || entry.track,
     entry.car,entry.lap?.time,entry.gameVersion);
   if (entry.evoId) cells.pop();
@@ -2427,7 +2410,10 @@ function renderComparisonLaps() {
   $('imported-laps-empty').textContent = !imported.length ? 'No saved laps yet.' :
     compatibleReferencesOnly ? noCompatibleReferences : 'No saved laps match these filters.';
   $('imported-laps-table').hidden = !entries.length;
+  const loadOnly = (settings.sessionRowAction ?? 'load') === 'load';
   $('imported-load-guide').hidden = !entries.length;
+  $('imported-load-guide').firstChild.textContent = loadOnly
+    ? 'Click a lap row to load it. ' : 'Click a lap row to open it. ';
   setListCount('imported-list-count',entries.length,imported.length,'Lap');
   $('imported-laps-empty').hidden = Boolean(entries.length);
   positionListActions('imported',!entries.length);
@@ -2443,7 +2429,8 @@ function renderComparisonLaps() {
       if (referenceSessionPath === entry.path) selectReferenceSession(undefined);
       else renderLibrary();
     },$('comparison-import-status'));
-    return importedLapRow(entry,() => openImportedLap(entry),referenceControl(add,unavailable),remove);
+    return importedLapRow(entry,() => openImportedLap(entry,loadOnly ? 'library' : 'viewer'),
+      referenceControl(add,unavailable),remove,loadOnly ? 'Load Session' : undefined);
   }));
 }
 
@@ -3082,6 +3069,9 @@ const importantServerActions = new Map([
   ['Sharing Requested Lap','Requested Lap Shared in Community Laps']
 ]);
 const backgroundSyncActions = new Set(['Syncing Track Records','Checking Requests']);
+function isCommunityUnreachable(message) {
+  return message?.startsWith('Could not reach the community server.');
+}
 function renderServerStatus() {
   clearTimeout(serverStatusTimer);
   const connection = $('server-connection');
@@ -3126,15 +3116,16 @@ function renderServerStatus() {
   tooltipRows.set(connection,rows);
 }
 lmu.onCommunityActivity?.(({id,action,state,status,message,transferStep}) => {
+  const unreachable = state === 'error' && isCommunityUnreachable(message);
   if (state === 'busy') {
     serverOperations.set(id,action);
     if (backgroundSyncActions.has(action)) serverSyncUntil = performance.now() + 900;
   } else {
     serverOperations.delete(id);
     serverConnectionState = state === 'connected' || (status >= 200 && status < 300) ? 'connected' :
-      message?.startsWith('Could not reach') || message?.includes('rejected the access key') ? 'disconnected' : serverConnectionState;
+      unreachable || message?.includes('rejected the access key') ? 'disconnected' : serverConnectionState;
   }
-  if (!transferStep) {
+  if (!transferStep && !unreachable) {
     if (state === 'error') logServerEvent(action + ' · ' + (message || 'Failed'),true);
     else if (state === 'connected' && (!status || (status >= 200 && status < 300)) && importantServerActions.has(action)) {
       logServerEvent(importantServerActions.get(action));
@@ -3149,10 +3140,10 @@ function logServerEvent(text, deduplicate = false) {
   if ($('server-events-dialog').open) renderServerEvents();
 }
 function renderServerEvents() {
-  const lastSync = lastServerSync ? ' Last successful sync at ' + lastServerSync.toLocaleTimeString() + '.' : '';
+  const lastSync = lastServerSync ? 'Last successful sync at ' + lastServerSync.toLocaleTimeString() + '.' : '';
   $('server-sync-health').textContent = !settings.communityConfigured ? 'Community Server is not configured.' :
-    serverSyncError ? 'Sync failed. Retrying automatically.' + lastSync :
-    lastServerSync ? 'Syncing is working.' + lastSync : 'Waiting for the first sync.';
+    serverSyncError ? ('Sync failed. Retrying automatically. ' + lastSync).trimEnd() :
+    lastSync || 'Waiting for the first sync.';
   $('server-version-row').hidden = !settings.communityConfigured;
   $('connected-server-version').textContent = communityServerVersion ?
     'v' + communityServerVersion : lastServerSync ? 'Not Reported' : 'Unavailable';
@@ -3256,6 +3247,7 @@ function loadRecordNotifications() {
     }
     if (['accepted','sent','uploaded','downloading','retry','download-error'].includes(request?.[2]) ||
         /^community-shared-|^request-error-[a-f0-9-]{36}-(?:accept|deny)$/.test(key) ||
+        (key === 'system:track-record-sync' && entry.text === 'Friends’ records could not sync. Retrying automatically.') ||
         (key.startsWith('system:') && /^(Sent to Discord · |Uploaded to Community Server · |Lap saved to Imported Laps\.$)/.test(entry.text))) {
       delete recordNotifications[key];
     }
@@ -3563,6 +3555,7 @@ async function downloadRequestedLap(request,manual = false) {
     renderLibrary();
   } catch (error) {
     if (connection !== friendConnectionGeneration) return;
+    if (!manual && isCommunityUnreachable(requestErrorText(error))) return;
     const attempts = (requestedLapFailures.get(id) ?? 0) + 1;
     requestedLapFailures.set(id,attempts);
     if (attempts >= maxRequestedLapAttempts || recordNotifications[failedKey]) {
@@ -3700,8 +3693,10 @@ async function refreshFriendRecords(changed = false) {
     if (requests) await updateRecordRequests(requests);
   } catch (error) {
     if (generation === friendConnectionGeneration) {
-      serverSyncError = true;
+      const unreachable = isCommunityUnreachable(requestErrorText(error));
+      serverSyncError = !unreachable;
       if ($('server-events-dialog').open) renderServerEvents();
+      if (unreachable) return;
       setTrackRecordSyncNotice(error.message.includes('route is no longer available')
         ? 'Update the Community Server to sync Track Records.'
         : 'Friends’ records could not sync. Retrying automatically.');
@@ -4425,7 +4420,7 @@ function renderRecords(lastSession) {
   const cutoff = evo && snapshot?.minimumRecordedDate;
   const datePolicy = $('evo-record-date-policy');
   datePolicy.hidden = !cutoff;
-  datePolicy.textContent = cutoff ? 'Sessions recorded on or after ' + cutoff + ' qualify.' : '';
+  datePolicy.textContent = cutoff ? 'From ' + dateLabel(cutoff, recordCutoffDate).replace(/\bSept\b/, 'Sep') : '';
   versionSelect.disabled = locked;
   const versionLock = $('record-version-lock');
   versionLock.hidden = !locked;
@@ -5346,7 +5341,6 @@ async function scan() {
         updateContext();
       }
     }
-    loadDriverTrainer();
   } catch (error) {
     if (initialScan) {
       libraryLoading = false;
@@ -5615,8 +5609,9 @@ function fillReferences() {
     reference = automatic;
   }
 }
-function openImportedLap(entry) {
-  return openSession({...entry, imported:true, laps:[entry.lap], best:entry.lap.time}, entry.lap);
+function openImportedLap(entry, initialView = 'viewer') {
+  return openSession({...entry, imported:true, laps:[entry.lap], best:entry.lap.time},
+    entry.lap,undefined,undefined,{initialView});
 }
 let pendingSessionResults = false;
 function openRecentSession(session, initialView) {
@@ -5669,7 +5664,7 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
   $('track').replaceChildren(...[trackFlag,value.track,classBadge].filter(Boolean));
   if (initialView === 'event-results') loadResultsForOpenedSession();
   $('event-open-telemetry').hidden = !eventRace.event;
-  if (!automatic || ['viewer','event-results','trainer'].includes(initialView)) setView(initialView);
+  if (!automatic || ['viewer','event-results'].includes(initialView)) setView(initialView);
   if (!automatic && initialView === 'event-results' && eventRace.event) $('event-results-title').focus();
   return readPrimary();
 }
@@ -5705,7 +5700,7 @@ function clearLoadedSession() {
 $('open-loaded-telemetry').onclick = () => {
   if (ready && lap) setView('viewer');
 };
-$('clear-loaded-session').onclick = $('clear-viewer-session').onclick = $('clear-results-session').onclick = () => {
+$('clear-loaded-session').onclick = $('clear-viewer-session').onclick = () => {
   cancelPendingTelemetryRetries();
   if (selected?.evoId) clearEvoLoadedRecording();
   else clearLoadedSession();
@@ -6013,9 +6008,10 @@ exportBestLapButton.onclick = async () => {
   try {
     await lmu.evoCommunityLap('upload',evoId,segment);
     if (isEvoWorkspace()) refreshEvoReferenceSuggestion(true);
-    notifySystem('EVO lap shared with the Community Server.');
+    await confirmInApp(document,{title:'Lap Shared',
+      detail:'Your lap was shared with the Community Server.'});
   } catch (error) {
-    notifySystem(requestErrorText(error),{error:true});
+    await confirmInApp(document,{title:'Could Not Share Lap',detail:requestErrorText(error)});
   } finally {
     exportingBestLap = false;
     updateBestLapExport();
@@ -6172,7 +6168,12 @@ async function readPrimary() {
     const preloaded = reference && {chosen:reference, reading:readReferenceTelemetry(reference)};
     const channels = await reading;
     if (token !== loadGeneration) return;
-    primary = prepare(currentLap, channels);
+    const data = prepare(currentLap, channels);
+    if (selected?.evoId) {
+      data.trackMap = await loadEvoTrackMap(selected,data);
+      if (token !== loadGeneration) return;
+    }
+    primary = data;
     renderInCarSettings();
     updateSectorZoom(primary);
     playTime = currentLap.start;
@@ -6194,7 +6195,6 @@ async function readPrimary() {
     }
   } finally {
     finishLoading();
-    if (ready && currentLap === lap && !selected?.evoId && view !== 'trainer') loadDriverTrainer();
   }
 }
 async function readReference(preloaded) {
@@ -6309,7 +6309,18 @@ function referenceAlignmentMessage() {
   return usesDistanceAxis() ? 'Reference distance is unavailable. Choose Time to compare the traces.'
     : 'Distance Delta requires lap-distance data for both laps.';
 }
-function tyreName() { return viewChannelSetting('tyres') || 'TyresTempCentre'; }
+function tyreTemperatureOptions() {
+  const options = Object.entries(tyreChannels);
+  if (!isEvoWorkspace() || !primary) return options;
+  const comparison = visibleReferenceLap();
+  return options.filter(([name]) => graphHasLapData(primary,name) || graphHasLapData(comparison,name));
+}
+function tyreName() {
+  const preferred = viewChannelSetting('tyres') || 'TyresTempCentre';
+  if (!isEvoWorkspace() || !primary) return preferred;
+  const options = tyreTemperatureOptions();
+  return options.some(([name]) => name === preferred) ? preferred : options[0]?.[0] ?? 'TyresTempCentre';
+}
 const metricUnits = {speed:'metric',distance:'metric',temperature:'metric',pressure:'metric',fuel:'metric'};
 const imperialUnits = Object.fromEntries(Object.keys(metricUnits).map(key => [key,'imperial']));
 const unitPresets = {metricPsi:{...metricUnits,pressure:'imperial'},metric:metricUnits,imperial:imperialUnits};
@@ -6382,7 +6393,6 @@ function refreshUnitFields() {
     unitOptions.every(input => unitPresets[preset][input.dataset.measurementUnit] === input.value)) ?? 'custom';
   const unit = displayUnit('','°C');
   for (const text of document.querySelectorAll('[data-temperature-unit]')) text.textContent = unit;
-  refreshTrainerColdThreshold();
   renderTemperatureThresholdRows(isEvoSettingsPanel());
   for (const input of document.querySelectorAll('[data-hot-temperature]')) {
     input.value = temperatureInputValue(hotTemperature(input.dataset.carClass,input.dataset.hotTemperature,isEvoSettingsPanel()));
@@ -6404,7 +6414,6 @@ function refreshMeasurementDisplays() {
     column.scrollTop = scrollTop;
     buildChannels();
   }
-  renderDriverTrainer();
 }
 $('turbo-pressure-reference').onchange = event => {
   save({turboPressureReference:event.target.value});
@@ -6534,6 +6543,7 @@ const summaryChannelKeys = {
   oil:'Engine Oil Temp', water:'Engine Water Temp',
   air:'Ambient Temperature', track:'Track Temperature'
 };
+const evoConditionSources = {air:'AIR_TEMP', track:'ROAD_TEMP'};
 const defaultHiddenSummary = ['air', 'track'];
 function hiddenSummaryChannels() {
   const hidden = new Set(viewChannelSetting('hiddenSummary') ?? defaultHiddenSummary);
@@ -6663,11 +6673,10 @@ function evoSummaryOptions(session) {
 function evoSummaryCharts(session,hidden) {
   if (!session?.evoId) return [];
   const options = evoSummaryOptions(session).filter(([key, , , ,enabled]) => enabled ?? !hidden.has(key));
-  const sources = [...new Set(options.flatMap(([, ,channels]) => channels))].sort();
-  if (!sources.length) return [];
+  const sources = [...new Set([...options.flatMap(([, ,channels]) => channels), ...Object.values(evoConditionSources)])].sort();
   const key = JSON.stringify([session.evoId,sources]);
   if (evoSummaryRead?.key !== key) {
-    const request = {key};
+    const request = {key, id:session.evoId};
     evoSummaryRead = request;
     lmu.evoSummary(session.evoId,sources).then(data => {
       if (evoSummaryRead !== request) return;
@@ -8068,6 +8077,11 @@ function timingStats(values) {
   };
 }
 
+function slowPaceLimit(times) {
+  const {count, median} = timingStats(times);
+  return count >= 5 ? median * 1.30 + 1e-9 : Infinity;
+}
+
 const practiceLapLabels = new ResizeObserver(([{target:plot, contentRect}]) => {
   if (!contentRect.width) return;
   const labels = [...plot.querySelectorAll('.practice-lap-label')];
@@ -8085,7 +8099,7 @@ function practiceInterfaceTips(...tips) {
   return list;
 }
 
-function renderLapConsistency(laps, measured, stats) {
+function renderLapConsistency(laps, measured, stats, slowLaps) {
   const section = node('section', undefined, 'practice-lap-consistency');
   section.append(node('h4', 'Lap Consistency'));
   const deviations = new Map(measured.map(({lap}) => [lap.id,lap.time - stats.median]));
@@ -8115,7 +8129,8 @@ function renderLapConsistency(laps, measured, stats) {
     const label = lap.number == null ? 'Recording' : 'Lap ' + lap.number;
     const difference = Math.round(delta * 1000) / 1000;
     const excluded = delta === undefined;
-    const reason = Number.isFinite(lap.time) && lap.time > 0 ? 'Cold opening lap' : 'No recorded lap time';
+    const reason = slowLaps.has(lap.id) ? lapTime(lap.time) + ' · Over 130% of the median lap time' :
+      Number.isFinite(lap.time) && lap.time > 0 ? 'Cold opening lap' : 'No recorded lap time';
     const reading = excluded ? label + ' excluded: ' + reason + '.' :
       label + ' in ' + lapTime(lap.time) + '. ' + (difference === 0 ? 'Matches the median.' :
         number(Math.abs(difference), 3) + ' s ' + (difference < 0 ? 'faster' : 'slower') + ' than the median.');
@@ -8225,6 +8240,8 @@ function practiceComparisonLaps(rows, temperatures, threshold) {
   });
 }
 
+const practiceColdTemperatures = [76,74,72,70,68,66,64,62,60,58,56,54,52,50,40,30,20,10,0];
+
 function renderPracticeReview(request) {
   const {session, laps, corners, samples} = request;
   const status = $('practice-status');
@@ -8236,7 +8253,10 @@ function renderPracticeReview(request) {
       times:sample?.times ?? [], postCornerSpeeds:sample?.postCornerSpeeds ?? []};
   });
   const tyreTemperatures = request.tyreTemperatures ?? session.sessionSummary?.peakTemperaturesByLap?.tyres;
-  const measured = practiceComparisonLaps(allRows,tyreTemperatures,practiceColdThreshold);
+  const warmed = practiceComparisonLaps(allRows,tyreTemperatures,practiceColdThreshold);
+  const paceLimit = slowPaceLimit(warmed.map(({lap}) => lap.time));
+  const slowLaps = new Set(warmed.filter(({lap}) => lap.time > paceLimit).map(({lap}) => lap.id));
+  const measured = warmed.filter(({lap}) => !slowLaps.has(lap.id));
   status.textContent = '';
 
   const lapStats = timingStats(measured.map(({lap}) => lap.time));
@@ -8253,7 +8273,7 @@ function renderPracticeReview(request) {
   coldControl.hidden = Boolean(session.evoId && !Object.keys(tyreTemperatures ?? {}).length);
   const cutoff = node('select');
   option(cutoff,'All Laps','');
-  for (const celsius of trainerColdTemperatures) {
+  for (const celsius of practiceColdTemperatures) {
     option(cutoff,temperatureInputValue(celsius) + ' ' + displayUnit('','°C'),celsius);
   }
   cutoff.value = practiceColdThreshold;
@@ -8265,12 +8285,18 @@ function renderPracticeReview(request) {
   coldControl.append('Consider Tyres Cold When at or Below',cutoff);
   const heading = node('div',undefined,'practice-overview-heading');
   heading.append(node('h3','Driver Overview'),coldControl);
-  const lapConsistency = renderLapConsistency(session.laps.filter(lap => lap.kind === 'complete'),measured,lapStats);
-  if (measured.length < allRows.length) {
-    lapConsistency.append(node('p', measured.length + ' of ' + allRows.length +
+  const lapConsistency = renderLapConsistency(session.laps.filter(lap => lap.kind === 'complete'),measured,lapStats,slowLaps);
+  if (warmed.length < allRows.length) {
+    lapConsistency.append(node('p', warmed.length + ' of ' + allRows.length +
       ' timed laps after excluding cold opening laps.', 'muted'));
   }
   overview.append(heading,lapConsistency);
+  if (session.evoId && request.evoMap) {
+    overview.append(node('p','Corner boundaries are estimated from the track map and lap distance.', 'muted'));
+  }
+  const evoCornerUnavailable = laps.length > 1 && !request.evoTimingLine
+    ? 'This EVO layout needs a mapped start/finish line.'
+    : 'Corner comparisons need at least two complete laps with usable lap distance.';
   const cornersHeading = node('h4', 'Most Inconsistent Corners');
   overview.append(cornersHeading);
   if (mostInconsistent.length) {
@@ -8293,7 +8319,7 @@ function renderPracticeReview(request) {
     }
     overview.append(list, practiceInterfaceTips('Select a corner to zoom in on the current lap.'));
   } else {
-    overview.append(node('p',session.evoId ? 'Corner comparisons need recorded track position data.' :
+    overview.append(node('p',session.evoId ? evoCornerUnavailable :
       'Corner comparisons need at least two laps with recorded corner times.'));
   }
 
@@ -8328,7 +8354,7 @@ function renderPracticeReview(request) {
     }
     overview.append(list);
   } else {
-    overview.append(node('p',session.evoId ? 'Post-corner speed comparisons need recorded track position data.' :
+    overview.append(node('p',session.evoId && (!request.evoTimingLine || !request.evoMap) ? evoCornerUnavailable :
       'Speed spreads need at least two laps with recorded speeds through the next braking point.'));
   }
 
@@ -8359,12 +8385,15 @@ async function updatePracticeReview() {
   practiceRequest = request;
   clearPracticePanels();
   status.textContent = '';
-  const finishLoading = beginLoad('driver-feedback','Checking lap times and tyre temperatures','viewer');
+  const finishLoading = beginLoad('driver-feedback','Analysing lap consistency','viewer');
   const anchor = laps.reduce((best, lap) => lap.time < best.time ? lap : best);
   try {
     if (session.evoId) {
       const sources = evoStandardSummary[0][2];
-      const data = await lmu.evoSummary(session.evoId,sources).catch(() => ({}));
+      const [data, geometry] = await Promise.all([
+        lmu.evoSummary(session.evoId,sources).catch(() => ({})),
+        laps.length > 1 ? lmu.evoTrackMap(session.track,session.layout).catch(() => null) : null
+      ]);
       if (practiceRequest !== request || selected?.path !== session.path) return;
       const tyreTemperatures = {};
       for (const source of sources) {
@@ -8372,7 +8401,28 @@ async function updatePracticeReview() {
           if (Number.isFinite(readings?.peak)) tyreTemperatures[id] = Math.max(tyreTemperatures[id] ?? -Infinity,readings.peak);
         }
       }
-      Object.assign(request,{corners:[],samples:new Map(),tyreTemperatures});
+      const evoTimingLine = hasEvoTimingLine(geometry);
+      let evoMap;
+      const samples = new Map();
+      if (evoTimingLine) {
+        for (const lap of laps) {
+          let lapData;
+          try {
+            // The standard EVO channels include speed and brake, without the full viewer payload.
+            lapData = prepare(lap, evoViewerChannels(await lmu.evoOpen(session.evoId,lap.id,false)));
+          } catch {
+            // A missing or unreadable lap should not hide feedback for the rest of the session.
+          }
+          if (practiceRequest !== request || selected?.path !== session.path) return;
+          if (!lapData?.useDistance) continue;
+          const map = evoMap ?? createCentrelineMap(geometry,lapData);
+          if (!map?.corners.length || !canLocateOnCentreline(lapData,map.length)) continue;
+          evoMap = map;
+          samples.set(lap.id, evoPracticeCornerSample(evoMap,lapData));
+        }
+      }
+      const corners = evoMap?.corners.map((_,index) => ({index})) ?? [];
+      Object.assign(request,{corners,samples,tyreTemperatures,evoMap,evoTimingLine});
       if (summaryCategory === 'driver') renderPracticeReview(request);
       return;
     }
@@ -8405,7 +8455,9 @@ async function updatePracticeReview() {
 
 function zoomToPracticeCorner(request,index) {
   if (practiceRequest !== request || selected?.path !== request.session.path || !ready) return;
-  const corner = request.corners.find(item => item.index === index);
+  const corners = request.evoMap && canLocateOnCentreline(primary,request.evoMap.length)
+    ? centrelineCornersForLap(request.evoMap,primary) : request.corners;
+  const corner = corners.find(item => item.index === index);
   if (!primary?.useDistance || !corner || !inExtent(primary,corner.from) || !inExtent(primary,corner.to)) {
     message('This corner is outside the distance recorded for the selected lap.');
     return;
@@ -8539,9 +8591,10 @@ function renderComparedConditions() {
   });
   const labels = ['Session Length','Weather',telemetryName(summaryChannelKeys.track,'Track Temp'),
     telemetryName(summaryChannelKeys.air,'Air Temp'),'Track Wetness','Wind'];
-  $('session-compare-conditions').replaceChildren(...labels.map((label,index) => {
+  const visibleConditions = isEvoWorkspace() ? [0,2,3] : labels.map((_,index) => index);
+  $('session-compare-conditions').replaceChildren(...visibleConditions.map(index => {
     const row = node('tr');
-    const heading = node('th',label);
+    const heading = node('th',labels[index]);
     heading.scope = 'row';
     row.append(heading);
     const [[current,currentValue],[comparison,comparisonValue]] = summaries.map(values => values[index]);
@@ -8580,8 +8633,9 @@ function stintTimedLaps(stint) {
 
 function hasThreeWarmLaps(stint) {
   const peaks = stint.session.sessionSummary?.peakTemperaturesByLap?.tyres;
+  const cutoff = settings.trainerColdTyreTemperature ?? 60;
   return stintTimedLaps(stint)
-    .filter(item => Number.isFinite(peaks?.[item.id]) && !trainerTyresAreCold(peaks[item.id])).length >= 3;
+    .filter(item => Number.isFinite(peaks?.[item.id]) && peaks[item.id] > cutoff).length >= 3;
 }
 
 function recentStintSessions(current, accepts = () => true) {
@@ -8757,15 +8811,17 @@ async function renderStintComparison() {
   const details = id => compareSessionsPanel.querySelector('#stint-compare-' + id);
   const groups = [current,comparison].map(stint => {
     const timed = stint ? stintTimedLaps(stint) : [];
-    return {stint,timed,stats:timingStats(timed.map(item => item.time))};
+    const times = timed.map(item => item.time);
+    const limit = slowPaceLimit(times);
+    return {stint,timed,stats:timingStats(times.filter(time => time <= limit))};
   });
   renderStintTelemetryComparison(groups);
   const body = details('metrics');
   const status = details('status');
   let failed = false;
   function paint(telemetry = []) {
-    const values = groups.map(({stint,stats},index) => [
-      stint ? stats.count : undefined, stats.median, stats.spread, ...(telemetry[index] ?? [undefined,undefined])
+    const values = groups.map(({stint,timed,stats},index) => [
+      stint ? timed.length : undefined, stats.median, stats.spread, ...(telemetry[index] ?? [undefined,undefined])
     ]);
     const delta = (a,b) => Number.isFinite(a) && Number.isFinite(b) ? a - b : undefined;
     const rows = [
@@ -8777,6 +8833,10 @@ async function renderStintComparison() {
       const row = node('tr');
       const title = node('th',label);
       title.scope = 'row';
+      if (label === 'Pace Spread') {
+        title.dataset.tooltip = 'Slowest minus fastest timed lap. With five or more timed laps, laps over 130% of the median are excluded.';
+        title.dataset.tooltipDefault = '';
+      }
       row.append(title);
       const [a,b] = values.map(group => group[index]);
       const format = value => index === 1 ? lapTime(value,digits) :
@@ -8847,20 +8907,25 @@ function renderSessionSummary() {
   const flag = trackCountryFlag(selected?.trackName,selected?.track);
   $('map-track-flag').replaceChildren(...(flag ? [flag] : []));
   const summary = selected?.sessionSummary;
-  renderAdditionalConditions(summary?.conditionEndpoints);
+  const evo = isEvoWorkspace();
+  const hidden = hiddenSummaryChannels();
+  const evoCharts = evo ? evoSummaryCharts(selected,hidden) : null;
+  const evoConditions = evo && selected?.evoId && evoSummaryRead?.id === selected.evoId ? evoSummaryRead.data : undefined;
+  renderAdditionalConditions(evo ? undefined : summary?.conditionEndpoints);
   $('map-session-length').textContent = sessionLength(selected?.durationSeconds);
+  $('map-weather').parentElement.hidden = evo;
   $('map-weather').textContent = conditionRange(summary?.weatherEndpoints, ' through to ') || '—';
   for (const channel of ['track','air']) {
     $('map-' + channel + '-label').textContent = telemetryName(summaryChannelKeys[channel], channel === 'track' ? 'Track Temp' : 'Air Temp') + ':';
-    const readings = summary?.temperatureEndpoints?.[channel];
+    const source = evoConditions?.[evoConditionSources[channel]];
+    const archiveLap = source?.laps?.[0];
+    const readings = evo ? source?.recording ?? [archiveLap?.start, archiveLap?.finish] : summary?.temperatureEndpoints?.[channel];
     for (const [index, bound] of ['start','finish'].entries()) {
       const value = readings?.[index];
       $('map-' + channel + '-' + bound).textContent = temperatureConditionLabel(value,channel) || '—';
     }
   }
-  const hidden = hiddenSummaryChannels();
-  const evo = isEvoWorkspace();
-  const chartOptions = evo ? evoSummaryCharts(selected,hidden) : [
+  const chartOptions = evoCharts ?? [
     ...summaryTemperatureOptions.map(([key, label]) => [key, telemetryName(summaryChannelKeys[key] ?? key, label), displayUnit('','°C'),
       Object.fromEntries(Object.entries(summary?.peakTemperaturesByLap?.[key] ?? {}).map(([id,value]) => [id,convert('',value,'°C')])),
       (summary?.chartEndpoints?.[key] ?? summary?.temperatureEndpoints?.[key])?.map(value => convert('',value,'°C'))]),
@@ -8904,15 +8969,17 @@ function renderInCarSettings() {
   const hidden = hiddenSummaryChannels();
   const isHypercar = selected?.carClass === 'Hypercar';
   const visibleSettings = inCarSettings.filter(([key]) =>
-    key !== 'FuelMixtureMap' && !hidden.has(key) && (key !== 'Brake Migration' || isHypercar));
+    key !== 'FuelMixtureMap' && !(selected?.evoId && key === 'TCSlipAngle') &&
+    !hidden.has(key) && (key !== 'Brake Migration' || isHypercar));
   const visibleHypercarSettings = isHypercar
     ? hypercarSetupOptions.filter(([key]) => !hidden.has(key) && summary?.hypercarSetup?.[key])
     : [];
   $('session-settings-group').hidden = !(visibleSettings.length || visibleHypercarSettings.length);
   const settingsList = $('session-settings');
+  const evoLabels = {TCLevel:'TC', TCCut:'TC2'};
   const settingRow = (key, label, value) => {
     const row = node('div');
-    row.append(node('dt', telemetryName(key, label)), value);
+    row.append(node('dt', telemetryName(key, selected?.evoId ? evoLabels[key] ?? label : label)), value);
     return row;
   };
   settingsList.replaceChildren(...visibleSettings.map(([channel, label]) => {
@@ -9385,7 +9452,7 @@ function openGraphPicker(event) {
   const extra = [...names].filter(name => !builtInGraphKeys.has(name)).sort((a, b) => a.localeCompare(b))
     .map(name => [telemetryName(name), name, chosen.has(name) && !hidden.has(name)]);
   const supported = evo ? chartSpecs.filter(([,key]) =>
-    key === 'tyres' ? recorded.has(tyreName()) : recorded.has(key)) : chartSpecs;
+    key === 'tyres' ? Object.keys(tyreChannels).some(name => recorded.has(name)) : recorded.has(key)) : chartSpecs;
   const options = [[deltaTitle(),'delta'], ...supported.map(([label,key]) => [telemetryGraphName(key,label),key]), ...extra];
   const annotated = options.map(([label,key,checked]) => {
     const name = key === 'tyres' ? tyreName() : key;
@@ -9633,13 +9700,13 @@ function mainCornerBraking(data, approach, apex, exit) {
   return main;
 }
 
-function nextBrakeAfterCorner(data, exit) {
-  return cornerPedalCrossings(data, 'Brake Pos', exit, data.extent[1], 5, true)
+function nextBrakeAfterCorner(data, exit, finish = data.extent[1]) {
+  return cornerPedalCrossings(data, 'Brake Pos', exit, finish, 5, true)
     .find(event => event.distance > exit);
 }
 
-function postCornerMaxSpeed(data, points, exit) {
-  const braking = nextBrakeAfterCorner(data, exit);
+function postCornerMaxSpeed(data, points, exit, finish) {
+  const braking = nextBrakeAfterCorner(data, exit, finish);
   const speed = data.channels['Ground Speed'];
   if (!braking || !speed?.times.length) return undefined;
   const from = data.timeAt(exit), to = data.timeAt(braking.distance);
@@ -9666,15 +9733,16 @@ function cornerStraightComparison(laps, exit, nextCorner, gapAt) {
   return {atExit, atBraking, straight:atBraking - atExit};
 }
 
-function expandedCorner(from, apex, to, approach, selectedDriver, referenceDriver, nextCorner, minimums, maxima) {
+function expandedCorner(from, apex, to, approach, selectedDriver, referenceDriver, nextCorner, minimums, maxima,
+    laps = [primary,secondary], gapAt = delta) {
   const detail = node('div', undefined, 'corner-detail');
   const heading = node('div', undefined, 'corner-detail-heading');
   heading.append(node('h3', 'Where the Gap Changed'), node('span', 'Positive = time lost'));
   detail.append(heading);
   // Use the same phase boundaries for both laps, centred on the estimated apex.
-  const startGap = delta(from);
+  const startGap = gapAt(from);
   const boundaries = [from, (from + apex) / 2, (apex + to) / 2, to]
-    .map(distance => Math.round((delta(distance) - startGap) * 1000));
+    .map(distance => Math.round((gapAt(distance) - startGap) * 1000));
   const phases = ['Entry', 'Mid-corner', 'Exit'].map((label, index) =>
     [label, (boundaries[index + 1] - boundaries[index]) / 1000]);
   const largestLoss = phases.reduce((largest, [label, gap]) =>
@@ -9689,7 +9757,6 @@ function expandedCorner(from, apex, to, approach, selectedDriver, referenceDrive
   }
   detail.append(phaseBar);
 
-  const laps = [primary, secondary];
   const events = laps.map(data => {
     const throttle = 'Throttle Pos';
     const {brakeOn, brakeOff} = mainCornerBraking(data, approach, apex, to);
@@ -9744,7 +9811,7 @@ function expandedCorner(from, apex, to, approach, selectedDriver, referenceDrive
   scroll.append(table);
   const trace = {Entry:'the brake trace', 'Mid-corner':'the speed and brake traces', Exit:'the throttle trace'}[largestLoss[0]];
   detail.append(scroll);
-  const straight = cornerStraightComparison(laps, to, nextCorner, distance => delta(distance) - startGap);
+  const straight = cornerStraightComparison(laps, to, nextCorner, distance => gapAt(distance) - startGap);
   const straightSection = node('section', undefined, 'corner-straight');
   straightSection.append(node('h3', 'Exit to Next Braking Point'));
   if (straight) {
@@ -9770,6 +9837,49 @@ function reviewingPracticeCorner() {
   return practiceComparison && selected?.path === practiceComparison.path && lap?.id === practiceComparison.lapId &&
     reference?.session.path === practiceComparison.path && reference.lap.id === practiceComparison.benchmarkId;
 }
+
+function mappedEvoCornerComparison() {
+  const loaded = primary, compared = secondary;
+  const map = loaded.trackMap;
+  if (!map?.corners.length || !reference?.session.evoId ||
+      (selected.path !== reference.session.path && !matchesReferenceSession(reference.session)) ||
+      !canLocateOnCentreline(compared,map.length)) return;
+  const [start,end] = loaded.extent;
+  const [referenceStart,referenceEnd] = compared.extent;
+  const scale = (referenceEnd - referenceStart) / (end - start);
+  const referenceLap = {
+    ...compared, extent:loaded.extent,
+    distanceAt:time => start + (compared.distanceAt(time) - referenceStart) / scale,
+    timeAt:distance => compared.timeAt(referenceStart + (distance - start) * scale)
+  };
+  return {
+    laps:[loaded,referenceLap],
+    corners:centrelineCornersForLap(map,loaded),
+    gapAt:distance => (loaded.timeAt(distance) - loaded.lap.start) -
+      (referenceLap.timeAt(distance) - referenceLap.lap.start)
+  };
+}
+
+function centrelineCornersForLap(map,data) {
+  const [start,end] = data.extent;
+  const toLapDistance = metres => start + metres / map.length * (end - start);
+  return map.corners.map(([entry,exit],index) => ({index,from:toLapDistance(entry),to:toLapDistance(exit)}));
+}
+
+function evoPracticeCornerSample(map,data) {
+  const corners = centrelineCornersForLap(map,data);
+  const speeds = trace(data,'Ground Speed');
+  // The practice summary stores km/h and converts only for display.
+  const [,displayFactor] = unitConversion('Ground Speed','km/h');
+  return {
+    times:corners.map(({from,to}) => data.timeAt(to) - data.timeAt(from)),
+    postCornerSpeeds:corners.map(({to},index) => {
+      const speed = postCornerMaxSpeed(data,speeds,to,corners[index + 1]?.to);
+      return Number.isFinite(speed) ? speed / displayFactor : undefined;
+    })
+  };
+}
+
 function cornerTimeLossPanel(loadedLabel, referenceLabel) {
   const selectedDriver = loadedLabel === loadedTraceLabel ? loadedLabel : loadedLabel.split(' ', 1)[0];
   const comparedDriver = referenceLabel === referenceTraceLabel ? referenceLabel : referenceLabel.split(' ', 1)[0];
@@ -9779,16 +9889,20 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
   const comparisonLabel = cornerComparisonLabel(lap, reference, selectedDriver, comparedDriver);
   panel.append(node('p', comparisonLabel));
 
-  const gps = route(primary);
+  const evo = Boolean(selected?.evoId);
+  const mapped = evo ? mappedEvoCornerComparison() : undefined;
+  const comparedLaps = mapped?.laps ?? [primary,secondary];
+  const gapAt = mapped?.gapAt ?? delta;
+  const gps = evo ? [] : route(primary);
   const correction = gps.length ? Math.cos(gps[0][1] * Math.PI / 180) : 1;
-  const start = Math.max(primary.extent[0], secondary.extent[0]);
-  const finish = Math.min(primary.extent[1], secondary.extent[1]);
-  const speeds = [primary, secondary].map(data => trace(data, 'Ground Speed'));
-  const geometry = reviewingPracticeCorner() ? practiceComparison.corners : routeCorners(primary, correction)
+  const start = Math.max(...comparedLaps.map(data => data.extent[0]));
+  const finish = Math.min(...comparedLaps.map(data => data.extent[1]));
+  const speeds = comparedLaps.map(data => trace(data, 'Ground Speed'));
+  const geometry = evo ? mapped?.corners ?? [] : reviewingPracticeCorner() ? practiceComparison.corners : routeCorners(primary, correction)
     .map((corner, index) => ({index, from:primary.distanceAt(corner.start), to:primary.distanceAt(corner.end)}));
   const corners = geometry.map(({index, from, to}) => {
     if (from < start || to > finish || to <= from) return null;
-    const change = delta(to) - delta(from);
+    const change = gapAt(to) - gapAt(from);
     if (!Number.isFinite(change)) return null;
     const minimums = speeds.map(points => points.reduce((minimum, point) =>
       point[0] >= from && point[0] <= to && Number.isFinite(point[1][0]) && point[1][0] < (minimum?.[1][0] ?? Infinity)
@@ -9828,7 +9942,7 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
   const speedText = value => Number.isFinite(value) ? number(value, speedDigits) + ' ' + displayUnit('','km/h') : '—';
   const cornerRows = corners.map(({index, from, apex, to, change, minimums}) => {
     const displayed = Math.round(change * 1000) / 1000;
-    const maxima = [primary, secondary].map((data, i) => postCornerMaxSpeed(data, speeds[i], to));
+    const maxima = comparedLaps.map((data, i) => postCornerMaxSpeed(data, speeds[i], to));
     return {index, from, apex, to, change:displayed, minimums, maxima, labels:[
       'Corner ' + (index + 1),
       selectedDriver + ' ' + number(minimums[0], speedDigits) + ' ' + displayUnit('','km/h'),
@@ -9849,8 +9963,11 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
   function orderCorners() {
     const ordered = sortByNumber.checked ? [...items].sort((a,b) => a.index - b.index) : items;
     list.replaceChildren(...ordered.map(({item}) => item));
-    note.textContent = !items.length ? 'No comparable corners were detected in the recorded GPS route.'
-      : sortByNumber.checked ? 'Estimated corners · Corner number order' : 'Estimated corners · Largest time loss first';
+    note.textContent = !items.length ? (evo
+      ? 'Corner comparisons need two complete laps on the same mapped layout.'
+      : 'No comparable corners were detected in the recorded GPS route.')
+      : (evo ? 'Estimated from map and lap distance' : 'Estimated corners') +
+        (sortByNumber.checked ? ' · Corner number order' : ' · Largest time loss first');
   }
   sortByNumber.onchange = () => {
     save({sortCornersByNumber:sortByNumber.checked});
@@ -9894,7 +10011,8 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
       }
       const approach = Math.max(start, from - 150);
       const nextCorner = cornersByDistance.find(corner => corner.from >= to);
-      const {detail, markers} = expandedCorner(from, apex, to, approach, selectedDriver, comparedDriver, nextCorner, minimums, maxima);
+      const {detail, markers} = expandedCorner(from, apex, to, approach, selectedDriver, comparedDriver,
+        nextCorner, minimums, maxima,comparedLaps,gapAt);
       if (reviewingPracticeCorner() && practiceComparison.index === index && practiceComparison.best) {
         const {request, best} = practiceComparison;
         const actions = node('div', undefined, 'corner-best');
@@ -9940,8 +10058,8 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
       item.append(detail);
       expandedButton = button;
       expandedDetail = detail;
-      cornerEventMarkers = expandedMarkers = markers;
-      selectedCorner = {from, to, route:routeSection(primary, primary.timeAt(from), primary.timeAt(to))};
+      cornerEventMarkers = expandedMarkers = evo ? [] : markers;
+      selectedCorner = {from, to, route:evo ? [] : routeSection(primary, primary.timeAt(from), primary.timeAt(to))};
       button.setAttribute('aria-expanded', 'true');
       stop();
       selection = null;
@@ -10237,10 +10355,10 @@ const suspensionCache = new WeakMap();
 let suspensionRenderKey = [];
 let suspensionCar;
 
-function suspensionSamples(data, name, component = 0) {
+function suspensionSamples(data, name, component = 0, unitScale) {
   const channel = data.channels[name];
-  const scale = suspensionUnitScale(channel);
-  if (!scale) return [];
+  const scale = unitScale ?? suspensionUnitScale(channel);
+  if (!channel || !scale) return [];
   return channel.rows.flatMap((row, index) => {
     const time = channel.times[index];
     if (time < data.lap.start || time >= data.lap.end) return [];
@@ -10260,7 +10378,8 @@ function suspensionData(data) {
       ? (next[1] - previous[1]) / duration : NaN, time];
   }));
   const heights = ['FrontRideHeight','RearRideHeight'].map(name => suspensionSamples(data, name));
-  const result = {distanceAxis, travel, velocity, heights};
+  const bumpStops = suspensionCorners.map((_,i) => suspensionSamples(data,'Upper Bump Stop Travel',i));
+  const result = {distanceAxis, travel, velocity, heights, bumpStops};
   suspensionCache.set(data, result);
   return result;
 }
@@ -10396,7 +10515,9 @@ function suspensionAlignedPlot(parent, title, sources, events, domain, showZero 
     // The viewBox may be letterboxed inside the SVG after resizing.
     const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(transform.inverse());
     const fraction = (point.x-left)/(right-left);
-    if (fraction >= 0 && fraction <= 1) seek(domain[0]+fraction*(domain[1]-domain[0]),false);
+    if (fraction >= 0 && fraction <= 1) {
+      seek(domain[0]+fraction*(domain[1]-domain[0]),false,svg.ownerDocument.defaultView);
+    }
   });
 }
 const suspensionHistogramLimits = [50,100,200,400,800,1600];
@@ -10520,25 +10641,28 @@ function aeroData(data) {
 function renderAeroRakeSpeed(laps, speedUnit) {
   const host = $('aero-rake-speed');
   host.replaceChildren();
-  const title = 'Dynamic Rake vs Speed';
+  const evo = isEvoWorkspace();
+  const title = evo ? 'Front Downforce Share vs Speed' : 'Dynamic Rake vs Speed';
   const series = laps.map(data => {
     const speed = data.channels['Ground Speed'];
     const lateral = data.channels['G Force Lat'];
     const brake = data.channels['Brake Pos'];
     const bands = new Map();
     if (!speed || !lateral || !brake) return bands;
-    for (const [position, front, time] of aeroData(data).heights[0]) {
+    const samples = evo ? suspensionSamples(data,'Aero Balance',0,1) : aeroData(data).heights[0];
+    for (const [position, value, time] of samples) {
       if (position < range[0] || position > range[1]) continue;
       const lateralG = sample(lateral,time)?.[0];
       const brakePosition = sample(brake,time)?.[0];
       if (!Number.isFinite(lateralG) || !Number.isFinite(brakePosition)) continue;
       if (!(Math.abs(lateralG) <= .2) || !(brakePosition <= (brake.unit === '%' ? 5 : .05))) continue;
       const kmh = sample(speed,time)?.[0];
-      const rake = aeroRideHeight(data,'RearRideHeight',time) - front;
-      if (!Number.isFinite(kmh) || kmh < 0 || !Number.isFinite(rake)) continue;
+      const reading = evo ? value : aeroRideHeight(data,'RearRideHeight',time) - value;
+      if (evo && (reading < 0 || reading > 100)) continue;
+      if (!Number.isFinite(kmh) || kmh < 0 || !Number.isFinite(reading)) continue;
       const band = Math.floor(kmh / 20);
       if (!bands.has(band)) bands.set(band,[]);
-      bands.get(band).push(rake);
+      bands.get(band).push(reading);
     }
     return new Map([...bands].filter(([,values]) => values.length >= 15).map(([band,values]) => {
       values.sort((a,b) => a-b);
@@ -10573,10 +10697,11 @@ function renderAeroRakeSpeed(laps, speedUnit) {
   const values = series.flatMap(points => [...points.values()].flat());
   values.push(...trends.flatMap(line => line.map(([,rake]) => rake)));
   const speedAt = kmh => convert('Ground Speed',kmh,'km/h');
+  const bounds = evo ? [Math.min(...values)-1,Math.max(...values)+1] : [Math.min(0,...values)-1,Math.max(0,...values)+1];
   const {svg,x,y,left,right} = suspensionPlot(host,title,480,185,'Ground speed ('+speedUnit+')',
-    [speedAt(first*20),speedAt((last+1)*20)],[Math.min(0,...values)-1,Math.max(0,...values)+1]);
-  suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(0),y2:y(0),class:'suspension-grid'});
-  suspensionSvg(svg,'text',{x:left,y:9},'Rear − front (mm)');
+    [speedAt(first*20),speedAt((last+1)*20)],bounds);
+  if (!evo) suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(0),y2:y(0),class:'suspension-grid'});
+  suspensionSvg(svg,'text',{x:left,y:9},evo ? 'Front axle (% of total downforce)' : 'Rear − front (mm)');
   series.forEach((points,index) => {
     const colour = index ? 'var(--reference)' : 'var(--accent)';
     let segment = [];
@@ -10603,7 +10728,16 @@ function renderAeroRakeSpeed(laps, speedUnit) {
       y1:y(lowRake),y2:y(highRake),stroke:index ? 'var(--reference)' : 'var(--accent)',
       'stroke-width':2,'stroke-dasharray':index ? '5 4' : 'none'});
   });
-  svg.parentElement.append(node('small','Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral acceleration ≤ 0.20 g'));
+  if (evo) {
+    const labelStyle = {x:right-8,'text-anchor':'end',stroke:'var(--graph-bg,var(--raised))',
+      'stroke-width':3,'paint-order':'stroke'};
+    suspensionSvg(svg,'text',{...labelStyle,y:y(bounds[1])+12},'↑ More front share');
+    suspensionSvg(svg,'text',{...labelStyle,y:y(bounds[0])-7},'↓ More rear share');
+  }
+  svg.parentElement.append(node('small',evo
+    ? 'Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral ≤ 0.20 g'
+    : 'Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral acceleration ≤ 0.20 g',
+  evo ? 'aero-balance-note' : undefined));
 }
 
 function renderAeroVisualiser() {
@@ -10795,6 +10929,13 @@ function renderVisualiserLaps() {
     if (velocity.some(source => source.points.some(([,value]) => Number.isFinite(value)))) suspensionHistograms(content,velocity,range);
     suspensionAlignedPlot(content,'Calculated Suspension Velocity (mm/s)',velocity,[],range);
     suspensionAlignedPlot(content,'Front and Rear Ride Height (mm)',sources('heights'),events(true),range);
+    if (isEvoWorkspace()) {
+      const bumpStops = sources('bumpStops');
+      if (bumpStops.some(({points}) => points.some(([,value]) => Number.isFinite(value)))) {
+        suspensionAlignedPlot(content,'Upper Bump Stop Travel (mm)',bumpStops,[],range,true);
+        content.lastElementChild.classList.add('suspension-bump-stop-plot');
+      }
+    }
   }
   paintVisualiserCursor($('suspension-plots'));
 }
@@ -11024,7 +11165,7 @@ function buildCharts() {
     if (key === 'tyres') {
       const select = node('select');
       select.setAttribute('aria-label', 'Tyre temperature measurement');
-      Object.entries(tyreChannels).forEach(([channel, label]) => option(select, telemetryName(channel, label), channel));
+      tyreTemperatureOptions().forEach(([channel, label]) => option(select, telemetryName(channel, label), channel));
       select.value = tyreName();
       select.addEventListener('change', () => {
         const column = graphScrollContainer();
@@ -11158,7 +11299,7 @@ function buildCharts() {
     canvas.addEventListener('pointermove', e => {
       const x = position(e);
       if (selection?.row === row) { selection.x = x; scheduleRender(); }
-      else if (!pinned && !playing) seek(x, false);
+      else if (!pinned && !playing) seek(x, false, canvas.ownerDocument.defaultView);
     });
     canvas.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
@@ -11897,6 +12038,7 @@ const trackPanel = $('track-location');
 const trackCameraMode = $('track-camera-mode');
 let previousTrackCamera;
 let trackCameraOverride;
+let evoTrackManualRange;
 new ResizeObserver(scheduleRender).observe(racingMap);
 const trackCamera = {zoom:1, x:0, y:0};
 const trackColours = {brake:'#ff4545', throttle:'#32e260'};
@@ -11915,6 +12057,7 @@ function fitTrack() {
   scheduleRender();
 }
 function zoomTrack(factor, x = racingMap.clientWidth / 2, y = racingMap.clientHeight / 2) {
+  if (selected?.evoId) evoTrackManualRange = range;
   if (trackCameraMode.value !== 'follow') trackCameraOverride = cursor;
   const zoom = Math.max(1, Math.min(80, trackCamera.zoom * factor));
   const ratio = zoom / trackCamera.zoom;
@@ -12191,6 +12334,11 @@ $('telemetry-bookmark-form').onsubmit = event => {
 };
 bookmarkDialog.addEventListener('close',() => { bookmarkDraft = undefined; });
 function resetTrackView() {
+  if (selected?.evoId) {
+    evoTrackManualRange = range;
+    fitTrack();
+    return;
+  }
   if (trackCameraMode.value === 'section') {
     trackCameraOverride = undefined;
     scheduleRender();
@@ -12231,6 +12379,7 @@ racingMap.addEventListener('pointermove', event => {
     const dx = event.clientX - trackDrag.x, dy = event.clientY - trackDrag.y;
     if (!trackDrag.moved && Math.hypot(dx, dy) < 4) return;
     trackDrag.moved = true;
+    if (selected?.evoId) evoTrackManualRange = range;
     trackCameraOverride = cursor;
     trackCamera.x = trackDrag.panX + dx;
     trackCamera.y = trackDrag.panY + dy;
@@ -12613,6 +12762,179 @@ function paintTrackBoundaries(ctx, data, points, project, width, height) {
   ctx.restore();
 }
 
+async function loadEvoTrackMap(session,data) {
+  const geometry = await lmu.evoTrackMap(session.track,session.layout).catch(() => null);
+  return createCentrelineMap(geometry,data);
+}
+
+function canLocateOnCentreline(data,length) {
+  if (!data?.useDistance || data.lap.kind !== 'complete') return false;
+  const [start,end] = data.extent;
+  return Math.abs((end - start) / length - 1) < .15;
+}
+
+function hasEvoTimingLine(geometry) {
+  return Boolean(geometry?.source?.startFinishNode || geometry?.source?.timingLine);
+}
+
+function centrelineCorners(positionAtDistance,length) {
+  const corners = [];
+  const chord = 24;
+  const heading = ([x,y],[nextX,nextY]) => Math.atan2(nextY - y,nextX - x);
+  let bend;
+  for (let distance = chord; distance <= length - chord; distance += 8) {
+    const a = positionAtDistance(distance - chord), b = positionAtDistance(distance);
+    const c = positionAtDistance(distance + chord);
+    const turn = heading(b,c) - heading(a,b);
+    const angle = Math.atan2(Math.sin(turn),Math.cos(turn));
+    if (Math.abs(angle) < Math.PI / 14) continue;
+    if (!bend || distance - bend.end > 24 || Math.sign(angle) !== bend.direction) {
+      if (bend) corners.push([bend.start,bend.end]);
+      bend = {start:distance,end:distance,direction:Math.sign(angle)};
+    } else bend.end = distance;
+  }
+  if (bend) corners.push([bend.start,bend.end]);
+  return corners.map(([start,end],index) => [
+    Math.max(0,start - 16,index ? (corners[index - 1][1] + start) / 2 : 0),
+    Math.min(length,end + 16,index + 1 < corners.length ? (end + corners[index + 1][0]) / 2 : length)
+  ]);
+}
+
+function centrelineMapOrientations(points) {
+  const angles = [0];
+  for (let degrees = 5; degrees < 90; degrees += 5) angles.push(degrees,-degrees);
+  angles.push(90);
+  // Measure the outline once per map. Each panel can choose a fit as it resizes.
+  return angles.map(degrees => {
+    const radians = degrees * Math.PI / 180;
+    const cos = Math.cos(radians), sin = Math.sin(radians);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x,y] of points) {
+      const rotatedX = x * cos - y * sin;
+      const rotatedY = x * sin + y * cos;
+      minX = Math.min(minX,rotatedX);
+      maxX = Math.max(maxX,rotatedX);
+      minY = Math.min(minY,rotatedY);
+      maxY = Math.max(maxY,rotatedY);
+    }
+    return {cos,sin,centreX:(minX + maxX) / 2,centreY:(minY + maxY) / 2,
+      width:maxX - minX,height:maxY - minY};
+  });
+}
+
+function createCentrelineMap(geometry,data) {
+  const points = geometry?.points;
+  if (!Array.isArray(points) || points.length < 3 ||
+      points.some(point => !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite))) return;
+  const distances = [0];
+  for (let index = 1; index < points.length; index++) {
+    const [x,y] = points[index], [previousX,previousY] = points[index - 1];
+    distances.push(distances.at(-1) + Math.hypot(x - previousX,y - previousY));
+  }
+  const length = distances.at(-1);
+  if (!(length > 0)) return;
+  const [start,end] = data.extent;
+  const anchored = hasEvoTimingLine(geometry);
+  const canLocate = anchored && canLocateOnCentreline(data,length);
+  function positionAtDistance(distance) {
+    const index = Math.max(1,lowerBound(distances,distance));
+    const ratio = (distance - distances[index - 1]) / (distances[index] - distances[index - 1] || 1);
+    return points[index - 1].map((value,axis) => value + (points[index][axis] - value) * ratio);
+  }
+  const distanceAtTime = time => {
+    const progress = Math.max(0,Math.min(1,(data.distanceAt(time) - start) / (end - start)));
+    return progress * length;
+  };
+  const positionAt = time => canLocate ? positionAtDistance(distanceAtTime(time)) : undefined;
+  const sectionAt = (from, to) => {
+    if (!canLocate) return;
+    const first = distanceAtTime(from), last = distanceAtTime(to);
+    if (!(last > first)) return;
+    return [positionAtDistance(first), ...points.slice(lowerBound(distances,first),lowerBound(distances,last)),
+      positionAtDistance(last)];
+  };
+  const corners = canLocate ? centrelineCorners(positionAtDistance,length) : [];
+  return {points,length,anchored,hasSeparateFinish:Boolean(geometry.source?.timingLine?.finish),
+    corners,positionAt,sectionAt,attribution:geometry.attribution,orientations:centrelineMapOrientations(points),
+    outlineNote:geometry.outlineNote ?? (anchored ? '' : 'Circuit outline. Lap timing alignment is unavailable for this layout.')};
+}
+
+function paintEvoTrackMap({ctx,width,height}, map, time, interactive) {
+  const {points,orientations} = map;
+  const camera = interactive ? trackCamera : {zoom:1,x:0,y:0};
+  const innerWidth = Math.max(1,width - 28), innerHeight = Math.max(1,height - 28);
+  const fitScale = bounds => Math.min(innerWidth / (bounds.width || 1),innerHeight / (bounds.height || 1));
+  const northUp = orientations[0];
+  const northUpScale = fitScale(northUp);
+  let orientation = northUp;
+  let bestScale = northUpScale;
+  for (const candidate of orientations) {
+    const scale = fitScale(candidate);
+    if (scale <= bestScale) continue;
+    orientation = candidate;
+    bestScale = scale;
+  }
+  // Keep the geographic orientation when turning the map would gain little space.
+  if (bestScale < northUpScale * 1.05) {
+    orientation = northUp;
+    bestScale = northUpScale;
+  }
+  const {cos,sin,centreX,centreY} = orientation;
+  if (interactive && evoTrackManualRange !== range) {
+    const section = !isWholeLapRange(range) && map.sectionAt(...range.map(value => graphTime(primary,value)));
+    if (section) {
+      const xs = section.map(([x,y]) => x * cos - y * sin);
+      const ys = section.map(([x,y]) => x * sin + y * cos);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      const sectionScale = Math.max(bestScale, Math.min(bestScale * 80,
+        (innerWidth * .8) / Math.max(1,maxX - minX), (innerHeight * .8) / Math.max(1,maxY - minY)));
+      Object.assign(camera,{zoom:sectionScale / bestScale,
+        x:(centreX - (minX + maxX) / 2) * sectionScale, y:((minY + maxY) / 2 - centreY) * sectionScale});
+    } else {
+      Object.assign(camera,{zoom:1,x:0,y:0});
+    }
+  }
+  const scale = bestScale * camera.zoom;
+  const project = ([x,y]) => [
+    width / 2 + camera.x + (x * cos - y * sin - centreX) * scale,
+    height / 2 + camera.y - (x * sin + y * cos - centreY) * scale
+  ];
+  ctx.save();
+  ctx.beginPath();
+  points.forEach((point,index) => index ? ctx.lineTo(...project(point)) : ctx.moveTo(...project(point)));
+  ctx.strokeStyle = elementColour('map-road','#7e93a6');
+  ctx.lineWidth = interactive ? 5 : 3;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  if (map.anchored) {
+    const drawTimingGate = (gate,adjacent) => {
+      const [x,y] = project(gate), [nextX,nextY] = project(adjacent);
+      const angle = Math.atan2(nextY - y,nextX - x) + Math.PI / 2;
+      const dx = 7 * Math.cos(angle), dy = 7 * Math.sin(angle);
+      ctx.moveTo(x - dx,y - dy);
+      ctx.lineTo(x + dx,y + dy);
+    };
+    ctx.beginPath();
+    drawTimingGate(points[0],points[1]);
+    if (map.hasSeparateFinish) drawTimingGate(points.at(-1),points.at(-2));
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+  }
+
+  const position = map.positionAt(time);
+  if (position) {
+    ctx.beginPath();
+    ctx.arc(...project(position),5,0,Math.PI * 2);
+    ctx.fillStyle = palette[0];
+    ctx.fill();
+    ctx.strokeStyle = '#171717';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function paintMap(canvas, interactive = false) {
   if (interactive) {
     trackProjection = undefined;
@@ -12624,12 +12946,22 @@ function paintMap(canvas, interactive = false) {
   const {ctx,width}=display;
   let {height}=display;
   ctx.clearRect(0,0,width,height);
-  const visibleReference = visibleReferenceLap();
-  const sectionMode = interactive && trackCameraMode.value === 'section';
-  const [a, b] = trackRoutes(sectionMode);
+  const evo = Boolean(selected?.evoId);
+  const trackMap = evo ? primary?.trackMap : undefined;
+  const credit = interactive ? trackPanel.querySelector('[data-evo-map-credit]') : $('map-sector-credit');
+  credit.hidden = trackMap?.attribution !== '© OpenStreetMap contributors';
+  canvas.title = trackMap?.outlineNote ?? '';
+  if (interactive) trackPanel.toggleAttribute('data-evo-track-view',evo);
+  if (trackMap) {
+    paintEvoTrackMap(display,trackMap,graphTime(primary,cursor),interactive);
+    return;
+  }
+  const visibleReference = evo ? undefined : visibleReferenceLap();
+  const sectionMode = !evo && interactive && trackCameraMode.value === 'section';
+  const [a, b] = evo ? [[],[]] : trackRoutes(sectionMode);
   const all = sectionMode ? [...route(primary), ...(visibleReference ? route(visibleReference) : [])] : [...a, ...b];
   if (all.length < 2 || (sectionMode && a.length + b.length < 2)) {
-    ctx.font = canvasFont();ctx.fillStyle='#a4b3a7';ctx.textAlign='center';ctx.fillText(sectionMode ? 'No GPS route in the selected section' : 'No GPS route available',width/2,height/2);
+    ctx.font = canvasFont();ctx.fillStyle='#a4b3a7';ctx.textAlign='center';ctx.fillText(evo ? 'No map available for this layout' : sectionMode ? 'No GPS route in the selected section' : 'No GPS route available',width/2,height/2);
     return;
   }
   const meanLat=all[0][1]*Math.PI/180, correction=Math.cos(meanLat);
@@ -12798,8 +13130,9 @@ function telemetryAnimationWindow() {
   return (windowFocus === 'popout' || document.hidden) && visiblePopup ? visiblePopup : window;
 }
 
-function scheduleRender() {
-  const owner = telemetryAnimationWindow();
+function scheduleRender(sourceWindow) {
+  const owner = sourceWindow && sourceWindow.window === sourceWindow && !sourceWindow.closed &&
+    !sourceWindow.document.hidden ? sourceWindow : telemetryAnimationWindow();
   if (renderRequest && (renderRequest.owner !== owner || windowFocus === 'background')) {
     // The opener may stop receiving frames when a pop-out covers it.
     renderRequest.owner.cancelAnimationFrame(renderRequest.id);
@@ -12827,12 +13160,12 @@ function scheduleRender() {
   });
   renderRequest = {owner,id};
 }
-function seek(x, clampRange) {
+function seek(x, clampRange, sourceWindow) {
   if(!primary)return;
   if(clampRange && (x<range[0] || x>range[1]))resetZoom();
   cursor = usesDistanceAxis() ? x : Math.max(0, Math.min(x, primary.lap.end - primary.lap.start));
   playTime = graphTime(primary, cursor);
-  scheduleRender();
+  scheduleRender(sourceWindow);
 }
 function setTime(t) {
   playTime=t;
@@ -12972,12 +13305,12 @@ const builtInColourPresets = {
   },
   'Ocean & Coral': {
     interfaceColour:'#116777', interfaceBackgroundColour:'#101b21', graphBackgroundColour:'#16252e',
-    elementColours:{header:'#14232b',panel:'#1a2b36',raised:'#223744',control:'#2b414f',rule:'#405c69',
+    elementColours:{header:'#14232b',panel:'#10212c',raised:'#223744',control:'#2b414f',rule:'#405c69',
       fg:'#edf7f9',muted:'#acc5cd',accent:'#6ae0db',reference:'#ffab91','graph-grid':'#304d59','map-surface':'#13242c'}
   },
   'Plum & Gold': {
     interfaceColour:'#704387', interfaceBackgroundColour:'#1b1522', graphBackgroundColour:'#231b2b',
-    elementColours:{header:'#21192a',panel:'#2b2135',raised:'#352842',control:'#42334e',rule:'#564461',
+    elementColours:{header:'#21192a',panel:'#21172b',raised:'#352842',control:'#42334e',rule:'#564461',
       fg:'#f8effa',muted:'#c6b4d0',accent:'#dfa5f4',reference:'#ffd47e','graph-grid':'#493650','map-surface':'#21192a'}
   }
 };
@@ -13187,6 +13520,44 @@ $('preset-form').addEventListener('submit',e=>{
   $('preset-dialog').close();
 });
 const channelDialog = $('channel-dialog');
+const recordingRatesDialog = $('recording-rates-dialog');
+const recordingRateTabs = {loaded:$('recording-rates-loaded'),config:$('recording-rates-config')};
+let recordingRatesRequest = 0;
+function renderRecordingRates(rates, description, emptyMessage) {
+  const rows = [...rates].sort(([a],[b]) => a.localeCompare(b));
+  $('recording-rates-status').textContent = rows.length ? description : emptyMessage;
+  $('recording-rates-table').hidden = !rows.length;
+  $('recording-rates-rows').replaceChildren(...rows.map(([name,rate]) => {
+    const row = node('tr');
+    row.append(node('td',name),node('td',rate.toLocaleString(undefined,{maximumFractionDigits:6}) + ' Hz'));
+    return row;
+  }));
+}
+async function showRecordingRates(source) {
+  const request = ++recordingRatesRequest;
+  for (const [key,button] of Object.entries(recordingRateTabs)) {
+    button.setAttribute('aria-pressed',String(key === source));
+  }
+  if (source === 'loaded') {
+    const rates = Object.entries(primary?.channels ?? {}).flatMap(([name,{rate}]) =>
+      Number.isFinite(rate) && rate > 0 ? [[name,rate]] : []);
+    renderRecordingRates(rates,'Sample rates stored in the loaded recording.','No sampled channel rates are available for this recording.');
+    return;
+  }
+  renderRecordingRates([],'','Reading LMU telemetry configuration…');
+  const result = await lmu.lmuRecordingRates().catch(() => ({error:'The LMU telemetry configuration could not be read.'}));
+  if (!recordingRatesDialog.open || request !== recordingRatesRequest) return;
+  renderRecordingRates(result?.rates ?? [],'Sample rates configured for new LMU recordings.',
+    result?.error ?? 'No channel rates were found in the LMU configuration.');
+}
+for (const [source,button] of Object.entries(recordingRateTabs)) button.onclick = () => showRecordingRates(source);
+$('view-recording-rates').onclick = () => {
+  if (isEvoWorkspace()) return;
+  $('lmu-telemetry-options').open = false;
+  void showRecordingRates('loaded');
+  recordingRatesDialog.showModal();
+};
+recordingRatesDialog.addEventListener('close',() => $('lmu-telemetry-options').querySelector('summary').focus());
 function openChannelPicker({currentTarget}) {
   if (channelDialog.open) return;
   const owner = currentTarget.ownerDocument;
@@ -13567,11 +13938,22 @@ function isEvoWorkspace() {
 function gameEnabled(game) {
   return (settings.enabledGames ?? ['lmu']).includes(game);
 }
-function launchGame() {
-  return gameEnabled(settings.launchGame) ? settings.launchGame : gameEnabled('lmu') ? 'lmu' : 'evo';
+const lastUsedGameKey = 'last-used-game';
+function rememberGame(game) {
+  try { localStorage.setItem(lastUsedGameKey,game); } catch {}
 }
-const sharedEvoViews = new Set(['trainer','records','trophies','setups']);
-const gameTrainingFocus = {lmu:0,evo:2};
+function launchDestination() {
+  if (settings.launchGame === 'last-used') {
+    let game;
+    try { game = localStorage.getItem(lastUsedGameKey); } catch {}
+    if (gameEnabled(game)) return {game,page:'sessions'};
+  }
+  if (gameEnabled(settings.launchGame)) {
+    return {game:settings.launchGame,page:settings.launchPage === 'schedule' ? 'schedule' : 'sessions'};
+  }
+  return {game:gameEnabled('lmu') ? 'lmu' : 'evo',page:'sessions'};
+}
+const sharedEvoViews = new Set(['records','trophies','setups']);
 const gameCornerTimeLossOpen = {};
 let evoLocalRecords = [];
 let evoSharedRecords = [];
@@ -13678,9 +14060,13 @@ function updateGameSettings() {
     control.checked = gameEnabled(game);
     control.disabled = savingGamePreferences || (control.checked && !gameEnabled(game === 'lmu' ? 'evo' : 'lmu'));
   }
-  for (const option of launchGameControl.options) option.disabled = !gameEnabled(option.value);
-  launchGameControl.disabled = savingGamePreferences || !gameEnabled('lmu') || !gameEnabled('evo');
-  launchGameControl.value = launchGame();
+  for (const option of launchGameControl.options) {
+    const [game] = option.value.split(':');
+    option.disabled = game !== 'last-used' && !gameEnabled(game);
+  }
+  const {game,page} = launchDestination();
+  launchGameControl.disabled = savingGamePreferences;
+  launchGameControl.value = settings.launchGame === 'last-used' ? 'last-used:sessions' : game + ':' + page;
 }
 
 function updateGameSelector({startup = false} = {}) {
@@ -13701,11 +14087,15 @@ function updateGameSelector({startup = false} = {}) {
   }
   updateGameSettings();
   if (startup) {
-    if (launchGame() === 'evo') selectGame(true);
+    const {game,page} = launchDestination();
+    rememberGame(game);
+    if (game === 'evo') {
+      selectGame(true);
+      if (page === 'schedule') showEvoTab('schedule');
+    } else if (page === 'schedule') openSchedule();
   } else if (!gameEnabled(isEvoWorkspace() ? 'evo' : 'lmu')) {
     selectGame(evoEnabled);
   }
-  updateTrainingAvailability();
 }
 
 async function saveGamePreferences(change) {
@@ -13718,6 +14108,7 @@ async function saveGamePreferences(change) {
     const saved = await lmu.save(change);
     settings.enabledGames = saved.enabledGames;
     settings.launchGame = saved.launchGame;
+    settings.launchPage = saved.launchPage;
     if (!gameEnabled('lmu')) {
       pendingTelemetry.clear();
       scannedTelemetryFolder = undefined;
@@ -13743,24 +14134,11 @@ for (const control of Object.values(gameControls)) {
     else updateGameSettings();
   };
 }
-launchGameControl.onchange = () => void saveGamePreferences({launchGame:launchGameControl.value});
+launchGameControl.onchange = () => {
+  const [launchGame,launchPage] = launchGameControl.value.split(':');
+  void saveGamePreferences({launchGame,launchPage});
+};
 
-function updateTrainingAvailability() {
-  const enabled = settings.trainingEnabled === true;
-  $('training-enabled').checked = enabled;
-  $('analyse-training-in-background').disabled = !enabled;
-  $('trainer-tab').hidden = !enabled;
-  $('evo-tabs').querySelector('[data-evo-tab="trainer"]').hidden = !enabled;
-  if (enabled) return;
-  if (view === 'trainer') {
-    $('trainer-trophy-dialog').close();
-    setView('library');
-  }
-  if (evoCurrentTab === 'trainer') {
-    if (isEvoWorkspace()) showEvoTab('sessions');
-    else evoCurrentTab = 'sessions';
-  }
-}
 function selectGame(evo, {restore = true} = {}) {
   if (!gameEnabled(evo ? 'evo' : 'lmu')) return;
   const root = document.documentElement;
@@ -13780,8 +14158,6 @@ function selectGame(evo, {restore = true} = {}) {
       picker.value = value;
     }
     gameCornerTimeLossOpen[evo ? 'lmu' : 'evo'] = cornerTimeLossOpen;
-    gameTrainingFocus[evo ? 'lmu' : 'evo'] = trainerFocus;
-    setTrainingFocus(gameTrainingFocus[evo ? 'evo' : 'lmu']);
     setupGames[evo ? 'lmu' : 'evo'] = {setupLibrary,loadedSetup,comparisonSetup};
     ({setupLibrary,loadedSetup,comparisonSetup} = setupGames[evo ? 'evo' : 'lmu']);
     if (evo) {
@@ -13794,19 +14170,15 @@ function selectGame(evo, {restore = true} = {}) {
     referenceSessionPath = referenceSessionLapId = undefined;
     resetLoadedTelemetry();
     clearEventResults();
-    $('trainer-trophy-dialog').close();
-    trainerRequest = [];
-    trainerHistory.clear();
-    trainerAchievementSource = undefined;
   }
   root.toggleAttribute('data-active-evo',evo);
+  rememberGame(evo ? 'evo' : 'lmu');
   showRecordShareMode();
   if (changed) {
     cornerTimeLossOpen = gameCornerTimeLossOpen[evo ? 'evo' : 'lmu'] ?? (viewChannelSetting('cornerTimeLossOpen') !== false);
     enabled = new Set(viewChannelSetting('enabled') || activeChannelPresets().Driving);
     populatePresets('presets','');
     populatePresets('graphPresets','');
-    evaluateTrainerTrophies();
   }
   root.toggleAttribute('data-evo-telemetry',evo && evoCurrentTab === 'telemetry');
   root.toggleAttribute('data-evo-shared-view',evo && sharedEvoViews.has(evoCurrentTab));
@@ -13843,11 +14215,6 @@ function selectGame(evo, {restore = true} = {}) {
       else setView('viewer');
     }
     if (changed && sharedEvoViews.has(evoCurrentTab)) {
-      if (evoCurrentTab === 'trainer' && evoLoadedRecording) {
-        void restoreEvoRecording({showViewer:false}).then(() => {
-          if (isEvoWorkspace() && evoCurrentTab === 'trainer') showEvoTab('trainer');
-        });
-      }
       showEvoTab(evoCurrentTab);
     }
     void refreshEvoFolder();
@@ -13890,7 +14257,6 @@ const seenEvoTelemetryIds = new Set();
 const pendingEvoTelemetry = new Map();
 
 function showEvoTab(tab) {
-  if (tab === 'trainer' && settings.trainingEnabled !== true) tab = 'sessions';
   evoCurrentTab = tab;
   if (tab !== 'telemetry') stop();
   document.documentElement.toggleAttribute('data-evo-telemetry',tab === 'telemetry');
@@ -14000,18 +14366,19 @@ function evoSessionLabel(entry) {
 
 function renderEvoLoadedSession() {
   const recording = evoLoadedRecording;
+  const entry = recording ?? evoEntries.find(item => item.kind === 'results' && item.id === evoResultId);
   const details = $('evo-loaded-session');
   details.replaceChildren();
-  $('evo-clear-loaded').hidden = !recording;
+  $('evo-clear-loaded').hidden = !entry;
   $('evo-open-loaded').hidden = !recording;
-  if (!recording) {
+  if (!entry) {
     details.textContent = 'No session loaded';
     return;
   }
-  const title = [recording.track, recording.layout].filter(Boolean).join(' · ') || recording.name;
-  const description = [recording.car,evoDate(recording.recorded)].filter(Boolean).join(' · ');
-  details.append(trackLabel('strong',title,recording.track));
-  const badge = evoClassBadge(evoMetadataClass(recording.car,recording),recording.car);
+  const title = [entry.track, entry.layout].filter(Boolean).join(' · ') || entry.name;
+  const description = [entry.car,evoDate(entry.recorded)].filter(Boolean).join(' · ');
+  details.append(trackLabel('strong',title,entry.track));
+  const badge = evoClassBadge(evoMetadataClass(entry.car,entry),entry.car);
   if (badge) details.append(' ',badge);
   if (description) details.append(node('span',description,'loaded-session-line'));
 }
@@ -14123,7 +14490,7 @@ function evoSessionDataChecks(recording, result, driver, timedLaps) {
   return checks;
 }
 
-function evoImportedLapRow(recording) {
+function evoImportedLapRow(recording,result) {
   const session = evoViewerSession(recording);
   const chosen = session.laps.filter(lap => lap.kind === 'complete' && lap.time > 0)
     .reduce((best,lap) => !best || lap.time < best.time ? lap : best,undefined);
@@ -14143,7 +14510,15 @@ function evoImportedLapRow(recording) {
       renderEvoLibrary();
       $('evo-imported-title').focus();
     },$('evo-imported-action-status'));
-  return importedLapRow(entry,() => openEvoRecording(recording,undefined,chosen?.id),evoReferenceButton(recording,chosen?.id),remove);
+  const rowAction = settings.sessionRowAction ?? 'load';
+  const showResults = rowAction === 'results' && Boolean(result);
+  const open = () => {
+    const opening = openEvoRecording(recording,undefined,chosen?.id,{showViewer:rowAction !== 'load' && !showResults});
+    if (showResults) showEvoTab('results');
+    return opening;
+  };
+  return importedLapRow(entry,open,evoReferenceButton(recording,chosen?.id),remove,
+    rowAction === 'load' ? 'Load Session' : showResults ? 'Show Detailed Results' : undefined);
 }
 
 function evoRecordingRow(recording, result, driver) {
@@ -14299,8 +14674,8 @@ function renderEvoSessions(recordings, results) {
     const body = $(id+'-rows');
     const restoreFocus = restoreTableFocusAfterUpdate(body,$(imported ? 'evo-imported-title' : 'evo-sessions-title'));
     body.replaceChildren(...matches.map(entry => {
-      if (imported) return evoImportedLapRow(entry);
       const result = resultFor(entry);
+      if (imported) return evoImportedLapRow(entry,result);
       const driver = resultDrivers.get(result?.id);
       const sameCar = !entry.car || carNameKey(entry.car) === carNameKey(driver?.car_name);
       const sameDriver = !entry.driver || normaliseDriverName(entry.driver) === normaliseDriverName(evoDriverName(driver));
@@ -14308,8 +14683,9 @@ function renderEvoSessions(recordings, results) {
     }));
     $(imported ? 'evo-imported-table' : 'evo-session-wrap').hidden = !matches.length;
     $(imported ? 'evo-imported-guide' : 'evo-load-guide').hidden = !matches.length;
-    if (!imported) $('evo-load-guide').textContent = (settings.sessionRowAction ?? 'load') === 'load'
-      ? 'Click a session row to load it.' : 'Click a session row to open it.';
+    const rowVerb = (settings.sessionRowAction ?? 'load') === 'load' ? 'load' : 'open';
+    if (imported) $('evo-imported-guide').firstChild.textContent = `Click a lap row to ${rowVerb} it. `;
+    else $('evo-load-guide').textContent = `Click a session row to ${rowVerb} it.`;
     const empty = $(imported ? 'evo-imported-empty' : 'evo-sessions-empty');
     empty.hidden = Boolean(matches.length);
     (imported ? empty : empty.querySelector('p')).textContent = !imported && favouritesOnly && !favourites.size ? 'No favourite sessions yet.' :
@@ -14374,7 +14750,6 @@ function renderEvoResults(recordings, results) {
   syncResultsView();
   if (!result) return;
   $('evo-results-title').replaceChildren(trackLabel('span',result.track,result.track));
-  $('evo-clear-results').hidden = false;
   const date = node('time',dateLabel(result.recorded));
   date.dateTime = result.recorded;
   $('evo-results-meta').replaceChildren(...[date,recentSessionTypeCell(evoSessionLabel(result)).firstChild,
@@ -14434,10 +14809,6 @@ function renderEvoLibrary() {
   renderEvoResults(recordings,results);
 }
 
-$('evo-clear-results').onclick = () => {
-  clearEvoLoadedRecording();
-  $('results-open-recent').focus();
-};
 async function autoLoadNewEvoTelemetry(recordings, folder) {
   if (!gameEnabled('evo')) return;
   const baseline = folder !== evoScanFolder;
@@ -14553,6 +14924,16 @@ function evoViewerChannels(result) {
       }
       return [time,distance];
     }));
+  }
+  // On EVO recordings with aero heights, channels 0–1 track the front and 2–3 track the rear.
+  for (const [name, index] of [['FrontRideHeight',0], ['RearRideHeight',2]]) {
+    const first = traces.get('AERO_HEIGHT' + index);
+    const second = traces.get('AERO_HEIGHT' + (index + 1));
+    const firstScale = suspensionUnitScale(first);
+    const secondScale = suspensionUnitScale(second);
+    if (channels[name] || !firstScale || !secondScale || first.points.length !== second.points.length ||
+        !first.points.every(([time],i) => time === second.points[i][0])) continue;
+    add(name,'mm',first.points.map(([time,value],i) => [time,(value*firstScale + second.points[i][1]*secondScale)/2]));
   }
   return channels;
 }
@@ -14867,15 +15248,6 @@ for (const button of evoImportButtons) button.onclick = importEvoFiles;
 $('greyscale-when-paused').onchange = ({target}) => {
   save({greyscaleWhenPaused:target.checked});
   applyPausedAppearance();
-};
-$('training-enabled').onchange = ({target}) => {
-  save({trainingEnabled:target.checked});
-  updateTrainingAvailability();
-  if (trainingAnalysisAllowed()) loadDriverTrainer();
-};
-$('analyse-training-in-background').onchange = event => {
-  save({analyseTrainingInBackground:event.target.checked});
-  if (event.target.checked) loadDriverTrainer();
 };
 $('keep-popouts-above-main').onchange = event => save({keepPopoutsAboveMain:event.target.checked});
 $('show-all-tooltips').onchange = ({target}) => save({showAllTooltips:target.checked});
@@ -15487,7 +15859,7 @@ function showScrollThumbs(scroller) {
   }
 }
 
-const stickyTableSelector = '.lap-list-table,.trophy-table,#trophy-by-track-table,#event-classification,#driver-lap-times-table,#community-laps-table,#community-setups-table';
+const stickyTableSelector = '.lap-list-table,.trophy-table,#trophy-by-track-table,.results-classification-table,#driver-lap-times-table,#community-laps-table,#community-setups-table';
 const stickyTables = new Set(document.querySelectorAll(stickyTableSelector));
 
 function syncTableScrollFade(scroller) {
@@ -15510,13 +15882,12 @@ document.addEventListener('scroll', showScrollbar, true);
 
 const scrollFadeEdges = new ResizeObserver(entries => {
   for (const {target,borderBoxSize} of entries) {
-    const scroller = target.closest('#library,.map-card,#trainer,' + stickyTableSelector);
-    const property = target.matches('.trainer-footer') ? '--trainer-footer-height' : '--scroll-fade-header';
+    const scroller = target.closest('#library,.map-card,' + stickyTableSelector);
     const height = borderBoxSize[0].blockSize + scroller.clientTop;
-    scroller.style.setProperty(property,height + 'px');
+    scroller.style.setProperty('--scroll-fade-header',height + 'px');
   }
 });
-for (const edge of document.querySelectorAll('#library-tabs,.map-card > .card-head,.trainer-footer')) {
+for (const edge of document.querySelectorAll('#library-tabs,.map-card > .card-head')) {
   scrollFadeEdges.observe(edge,{box:'border-box'});
 }
 // Use the current header measurement directly when a table is scrolled. Chromium
@@ -15635,7 +16006,6 @@ attachSectionSnap(recordsTable,'.records-track-group',{
   inset:() => recordHeadings.getBoundingClientRect().height,
   observe:[recordHeadings,$('record-rows')]
 });
-attachSectionSnap($('trainer'),'#trainer-analysis',{inset:() => 8,observe:[$('trainer-analysis')]});
 attachSectionSnap(trophySection,'.trophy-grid,#trophy-by-track',{inset:() => 24,observe:[$('trophy-content')]});
 
 function openPanelWindow(key,title) {
@@ -15847,10 +16217,6 @@ function updateWindowFocus(focus) {
   if (focus !== 'main') notificationArrival?.cancel();
   if (focus === 'background' && playing) stop();
   scheduleRender();
-  if (wasInBackground) {
-    resumeTrainerAnalysis?.();
-    resumeTrainerAnalysis = undefined;
-  }
   if (!workTimersStarted || (!wasInBackground && focus !== 'background')) return;
   scheduleWorkTimers();
   if (focus === 'background') return;
@@ -15863,7 +16229,6 @@ function updateWindowFocus(focus) {
     void refreshTrophyStandings().catch(() => {});
   }
   if (view === 'trophies') void refreshTrophyStandings().catch(() => {});
-  loadDriverTrainer();
 }
 lmu.onWindowFocus?.(updateWindowFocus);
 window.addEventListener('focus', scheduleRender);
@@ -15880,7 +16245,6 @@ document.addEventListener('visibilitychange', scheduleRender);
   } finally {
     finishStartup();
   }
-  refreshTrainerColdThreshold();
   cornerTimeLossOpen = viewChannelSetting('cornerTimeLossOpen') !== false;
   applySessionDetailsPin(settings.sessionDetailsPinned === true);
   loadRecordNotifications();
@@ -15930,1105 +16294,3 @@ document.addEventListener('visibilitychange', scheduleRender);
     void checkTprUpdate();
   });
 })().catch(error=>{notifySystem(error.message, {error:true});});
-
-const trainerTrophies = [
-  ['First Clean Run', 'Complete three consecutive clean laps.'],
-  ['Brake Marker', 'Start braking within a 10 m window at one corner across three clean laps.'],
-  ['Clean Getaway', 'Keep post-corner top speeds within 3 km/h across three clean laps.'],
-  ['Metronome', 'Complete five consecutive clean laps, each within 1% of their median time.'],
-  ['Practice Pays Off', 'Reduce a corner’s braking or exit speed spread by 25% without losing median corner time.'],
-];
-const trainerCache = new Map();
-let trainerCacheLoaded = false;
-let trainerCacheDirty = false;
-let trainerTracks = new Map();
-let trainerTelemetrySelection;
-let trainerComparisonPath = '';
-let trainerComparisonSessions = [];
-let trainerReference;
-
-$('trainer-recent-comparison').onchange = event => {
-  trainerComparisonPath = event.target.value;
-  loadDriverTrainer();
-};
-const trainerTrackByGame = {lmu:undefined,evo:undefined};
-let trainerFocus = 0;
-let trainerCorner;
-let trainerRequest = [];
-let trainerLoading = false;
-let trainerAchievementSource;
-const trainerHistory = new Map();
-const trainerErrors = new Map();
-
-$('trainer-tab').onclick = () => setView('trainer');
-
-function trainerTrackKey(session) { return trainerNormalize(session.trackName || session.track); }
-function trainerStintMatch(a, b) {
-  return a.condition !== 'unknown' && a.condition !== 'changing' && a.condition === b.condition &&
-    recordClassLabel(a.session) === recordClassLabel(b.session) &&
-    ['car', 'track', 'trackLayout', 'driver'].every(key =>
-      trainerNormalize(a.session[key]) === trainerNormalize(b.session[key]));
-}
-
-function trainerTimedLaps(session) {
-  return session.laps.filter(lap => eligibleRecordLap(lap) && !lap.pitLaneAtBoundary)
-    .sort((a,b) => a.start - b.start);
-}
-
-function trainerConsecutive(laps) {
-  const runs = [];
-  for (const lap of laps) {
-    if (!runs.length || !Number.isFinite(lap.number) || lap.number !== runs.at(-1).at(-1).number + 1) runs.push([]);
-    runs.at(-1).push(lap);
-  }
-  return runs;
-}
-
-async function waitForTrainerForeground() {
-  while (true) {
-    if (windowFocus === 'background') {
-      await new Promise(resolve => { resumeTrainerAnalysis = resolve; });
-    } else if (['session-index','primary-lap','reference-lap','event-results','driver-feedback'].some(key => activeLoads.has(key))) {
-      await new Promise(resolve => setTimeout(resolve,100));
-    } else return;
-  }
-}
-
-async function readTrainerSession(session, laps, stillNeeded) {
-  if (!laps.length) return [];
-  let points = [], corners = [];
-  const dataByLap = new Map();
-  try {
-    const channels = await readLapTelemetry(session,laps[0]);
-    await waitForTrainerForeground();
-    if (!stillNeeded()) return;
-    const data = prepare(laps[0],channels);
-    dataByLap.set(laps[0].id, data);
-    points = data.useDistance ? route(data) : [];
-    if (points.length) {
-      corners = routeCorners(data, Math.cos(points[0][1] * Math.PI / 180))
-        .map(({start,end}, index) => ({index,start,end,from:data.distanceAt(start),to:data.distanceAt(end)}))
-        .filter(({from,to}) => from >= 0 && to > from).slice(0,200);
-    }
-  } catch { /* Lap timing remains available when GPS or channel data is missing. */ }
-  await waitForTrainerForeground();
-  if (!stillNeeded()) return;
-  const samples = session.evoId ? [] : await lmu.practiceReview(session.path, laps.map(lap => lap.id), corners.map(({from,to}) => [from,to]));
-  await waitForTrainerForeground();
-  const samplesById = new Map(samples.map(sample => [sample.id,sample]));
-  const stintNumbers = session.evoId ? new Map(laps.map(lap => [lap.id,1])) : practiceStints(session.laps);
-  const finalLaps = new Map(session.laps.filter(lap => stintNumbers.has(lap.id)).map(lap => [stintNumbers.get(lap.id),lap]));
-  const groups = new Map();
-  for (const lap of laps) {
-    await waitForTrainerForeground();
-    if (!stillNeeded()) return;
-    const sample = samplesById.get(lap.id) ?? {};
-    const number = stintNumbers.get(lap.id);
-    const condition = sample.condition ?? 'unknown';
-    const key = number + ':' + condition;
-    if (!groups.has(key)) groups.set(key, {id:session.path + ':' + key, session, number, condition, points, corners, finalLap:finalLaps.get(number), laps:[]});
-    const group = groups.get(key);
-    const brakes = [];
-    if (corners.length) {
-      try {
-        let data = dataByLap.get(lap.id);
-        if (!data) {
-          const channels = await readLapTelemetry(session,lap);
-          await waitForTrainerForeground();
-          if (!stillNeeded()) return;
-          data = prepare(lap,channels);
-        }
-        for (const {from,to} of corners) {
-          const approach = Math.max(data.extent[0], from - 100);
-          brakes.push(mainCornerBraking(data, approach, (from + to) / 2, to).brakeOn?.distance);
-        }
-      } catch { /* Missing pedal traces leave this lap out of the braking sample. */ }
-    }
-    group.laps.push({...lap, brakes, exits:sample.postCornerSpeeds ?? [], cornerTimes:sample.times ?? []});
-  }
-  return [...groups.values()].sort((a,b) => b.laps.at(-1).start - a.laps.at(-1).start);
-}
-
-const trainerNormalize = value => String(value ?? '').trim().toLowerCase();
-function trainerSessionLapCount(session) {
-  const count = session.laps.filter(lap => lap.kind === 'complete').length;
-  return count + (count === 1 ? ' Lap Driven' : ' Laps Driven');
-}
-
-function trainerRecordingLabel(session) {
-  return [dateLabel(session.recorded),session.session?.trim()].filter(Boolean).join(' · ');
-}
-function trainerLabel(stint) {
-  return [trainerRecordingLabel(stint.session), 'Stint ' + stint.number,
-    practiceConditionLabels.get(stint.condition)].filter(Boolean).join(' · ');
-}
-function trainerStintForLap(stints, session, selectedLap) {
-  if (!session || !selectedLap) return undefined;
-  return stints.find(stint => stint.session.path === session.path &&
-    stint.laps.some(item => item.id === selectedLap.id));
-}
-function trainerValues(stint, focus, offset) {
-  return stint.laps.map(lap => focus === 2 ? lap.time : (focus === 0 ? lap.brakes : lap.exits)[offset]);
-}
-
-function activeTrainingHistory() {
-  return isEvoWorkspace() ? evoEntries : sessions;
-}
-
-function activeTrainingRecordings(source = activeTrainingHistory()) {
-  return isEvoWorkspace() ? source.filter(entry => entry.kind === 'recording' && !entry.communityId)
-    .map(evoViewerSession) : source;
-}
-
-function evaluateTrainerTrophies() {
-  if (settings.trainingEnabled !== true) return;
-  const awarded = new Map();
-  const confirmedStints = [];
-  const recordings = [...activeTrainingRecordings()].sort((a,b) => (b.recorded ?? '').localeCompare(a.recorded ?? ''));
-  for (const session of recordings) {
-    const track = trainerTrackKey(session);
-    if (!track) continue;
-    if (!awarded.has(track)) awarded.set(track, {name:session.trackName || session.track, earned:new Set(), best:0, streak:0});
-    for (const stint of cachedTrainerStints(session)) {
-      const laps = stint.laps.filter(lap => lap.validity === 'official');
-      if (laps.length) confirmedStints.push({...stint,laps});
-    }
-  }
-  for (const [index, stint] of confirmedStints.entries()) {
-    const track = awarded.get(trainerTrackKey(stint.session));
-    const runs = trainerConsecutive(stint.laps);
-    const best = Math.max(0,...runs.map(run => run.length));
-    track.best = Math.max(track.best,best);
-    if (!track.streakChecked) {
-      const finalLap = stint.finalLap;
-      track.streak = finalLap?.id === stint.laps.at(-1)?.id ? runs.at(-1)?.length ?? 0 : 0;
-      track.streakChecked = true;
-    }
-    if (best >= 3) track.earned.add(0);
-    if (runs.some(run => run.some((_, offset) => {
-      const values = run.slice(offset,offset + 5).map(lap => lap.time);
-      const {median} = timingStats(values);
-      return values.length === 5 && values.every(value => Math.abs(value - median) <= median * .01);
-    }))) track.earned.add(3);
-    const earlier = confirmedStints.slice(index + 1).find(other => other.session.path !== stint.session.path && other.laps.length >= 3 && trainerStintMatch(stint,other));
-    for (const [offset, corner] of stint.corners.entries()) {
-      const priorOffset = earlier?.corners.findIndex(other => other.index === corner.index && Math.abs(other.from - corner.from) < 50) ?? -1;
-      for (const focus of [0,1]) {
-        const stats = timingStats(trainerValues(stint,focus,offset));
-        if (stats.count >= 3 && stats.spread <= (focus === 0 ? 10 : 3)) track.earned.add(focus + 1);
-        if (priorOffset < 0 || stats.count < 3) continue;
-        const prior = timingStats(trainerValues(earlier,focus,priorOffset));
-        const time = timingStats(stint.laps.map(lap => lap.cornerTimes[offset]));
-        const priorTime = timingStats(earlier.laps.map(lap => lap.cornerTimes[priorOffset]));
-        if (prior.count >= 3 && prior.spread > 0 && stats.spread <= prior.spread * .75 &&
-            time.count >= 3 && priorTime.count >= 3 && time.median <= priorTime.median) track.earned.add(4);
-      }
-    }
-  }
-  trainerTracks = awarded;
-}
-
-function trainerRecordingKey(session, laps = trainerTimedLaps(session)) {
-  return JSON.stringify([session.recordingRevision ?? session.recordingStamp, session.recorded, session.laps.map(lap => [lap.id,lap.kind]),
-    laps.map(lap => [lap.id,lap.start,lap.end,lap.time,lap.number,lap.validity])]);
-}
-
-function cachedTrainerStints(session) {
-  if (!session?.laps || (session.imported && !session.evoId)) return [];
-  const cached = trainerCache.get(session.path);
-  return cached && cached.key === trainerRecordingKey(session) ? cached.stints.map(stint => ({...stint,session})) : [];
-}
-
-function trainerRecording(session) {
-  const laps = trainerTimedLaps(session);
-  return {session,laps,key:trainerRecordingKey(session,laps)};
-}
-
-function trainingAnalysisAllowed() {
-  return settings.trainingEnabled === true && (view === 'trainer' || settings.analyseTrainingInBackground === true);
-}
-
-function loadDriverTrainer() {
-  if (settings.trainingEnabled !== true) return;
-  trainerComparisonSessions = isEvoWorkspace() ? [] : recentStintSessions(selected,session =>
-    trainerNormalize(session.driver) === trainerNormalize(selected.driver) &&
-    trainerNormalize(session.car) === trainerNormalize(selected.car));
-  const alternative = trainerComparisonSessions.find(session => session.path === trainerComparisonPath);
-  if (!alternative) trainerComparisonPath = '';
-  trainerReference = alternative ? {session:alternative} : reference;
-  const recordings = [selected, trainerReference?.imported ? undefined : trainerReference?.session];
-  trainerRequest = [...new Map(recordings.filter(session => session?.laps && (!session.imported || session.evoId) && trainerTrackKey(session))
-    .map(session => [session.path,session])).values()].map(trainerRecording);
-  trainerErrors.clear();
-  renderDriverTrainer();
-  if (windowFocus !== 'background' && trainingAnalysisAllowed() && !trainerLoading) void analyseDriverTrainer();
-}
-
-async function analyseDriverTrainer() {
-  trainerLoading = true;
-  let checkpoint = performance.now();
-  let request;
-  const saveCache = async () => {
-    if (!trainerCacheDirty || !trainingAnalysisAllowed() || windowFocus === 'background') return;
-    evaluateTrainerTrophies();
-    if (view === 'trainer') renderTrainerTrophies();
-    try {
-      await lmu.writeTrainerCache([...trainerCache]);
-      trainerCacheDirty = false;
-    } catch { /* Analysis remains available in memory if local storage fails. */ }
-    checkpoint = performance.now();
-  };
-  try {
-    if (!trainerCacheLoaded) {
-      const entries = await lmu.readTrainerCache().catch(() => []);
-      for (const entry of entries) {
-        if (!Array.isArray(entry)) continue;
-        const [recording, cached] = entry;
-        if (typeof recording === 'string' && typeof cached?.key === 'string' && Array.isArray(cached.stints)) {
-          trainerCache.set(recording,cached);
-        }
-      }
-      trainerCacheLoaded = true;
-      renderDriverTrainer();
-    }
-    const pendingSelection = () => trainerRequest.find(({session,key}) =>
-      trainerCache.get(session.path)?.key !== key && trainerErrors.get(session.path) !== key);
-    while (trainingAnalysisAllowed()) {
-      await waitForTrainerForeground();
-      if (!trainingAnalysisAllowed()) break;
-      request = trainerRequest;
-      const selection = pendingSelection();
-      const source = activeTrainingHistory();
-      if (!selection && trainerAchievementSource !== source) {
-        trainerAchievementSource = source;
-        trainerHistory.clear();
-        for (const session of activeTrainingRecordings(source)) {
-          if (!trainerTrackKey(session)) continue;
-          const recording = trainerRecording(session);
-          if (trainerCache.get(session.path)?.key !== recording.key) trainerHistory.set(session.path,recording);
-        }
-        evaluateTrainerTrophies();
-        renderTrainerTrophies();
-      }
-      const recording = selection ?? trainerHistory.values().next().value;
-      if (!recording) break;
-      const {session,laps,key} = recording;
-      const path = session.path;
-      const isSelected = () => trainerRequest.some(item => item.session.path === path && item.key === key);
-      const stillNeeded = () => trainingAnalysisAllowed() && Boolean(session.evoId) === isEvoWorkspace() &&
-        (isSelected() || (!selection && !pendingSelection() && trainerAchievementSource === activeTrainingHistory()));
-      const finishLoading = selection ? beginLoad('trainer-session','Loading Training telemetry','trainer') : undefined;
-      try {
-        if (!selection) await new Promise(resolve => setTimeout(resolve,0));
-        if (!stillNeeded()) continue;
-        await waitForTrainerForeground();
-        if (!stillNeeded()) continue;
-        const stints = await readTrainerSession(session,laps,stillNeeded);
-        if (!stints || !stillNeeded()) continue;
-        trainerCache.set(path,{key,stints:stints.map(({session,...stint}) => stint)});
-        trainerCacheDirty = true;
-      } catch {
-        if (!stillNeeded()) continue;
-        trainerErrors.set(path,key);
-      } finally {
-        finishLoading?.();
-      }
-      if (trainerHistory.get(path)?.key === key) trainerHistory.delete(path);
-      if (isSelected()) renderDriverTrainer();
-      if (!pendingSelection() && performance.now() - checkpoint >= 5000) await saveCache();
-    }
-  } finally {
-    await saveCache();
-    trainerLoading = false;
-    if (windowFocus !== 'background' && trainingAnalysisAllowed() &&
-        (request !== trainerRequest || trainerAchievementSource !== activeTrainingHistory())) {
-      void analyseDriverTrainer();
-    }
-  }
-}
-
-function awaitingTrainerRecording(session) {
-  const request = trainerRequest.find(item => item.session.path === session?.path);
-  return Boolean(request && trainerCache.get(session.path)?.key !== request.key &&
-    trainerErrors.get(session.path) !== request.key);
-}
-
-function trainerCanvas(canvas) {
-  const width = canvas.clientWidth, height = canvas.clientHeight;
-  if (!width || !height) return null;
-  const ratio = devicePixelRatio;
-  canvas.width = Math.round(width * ratio);
-  canvas.height = Math.round(height * ratio);
-  const ctx = canvas.getContext('2d');
-  ctx.scale(ratio,ratio);
-  return {ctx,width,height};
-}
-
-function renderTrainerMap(stint, corner) {
-  const canvas = $('trainer-map');
-  const surface = trainerCanvas(canvas);
-  if (!surface || !stint?.points.length) return;
-  const {ctx,width,height} = surface;
-  const points = stint.points;
-  const correction = Math.cos(points[0][1] * Math.PI / 180);
-  const west = Math.min(...points.map(point => point[0])), east = Math.max(...points.map(point => point[0]));
-  const south = Math.min(...points.map(point => point[1])), north = Math.max(...points.map(point => point[1]));
-  const scale = Math.min((width * .82) / Math.max(.000001,(east - west) * correction),(height * .76) / Math.max(.000001,north - south));
-  const xy = ([lon,lat]) => [width / 2 + (lon - (east + west) / 2) * correction * scale,height / 2 - (lat - (north + south) / 2) * scale];
-  ctx.strokeStyle = '#809486';
-  ctx.lineWidth = 6;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.beginPath();
-  points.forEach((point,index) => index ? ctx.lineTo(...xy(point)) : ctx.moveTo(...xy(point)));
-  ctx.stroke();
-  if (!corner) return;
-  const point = points[lowerBound(points.map(point => point[2]), (corner.start + corner.end) / 2)] ?? points.at(-1);
-  ctx.fillStyle = elementColour('accent','#c5fa78');
-  ctx.beginPath();
-  ctx.arc(...xy(point),8,0,Math.PI * 2);
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#19221c';
-  ctx.stroke();
-}
-
-let trainerHover;
-const trainerPlot = $('trainer-plot');
-const trainerHoverReading = $('trainer-hover-reading');
-const trainerHoverGuide = $('trainer-hover-guide');
-function hideTrainerHover() {
-  trainerHoverGuide.hidden = true;
-  trainerHoverReading.hidden = true;
-}
-let trainerPointer;
-trainerPlot.addEventListener('pointerleave',() => {
-  trainerPointer = undefined;
-  hideTrainerHover();
-});
-trainerPlot.addEventListener('pointermove',event => {
-  trainerPointer = {clientX:event.clientX,clientY:event.clientY};
-  updateTrainerHover(trainerPointer);
-});
-function updateTrainerHover(event) {
-  if (settings.showAllTooltips !== true || !trainerHover || !event || document.elementFromPoint(event.clientX,event.clientY) !== trainerPlot) {
-    hideTrainerHover();
-    return;
-  }
-  const bounds = trainerPlot.getBoundingClientRect();
-  const px = event.clientX - bounds.left, py = event.clientY - bounds.top;
-  const {left,right,top,bottom,reading} = trainerHover;
-  if (px < left || px > right || py < top || py > bottom) { hideTrainerHover(); return; }
-  const hit = reading(px,py);
-  if (!hit) { hideTrainerHover(); return; }
-  trainerHoverReading.replaceChildren(...hit.values.map(({text,colour,dotted,label}) => {
-    const badge = node('span', text, 'trainer-hover-value');
-    badge.style.setProperty('--reading-colour',colour);
-    badge.classList.toggle('dotted',dotted);
-    badge.setAttribute('aria-label',label + ' ' + text);
-    return badge;
-  }));
-  trainerHoverReading.hidden = false;
-  const size = trainerHoverReading.getBoundingClientRect();
-  trainerHoverReading.style.left = Math.max(4,Math.min(event.clientX + 14,innerWidth - size.width - 4)) + 'px';
-  trainerHoverReading.style.top = Math.max(4,Math.min(event.clientY + 14,innerHeight - size.height - 4)) + 'px';
-  trainerHoverGuide.style.left = bounds.left + hit.x + 'px';
-  trainerHoverGuide.style.top = bounds.top + top + 'px';
-  trainerHoverGuide.style.height = bottom - top + 'px';
-  trainerHoverGuide.hidden = false;
-}
-
-function trainerTraceValue(points, distances, distance) {
-  const index = lowerBound(distances,distance);
-  if (distances[index] === distance) return points[index][1];
-  if (!index || index === points.length) return undefined;
-  const [from,start] = points[index - 1], [to,end] = points[index];
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined;
-  return start + (end - start) * (distance - from) / (to - from);
-}
-
-let trainerTrace;
-let trainerComparisonTrace;
-async function loadTrainerTraces(stint, laps, isCurrent, key) {
-  const results = [];
-  if (!laps.length) return results;
-  const setLoading = beginLoad(key,'Loading corner traces','trainer');
-  setLoading(0);
-  try {
-    for (let offset = 0; offset < laps.length && isCurrent(); offset += 3) {
-      const batch = await Promise.allSettled(laps.slice(offset,offset + 3)
-        .map(async lap => prepare(lap,await lmu.lap(stint.session.path,lap.id))));
-      results.push(...batch.flatMap(result => result.status === 'fulfilled' ? [result.value] : []));
-      setLoading((offset + batch.length) / laps.length);
-    }
-  } finally {
-    setLoading();
-  }
-  return results;
-}
-function trainerBrakingStart(lap, corner) {
-  const approach = Math.max(lap.extent[0], corner.from - 100);
-  const {brakeOn} = mainCornerBraking(lap, approach, (corner.from + corner.to) / 2, corner.to);
-  if (brakeOn !== null) return brakeOn?.distance;
-
-  // The main brake application was already active at the approach boundary.
-  return cornerPedalCrossings(lap, 'Brake Pos', lap.extent[0], approach, 5, true).at(-1)?.distance
-    ?? lap.extent[0];
-}
-
-function renderTrainerCornerTrace(stint, corner, cornerOffset, comparison, comparisonOffset, comparisonLabel = 'Comparison Stint') {
-  const canvas = $('trainer-plot');
-  const surface = trainerCanvas(canvas);
-  if (!surface) return;
-  const focus = trainerFocus;
-  const braking = focus === 0;
-  const channelName = braking ? 'Brake Pos' : 'Ground Speed';
-  const unit = braking ? '%' : displayUnit('','km/h');
-  const axis = telemetryName(channelName, braking ? 'Brake pedal' : 'Ground speed') + ' · ' + unit;
-  $('trainer-chart-legend').hidden = true;
-  if (!corner) {
-    canvas.setAttribute('aria-label','Corner trace unavailable');
-    return;
-  }
-  const fastestLap = stint.laps.reduce((best,lap) => !best || lap.time < best.time ? lap : best, undefined);
-  const byTime = stint.laps.filter(lap => Number.isFinite(lap.cornerTimes[cornerOffset]) && lap.cornerTimes[cornerOffset] > 0)
-    .sort((a,b) => a.cornerTimes[cornerOffset] - b.cornerTimes[cornerOffset]);
-  const fastestCorner = byTime[0];
-  const laps = [...new Set([fastestLap,fastestCorner,...stint.laps].filter(Boolean))];
-  const key = JSON.stringify([stint.id,stint.session.recordingRevision ?? stint.session.recordingStamp,focus,corner.from,corner.to,
-    laps.map(lap => [lap.id,lap.start,lap.end])]);
-  if (trainerTrace?.key !== key) {
-    const request = {key};
-    trainerTrace = request;
-    void loadTrainerTraces(stint,laps,() => trainerTrace === request,'trainer-trace').then(results => {
-      request.data = results;
-      if (trainerTrace === request) renderDriverTrainer();
-    });
-  }
-  const {ctx,width,height} = surface;
-  const data = trainerTrace.data?.filter(lap => lap.useDistance && lap.channels[channelName]?.times.length);
-  if (!data?.length) {
-    const message = !laps.length ? 'No laps remain after excluding cold tyres' : trainerTrace.data ? 'Corner trace unavailable' : '';
-    canvas.setAttribute('aria-label',message);
-    ctx.fillStyle = elementColour('graph-axis','#b7c8b9');
-    ctx.font = '13px system-ui';
-    ctx.fillText(message,12,height / 2);
-    return;
-  }
-  const comparisonLegend = $('trainer-comparison-legend');
-  comparisonLegend.hidden = true;
-  let previousData = [];
-  let loadingComparison = false;
-  const showComparison = $('trainer-show-comparison').checked;
-  // Use the same bounds for both stints, even when the comparison is hidden.
-  if (comparison) {
-    const comparisonKey = JSON.stringify([comparison.id,comparison.session.recordingRevision ?? comparison.session.recordingStamp,
-      comparison.laps.map(lap => [lap.id,lap.start,lap.end])]);
-    if (trainerComparisonTrace?.key !== comparisonKey) {
-      const request = {key:comparisonKey};
-      trainerComparisonTrace = request;
-      void loadTrainerTraces(comparison,comparison.laps,() => trainerComparisonTrace === request,'trainer-comparison-trace').then(results => {
-        request.data = results;
-        if (trainerComparisonTrace === request) renderDriverTrainer();
-      });
-    }
-    loadingComparison = !trainerComparisonTrace.data;
-    previousData = trainerComparisonTrace.data?.filter(lap => lap.useDistance && lap.channels[channelName]?.times.length) ?? [];
-  }
-  const brakingPoints = braking ? [...data,...previousData]
-    .map(lap => trainerBrakingStart(lap,corner)).filter(Number.isFinite) : [];
-  const start = Math.max(...data.map(lap => lap.extent[0]), braking ? Math.min(corner.from,...brakingPoints) - 35 : corner.from);
-  const nextBrakingPoints = braking ? [] : [...data,...previousData]
-    .map(lap => nextBrakeAfterCorner(lap,corner.to)?.distance).filter(Number.isFinite);
-  const exitEnd = nextBrakingPoints.length ? Math.max(...nextBrakingPoints) + 35 : corner.to + 100;
-  const end = Math.min(...data.map(lap => lap.extent[1]), braking ? corner.to + 20 : exitEnd);
-  if (!(end > start)) return;
-  const readTrace = lap => {
-    const first = lap.timeAt(start), last = lap.timeAt(end);
-    const channel = lap.channels[channelName];
-    const points = [];
-    for (const [index,time] of channel.times.entries()) {
-      if (time < first) continue;
-      if (time > last) break;
-      const distance = lap.distanceAt(time);
-      if (distance >= start && distance <= end) points.push([distance,convert(channelName,channel.rows[index][0],channel.unit)]);
-    }
-    return points;
-  };
-  const traces = data.map(readTrace);
-  const previousTraces = previousData.map(readTrace);
-  const previousCount = previousTraces.filter(points => points.some(([,value]) => Number.isFinite(value))).length;
-  const readings = [...traces,...previousTraces].flatMap(points => points.map(([,value]) => value)).filter(Number.isFinite);
-  if (!readings.length) return;
-  $('trainer-chart-legend').hidden = false;
-  const painted = data.filter((lap,index) => traces[index].some(([,value]) => Number.isFinite(value)));
-  const fastestLapIndex = data.findIndex(lap => lap.lap.id === fastestLap?.id && painted.includes(lap));
-  const fastestCornerIndex = data.findIndex(lap => lap.lap.id === fastestCorner?.id && painted.includes(lap));
-  const fastestIndices = new Set([fastestLapIndex,fastestCornerIndex].filter(index => index >= 0));
-  const showFastestLap = fastestLapIndex >= 0 && settings.trainerShowFastestLap !== false;
-  const showFastestCorner = fastestCornerIndex >= 0 && settings.trainerShowFastestCorner !== false;
-  const sameLap = fastestLapIndex >= 0 && fastestLapIndex === fastestCornerIndex;
-  const lapColour = elementColour('accent','#c5fa78');
-  const cornerColour = elementColour('fastest-corner',lightGraphBackground ? '#7441ad' : '#b28aff');
-  $('trainer-current-legend').hidden = true;
-  for (const [id,lap,available,checked,label,colour] of [
-    ['lap',fastestLap,fastestLapIndex >= 0,showFastestLap,'Fastest Lap',lapColour],
-    ['corner',fastestCorner,fastestCornerIndex >= 0,showFastestCorner,'Fastest Corner',sameLap && showFastestLap ? lapColour : cornerColour]
-  ]) {
-    const control = $('trainer-fastest-' + id + '-control');
-    control.hidden = !available;
-    control.style.setProperty('--trace-colour',colour);
-    $('trainer-show-fastest-' + id).checked = checked;
-    if (available) $('trainer-fastest-' + id + '-label').textContent = 'Lap ' + (lap.number ?? lap.id) + ' · ' + label;
-  }
-  const previousFastest = comparison?.laps.filter(lap => Number.isFinite(lap.cornerTimes[comparisonOffset]))
-    .sort((a,b) => a.cornerTimes[comparisonOffset] - b.cornerTimes[comparisonOffset])[0];
-  const previousFastestIndex = showComparison ? previousData.findIndex((lap,index) =>
-    lap.lap.id === previousFastest?.id && previousTraces[index].some(([,value]) => Number.isFinite(value))) : -1;
-  const previousLegend = $('trainer-previous-legend');
-  previousLegend.hidden = previousFastestIndex < 0;
-  if (previousFastestIndex >= 0) {
-    previousLegend.textContent = 'Lap ' + (previousFastest.number ?? previousFastest.id) + ' · ' + comparisonLabel + ' Fastest Corner Lap';
-  }
-  const otherCount = painted.length - fastestIndices.size;
-  $('trainer-other-legend').hidden = !otherCount;
-  $('trainer-other-legend').textContent = otherCount + (otherCount === 1 ? ' other lap' : ' other laps');
-  const otherPreviousCount = previousCount - Number(previousFastestIndex >= 0);
-  comparisonLegend.hidden = !showComparison || loadingComparison || !otherPreviousCount;
-  comparisonLegend.textContent = comparisonLabel + ' · ' + otherPreviousCount + (previousFastestIndex >= 0 ? ' other' : '') +
-    (otherPreviousCount === 1 ? ' lap' : ' laps');
-  $('trainer-plot-axis').textContent = axis;
-  const showSeparateCorner = showFastestCorner && !(sameLap && showFastestLap);
-  const shownCount = otherCount + Number(showFastestLap) + Number(showSeparateCorner);
-  canvas.setAttribute('aria-label',axis + ' versus distance · ' + shownCount + ' shown out of ' + stint.laps.length + ' timed laps');
-  const min = braking ? 0 : Math.floor(Math.min(...readings) / 10) * 10;
-  const max = braking ? 100 : Math.max(min + 10,Math.ceil(Math.max(...readings) / 10) * 10);
-  const assist = braking ? 'ABS' : 'TC';
-  const assistEnabled = $(braking ? 'trainer-show-abs' : 'trainer-show-tc').checked;
-  const highlights = [
-    {trace:showFastestLap ? data[fastestLapIndex] : null, points:traces[fastestLapIndex], colour:lapColour,
-      dotted:false, label:sameLap && showFastestCorner ? 'Current session fastest lap and corner' : 'Current session fastest lap'},
-    {trace:showSeparateCorner ? data[fastestCornerIndex] : null, points:traces[fastestCornerIndex], colour:cornerColour,
-      dotted:false, label:'Current session fastest corner lap'},
-    {trace:previousData[previousFastestIndex], points:previousTraces[previousFastestIndex],
-      colour:elementColour('reference','#f5a982'), dotted:true, label:comparisonLabel + ' Fastest Corner Lap'}
-  ].filter(({trace}) => trace);
-  const assistOverlays = assistEnabled ? highlights.flatMap(({trace,points,label}) => {
-    if (!trace.channels[assist]?.rows?.length) return [];
-    const intervals = [...activationIntervals(trace,assist,true)]
-      .map(([from,to]) => [Math.max(start,trace.distanceAt(from)),Math.min(end,trace.distanceAt(to))])
-      .filter(([from,to]) => to > from);
-    return [{lap:trace.lap,intervals,points,label}];
-  }) : [];
-  const left = 62, right = width - 18, top = 10, bottom = height - 25;
-  const x = distance => left + (right - left) * (distance - start) / (end - start);
-  const y = value => bottom - (bottom - top) * (value - min) / (max - min);
-  const hoverTraces = highlights.map(trace => ({...trace,distances:trace.points.map(([distance]) => distance)}));
-  trainerHover = {left,right,top,bottom,reading(px) {
-    const distance = start + (end - start) * (px - left) / (right - left);
-    const values = hoverTraces.flatMap(({trace,points,distances,colour,dotted,label}) => {
-      const channel = trace.channels['Ground Speed'];
-      const time = trace.timeAt(distance);
-      const speed = !braking ? trainerTraceValue(points,distances,distance) :
-        time >= channel?.times[0] && time <= channel.times.at(-1) ?
-          convert('Ground Speed',sample(channel,time)?.[0],channel.unit) : undefined;
-      return Number.isFinite(speed) ? [{
-        text:number(speed,telemetryDecimalPlaces('Ground Speed')) + ' ' + displayUnit('','km/h'),
-        colour,dotted,label
-      }] : [];
-    });
-    return values.length ? {x:px,values} : null;
-  }};
-  ctx.font = '12px system-ui';
-  for (let i = 0; i <= 4; i++) {
-    const value = min + (max - min) * i / 4;
-    ctx.textAlign = 'right';
-    ctx.fillStyle = elementColour('graph-axis','#b7c8b9');
-    ctx.fillText(number(value,0) + ' ' + unit,left - 7,y(value) + 4);
-    ctx.strokeStyle = elementColour('graph-grid','#354438');
-    ctx.beginPath(); ctx.moveTo(left,y(value)); ctx.lineTo(right,y(value)); ctx.stroke();
-    ctx.textAlign = 'center';
-    paintHorizontalTick(ctx,measurement((end - start) * i / 4,'m',0),left + (right - left) * i / 4,height - 8,width);
-  }
-  const drawTrace = (points,colour,alpha,lineWidth,dotted = false) => {
-    ctx.strokeStyle = colour;
-    ctx.lineWidth = lineWidth;
-    ctx.globalAlpha = alpha;
-    ctx.setLineDash(dotted ? [6,4] : []);
-    ctx.beginPath();
-    let connected = false;
-    for (const [distance,value] of points) {
-      if (!Number.isFinite(value)) { connected = false; continue; }
-      if (connected) ctx.lineTo(x(distance),y(value));
-      else ctx.moveTo(x(distance),y(value));
-      connected = true;
-    }
-    ctx.stroke();
-  };
-  if (showComparison) for (const [index,points] of previousTraces.entries()) {
-    if (index !== previousFastestIndex) drawTrace(points,elementColour('prior-stint','#e0787d'),.35,1.5);
-  }
-  for (const [index,points] of traces.entries()) {
-    if (!fastestIndices.has(index)) drawTrace(points,elementColour('other-laps','#90ac98'),.45,1.5);
-  }
-  for (const {points,colour,dotted} of highlights) drawTrace(points,colour,1,2.5,dotted);
-  ctx.globalAlpha = 1;
-  ctx.setLineDash([]);
-  ctx.strokeStyle = elementColour(assist.toLowerCase(),assist === 'ABS' ? '#ff626c' : '#45d4df');
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  for (const overlay of assistOverlays) {
-    const distances = overlay.points.map(([distance]) => distance);
-    let visible = false;
-    ctx.beginPath();
-    for (const [from,to] of overlay.intervals) {
-      for (let i = Math.max(1,lowerBound(distances,from)); i < distances.length && distances[i - 1] < to; i++) {
-        const [startDistance,startValue] = overlay.points[i - 1];
-        const [endDistance,endValue] = overlay.points[i];
-        if (endDistance <= startDistance || !Number.isFinite(startValue) || !Number.isFinite(endValue)) continue;
-        const segmentStart = Math.max(from,startDistance), segmentEnd = Math.min(to,endDistance);
-        if (segmentEnd <= segmentStart) continue;
-        const valueAt = distance => startValue + (endValue - startValue) * (distance - startDistance) / (endDistance - startDistance);
-        ctx.moveTo(x(segmentStart),y(valueAt(segmentStart)));
-        ctx.lineTo(x(segmentEnd),y(valueAt(segmentEnd)));
-        visible = true;
-      }
-    }
-    ctx.stroke();
-    overlay.visible = visible;
-  }
-  if (assistOverlays.length) {
-    canvas.setAttribute('aria-label',canvas.getAttribute('aria-label') + ' · ' + assistOverlays.map(overlay =>
-      assist + ' on ' + overlay.label.toLowerCase() + ' ' + (overlay.lap.number ?? overlay.lap.id) +
-      (overlay.visible ? '' : ' (no activation in view)')).join(' · '));
-  }
-}
-
-function trainerTyresAreCold(temperature) {
-  return Number.isFinite(temperature) && temperature <= (settings.trainerColdTyreTemperature ?? 60);
-}
-
-function trainerExcludeColdLaps(stint) {
-  if (!stint) return undefined;
-  const temperatures = stint.session.sessionSummary?.peakTemperaturesByLap?.tyres;
-  return {...stint,laps:stint.laps.filter(lap => !trainerTyresAreCold(temperatures?.[lap.id]))};
-}
-
-function trainerCompletedLaps(session) {
-  if (!session) return [];
-  const temperatures = session.sessionSummary?.peakTemperaturesByLap?.tyres;
-  return session.laps.filter(lap => lap.kind === 'complete')
-    .map(lap => ({
-      number:lap.number,
-      time:Number.isFinite(lap.time) && lap.time > 0 ? lap.time : lap.end - lap.start,
-      start:lap.start,
-      temperature:temperatures?.[lap.id]
-    }))
-    .filter(lap => Number.isFinite(lap.time) && lap.time > 0)
-    .sort((a,b) => a.start - b.start);
-}
-
-const trainerColdTemperatures = [76, 74, 72, 70, 68, 66, 64, 62, 60, 58, 56, 54, 52, 50, 40, 30, 20, 10, 0];
-const trainerColdThreshold = $('trainer-cold-threshold');
-function refreshTrainerColdThreshold() {
-  const saved = settings.trainerColdTyreTemperature ?? 60;
-  const unit = displayUnit('', '°C');
-  const label = temperature => temperatureInputValue(temperature) + ' ' + unit;
-  trainerColdThreshold.replaceChildren();
-  if (!trainerColdTemperatures.includes(saved)) {
-    option(trainerColdThreshold, label(saved), saved);
-    trainerColdThreshold.options[0].disabled = true;
-  }
-  for (const temperature of trainerColdTemperatures) option(trainerColdThreshold, label(temperature), temperature);
-  trainerColdThreshold.value = String(saved);
-}
-trainerColdThreshold.onchange = () => {
-  const choice = trainerColdThreshold.selectedOptions[0];
-  if (!choice || choice.disabled) return;
-  save({trainerColdTyreTemperature:Number(choice.value)});
-  trainerColdThreshold.querySelector('option:disabled')?.remove();
-  renderDriverTrainer();
-};
-
-function renderTrainerLapTimes(values, prior) {
-  const isCold = lap => trainerTyresAreCold(lap.temperature);
-  const unit = 's';
-  const canvas = $('trainer-plot');
-  const surface = trainerCanvas(canvas);
-  if (!surface) return;
-  const {ctx,width,height} = surface;
-  canvas.setAttribute('aria-label','Per-lap values in ' + unit + (prior.length ? ', with the matching comparison session' : ''));
-  const measured = [...values,...prior].map(lap => lap.time);
-  $('trainer-chart-legend').hidden = !measured.length;
-  $('trainer-fastest-lap-control').hidden = $('trainer-fastest-corner-control').hidden = true;
-  $('trainer-plot-axis').textContent = 'Completed Lap in Session';
-  $('trainer-cold-legend').hidden = ![...values,...prior].some(isCold);
-  $('trainer-other-legend').hidden = true;
-  $('trainer-comparison-legend').hidden = true;
-  $('trainer-current-legend').textContent = 'Current Session';
-  $('trainer-previous-legend').textContent = 'Comparison Session';
-  $('trainer-current-legend').hidden = !values.length;
-  if (!measured.length) return;
-  const max = Math.max(...measured);
-  const span = Math.max(max - Math.min(...measured),.001);
-  const min = max - span;
-  const left = 64, bottom = height - 25;
-  ctx.font = '12px system-ui';
-  ctx.textAlign = 'right';
-  for (let i = 0; i <= 4; i++) {
-    const y = 9 + i * (bottom - 9) / 4;
-    ctx.strokeStyle = elementColour('graph-grid','#354438');
-    ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(width - 10,y); ctx.stroke();
-    ctx.fillStyle = elementColour('graph-axis','#b7c8b9');
-    ctx.fillText(number(max - span * i / 4,unit === 's' ? 3 : 1) + ' ' + unit,left - 7,y + 4);
-  }
-  const step = (width - left - 12) / Math.max(values.length,prior.length);
-  trainerHover = {left,right:width - 12,top:9,bottom,reading(px) {
-    const index = Math.min(Math.max(values.length,prior.length) - 1,Math.floor((px - left) / step));
-    const readings = [[values[index],false],[prior[index],true]].flatMap(([lap,previous]) => {
-      if (!lap) return [];
-      return [{
-        text:lapTime(lap.time),
-        colour:isCold(lap) ? elementColour('cold','#91d5ff') : previous ? elementColour('reference','#f5a982') : elementColour('accent','#c5fa78'),
-        dotted:previous,
-        label:previous ? 'Comparison Session' : 'Current Session'
-      }];
-    });
-    return readings.length ? {x:left + step * (index + .5),values:readings} : null;
-  }};
-  $('trainer-previous-legend').hidden = !prior.length;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = elementColour('graph-axis','#b7c8b9');
-  const count = Math.max(values.length,prior.length);
-  const labelStride = Math.max(1,Math.ceil(40 / step));
-  for (let i = 0; i < count; i += labelStride) {
-    ctx.fillText(String(i + 1),left + step * (i + .5),bottom + 16);
-  }
-  for (const [row,color,dash] of [[values,elementColour('accent','#c5fa78'),[]],[prior,elementColour('reference','#f5a982'),[7,5]]]) {
-    ctx.lineWidth = 2.5;
-    ctx.setLineDash(dash);
-    const points = row.map((lap,index) => ({
-      x:left + step * (index + .5),
-      y:bottom - (lap.time - min) * (bottom - 9) / span,
-      colour:isCold(lap) ? elementColour('cold','#91d5ff') : color
-    }));
-    if (points.length === 1) {
-      const [point] = points;
-      ctx.fillStyle = point.colour;
-      ctx.beginPath(); ctx.arc(point.x,point.y,3,0,Math.PI * 2); ctx.fill();
-    }
-    for (let start = 0; start < points.length - 1;) {
-      const first = points[start];
-      ctx.strokeStyle = first.colour;
-      ctx.beginPath();
-      ctx.moveTo(first.x,first.y);
-      let end = start + 1;
-      while (end < points.length && points[end].colour === first.colour) {
-        ctx.lineTo(points[end].x,points[end].y);
-        end++;
-      }
-      if (end < points.length) {
-        const before = points[end - 1], after = points[end];
-        const x = (before.x + after.x) / 2, y = (before.y + after.y) / 2;
-        ctx.lineTo(x,y);
-        ctx.stroke();
-        ctx.strokeStyle = after.colour;
-        ctx.beginPath();
-        ctx.moveTo(x,y);
-        ctx.lineTo(after.x,after.y);
-      }
-      ctx.stroke();
-      start = end;
-    }
-    ctx.setLineDash([]);
-  }
-}
-
-function renderTrainerTrophies() {
-  const earned = [...trainerTracks.values()].reduce((sum,track) => sum + track.earned.size,0);
-  const total = trainerTracks.size * trainerTrophies.length;
-  $('trainer-awards').textContent = earned;
-  $('trainer-unlocked').textContent = total;
-  for (const id of ['trainer-awards-meter','trainer-completion-meter']) {
-    $(id).max = total || 1;
-    $(id).value = earned;
-  }
-  $('trainer-trophy-progress').textContent = earned + ' of ' + total + ' unlocked achievements earned';
-  $('trainer-percent').textContent = (total ? Math.round(100 * earned / total) : 0) + '%';
-  const game = isEvoWorkspace() ? 'evo' : 'lmu';
-  const previousTrack = trainerTrackByGame[game];
-  const trainerTrack = trainerTracks.has(previousTrack) ? previousTrack : trainerTracks.keys().next().value;
-  trainerTrackByGame[game] = trainerTrack;
-  const detail = trainerTracks.get(trainerTrack);
-  $('trainer-trophy-track').textContent = detail?.name ?? '';
-  $('trainer-streak').textContent = detail ? 'Clean Lap Streak · Current ' + detail.streak + ' · Best ' + detail.best : '';
-  $('trainer-trophy-cards').replaceChildren(...trainerTrophies.map(([name, description], index) => {
-    const awarded = detail?.earned.has(index);
-    const card = node('article',undefined,awarded ? 'earned' : '');
-    const emblem = node('div',undefined,'trainer-trophy-emblem');
-    emblem.setAttribute('aria-hidden','true');
-    emblem.append(trophyIcon());
-    card.append(emblem,node('strong',name,'trainer-trophy-title'),node('p',description
-      .replace('10 m',measurement(10,'m',usingImperial('distance') ? 1 : 0))
-      .replace('3 km/h',measurement(3,'km/h',usingImperial('speed') ? 2 : 0))),
-      node('small',awarded ? 'Earned' : detail ? 'Available' : 'Drive on a track to unlock','trainer-trophy-state'));
-    return card;
-  }));
-  $('trainer-tracks').replaceChildren(...[...trainerTracks].map(([key,track]) => {
-    const button = node('button');
-    button.type = 'button';
-    button.append(node('span', track.name, 'trainer-track-name'),
-      node('span', track.earned.size + '/' + trainerTrophies.length, 'trainer-track-count'));
-    button.dataset.tooltip = track.name;
-    button.setAttribute('aria-pressed',key === trainerTrack);
-    button.onclick = () => { trainerTrackByGame[game] = key; renderTrainerTrophies(); $('trainer-tracks').querySelector('[aria-pressed=true]')?.focus(); };
-    return button;
-  }));
-}
-
-function renderTrainerRecommendation(stint) {
-  const panel = $('trainer-recommendation');
-  const button = $('trainer-open-recommendation');
-  let best;
-  for (const [offset,corner] of (stint?.corners ?? []).entries()) {
-    for (const [focus,benchmark] of [[0,10],[1,3]]) {
-      const values = trainerValues(stint,focus,offset);
-      const stats = timingStats(values);
-      if (stats.count < 3) continue;
-      const score = stats.spread / benchmark;
-      if (!best || score > best.score) best = {corner,focus,values,stats,score};
-    }
-  }
-  panel.hidden = !best;
-  if (!best) {
-    button.onclick = null;
-    return;
-  }
-  const {corner,focus,values,stats} = best;
-  const braking = focus === 0;
-  const turn = 'Turn ' + (corner.index + 1);
-  $('trainer-recommendation-action').textContent = braking
-    ? 'Pick a braking marker at ' + turn + ' and aim to start braking at that same point each lap.'
-    : 'At ' + turn + ', aim for the same exit line and build throttle smoothly each lap.';
-  const spread = measurement(stats.spread,braking ? 'm' : 'km/h',1);
-  $('trainer-recommendation-evidence').textContent =
-    (braking ? 'Your braking point' : 'Your speed after the corner') +
-    ' varied by ' + spread + ' across ' + stats.count + ' laps.';
-  button.onclick = async () => {
-    if (selected?.path !== stint.session.path) return;
-    const session = selected;
-    const sample = values.reduce((closest,value,index) =>
-      Number.isFinite(value) && (closest < 0 || Math.abs(value - stats.median) < Math.abs(values[closest] - stats.median))
-        ? index : closest,-1);
-    const target = session.laps.find(item => item.id === stint.laps[sample].id);
-    if (!target) return;
-    setView('viewer');
-    if (lap !== target) await selectLap(target);
-    else if (!ready) await readPrimary();
-    if (view !== 'viewer' || selected?.path !== session.path || lap !== target || !ready) return;
-    if (!primary.useDistance) {
-      message('Track distance is unavailable for this corner.');
-      return;
-    }
-    setGraphAxis('distance');
-    const [from,to] = graphExtent(primary);
-    const position = Math.max(from,Math.min(to,braking ? values[sample] : corner.to));
-    const left = Math.max(from,Math.min(corner.from,position) - 60);
-    const right = Math.min(to,Math.max(corner.to,position) + 80);
-    const graph = braking ? 'Brake Pos' : 'Ground Speed';
-    revealTelemetryGraph(graph);
-    if (right - left > .01) setTelemetryZoom([left,right]);
-    stop();
-    seek(position,false);
-    pinned = true;
-    pinnedGraph = graph;
-    updatePin();
-    const row = chartRows.find(item => item.key === graph);
-    if (row) scrollToTelemetryGraph(row);
-    const popup = popoutWindows.get('graphs');
-    if (popup) focusPanelPopout('graphs',popup);
-  };
-}
-
-function renderDriverTrainer() {
-  if (view !== 'trainer') return;
-  trainerHover = undefined;
-  hideTrainerHover();
-  const reference = trainerReference;
-  const picker = $('trainer-recent-comparison');
-  picker.replaceChildren();
-  option(picker,'Use Telemetry Reference','');
-  for (const session of trainerComparisonSessions) option(picker,trainerRecordingLabel(session),session.path);
-  picker.value = trainerComparisonPath;
-  $('trainer-recent-comparison-control').hidden = !trainerComparisonSessions.length;
-  const eligible = [...cachedTrainerStints(selected),
-    ...(reference?.imported || reference?.session.path === selected?.path ? [] : cachedTrainerStints(reference?.session))]
-    .filter(stint => stint.laps.length >= 3);
-  const telemetryCurrent = trainerStintForLap(eligible,selected,lap);
-  const stint = telemetryCurrent ?? (selected && eligible.find(other => other.session.path === selected.path));
-  const telemetryReference = trainerStintForLap(eligible,reference?.session,reference?.lap);
-  const earlier = stint && reference ? eligible.find(other =>
-    (telemetryReference ? other === telemetryReference : other.session.path === reference.session.path) &&
-    other !== stint && (other.session.path !== stint.session.path || other === telemetryReference) &&
-    (!trainerComparisonPath || hasThreeWarmLaps(other)) && trainerStintMatch(stint,other)) : undefined;
-  const lapTimes = trainerFocus === 2;
-  const currentLabel = lapTimes ? 'Current Session' : 'Current Stint';
-  const comparisonLabel = lapTimes ? 'Comparison Session' : 'Comparison Stint';
-  const currentSession = stint?.session ?? selected;
-  const referenceSession = earlier?.session ?? reference?.session;
-  const currentNote = !stint && currentSession ? (
-    awaitingTrainerRecording(currentSession) ? '' :
-    currentSession.imported && !currentSession.evoId ? 'Imported recording' :
-    trainerErrors.has(currentSession.path) ? 'Could not load session telemetry' :
-    'No stint with three usable timed laps') : '';
-  const referenceReason = !earlier && referenceSession ? (
-    reference.imported ? 'imported recording' :
-    trainerErrors.has(referenceSession.path) ? 'could not load session telemetry' :
-    !eligible.some(other => other.session.path === referenceSession.path) ? 'no stint with three usable timed laps' :
-    !stint ? 'no eligible current stint' :
-    telemetryReference === stint ? 'same stint as the current selection' :
-    'driver, car, circuit, layout, or conditions do not match') : '';
-  const referenceNote = referenceReason && !awaitingTrainerRecording(referenceSession)
-    ? 'Comparison unavailable (' + referenceReason + ')' : '';
-  const contextLapCount = (session, analysedStint) => lapTimes
-    ? (session?.laps ? trainerSessionLapCount(session) : '')
-    : (analysedStint ? analysedStint.laps.length + ' Usable Laps' : '');
-  const combo = $('trainer-combo');
-  stintSessionDetails(combo,currentSession);
-  const condition = practiceConditionLabels.get(stint?.condition);
-  if (condition) combo.append(' · ' + condition);
-  $('trainer-current-label').textContent = currentLabel;
-  $('trainer-reference-label').textContent = comparisonLabel;
-  $('trainer-current').textContent = [!lapTimes && stint ? trainerLabel(stint) :
-    currentSession ? trainerRecordingLabel(currentSession) : 'No session selected in Telemetry',currentNote].filter(Boolean).join(' · ');
-  $('trainer-current-laps').textContent = contextLapCount(currentSession,stint);
-  $('trainer-reference-laps').textContent = contextLapCount(referenceSession,earlier);
-  const referenceDetails = $('trainer-reference');
-  referenceDetails.textContent = !lapTimes && earlier ? trainerLabel(earlier) :
-    referenceSession ? trainerRecordingLabel(referenceSession) : 'No ' + comparisonLabel + ' Selected';
-  if (referenceSession && referenceSession.path !== currentSession?.path) {
-    const identity = node('span');
-    stintSessionDetails(identity,referenceSession);
-    if (identity.textContent) referenceDetails.append(' · ',identity);
-  }
-  if (referenceNote) referenceDetails.append(' · ' + referenceNote);
-  $('trainer-status').textContent = currentSession ? '' :
-    'Select a session in Telemetry with at least three timed laps in one stint.';
-  $('trainer-analysis').hidden = !stint;
-  if (!earlier) trainerComparisonTrace = undefined;
-  renderTrainerTrophies();
-  const measuredStint = trainerExcludeColdLaps(stint);
-  renderTrainerRecommendation(measuredStint);
-  if (!stint) { renderTrainerMap(); return; }
-  const cornerStint = lapTimes ? undefined : measuredStint;
-  const cornerComparison = lapTimes ? undefined : trainerExcludeColdLaps(earlier);
-  const ranked = (cornerStint?.corners ?? []).map((corner,offset) =>
-    ({corner,offset,stats:timingStats(trainerValues(cornerStint,trainerFocus,offset))}))
-    .sort((a,b) => {
-      const priority = item => item.stats.count >= 3 ? item.stats.spread : -1;
-      return priority(b) - priority(a) || a.corner.index - b.corner.index;
-    });
-  const sortByNumber = $('trainer-sort-corners');
-  sortByNumber.checked = settings.sortTrainerCornersByNumber === true;
-  sortByNumber.disabled = ranked.length < 2;
-  const ordered = sortByNumber.checked ? [...ranked].sort((a,b) => a.corner.index - b.corner.index) : ranked;
-  const chosen = trainerFocus === 2 ? undefined : ranked.find(item => item.corner.index === trainerCorner) ?? ranked[0];
-  const completed = lapTimes ? trainerCompletedLaps(stint.session) : [];
-  const comparisonCompleted = lapTimes ? trainerCompletedLaps(earlier?.session) : [];
-  const values = lapTimes ? completed.map(lap => lap.time) :
-    chosen ? trainerValues(cornerStint,trainerFocus,chosen.offset) : [];
-  const priorOffset = chosen && earlier?.corners.findIndex(corner => corner.index === chosen.corner.index && Math.abs(corner.from - chosen.corner.from) < 50);
-  const prior = !earlier ? [] : lapTimes ? comparisonCompleted.map(lap => lap.time) :
-    priorOffset >= 0 ? trainerValues(cornerComparison,trainerFocus,priorOffset) : [];
-  const stats = timingStats(values), previous = timingStats(prior);
-  const unit = ['m','km/h','s'][trainerFocus];
-  const spreadReading = (value,digits) => measurement(value,unit,digits) + ' spread';
-
-  const headings = ['Brake at a Repeatable Point','Make Your Corner Exits Consistent','Session Lap Times'];
-  $('trainer-metric').textContent = headings[trainerFocus];
-  $('trainer-corner-controls').hidden = !chosen;
-  $('trainer-corner-label').textContent = chosen ? 'Corner ' + (chosen.corner.index + 1) : '';
-  if (chosen) {
-    const position = ordered.indexOf(chosen);
-    for (const [id,step] of [['trainer-prev-corner',-1],['trainer-next-corner',1]]) {
-      const button = $(id);
-      button.disabled = ordered.length < 2;
-      button.onclick = () => {
-        trainerCorner = ordered[(position + step + ordered.length) % ordered.length].corner.index;
-        renderDriverTrainer();
-      };
-    }
-  }
-  const hasSpread = stats.count >= 3;
-  $('trainer-spread').textContent = hasSpread ? spreadReading(stats.spread,lapTimes ? 3 : 1) : '—';
-  const lapCount = count => count + (count === 1 ? ' lap' : ' laps') + ' counted';
-  $('trainer-evidence').textContent = currentLabel + ': ' + lapCount(stats.count) +
-    (hasSpread ? '' : ' · 3 needed to calculate spread') +
-    (earlier ? ' · ' + comparisonLabel + ': ' + lapCount(previous.count) : '') +
-    ([stint,earlier].some(item => item?.laps.some(lap => lap.validity === 'unconfirmed')) ? ' · Includes laps with unconfirmed validity' : '');
-  const priority = $('trainer-priorities');
-  priority.hidden = trainerFocus === 2 || !ranked.length;
-  $('trainer-priority-header').hidden = priority.hidden;
-  $('trainer-priority-label').textContent = sortByNumber.checked
-    ? 'Corners Ordered by Number' : 'Corners Ordered by Variance: Most to Least';
-  priority.replaceChildren(...(trainerFocus === 2 ? [] : ordered.map(({corner,stats:spread}) => {
-    const button = node('button');
-    const cornerNumber = String(corner.index + 1);
-    const detail = spread.count >= 3 ? spreadReading(spread.spread,1) : 'Insufficient data';
-    button.dataset.tooltip = detail;
-    button.setAttribute('aria-label','Corner ' + cornerNumber);
-    button.setAttribute('aria-description',detail);
-    button.append(node('span','Corner ','trainer-corner-prefix'),cornerNumber,node('small',detail));
-    button.setAttribute('aria-pressed',String(corner === chosen?.corner));
-    button.onclick = () => { trainerCorner = corner.index; renderDriverTrainer(); priority.querySelector('[aria-pressed=true]')?.focus(); };
-    return button;
-  })));
-  $('trainer-abs-control').hidden = trainerFocus !== 0 || !chosen;
-  $('trainer-tc-control').hidden = trainerFocus !== 1 || !chosen;
-  const hasComparisonTrace = !lapTimes && Boolean(earlier) && priorOffset >= 0;
-  $('trainer-comparison-control').hidden = !hasComparisonTrace;
-  $('trainer-show-comparison').disabled = !hasComparisonTrace;
-  $('trainer-cold-control').hidden = false;
-  $('trainer-cold-exclusion').hidden = lapTimes;
-  $('trainer-cold-legend').hidden = true;
-  if (lapTimes) renderTrainerLapTimes(completed,comparisonCompleted);
-  else renderTrainerCornerTrace(cornerStint,chosen?.corner,chosen?.offset,priorOffset >= 0 ? cornerComparison : undefined,priorOffset,comparisonLabel);
-  renderTrainerMap(stint,chosen?.corner);
-  updateTrainerHover(trainerPointer);
-}
-
-$('trainer-show-abs').onchange = renderDriverTrainer;
-for (const [id,key] of [['lap','trainerShowFastestLap'],['corner','trainerShowFastestCorner']]) {
-  $('trainer-show-fastest-' + id).onchange = event => {
-    save({[key]:event.currentTarget.checked});
-    renderDriverTrainer();
-  };
-}
-$('trainer-sort-corners').onchange = event => {
-  save({sortTrainerCornersByNumber:event.currentTarget.checked});
-  renderDriverTrainer();
-};
-$('trainer-show-tc').onchange = renderDriverTrainer;
-$('trainer-show-comparison').onchange = renderDriverTrainer;
-
-function setTrainingFocus(focus) {
-  trainerFocus = focus;
-  trainerCorner = undefined;
-  for (const button of $('trainer-focus').children) {
-    button.setAttribute('aria-pressed',String(Number(button.dataset.focus) === focus));
-  }
-}
-$('trainer-focus').onclick = event => {
-  const button = event.target.closest('[data-focus]');
-  if (!button) return;
-  setTrainingFocus(Number(button.dataset.focus));
-  renderDriverTrainer();
-};
-$('trainer-trophies').onclick = () => {
-  evaluateTrainerTrophies();
-  renderTrainerTrophies();
-  const dialog = $('trainer-trophy-dialog');
-  if (!dialog.open) dialog.showModal();
-};
-const trainerResize = new ResizeObserver(() => { if (view === 'trainer') renderDriverTrainer(); });
-trainerResize.observe($('trainer-map'));
-trainerResize.observe($('trainer-plot'));

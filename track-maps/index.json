@@ -1,0 +1,290 @@
+[
+  {
+    "track": "Brands Hatch",
+    "layout": "GP",
+    "file": "brands-hatch-gp.json"
+  },
+  {
+    "track": "Brands Hatch",
+    "layout": "Indy",
+    "file": "brands-hatch-indy.json"
+  },
+  {
+    "track": "Circuit Of The Americas",
+    "layout": "GP",
+    "file": "cota-gp.json",
+    "trackAliases": [
+      "COTA"
+    ]
+  },
+  {
+    "track": "Circuit Of The Americas",
+    "layout": "National",
+    "file": "cota-national.json",
+    "trackAliases": [
+      "COTA"
+    ]
+  },
+  {
+    "track": "Circuit de Spa Francorchamps",
+    "layout": "GP",
+    "file": "spa-gp.json",
+    "trackAliases": [
+      "Spa",
+      "Spa Francorchamps",
+      "Circuit de Spa-Francorchamps"
+    ],
+    "defaultLayout": true
+  },
+  {
+    "track": "Donington Park",
+    "layout": "GP",
+    "file": "donington-gp.json"
+  },
+  {
+    "track": "Donington Park",
+    "layout": "National",
+    "file": "donington-national.json"
+  },
+  {
+    "track": "Fuji Speedway",
+    "layout": "GP",
+    "file": "fuji-gp.json"
+  },
+  {
+    "track": "Fuji Speedway",
+    "layout": "GP Short",
+    "file": "fuji-gp-short.json",
+    "layoutAliases": [
+      "Short"
+    ]
+  },
+  {
+    "track": "Imola",
+    "layout": "GP",
+    "file": "imola-gp.json",
+    "trackAliases": [
+      "Autodromo Enzo e Dino Ferrari",
+      "Autodromo Internazionale Enzo e Dino Ferrari"
+    ],
+    "defaultLayout": true
+  },
+  {
+    "track": "Kyalami",
+    "layout": "GP",
+    "file": "kyalami-gp.json",
+    "trackAliases": [
+      "Kyalami Grand Prix Circuit"
+    ],
+    "defaultLayout": true
+  },
+  {
+    "track": "Laguna Seca",
+    "layout": "GP",
+    "file": "laguna-seca-gp.json",
+    "trackAliases": [
+      "WeatherTech Raceway Laguna Seca"
+    ],
+    "defaultLayout": true
+  },
+  {
+    "track": "Monza",
+    "layout": "GP",
+    "file": "monza-gp.json",
+    "trackAliases": [
+      "Autodromo Nazionale Monza",
+      "Autodromo Nazionale di Monza"
+    ],
+    "defaultLayout": true
+  },
+  {
+    "track": "Mount Panorama",
+    "layout": "GP",
+    "file": "bathurst-gp.json",
+    "trackAliases": [
+      "Bathurst",
+      "Mount Panorama Circuit"
+    ],
+    "defaultLayout": true
+  },
+  {
+    "track": "Nurburgring",
+    "layout": "24h",
+    "file": "nurburgring-24h.json",
+    "layoutAliases": [
+      "24 Hours",
+      "Combined"
+    ]
+  },
+  {
+    "track": "Nurburgring",
+    "layout": "Gp Strecke",
+    "file": "nurburgring-gp-strecke.json",
+    "layoutAliases": [
+      "GP",
+      "Grand Prix",
+      "GP Strecken"
+    ]
+  },
+  {
+    "track": "Nurburgring",
+    "layout": "Nordschleife",
+    "file": "nurburgring-nordschleife.json"
+  },
+  {
+    "track": "Nurburgring",
+    "layout": "Sprint",
+    "file": "nurburgring-sprint.json"
+  },
+  {
+    "track": "Nurburgring",
+    "layout": "Touristenfahrten",
+    "file": "nurburgring-touristenfahrten.json",
+    "layoutAliases": [
+      "Tourist"
+    ]
+  },
+  {
+    "track": "Oulton Park",
+    "layout": "International",
+    "file": "oulton-park-international.json"
+  },
+  {
+    "track": "Oulton Park",
+    "layout": "Fosters",
+    "file": "oulton-park-fosters.json",
+    "layoutAliases": [
+      "Foster",
+      "Fosters Circuit",
+      "Foster Circuit"
+    ]
+  },
+  {
+    "track": "Paul Ricard",
+    "layout": "Layout 1A-V2",
+    "file": "paul-ricard-layout-1a-v2.json",
+    "trackAliases": [
+      "Circuit Paul Ricard"
+    ]
+  },
+  {
+    "track": "Paul Ricard",
+    "layout": "Layout 1C-V2",
+    "file": "paul-ricard-layout-1c-v2.json",
+    "trackAliases": [
+      "Circuit Paul Ricard"
+    ]
+  },
+  {
+    "track": "Paul Ricard",
+    "layout": "Layout 3A",
+    "file": "paul-ricard-layout-3a.json",
+    "trackAliases": [
+      "Circuit Paul Ricard"
+    ]
+  },
+  {
+    "track": "Paul Ricard",
+    "layout": "Layout 3C",
+    "file": "paul-ricard-layout-3c.json",
+    "trackAliases": [
+      "Circuit Paul Ricard"
+    ]
+  },
+  {
+    "track": "Red Bull Ring",
+    "layout": "GP",
+    "file": "red-bull-ring-gp.json",
+    "trackAliases": [
+      "Spielberg"
+    ]
+  },
+  {
+    "track": "Red Bull Ring",
+    "layout": "National",
+    "file": "red-bull-ring-national.json",
+    "trackAliases": [
+      "Spielberg"
+    ]
+  },
+  {
+    "track": "Road Atlanta",
+    "layout": "GP",
+    "file": "road-atlanta-gp.json",
+    "trackAliases": [
+      "Michelin Raceway Road Atlanta"
+    ],
+    "defaultLayout": true
+  },
+  {
+    "track": "Sebring International Raceway",
+    "layout": "GP",
+    "file": "sebring-gp.json",
+    "trackAliases": [
+      "Sebring"
+    ],
+    "defaultLayout": true
+  },
+  {
+    "track": "Suzuka",
+    "layout": "GP",
+    "file": "suzuka-gp.json",
+    "trackAliases": [
+      "Suzuka International Racing Course"
+    ]
+  },
+  {
+    "track": "Suzuka",
+    "layout": "East",
+    "file": "suzuka-east.json",
+    "trackAliases": [
+      "Suzuka International Racing Course"
+    ]
+  },
+  {
+    "track": "Suzuka",
+    "layout": "West",
+    "file": "suzuka-west.json",
+    "trackAliases": [
+      "Suzuka International Racing Course"
+    ]
+  },
+  {
+    "track": "Watkins Glen International",
+    "layout": "GP Inner Loop",
+    "file": "watkins-glen-gp-inner-loop.json",
+    "trackAliases": [
+      "Watkins Glen"
+    ],
+    "layoutAliases": [
+      "Long Inner Loop"
+    ]
+  },
+  {
+    "track": "Watkins Glen International",
+    "layout": "Short Inner Loop",
+    "file": "watkins-glen-short-inner-loop.json",
+    "trackAliases": [
+      "Watkins Glen"
+    ]
+  },
+  {
+    "track": "Watkins Glen International",
+    "layout": "GP",
+    "file": "watkins-glen-gp.json",
+    "trackAliases": [
+      "Watkins Glen"
+    ],
+    "layoutAliases": [
+      "Long"
+    ]
+  },
+  {
+    "track": "Watkins Glen International",
+    "layout": "Short",
+    "file": "watkins-glen-short.json",
+    "trackAliases": [
+      "Watkins Glen"
+    ]
+  }
+]

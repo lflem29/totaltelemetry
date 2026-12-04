@@ -1801,6 +1801,10 @@ def evo_native(path, sidecar=None, segment=None, viewer=False, summary=None):
                 laps = range(1 if len(intervals) > 1 else 0, len(intervals))
                 values = {str(i): evo_summary_values(readings(*intervals[i])) for i in laps}
                 result[label] = {'unit': unit, 'laps': {i: data for i, data in values.items() if data}}
+                if label in ('AIR_TEMP', 'ROAD_TEMP'):
+                    whole = values.get('0') if len(intervals) == 1 else evo_summary_values(readings(*intervals[0]))
+                    if whole:
+                        result[label]['recording'] = [whole['start'], whole['finish']]
             return result
         if segment is None:
             file.seek(data_start)

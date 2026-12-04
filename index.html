@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.0</title>
+<title>Total Telemetry · v1.5.009</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -26,24 +26,22 @@
       <button id="library-tab" aria-pressed="true" data-ui-icon="folder" class="active">Sessions</button>
       <button id="results-tab" data-ui-icon="summary" type="button" aria-controls="event-results" aria-pressed="false">Results</button>
       <button id="viewer-tab" aria-pressed="false" data-ui-icon="wave">Telemetry</button>
-      <button id="trainer-tab" aria-pressed="false" data-ui-icon="wheel" type="button" hidden>Training</button>
       <button id="records-tab" aria-pressed="false" data-ui-icon="watch" type="button">Records</button>
       <button id="open-trophy-standings" class="icon-button trophy-nav-button" type="button" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
       <button id="setups-tab" data-ui-icon="sliders" type="button" aria-controls="setups" aria-pressed="false">Setups</button>
-      <button id="schedule-tab" class="icon-button" type="button" aria-controls="schedule" aria-pressed="false"><svg viewBox="0 0 36 36" aria-hidden="true" focusable="false"><path fill="#fff" stroke="none" d="M2 0h32a2 2 0 0 1 2 2v18h-8l-8-8h8V8H8v4l24 24H20L8 24v12H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2Z"/><path fill="#eb248f" stroke="none" d="M28 28h8v8Z"/></svg>RaceControl</button>
+      <button id="schedule-tab" class="icon-button" type="button" aria-controls="schedule" aria-pressed="false"><img src="racecontrol-icon.png" alt="" width="16" height="16">RaceControl</button>
     </nav>
     <nav id="evo-tabs" aria-label="EVO Views" hidden>
       <button type="button" data-evo-tab="sessions" data-ui-icon="folder" aria-pressed="true" aria-controls="evo-sessions" class="active">Sessions</button>
       <button type="button" data-evo-tab="results" data-ui-icon="summary" aria-pressed="false" aria-controls="evo-results event-results-empty">Results</button>
       <button type="button" data-evo-tab="telemetry" data-ui-icon="wave" aria-pressed="false" aria-controls="viewer viewer-empty">Telemetry</button>
-      <button type="button" data-evo-tab="trainer" data-ui-icon="wheel" aria-pressed="false" aria-controls="trainer" hidden>Training</button>
       <button type="button" data-evo-tab="records" data-ui-icon="watch" aria-pressed="false" aria-controls="records">Records</button>
       <button type="button" class="icon-button trophy-nav-button" data-evo-tab="trophies" aria-pressed="false" aria-controls="trophy-standings">Trophies</button>
       <button type="button" data-evo-tab="setups" data-ui-icon="sliders" aria-pressed="false" aria-controls="setups">Setups</button>
-      <button type="button" data-evo-tab="schedule" data-ui-icon="calendar" aria-pressed="false" aria-controls="evo-schedule">Schedule</button>
+      <button type="button" class="icon-button" data-evo-tab="schedule" aria-pressed="false" aria-controls="evo-schedule"><img src="acevo-icon.png" alt="" width="16" height="16">acevo.gg</button>
     </nav>
   </div>
-  <div class="head-right"><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
+  <div class="head-right"><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path class="server-sync-arrows" d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/><path class="server-disconnected-mark" d="M6.5 6.5l11 11m0-11-11 11" stroke-width="2.8"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
   <span id="header-car-lane" aria-hidden="true">
     <span id="header-race-car"></span>
     <span id="header-race-lights"><i></i><i></i><i></i><i></i><i></i></span>
@@ -149,7 +147,7 @@
           <label>Driver<select name="driver"></select></label>
           <label>Sort By<select name="sort"><option value="">Newest First</option><option value="track">Track</option><option value="class">Class</option><option value="car">Car</option><option value="driver">Driver</option></select></label>
           <div id="evo-imported-list-toolbar" class="filter-actions">
-            <p id="evo-imported-guide" class="table-load-guide" hidden>Click a lap row to open it in the Telemetry Viewer. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
+            <p id="evo-imported-guide" class="table-load-guide" hidden>Click a lap row to load it. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
             <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label>
             <div id="evo-imported-list-actions" class="list-result-actions"><span id="evo-imported-count" class="list-count" role="status" hidden></span><button id="reset-evo-imported-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
           </div>
@@ -171,7 +169,6 @@
           </div>
           <div class="results-session-meta">
             <div id="evo-results-meta"></div>
-            <button id="evo-clear-results" class="button-secondary" data-ui-icon="close" type="button" hidden>Clear Loaded Session</button>
           </div>
         </div>
         <div class="actions">
@@ -374,50 +371,6 @@
     </section>
     <div id="suspension-plots"></div>
   </section>
-  <section id="trainer" hidden aria-labelledby="trainer-heading">
-    <div class="trainer-intro">
-    <h1 id="trainer-heading">Training Uses the Currently Loaded Telemetry Sessions</h1>
-    <div class="trainer-context">
-      <p id="trainer-combo"></p>
-      <div><strong id="trainer-current-label">Current Stint</strong> <span id="trainer-current"></span> <strong class="trainer-session-laps" id="trainer-current-laps"></strong></div>
-      <div><strong id="trainer-reference-label">Comparison Stint</strong> <span id="trainer-reference"></span> <strong class="trainer-session-laps" id="trainer-reference-laps"></strong></div>
-      <label id="trainer-recent-comparison-control" hidden>Comparison Source <select id="trainer-recent-comparison"></select></label>
-    </div>
-    <div class="trainer-map-frame"><canvas id="trainer-map" aria-label="Track map" role="img"></canvas></div>
-    </div>
-    <p id="trainer-status" role="status"></p>
-    <div id="trainer-analysis" hidden>
-      <section id="trainer-recommendation" aria-labelledby="trainer-recommendation-title" hidden>
-        <div><h2 id="trainer-recommendation-title">One Thing to Work On</h2><p id="trainer-recommendation-action"></p><p id="trainer-recommendation-evidence"></p></div>
-        <button id="trainer-open-recommendation" class="button-secondary" data-ui-icon="wave" type="button">View Corner in Telemetry</button>
-      </section>
-      <div id="trainer-focus" role="group" aria-label="Training Focus"><button data-focus="0" aria-pressed="true">Consistent Braking</button><button data-focus="1" aria-pressed="false">Consistent Corner Exits</button><button data-focus="2" aria-pressed="false">Session Lap Times</button></div>
-      <section class="trainer-chart">
-        <div class="trainer-chart-heading">
-          <div class="trainer-corner-heading">
-            <div id="trainer-corner-controls" role="group" aria-label="Corner navigation" hidden><button id="trainer-prev-corner" type="button" aria-label="Previous corner">‹</button><span id="trainer-corner-label" aria-live="polite"></span><button id="trainer-next-corner" type="button" aria-label="Next corner">›</button></div>
-            <div class="trainer-metric-heading"><h2 id="trainer-metric"></h2><strong id="trainer-spread"></strong></div>
-          </div>
-          <div class="trainer-chart-heading">
-            <label id="trainer-cold-control" hidden><span>Consider Tyres Cold When at or Below</span> <select id="trainer-cold-threshold"></select> <span id="trainer-cold-exclusion">(Exclude Laps)</span></label>
-            <label class="trainer-assist" id="trainer-abs-control" hidden><input id="trainer-show-abs" type="checkbox"> ABS</label>
-            <label class="trainer-assist" id="trainer-tc-control" hidden><input id="trainer-show-tc" type="checkbox" checked> TC</label>
-            <label class="trainer-assist" id="trainer-comparison-control" hidden><input id="trainer-show-comparison" type="checkbox" checked> Comparison Traces</label>
-          </div>
-        </div>
-        <div id="trainer-chart-legend" hidden><span id="trainer-plot-axis">Lap in Stint</span><span id="trainer-current-legend">Current Stint</span>
-        <label id="trainer-fastest-lap-control" class="trainer-fastest-control" hidden><input id="trainer-show-fastest-lap" type="checkbox" aria-label="Show Fastest Lap" checked><span id="trainer-fastest-lap-label"></span></label>
-        <label id="trainer-fastest-corner-control" class="trainer-fastest-control" hidden><input id="trainer-show-fastest-corner" type="checkbox" aria-label="Show Fastest Corner" checked><span id="trainer-fastest-corner-label"></span></label><span id="trainer-previous-legend">Previous Stint</span><span id="trainer-cold-legend" hidden>Cold Tyres</span><span id="trainer-other-legend" hidden></span><span id="trainer-comparison-legend" hidden></span></div><canvas id="trainer-plot" role="img"></canvas><span id="trainer-hover-guide" aria-hidden="true" hidden></span><div id="trainer-hover-reading" hidden></div><p id="trainer-evidence"></p>
-        <div id="trainer-priority-header" class="trainer-priority-header" hidden>
-          <p id="trainer-priority-label">Corners Ordered by Variance: Most to Least</p>
-          <label class="corner-sort check"><input id="trainer-sort-corners" type="checkbox"> Sort by Corner Number</label>
-        </div>
-        <div id="trainer-priorities" role="group" aria-labelledby="trainer-priority-label"></div>
-      </section>
-    </div>
-    <footer class="trainer-footer"><span class="trainer-trophy-summary"><strong id="trainer-awards"></strong> of <strong id="trainer-unlocked"></strong> unlocked achievements earned. <small class="trainer-unlock-note">Drive on more tracks to unlock more.</small></span><progress id="trainer-awards-meter" aria-hidden="true"></progress><button id="trainer-trophies" type="button" aria-haspopup="dialog">View Training Achievements</button></footer>
-  </section>
-  <dialog id="trainer-trophy-dialog" aria-labelledby="trainer-trophy-heading"><div class="trainer-chart-heading"><h2 id="trainer-trophy-heading">Training Achievements</h2><form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form></div><p id="trainer-trophy-progress"></p><div class="trainer-completion"><progress id="trainer-completion-meter" aria-label="Unlocked achievements earned"></progress><strong id="trainer-percent"></strong></div><h3 id="trainer-trophy-track"></h3><p id="trainer-streak"></p><div id="trainer-trophy-cards"></div><div id="trainer-tracks" role="group" aria-label="Training achievement progress by track"></div></dialog>
   <section id="library">
     <div class="library-content">
       <div class="library-sessions">
@@ -501,7 +454,7 @@
               <option value="">Newest First</option><option value="track">Track</option><option value="class">Class</option><option value="car">Car</option><option value="driver">Driver</option>
             </select></label>
             <div id="imported-list-toolbar" class="filter-actions">
-              <p id="imported-load-guide" class="table-load-guide" hidden>Click a lap row to open it in the Telemetry Viewer. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
+              <p id="imported-load-guide" class="table-load-guide" hidden>Click a lap row to load it. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
               <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="imported-list-actions" class="list-result-actions"><span id="imported-list-count" class="list-count" role="status" hidden></span><button id="reset-imported-lap-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
             </div>
           </div>
@@ -639,7 +592,6 @@
             </div>
             <div class="results-session-meta">
               <div id="event-results-badges"></div>
-              <button id="clear-results-session" class="button-secondary" data-ui-icon="close" type="button">Clear Loaded Session</button>
             </div>
           </div>
           <div class="actions">
@@ -800,6 +752,10 @@
         <button id="aero-tab" data-ui-icon="aero" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Aero Platform" data-tooltip="Pop Out Aero Platform">Aero Platform</button>
         <button id="suspension-tab" data-ui-icon="suspension" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Suspension Visualiser" data-tooltip="Pop Out Suspension Visualiser">Suspension</button>
         <button id="viewer-open-results" class="viewer-toolbar-action" data-ui-icon="summary" type="button" hidden>Open Results</button>
+        <details id="lmu-telemetry-options">
+          <summary class="viewer-toolbar-action">Options</summary>
+          <div class="game-menu"><button id="view-recording-rates" class="button-secondary" type="button" aria-haspopup="dialog">View Recording Rates</button></div>
+        </details>
       </div>
     </div>
     <div class="workbench" id="telemetry-workbench">
@@ -824,11 +780,14 @@
                 <dl id="session-settings"></dl>
               </section>
               <div id="session-map">
-                <canvas id="map" aria-label="Recorded lap route with start and sector markers when available"></canvas>
+                <canvas id="map" aria-label="Track map with start and sector markers when available"></canvas>
                 <span id="map-track-flag"></span>
               </div>
               <section class="map-sector-times" aria-labelledby="map-sector-times-title">
-                <h3 id="map-sector-times-title">Sector Times</h3>
+                <div class="map-sector-heading">
+                  <h3 id="map-sector-times-title">Sector Times</h3>
+                  <small id="map-sector-credit" class="evo-map-credit" hidden><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></small>
+                </div>
                 <table>
                   <thead><tr><th scope="col">Sector</th><th scope="col" id="map-current-lap">Current Lap</th><th scope="col" id="map-fastest-lap">Fastest Lap</th><th scope="col">Optimal</th><th scope="col" id="map-reference-gap" hidden>vs Reference</th></tr></thead>
                   <tbody id="map-sector-rows"></tbody>
@@ -917,7 +876,10 @@
                 </select>
                 <label class="track-pedals-control" data-tooltip="Show brake and throttle on the racing line"><input id="track-pedals" type="checkbox" checked> Pedals</label>
                 <span id="track-activations" class="actions" role="group" aria-label="Track driving aids"></span>
-                <button id="pop-out-track" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Track View" data-tooltip="Pop Out Track View"></button>
+                <div class="track-location-end">
+                  <small class="evo-map-credit" hidden data-evo-map-credit><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></small>
+                  <button id="pop-out-track" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Track View" data-tooltip="Pop Out Track View"></button>
+                </div>
               </div>
               <div class="track-location-key">
                 <span class="track-road-key" data-tooltip="Approximate road surface estimated from the GPS route">Estimated Road</span>
@@ -927,7 +889,7 @@
                 <span id="track-pedals-key" hidden><span class="track-braking">Brake</span> / <span class="track-throttle">Throttle</span></span>
               </div>
             </div>
-            <canvas id="racing-map" aria-label="Racing line map with start and sector markers when available. Scroll to zoom, drag to pan, click to pin a location, or right-click to fit the track."></canvas>
+            <canvas id="racing-map" aria-label="Track map. Scroll to zoom, drag to pan, or right-click to fit the track."></canvas>
           </section>
           <button id="telemetry-divider" class="resize" type="button"
                   aria-label="Resize Session Summary. Use arrow keys." aria-controls="session-summary"></button>
@@ -1111,10 +1073,23 @@
       <button id="settings-tab-evo" type="button" role="tab" aria-controls="settings-panel-evo" aria-selected="false" tabindex="-1" hidden>AC EVO</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
+      <button id="settings-tab-about" type="button" role="tab" aria-controls="settings-panel-about" aria-selected="false" tabindex="-1">About</button>
     </div>
   </div>
   <div id="settings-panels">
     <div id="settings-panel-general" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-general" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-startup-title">
+        <h3 id="settings-startup-title">Startup</h3>
+        <label>Open on Startup
+          <select id="launch-game">
+            <option value="lmu:sessions">LMU – Sessions</option>
+            <option value="lmu:schedule">LMU – RaceControl</option>
+            <option value="evo:sessions">AC EVO – Sessions</option>
+            <option value="evo:schedule">AC EVO – acevo.gg</option>
+            <option value="last-used:sessions">My Sessions – Last Used Game</option>
+          </select>
+        </label>
+      </section>
       <section class="settings-section" aria-labelledby="settings-session-behaviour-title">
         <h3 id="settings-session-behaviour-title">Session Behaviour</h3>
         <div class="appearance-settings">
@@ -1135,6 +1110,19 @@
         <h3 id="settings-records-title">Records</h3>
         <label class="check"><input id="remember-record-each-car" type="checkbox" autocomplete="off"> Remember “Show Each Car Once for a Driver” in LMU Records</label>
         <label id="remember-evo-record-each-car-row" class="check" hidden><input id="remember-evo-record-each-car" type="checkbox" autocomplete="off"> Remember “Show Each Car Once for a Driver” in AC EVO Records</label>
+      </section>
+      <section class="settings-section" aria-labelledby="measurement-units-title">
+        <h3 id="measurement-units-title">Measurement Units</h3>
+        <div class="appearance-settings">
+          <label>Unit Preset<select id="unit-preset"><option value="metricPsi">Metric with PSI</option><option value="metric">Metric</option><option value="imperial">Imperial</option><option value="custom" disabled>Custom</option></select></label>
+          <label>Speed<select data-measurement-unit="speed"><option value="metric">km/h</option><option value="imperial">mph</option></select></label>
+          <label>Distance<select data-measurement-unit="distance"><option value="metric">m / km</option><option value="imperial">ft / mi</option></select></label>
+          <label>Temperature<select data-measurement-unit="temperature"><option value="metric">°C</option><option value="imperial">°F</option></select></label>
+          <label>Pressure<select data-measurement-unit="pressure"><option value="metric">kPa</option><option value="imperial">psi</option></select></label>
+          <label>Fuel Volume<select data-measurement-unit="fuel"><option value="metric">L</option><option value="imperial">US gal</option></select></label>
+          <label>Turbo Boost Pressure<select id="turbo-pressure-reference" aria-describedby="turbo-pressure-note"><option value="absolute">Absolute Pressure</option><option value="gauge" selected>Gauge Pressure</option></select></label>
+        </div>
+        <p id="turbo-pressure-note">Gauge pressure subtracts standard atmospheric pressure (101.325 kPa).</p>
       </section>
     </div>
     <div id="settings-panel-display" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-display" tabindex="0">
@@ -1206,19 +1194,6 @@
           </label>
         </div>
         <p id="racing-line-spread-note">Use 2× or 3× to exaggerate side-to-side differences and make racing lines easier to compare. 1× shows the recorded lines.</p>
-      </section>
-      <section class="settings-section" aria-labelledby="measurement-units-title">
-        <h3 id="measurement-units-title">Measurement Units</h3>
-        <div class="appearance-settings">
-          <label>Unit Preset<select id="unit-preset"><option value="metricPsi">Metric with PSI</option><option value="metric">Metric</option><option value="imperial">Imperial</option><option value="custom" disabled>Custom</option></select></label>
-          <label>Speed<select data-measurement-unit="speed"><option value="metric">km/h</option><option value="imperial">mph</option></select></label>
-          <label>Distance<select data-measurement-unit="distance"><option value="metric">m / km</option><option value="imperial">ft / mi</option></select></label>
-          <label>Temperature<select data-measurement-unit="temperature"><option value="metric">°C</option><option value="imperial">°F</option></select></label>
-          <label>Pressure<select data-measurement-unit="pressure"><option value="metric">kPa</option><option value="imperial">psi</option></select></label>
-          <label>Fuel Volume<select data-measurement-unit="fuel"><option value="metric">L</option><option value="imperial">US gal</option></select></label>
-          <label>Turbo Boost Pressure<select id="turbo-pressure-reference" aria-describedby="turbo-pressure-note"><option value="absolute">Absolute Pressure</option><option value="gauge" selected>Gauge Pressure</option></select></label>
-        </div>
-        <p id="turbo-pressure-note">Gauge pressure subtracts standard atmospheric pressure (101.325 kPa).</p>
       </section>
       <div class="settings-file-actions actions">
         <button type="button" class="button-secondary" data-settings-file="import" data-settings-category="display">Import Display Settings</button>
@@ -1393,8 +1368,9 @@
         </section>
         <section class="settings-section" aria-labelledby="discord-settings-title">
           <h3 id="discord-settings-title">Discord Export</h3>
+          <p id="discord-export-help" class="muted">If you don’t have a Community Server, add a Discord webhook to share your LMU telemetry laps in a Discord channel.</p>
           <form id="discord-webhook-form">
-            <label>Discord Webhook URL<input id="discord-webhook" type="password" required autocomplete="off" spellcheck="false"></label>
+            <label>Discord Webhook URL<input id="discord-webhook" type="password" required autocomplete="off" spellcheck="false" aria-describedby="discord-export-help"></label>
             <div class="actions"><button id="save-discord-webhook" type="submit">Save Webhook</button><button id="remove-discord-webhook" type="button" disabled>Remove Webhook</button></div>
             <p id="discord-webhook-status" role="status"></p>
           </form>
@@ -1405,15 +1381,8 @@
       <section id="settings-games" class="settings-section" aria-labelledby="settings-games-title" hidden>
         <h3 id="settings-games-title">Games</h3>
         <label class="check"><input id="enable-lmu" type="checkbox" aria-describedby="enabled-games-help"> Enable Le Mans Ultimate</label>
-        <label class="check"><input id="enable-evo" type="checkbox" aria-describedby="enabled-games-help"> Enable Assetto Corsa EVO (Beta)</label>
+        <label class="check"><input id="enable-evo" type="checkbox" aria-describedby="enabled-games-help"> Enable Assetto Corsa EVO</label>
         <p id="enabled-games-help">At least one game must stay enabled.</p>
-        <label>Default Game
-          <select id="launch-game" aria-describedby="launch-game-help">
-            <option value="lmu">Le Mans Ultimate</option>
-            <option value="evo">Assetto Corsa EVO</option>
-          </select>
-        </label>
-        <p id="launch-game-help">Choose which enabled game opens when Total Telemetry starts.</p>
       </section>
       <section class="settings-section" aria-labelledby="settings-performance-title">
         <h3 id="settings-performance-title">Performance</h3>
@@ -1424,13 +1393,6 @@
         <div class="settings-option">
           <label class="check"><input id="greyscale-when-paused" type="checkbox" aria-describedby="greyscale-when-paused-help"> Fade to Greyscale When Paused</label>
           <p id="greyscale-when-paused-help">Fade the app to greyscale while background activity is paused. The Paused badge stays in colour.</p>
-        </div>
-        <div class="settings-option">
-          <label class="check"><input id="training-enabled" type="checkbox"> Enable Training</label>
-        </div>
-        <div class="settings-option">
-          <label class="check"><input id="analyse-training-in-background" type="checkbox" aria-describedby="background-training-help" disabled> Analyse Training in Background</label>
-          <p id="background-training-help">Analyse sessions and save Training data while you use other tabs. Training waits for Telemetry and Results to load and pauses when the app loses focus. Turn this off to limit analysis and cache writes to the Training tab.</p>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="settings-notifications-title">
@@ -1448,6 +1410,22 @@
       <section class="settings-section" aria-labelledby="settings-reset-title">
         <h3 id="settings-reset-title">Reset</h3>
         <button id="reset-settings" class="button-secondary" type="button">Reset All Settings</button>
+      </section>
+    </div>
+    <div id="settings-panel-about" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-about" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-contributors-title">
+        <h3 id="settings-contributors-title">Contributors</h3>
+        <ul class="settings-contributors">
+          <li>Tanith F</li>
+          <li>Pete R</li>
+          <li>Declan A</li>
+          <li>Max F</li>
+        </ul>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-map-data-title">
+        <h3 id="settings-map-data-title">Track Map Data</h3>
+        <p>AC EVO circuit centrelines derived from OpenStreetMap are available under the Open Database License (ODbL) 1.0.</p>
+        <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors · Data license</a>
       </section>
     </div>
   </div>
@@ -1543,6 +1521,17 @@
     <button id="best-lap-export-community" type="button">Upload to Community Server</button>
     <button class="button-secondary" id="best-lap-replace" type="button" hidden>Replace Shared Lap</button>
     <button class="button-secondary" id="best-lap-export-cancel" type="button">Cancel</button>
+  </div>
+</dialog>
+<dialog id="recording-rates-dialog" aria-labelledby="recording-rates-title">
+  <form method="dialog"><div class="dialog-title"><h2 id="recording-rates-title">Recording Rates</h2><button class="button-secondary">Close</button></div></form>
+  <div class="view-tabs" role="group" aria-label="Rate source">
+    <button id="recording-rates-loaded" type="button" aria-pressed="true">Loaded Recording</button>
+    <button id="recording-rates-config" type="button" aria-pressed="false">Current LMU Configuration</button>
+  </div>
+  <p id="recording-rates-status" role="status"></p>
+  <div id="recording-rates-table" class="table-wrap" hidden>
+    <table><thead><tr><th scope="col">Channel</th><th scope="col">Sample rate</th></tr></thead><tbody id="recording-rates-rows"></tbody></table>
   </div>
 </dialog>
 <dialog id="channel-dialog">

@@ -1729,6 +1729,14 @@ if (primaryInstance) app.whenReady().then(async () => {
     focusTimer = setTimeout(() => {
       if (win.isDestroyed() || win.webContents.isLoadingMainFrame()) return;
       const focus = windowFocus();
+      // Detached telemetry panels share a cursor even when only one window has focus.
+      const keepFrames = focus !== 'background' && (popouts.has('aero') || popouts.has('suspension'));
+      for (const panel of [win, popouts.get('graphs'), popouts.get('aero'), popouts.get('suspension')]) {
+        if (!panel || panel.isDestroyed()) continue;
+        if (panel.webContents.getBackgroundThrottling() === keepFrames) {
+          panel.webContents.setBackgroundThrottling(!keepFrames);
+        }
+      }
       if (focus === publishedFocus) return;
       publishedFocus = focus;
       win.webContents.send('window-focus',focus);
@@ -1800,7 +1808,12 @@ if (primaryInstance) app.whenReady().then(async () => {
     child.on('minimize',publishWindowFocus);
     publishWindowFocus();
     child.webContents.setWindowOpenHandler(() => ({action:'deny'}));
-    child.webContents.on('will-navigate', event => event.preventDefault());
+    child.webContents.on('will-navigate', (event,url) => {
+      event.preventDefault();
+      if (frameName === 'track' && url === 'https://www.openstreetmap.org/copyright') {
+        void shell.openExternal(url).catch(() => {});
+      }
+    });
     if (config.lockWindow1080p === true) {
       fit1080pPopout(child);
     } else if (savedWindowPlacement(frameName)?.maximized) child.maximize();
@@ -1907,6 +1920,9 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
   win.webContents.on('will-navigate', (event,url) => {
     event.preventDefault();
+    if (url === 'https://www.openstreetmap.org/copyright') {
+      void shell.openExternal(url).catch(() => {});
+    }
     if (win.webContents.getURL() === recoveryURL && url === 'https://total-telemetry.invalid/reload') {
       void win.loadFile(path.join(__dirname,'index.html')).catch(error => logRenderIssue(`reload failed: ${error.code ?? error.message}`));
     }
@@ -2007,7 +2023,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
   win.on('closed', closeSchedule);
   win.webContents.on('did-start-navigation', closeSchedule);
-  ipcMain.handle('show-schedule', async ({sender, senderFrame}, top, game = 'lmu', keepBackdrop = false) => {
+  ipcMain.handle('show-schedule', async ({sender, senderFrame}, top, game = 'lmu', keepBackdrop = false, backdropReady = false) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
         !['lmu','evo'].includes(game) || (game === 'evo' && evoBetaBuild !== true)) return;
     if (top === false) {
@@ -2020,18 +2036,18 @@ if (primaryInstance) app.whenReady().then(async () => {
       scheduleRequested = false;
       const current = scheduleView;
       let backdrop;
-      if (keepBackdrop === true && scheduleReady && current) {
+      if (keepBackdrop === true && backdropReady !== true && scheduleReady && current) {
         scheduleSnapshot ??= (async () => {
           const {y,width,height} = current.getBounds();
           if (!width || !height) return;
           const frame = await current.webContents.capturePage();
           if (frame.isEmpty()) return;
-          return {top:y,width,height,src:'data:image/jpeg;base64,'+frame.toJPEG(88).toString('base64')};
+          return {top:y,width,height,src:'data:image/png;base64,'+frame.toPNG().toString('base64')};
         })().catch(() => undefined);
         backdrop = await scheduleSnapshot;
       }
       if (schedulePresentation !== presentation || scheduleView !== current) return;
-      current?.setVisible(false);
+      if (!backdrop) current?.setVisible(false);
       return backdrop;
     }
     scheduleSnapshot = undefined;
@@ -2062,9 +2078,9 @@ if (primaryInstance) app.whenReady().then(async () => {
         if ((event.isMainFrame ?? isMainFrame) === false) return;
         const destination = URL.parse(event.url ?? url);
         if (destination?.origin === source.url.origin) return;
-        if (game === 'evo') {
-          if (destination?.origin === 'https://steamcommunity.com' || destination?.origin === 'https://login.steampowered.com') return;
-        }
+        // Both schedule sites use Steam sign-in and return to their own origin.
+        if (destination?.origin === 'https://steamcommunity.com' ||
+            destination?.origin === 'https://login.steampowered.com') return;
         event.preventDefault();
       };
       contents.on('will-navigate', allowScheduleNavigation);
@@ -2108,6 +2124,50 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (child && !child.isDestroyed()) child.close();
   });
   ipcMain.handle('settings', () => ({...publicSettings(), appVersion: app.getVersion()}));
+  const trackMapsDirectory = path.join(app.isPackaged ? process.resourcesPath : __dirname,'track-maps');
+  const trackMapKey = value => value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  let trackMapIndex;
+  ipcMain.handle('evo-track-map', async ({sender,senderFrame},track,layout) => {
+    if (sender !== win.webContents || senderFrame !== sender.mainFrame || !enabledGames().includes('evo') ||
+        typeof track !== 'string' || !track || (layout !== undefined && typeof layout !== 'string')) return null;
+    try {
+      trackMapIndex ??= fs.promises.readFile(path.join(trackMapsDirectory,'index.json'),'utf8').then(JSON.parse);
+      const index = await trackMapIndex;
+      const trackKey = trackMapKey(track), layoutKey = trackMapKey(layout ?? '');
+      const entry = index.find(map => {
+        const layouts = [map.layout,...(map.layoutAliases ?? [])].map(trackMapKey);
+        return [map.track,...(map.trackAliases ?? [])].map(trackMapKey).some(key =>
+          trackKey === key && (layouts.includes(layoutKey) || (!layoutKey && map.defaultLayout)) ||
+          !layoutKey && layouts.some(variant => trackKey === key + variant));
+      });
+      if (!entry || !/^[a-z0-9-]+\.json$/.test(entry.file)) return null;
+      return JSON.parse(await fs.promises.readFile(path.join(trackMapsDirectory,entry.file),'utf8'));
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle('lmu-recording-rates', async ({sender, senderFrame}) => {
+    if (sender !== win.webContents || senderFrame !== sender.mainFrame || !enabledGames().includes('lmu')) return null;
+    const folders = config.lmuUserData ? [config.lmuUserData] : lmuUserDataCandidates(config);
+    for (const folder of folders) {
+      const filename = path.join(folder,'Telemetry','config.json');
+      try {
+        const {Channels} = JSON.parse((await fs.promises.readFile(filename,'utf8')).replace(/^\uFEFF/,''));
+        if (!Channels || typeof Channels !== 'object' || Array.isArray(Channels)) {
+          return {error:'No channel rates were found in the LMU configuration.'};
+        }
+        const rates = Object.entries(Channels).flatMap(([name,channel]) =>
+          Number.isFinite(channel?.Frequency) && channel.Frequency > 0
+            ? [[typeof channel.Name === 'string' && channel.Name || name,channel.Frequency]] : []);
+        return {rates};
+      } catch (error) {
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') {
+          return {error:'The LMU telemetry configuration could not be read.'};
+        }
+      }
+    }
+    return {error:'LMU telemetry configuration was not found in UserData/Telemetry/config.json.'};
+  });
   let activeUpdate;
   win.once('closed',() => activeUpdate?.controller?.abort());
   ipcMain.handle('tpr-update',async ({sender,senderFrame}, action, expectedVersion, expectedSource) => {
@@ -2144,39 +2204,6 @@ if (primaryInstance) app.whenReady().then(async () => {
       activeUpdate = undefined;
     }
   });
-  const trainerCachePath = path.join(app.getPath('userData'), 'driver-trainer-v1.json');
-  const evoTrainerCachePath = path.join(app.getPath('userData'), 'evo-driver-trainer-v1.json');
-  const readTrainerEntries = async filename => {
-    try {
-      const entries = JSON.parse(await fs.promises.readFile(filename,'utf8'));
-      return Array.isArray(entries) ? entries : [];
-    } catch { return []; }
-  };
-  const isEvoTrainerEntry = entry => typeof entry?.[0] === 'string' && entry[0].startsWith('evo:');
-  ipcMain.handle('read-trainer-cache', async event => {
-    if (event.sender !== win.webContents) return [];
-    const legacy = await readTrainerEntries(trainerCachePath);
-    const entries = legacy.filter(entry => !isEvoTrainerEntry(entry));
-    if (evoBetaBuild !== true) return entries;
-    const evo = new Map(legacy.filter(isEvoTrainerEntry));
-    for (const entry of (await readTrainerEntries(evoTrainerCachePath)).filter(isEvoTrainerEntry)) evo.set(...entry);
-    return [...entries,...evo];
-  });
-  ipcMain.handle('write-trainer-cache', async (event, entries) => {
-    if (event.sender !== win.webContents || !Array.isArray(entries)) return;
-    async function write(filename,cache) {
-      const temporary = filename + '.' + randomUUID() + '.tmp';
-      try {
-        await fs.promises.writeFile(temporary,JSON.stringify(cache),'utf8');
-        await fs.promises.rename(temporary,filename);
-      } finally {
-        await fs.promises.rm(temporary,{force:true}).catch(() => {});
-      }
-    }
-    // Keep the old file intact until its EVO entries have been written separately.
-    if (evoBetaBuild === true) await write(evoTrainerCachePath,entries.filter(isEvoTrainerEntry));
-    await write(trainerCachePath,entries.filter(entry => !isEvoTrainerEntry(entry)));
-  });
   ipcMain.handle('save-settings', (_, changes) => {
     if (Object.hasOwn(changes,'enabledGames')) {
       const requested = changes.enabledGames;
@@ -2197,8 +2224,10 @@ if (primaryInstance) app.whenReady().then(async () => {
       return publicSettings();
     }
     if (Object.hasOwn(changes,'launchGame')) {
-      if (!enabledGames().includes(changes.launchGame)) throw new Error('Choose an enabled game.');
-      const next = {...config,launchGame:changes.launchGame};
+      if (changes.launchGame !== 'last-used' && !enabledGames().includes(changes.launchGame)) throw new Error('Choose an enabled game.');
+      const launchPage = changes.launchGame === 'last-used' ? 'sessions' : changes.launchPage ?? 'sessions';
+      if (!['sessions','schedule'].includes(launchPage)) throw new Error('Choose a startup page.');
+      const next = {...config,launchGame:changes.launchGame,launchPage};
       save(next);
       config = next;
       return publicSettings();
@@ -2212,7 +2241,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (displayFields.telemetryGraphScrollPercent(changes.telemetryGraphScrollPercent)) {
       config.telemetryGraphScrollPercent = changes.telemetryGraphScrollPercent;
     }
-    for (const key of ['sortCornersByNumber', 'sortTrainerCornersByNumber', 'trainerShowFastestLap', 'trainerShowFastestCorner', 'sessionDetailsPinned']) {
+    for (const key of ['sortCornersByNumber', 'sessionDetailsPinned']) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
     }
     if (['load', 'telemetry', 'results'].includes(changes.sessionRowAction)) config.sessionRowAction = changes.sessionRowAction;
@@ -2263,8 +2292,6 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.desktopUpdateSource = changes.desktopUpdateSource;
     }
     if (typeof changes.greyscaleWhenPaused === 'boolean') config.greyscaleWhenPaused = changes.greyscaleWhenPaused;
-    if (typeof changes.analyseTrainingInBackground === 'boolean') config.analyseTrainingInBackground = changes.analyseTrainingInBackground;
-    if (typeof changes.trainingEnabled === 'boolean') config.trainingEnabled = changes.trainingEnabled;
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
     if (typeof changes.showAllTooltips === 'boolean') config.showAllTooltips = changes.showAllTooltips;
     if (typeof changes.rememberPopoutPlacement === 'boolean') config.rememberPopoutPlacement = changes.rememberPopoutPlacement;
