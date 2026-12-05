@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.020';
+  const version = '1.5.021';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -43,7 +43,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.020', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.5.021', autoUploadFastestTelemetryPromptSeen: true,
         activeColourProfile:'builtin:TRD IMSA', interfaceColourMode:'custom',
         interfaceColour:'#9c1c20', interfaceBackgroundColour:'#13171d', graphBackgroundColour:'#0b0b0b',
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
@@ -316,6 +316,25 @@ async function main() {
       const simBeta = page.locator('#settings-panel-live #sim-telemetry-beta');
       const simStatus = page.locator('#sim-telemetry-status');
       assert.equal(await simBeta.isChecked(),false);
+      try {
+        await page.evaluate(() => {
+          window.smokeMediaPlay = HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play = async function() {
+            window.smokePlayback = {source:this.src,volume:this.volume};
+          };
+        });
+        await page.getByRole('button',{name:'Test Announcement',exact:true}).click();
+        const playback = await page.evaluate(() => window.smokePlayback);
+        assert.ok(playback?.source.endsWith('/telemetry-ready.mp3'));
+        assert.equal(playback.volume,1);
+        assert.equal(await simBeta.isChecked(),false);
+      } finally {
+        await page.evaluate(() => {
+          HTMLMediaElement.prototype.play = window.smokeMediaPlay;
+          delete window.smokeMediaPlay;
+          delete window.smokePlayback;
+        });
+      }
       await simBeta.check();
       const closeToTray = page.locator('#sim-telemetry-close-to-tray');
       assert.equal(await closeToTray.isChecked(),false);
@@ -343,8 +362,14 @@ async function main() {
       await announcement.uncheck();
       await closeToTray.check();
       await page.waitForFunction(() => document.getElementById('sim-telemetry-status').textContent === 'Watching for a driving session.');
+      await page.getByRole('heading',{name:'Status',exact:true}).waitFor();
 
       const resources = path.dirname(packageFile);
+      const runtime = path.join(resources,'runtime');
+      const python = path.join(runtime,'python.exe');
+      const lmuSimExe = path.join(runtime,'Le Mans Ultimate.exe');
+      const evoSimExe = path.join(runtime,'AssettoCorsaEVO.exe');
+      await Promise.all([fs.copyFile(python,lmuSimExe),fs.copyFile(python,evoSimExe)]);
       const probeFixture = path.join(profile,'sim-fixture.py');
       await fs.writeFile(probeFixture,[
         'import mmap, struct, time',
@@ -359,7 +384,7 @@ async function main() {
         "    struct.pack_into('<i', mapping, 128464 + 4, 7)",
         '    time.sleep(60)'
       ].join('\n'));
-      const mockSim = spawn(path.join(resources,'runtime','python.exe'),[probeFixture],{windowsHide:true,stdio:'ignore'});
+      const mockSim = spawn(lmuSimExe,[probeFixture],{windowsHide:true,stdio:'ignore'});
       try {
         await once(mockSim,'spawn');
         await page.waitForFunction(() => simTelemetryDriving);
@@ -371,7 +396,7 @@ async function main() {
       } finally {
         mockSim.kill();
       }
-      await page.waitForFunction(() => !simTelemetryDriving);
+      await page.waitForFunction(() => $('sim-telemetry-lmu-row').dataset.state === 'closed');
       await fs.writeFile(probeFixture,[
         'import mmap, struct, time',
         "with mmap.mmap(-1, 4900, tagname=r'Local\\acevo_pmf_graphics') as mapping:",
@@ -380,7 +405,7 @@ async function main() {
         '    mapping[2585] = 1',
         '    time.sleep(60)'
       ].join('\n'));
-      const mockEvo = spawn(path.join(resources,'runtime','python.exe'),[probeFixture],{windowsHide:true,stdio:'ignore'});
+      const mockEvo = spawn(evoSimExe,[probeFixture],{windowsHide:true,stdio:'ignore'});
       try {
         await once(mockEvo,'spawn');
         await page.waitForFunction(() => simTelemetryDriving);
@@ -388,7 +413,7 @@ async function main() {
       } finally {
         mockEvo.kill();
       }
-      await page.waitForFunction(() => !simTelemetryDriving);
+      await page.waitForFunction(() => $('sim-telemetry-evo-row').dataset.state === 'closed');
       await simBeta.uncheck();
       await page.waitForFunction(async () => (await lmu.settings()).simTelemetryBeta === false);
       for (const filename of ['sim-telemetry-monitor.js','sim-telemetry-probe.py','telemetry-ready.mp3',

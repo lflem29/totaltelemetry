@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const {createInterface} = require('node:readline');
 
-const stintEndStates = new Set(['pits','garage','finished','idle','disconnected']);
+const stintEndStates = new Set(['pits','garage','finished','idle','disconnected','closed']);
 const retryDelay = 1500;
 const scanDuration = 35_000;
 

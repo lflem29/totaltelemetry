@@ -1,7 +1,5 @@
-## Total Telemetry 1.5.020
+## Total Telemetry 1.5.021
 
-- Added **Settings → Live** for Live Sim Monitoring, tray behaviour, and telemetry announcements. Announcements have their own volume and output device. If that device disappears, audio returns to the Windows default.
-- Added an option to open Total Telemetry when a new recording loads while the sim keeps focus. The separate **Give Total Telemetry Focus (Not Recommended)** option can activate it. Both options start off.
-- Fixed a timing issue where returning to the garage after the initial pit-lane check could miss a newly finished AC EVO recording.
-- Moved **Main Graphs**, **Telemetry Channels**, and **Summary** into each game's **Channels** settings. Moved **Fade to Greyscale When Paused** under **System → Appearance**.
-- Moved **555** and **TuRD** above **Special Player** in the colour presets.
+- **Settings → Live → Test Announcement** previews the telemetry voice at the selected volume and output. It works while Live Sim Monitoring is off and falls back to the Windows default if the selected device disappears.
+- The Live tab has a **Status** section with a light and a text label for each sim. Green indicates driving.
+- Live Sim Monitoring checks whether LMU and AC EVO are running before reporting their state. When a game exits, lingering shared memory can no longer leave an old garage or session state on screen.

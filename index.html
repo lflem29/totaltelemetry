@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.020</title>
+<title>Total Telemetry · v1.5.021</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1400,19 +1400,32 @@
           <label class="check"><input id="sim-telemetry-open-window" type="checkbox"> Open Total Telemetry When New Telemetry Loads</label>
           <label class="check" id="sim-telemetry-focus-option"><input id="sim-telemetry-focus-window" type="checkbox" disabled> Give Total Telemetry Focus (Not Recommended)</label>
           <label class="check"><input id="sim-telemetry-announcement" type="checkbox"> Announce New Telemetry</label>
-          <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Telemetry Announcement Audio" disabled>
-            <div class="appearance-range-setting">
-              <label for="sim-telemetry-volume">Announcement Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
-              <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
-            </div>
-            <label>Announcement Output
-              <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
-            </label>
-          </fieldset>
-          <p id="sim-telemetry-status" role="status"></p>
-          <p id="sim-telemetry-lmu-status" role="status" hidden></p>
-          <p id="sim-telemetry-evo-status" role="status" hidden></p>
         </div>
+        <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Telemetry Announcement Audio">
+          <div class="appearance-range-setting">
+            <label for="sim-telemetry-volume">Announcement Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
+            <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
+          </div>
+          <label>Announcement Output
+            <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
+          </label>
+          <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Announcement</button>
+        </fieldset>
+        <p id="sim-telemetry-test-status" role="status"></p>
+      </section>
+      <section id="sim-telemetry-status-panel" class="settings-section" aria-labelledby="sim-telemetry-status-title" hidden>
+        <h3 id="sim-telemetry-status-title">Status</h3>
+        <p id="sim-telemetry-status" role="status"></p>
+        <dl class="sim-telemetry-games">
+          <div id="sim-telemetry-lmu-row" hidden>
+            <dt>LMU</dt>
+            <dd id="sim-telemetry-lmu-status" role="status"></dd>
+          </div>
+          <div id="sim-telemetry-evo-row" hidden>
+            <dt>AC EVO</dt>
+            <dd id="sim-telemetry-evo-status" role="status"></dd>
+          </div>
+        </dl>
       </section>
     </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>

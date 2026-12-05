@@ -1,10 +1,14 @@
 """Read the Windows mapping state used to detect the end of a driving stint."""
 import ctypes
+from ctypes import wintypes
 import json
 import math
 import struct
 import sys
 import time
+
+
+SIM_EXECUTABLES = {'le mans ultimate.exe': 'lmu', 'assettocorsaevo.exe': 'evo'}
 
 
 def i32(data, offset):
@@ -160,17 +164,69 @@ def windows_reader():
     return read
 
 
+def windows_game_processes():
+    class ProcessEntry(ctypes.Structure):
+        _fields_ = [
+            ('dwSize', wintypes.DWORD), ('cntUsage', wintypes.DWORD),
+            ('th32ProcessID', wintypes.DWORD), ('th32DefaultHeapID', ctypes.c_size_t),
+            ('th32ModuleID', wintypes.DWORD), ('cntThreads', wintypes.DWORD),
+            ('th32ParentProcessID', wintypes.DWORD), ('pcPriClassBase', wintypes.LONG),
+            ('dwFlags', wintypes.DWORD), ('szExeFile', wintypes.WCHAR * 260),
+        ]
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    for read_entry in (kernel.Process32FirstW, kernel.Process32NextW):
+        read_entry.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+        read_entry.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+
+    def running():
+        snapshot = kernel.CreateToolhelp32Snapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
+        if snapshot == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            games = set()
+            entry = ProcessEntry()
+            entry.dwSize = ctypes.sizeof(entry)
+            available = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+            while available:
+                game = SIM_EXECUTABLES.get(entry.szExeFile.casefold())
+                if game is not None:
+                    games.add(game)
+                available = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+            error = ctypes.get_last_error()
+            if error != 18:  # ERROR_NO_MORE_FILES
+                raise ctypes.WinError(error)
+            return games
+        finally:
+            kernel.CloseHandle(snapshot)
+
+    return running
+
+
 def main():
     if sys.platform != 'win32':
         return
     read = windows_reader()
+    running_games = windows_game_processes()
     previous = {}
     published = {}
     evo_packet = None
     while True:
+        try:
+            running = running_games()
+        except OSError:
+            running = None  # Read shared memory if Windows could not list the processes.
         for game in ('lmu', 'evo'):
             try:
-                if game == 'lmu':
+                if running is not None and game not in running:
+                    state = 'closed'
+                    if game == 'evo':
+                        evo_packet = None
+                elif game == 'lmu':
                     data = read('LMU_Data', LMU_READ_SIZE)
                     state = lmu_state(data) if data is not None else 'disconnected'
                 else:

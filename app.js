@@ -14850,8 +14850,8 @@ for (const [id,key] of [
 }
 function syncSimTelemetryOptions() {
   $('sim-telemetry-options').hidden = settings.simTelemetryBeta !== true;
+  $('sim-telemetry-status-panel').hidden = settings.simTelemetryBeta !== true;
   $('sim-telemetry-focus-window').disabled = settings.simTelemetryOpenWindow !== true;
-  $('sim-telemetry-audio').disabled = settings.simTelemetryAnnouncement !== true;
 }
 function isEvoWorkspace() {
   return document.documentElement.hasAttribute('data-active-evo');
@@ -17184,11 +17184,48 @@ async function playSimTelemetryAnnouncement() {
       if (error.name === 'NotFoundError' && settings.simTelemetryAudioOutput === output) resetSimTelemetryOutput();
     }
   }
-  await voice.play();
+  if (voice === simTelemetryVoice) await voice.play();
 }
+
+$('sim-telemetry-test').onclick = async ({currentTarget:button}) => {
+  const status = $('sim-telemetry-test-status');
+  setStatus(status,'');
+  button.disabled = true;
+  try {
+    await playSimTelemetryAnnouncement();
+  } catch {
+    setStatus(status,'Could not play the test announcement.',{error:true});
+  } finally {
+    button.disabled = false;
+  }
+};
 
 function automaticBackgroundWorkAllowed() {
   return windowFocus !== 'background' || (settings.allowBackgroundActivity === true && !simTelemetryDriving);
+}
+
+function updateSimTelemetryGameStatus(game,state) {
+  const message = ({
+    closed:'Closed',
+    disconnected:game === 'lmu'
+      ? 'Waiting for shared memory. If this persists, enable plugins in LMU Gameplay settings and restart the game.'
+      : 'Waiting for shared memory',
+    unreadable:'Shared memory could not be read',
+    idle:'Waiting for a session',
+    garage:'In the garage',
+    pits:'In the pit lane',
+    'waiting-player':'Waiting for the player car',
+    'waiting-location':'Waiting for the car to move',
+    spectating:'Viewing another car',
+    paused:game === 'lmu' ? 'Session paused' : 'Session paused or in replay',
+    finished:'Session ended',
+    driving:'Driving'
+  })[state] ?? '';
+  const row = $('sim-telemetry-'+game+'-row');
+  row.hidden = !message;
+  row.dataset.state = state ?? '';
+  const status = $('sim-telemetry-'+game+'-status');
+  if (status.textContent !== message) status.textContent = message;
 }
 
 lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState}) => {
@@ -17197,31 +17234,8 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState}) => {
     watching:'Watching for a driving session.', driving:'Driving. Background work is reduced.',
     checking:'Checking for a finished recording.', unavailable:'Live sim monitoring is unavailable.'
   })[status] ?? '';
-  const lmuStatus = $('sim-telemetry-lmu-status');
-  lmuStatus.textContent = ({
-    disconnected:'Waiting for LMU shared memory. If LMU is open, turn on Enable Plugins in its Gameplay settings and restart the game.',
-    unreadable:'LMU shared memory could not be read.',
-    idle:'LMU connected. Waiting for a session.',
-    garage:'LMU detected in the garage.',
-    pits:'LMU detected in the pit lane.',
-    'waiting-player':'LMU connected. Waiting for the player car.',
-    paused:'LMU connected. Session paused.',
-    finished:'LMU session ended.'
-  })[lmuState] ?? '';
-  lmuStatus.hidden = !lmuStatus.textContent;
-  const evoStatus = $('sim-telemetry-evo-status');
-  evoStatus.textContent = ({
-    disconnected:'Waiting for AC EVO shared memory.',
-    unreadable:'AC EVO shared memory could not be read.',
-    idle:'AC EVO connected. Waiting for a session.',
-    garage:'AC EVO detected in the garage.',
-    pits:'AC EVO detected in the pit lane.',
-    'waiting-location':'AC EVO connected. Waiting for the car to move.',
-    spectating:'AC EVO connected. Viewing another car.',
-    paused:'AC EVO connected. Session paused or in replay.',
-    finished:'AC EVO session ended.'
-  })[evoState] ?? '';
-  evoStatus.hidden = !evoStatus.textContent;
+  updateSimTelemetryGameStatus('lmu',lmuState);
+  updateSimTelemetryGameStatus('evo',evoState);
   const driving = status === 'driving';
   if (simTelemetryDriving === driving) return;
   simTelemetryDriving = driving;

@@ -306,7 +306,20 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #sim-telemetry-audio{border:0;min-width:0;max-width:100%;margin:4px 0 6px;padding:0}
 #sim-telemetry-audio>label{min-width:0;max-width:100%}
 #sim-telemetry-output{max-width:min(100%,26em);text-overflow:ellipsis}
-:is(#sim-telemetry-focus-option:has(input:disabled),#sim-telemetry-audio:disabled){opacity:.55}
+#sim-telemetry-focus-option:has(input:disabled){opacity:.55}
+#sim-telemetry-test{align-self:end}
+#sim-telemetry-test-status.status-error{color:var(--warning,#ff8787)}
+.sim-telemetry-games{display:grid;gap:8px;margin:0}
+.sim-telemetry-games>div{display:grid;grid-template-columns:6.25em minmax(0,1fr);column-gap:8px}
+.sim-telemetry-games dt{display:flex;align-items:center;gap:8px;font-weight:650}
+.sim-telemetry-games dt::before{
+  content:"";width:9px;height:9px;border-radius:50%;flex:none;
+  background:var(--sim-status-light,color-mix(in srgb,var(--muted) 70%,var(--panel)))
+}
+.sim-telemetry-games [data-state="driving"]{--sim-status-light:#62c582}
+.sim-telemetry-games [data-state="unreadable"]{--sim-status-light:var(--warning,#ff8787)}
+.sim-telemetry-games [data-state]:not([data-state="driving"],[data-state="closed"],[data-state="unreadable"]){--sim-status-light:#e9ac51}
+.sim-telemetry-games dd{margin:0;color:var(--muted)}
 .settings-contributors{margin:0;padding-inline-start:1.25em}
 #settings-panel-sharing{display:grid;gap:24px}
 #settings-panel-sharing form{display:grid;width:100%;gap:8px}
