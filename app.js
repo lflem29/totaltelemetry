@@ -1014,6 +1014,7 @@ function settingsFields() {
   $('remember-evo-record-each-car-row').hidden = settings.evoBetaBuild !== true;
   $('remember-evo-record-each-car').checked = settings.rememberEvoRecordEachCar === true;
   $('auto-load-telemetry').checked = settings.autoLoadTelemetry !== false;
+  updateAutoLoadTelemetryStatus();
   const server = settings.communityServer;
   $('community-host').value = server?.host ?? '';
   $('community-port').value = server?.port ?? 8787;
@@ -5275,8 +5276,18 @@ function cancelPendingTelemetryRetries() {
   }
 }
 
+function updateAutoLoadTelemetryStatus() {
+  $('sim-telemetry-auto-load-value').textContent = settings.autoLoadTelemetry !== false ? 'On' : 'Off';
+}
+
+$('sim-telemetry-auto-load-settings').onclick = () => {
+  $('settings-tab-general').click();
+  $('auto-load-telemetry').focus();
+};
+
 $('auto-load-telemetry').onchange = event => {
   save({autoLoadTelemetry:event.target.checked});
+  updateAutoLoadTelemetryStatus();
   pendingTelemetry.clear();
   pendingEvoTelemetry.clear();
 };

@@ -316,6 +316,18 @@ async function main() {
       const simBeta = page.locator('#settings-panel-live #sim-telemetry-beta');
       const simStatus = page.locator('#sim-telemetry-status');
       assert.equal(await simBeta.isChecked(),false);
+      const autoLoadStatus = page.locator('#sim-telemetry-auto-load-value');
+      const autoLoadShortcut = page.getByRole('button',{name:'Change in General',exact:true});
+      const autoLoad = page.locator('#auto-load-telemetry');
+      assert.equal(await autoLoadStatus.textContent(),'Off');
+      await autoLoadShortcut.click();
+      assert(await autoLoad.evaluate(input => input === document.activeElement));
+      await autoLoad.check();
+      await page.locator('#settings-tab-live').click();
+      assert.equal(await autoLoadStatus.textContent(),'On');
+      await autoLoadShortcut.click();
+      await autoLoad.uncheck();
+      await page.locator('#settings-tab-live').click();
       try {
         await page.evaluate(() => {
           window.smokeMediaPlay = HTMLMediaElement.prototype.play;

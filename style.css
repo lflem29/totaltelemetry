@@ -301,6 +301,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #settings-panels .check{display:flex;align-items:center;gap:8px}
 #settings-panels .check input[type="checkbox"]{width:auto;flex:none;margin:0}
 .settings-option p{margin-top:3px}
+#sim-telemetry-auto-load{flex-wrap:wrap}
 #sim-telemetry-options{display:grid;gap:8px;min-width:0;width:100%;justify-items:start}
 #sim-telemetry-focus-option{margin-inline-start:20px}
 #sim-telemetry-audio{border:0;min-width:0;max-width:100%;margin:4px 0 6px;padding:0}
