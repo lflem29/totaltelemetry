@@ -1793,11 +1793,21 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
   }
   const panelTitles = {track:'Track View', channels:'Telemetry Channels', bookmarks:'Notes',
-    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser'};
+    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours'};
   const popoutMinWidth = 360, popoutMinHeight = 260;
   function popoutPlacement(key) {
-    const {width, height} = win.getBounds();
-    return windowPlacement(key, Math.round(width * .75), Math.round(height * .75), popoutMinWidth, popoutMinHeight);
+    const bounds = win.getBounds();
+    if (key === 'colours') {
+      const {workArea} = screen.getDisplayMatching(bounds);
+      const width = Math.min(420,workArea.width);
+      const height = Math.min(680,workArea.height);
+      const placement = windowPlacement(key,width,height,popoutMinWidth,popoutMinHeight);
+      if (placement.x !== undefined) return placement;
+      return {...placement, x:Math.max(workArea.x,workArea.x + workArea.width - width - 16),
+        y:workArea.y + Math.min(16,workArea.height - height)};
+    }
+    return windowPlacement(key, Math.round(bounds.width * .75), Math.round(bounds.height * .75),
+      popoutMinWidth, popoutMinHeight);
   }
   win.webContents.setWindowOpenHandler(({url, frameName}) => {
     if (url !== 'about:blank' || !Object.hasOwn(panelTitles, frameName)) return {action:'deny'};
@@ -1805,13 +1815,14 @@ if (primaryInstance) app.whenReady().then(async () => {
       ...popoutPlacement(frameName),
       icon: windowIcon,
       title: app.getName() + ' · ' + panelTitles[frameName],
+      alwaysOnTop:frameName === 'colours',
       backgroundColor:'#101513',
       webPreferences:{nodeIntegration:false, contextIsolation:true, sandbox:true}
     }};
   });
   win.webContents.on('did-create-window', (child, {frameName}) => {
     popouts.set(frameName, child);
-    if (config.keepPopoutsAboveMain !== false) child.setParentWindow(win);
+    if (frameName === 'colours' || config.keepPopoutsAboveMain !== false) child.setParentWindow(win);
     child.on('focus',publishWindowFocus);
     child.on('blur',publishWindowFocus);
     child.on('minimize',publishWindowFocus);
@@ -2339,8 +2350,8 @@ if (primaryInstance) app.whenReady().then(async () => {
       void checkAutomaticRecordShare();
     } else save();
     if (popoutPreferenceChanged) {
-      for (const child of popouts.values()) {
-        if (!child.isDestroyed()) child.setParentWindow(config.keepPopoutsAboveMain ? win : null);
+      for (const [key,child] of popouts) {
+        if (key !== 'colours' && !child.isDestroyed()) child.setParentWindow(config.keepPopoutsAboveMain ? win : null);
       }
     }
     return publicSettings();

@@ -99,6 +99,8 @@ const tracksByCountry = {
   bh: ['Bahrain','Bahrain International','Bahrain International Circuit','Sakhir'],
   be: ['Spa','Spa-Francorchamps','Circuit de Spa-Francorchamps'],
   br: ['Interlagos','Autódromo José Carlos Pace','Autódromo de Interlagos'],
+  de: ['Nürburgring','Nürburgring GP','Nürburgring 24h','Nürburgring Sprint',
+    'Nürburgring Nordschleife','Nürburgring Touristenfahrten','Nordschleife','Nordschleife Touristenfahrten'],
   fr: ['Le Mans','Circuit de la Sarthe','Le Mans 24h','24 Heures du Mans','Mulsanne Circuit',
     'Paul Ricard','Circuit Paul Ricard','Le Castellet'],
   it: ['Monza','Autodromo Nazionale Monza','Autodromo Nazionale di Monza',
@@ -107,12 +109,13 @@ const tracksByCountry = {
   pt: ['Algarve','Algarve International Circuit','Autódromo Internacional do Algarve','Portimão','Portimão Circuit'],
   qa: ['Qatar','Lusail','Lusail International','Lusail International Circuit','Losail International Circuit'],
   es: ['Barcelona','Catalunya','Circuit de Barcelona','Circuit de Catalunya','Circuit de Barcelona-Catalunya'],
-  gb: ['Silverstone','Silverstone Circuit','Silverstone International','Brands Hatch','Brands Hatch Circuit','Donington Park'],
+  gb: ['Silverstone','Silverstone Circuit','Silverstone International','Brands Hatch','Brands Hatch Circuit','Donington Park',
+    'Oulton Park','Oulton Park Circuit','Oulton Park GP','Oulton Park International','Oulton Park Fosters','Oulton ParkFosters'],
   us: ['Sebring','Sebring International Raceway','COTA','Circuit of the Americas',
     'Daytona','Daytona International Speedway','Laguna Seca','WeatherTech Raceway Laguna Seca',
     'Road Atlanta','Michelin Raceway Road Atlanta','Long Beach','Grand Prix of Long Beach',
-    'Streets of Long Beach','Streets of Long Beach Circuit'],
-  za: ['Kyalami','Kyalami Grand Prix Circuit'],
+    'Streets of Long Beach','Streets of Long Beach Circuit','Watkins Glen','Watkins Glen International'],
+  za: ['Kyalami','Kyalami Grand Prix','Kyalami Grand Prix Circuit'],
 };
 const trackCountryCodes = new Map(Object.entries(tracksByCountry).flatMap(([country,names]) =>
   names.map(name => [trackCountryKey(name),country])));
@@ -124,6 +127,7 @@ const trackFlagImages = {
   be: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAjBAMAAAAUF1WdAAAAD1BMVEXvM0AAAAD92iX4oi2okRgdxzYaAAAAGUlEQVQoz2MQBAMRJTAwYICAUcFRwWEhCADCrTMjCu9IjwAAAABJRU5ErkJggg==',
   bh: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAMAAAC/Wk/yAAAANlBMVEXaKRz52Nb98O/dOS3ysKvbLiH/+vn////odm7hU0n41NHfRjv75ePunJbqhn7voZvri4Tzt7OphiblAAAAaUlEQVQoz52TSw6AMAhES0tLsX7vf1kXJkY35OmsJ8ADJtmtqdcUyB7Ky2BGs9aRUdZCKh6e2IxNncKE4G8YQTB5c9RaK4SxeS8UJgL/Y6StOQxdz3UaZhR0QvwUOigMfdwPUYDhkjCuJ9MHCXu7EJvFAAAAAElFTkSuQmCC',
   br: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAcCAMAAAAkyw3kAAAAkFBMVEUAlED/ywAwJoEOlzwemjdQSI83oDHjxQZKpC2fthhGN3NAM3VZU5fywAjEmyQ/NYf5yQFoU101K4OVd0OvuRRzdKTSwQuOshx8ryFjqifCvQ+p0MFGP4y8w8q+0tKXrLjwyATrxwXltRC+lyhkXp+JdW12XlWkgji0uM+rqnXr8vDS593K4tmZflSJj7ROQ3x/jyqZAAAA70lEQVQ4y82T2RKCMAxFTaEKBSwUcQEUF9y3//87IwVxpEp9cbyPmTNZbpJO56/U7WphxghgZLRzVg9QPasFM20oZX9MOpmDFwaOE4QeLCbv08UAfUYKsT5AbKq5sY8ceQhJf6zyZIiNeawGmYeB4atThhxiPzsektku4i6SW8VQ0hOAtStE6kZZMkVyI2NPTpmDypOqMo2SLGVVdGA2QAchLtnLKWqAdemAins+eifzaaN0PUzICTYniurpWb2hwp6lQzjFjJzQnC5V9lSGr8ppXC5Wbwx/WeH1wwr1j+KLM9M/XPkKvs4r6D/Xz3QDO1IMs+uu/zEAAAAASUVORK5CYII=',
+  de: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYAgMAAAD16ldTAAAACVBMVEUAAADdAAD/zgDGIigcAAAAFUlEQVQY02NgoBEIhQPqMlfBAVWZANYST7G6bxb2AAAAAElFTkSuQmCC',
   es: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAApVBMVEX6vQCtFRnBPxP3tgCkSRTxsQC9miCtkjL3ugDcdwrVkwndpwauUEi3k3ecLQyvGx01YomtXy3Zhha+gw+4LiCzn4jKeBKyYgjmoAOkXUK/RhC1kJmmKh+0oKCbYwN5OAWWHxSVi0HypQNcdGsDAgC9g1j6vgSWhnLfsSXCn169cE24eBuaNwzQaiOYagW8bxWIOhqoKhPLdq4yUHR+UgVZLWaBHkAs3esWAAAAk0lEQVQ4y+WTVxLDIAxESQwBAwb33tKc3sv9j5YbWJp8JvurNzsrzYpMkCI/BU6RIt9phqIcJSOpEGBu7c2WA+iXOWmbtTmTACh42PdelSgwp+d2nXdvTjuAc3X5vL6qJo4XQEZ9qd8PXaR7yDE5GFOf6XbNRrmB8cgcKaUraJm5z4NiE4RLH3FyIUaG6Pb85XN9AIg9CvrV7UGSAAAAAElFTkSuQmCC',
   fr: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAD1BMVEUAJlT////OESbvr7aqtsYrjF9NAAAAGUlEQVQoz2NgAAMWQTAwUgIDhlHBUUG8ggBpKyX5efKDZQAAAABJRU5ErkJggg==',
   gb: 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAANlBMVEX////w8vfyxcx8jbJCWpAOLHFVa5sBIWnIEC7WTGLnv8qAkLTheYpecqHx0digrMfz3+T21dqBS5WQAAAApUlEQVQoz8WTyxpFMAyEpyqOuhTv/7IntImmurAzC59kfsIIhA5wnn6iASMLgzbIT2Fk6joUaAUKBsiJm+kJ0iyuR1mQBam8Cex1dINkZ6EesSZwrR8JfdYWl7AcbCRw5ypytYmPpy6w3X6jL8HXL6PxOODgTPYEcnXmFe94cuBsdJzwpIFrRwK3WPkJLQqL2aUoUVisXjOvLizWWNyMVljrV0gz/wdhEi0lRIbcAAAAAElFTkSuQmCC',
@@ -150,6 +154,9 @@ function trackCountryFlag(track, fallback) {
   flag.alt = countryNames.of(country.toUpperCase());
   flag.dataset.tooltip = flag.alt;
   return flag;
+}
+function trackLayoutTitle(track, layout) {
+  return layout && trackCountryKey(layout) !== trackCountryKey(track) ? track + ' · ' + layout : track;
 }
 function trackLabel(tag, text, venue) {
   const label = node(tag,text);
@@ -849,7 +856,7 @@ function activeInterfaceColour() {
 const interfaceColourOptions = [
   ['header','Header','#131a16'], ['panel','Panels and Dialogs','#171e1a'],
   ['raised','Cards and Inactive Tabs','#1d2721'], ['control','Inputs and Secondary Buttons','#202a23'],
-  ['rule','Borders and Dividers','#344139'], ['fg','Primary Text','#ecf2e9'],
+  ['rule','Borders and Dividers','#1d2721'], ['fg','Primary Text','#ecf2e9'],
   ['muted','Secondary Text','#a4b3a7'], ['button-ink','Primary Button Text','#ffffff'],
   ['focus','Keyboard Focus and Graph Cursor','#e8f0dd'],
   ['accent','Loaded Lap and Highlights','#c6f36c'], ['reference','Reference Lap','#f0a479'],
@@ -867,17 +874,12 @@ const elementColourFields = interfaceColourOptions.map(([key,label,defaultColour
   input.oninput = () => {
     settings.elementColours = {...settings.elementColours,[key]:input.value};
     applyAppearance();
+    redrawSummaryPlots();
+    if (key === 'raised') interfaceColourFields();
   };
   input.onchange = () => {
     save({elementColours:{...settings.elementColours,[key]:input.value}});
-    applyAppearance();
-    renderSessionSummary();
-    if (ready) {
-      const column = graphScrollContainer();
-      const scrollTop = column.scrollTop;
-      buildCharts();
-      column.scrollTop = scrollTop;
-    }
+    refreshTheme();
   };
   return {key,input,defaultColour};
 });
@@ -887,7 +889,10 @@ function interfaceColourFields() {
   $('interface-colour-mode').value = mode;
   $('custom-interface-colour').hidden = mode !== 'custom';
   $('interface-colour').value = backgroundColour(settings.interfaceColour, greenInterfaceColour);
-  for (const {key,input,defaultColour} of elementColourFields) input.value = elementColour(key,defaultColour);
+  for (const {key,input,defaultColour} of elementColourFields) {
+    const fallback = key === 'rule' ? elementColour('raised',defaultColour) : defaultColour;
+    input.value = elementColour(key,fallback);
+  }
 }
 const cornerRadiusControl = $('interface-corner-radius');
 function applyCornerRadius(value) {
@@ -5076,7 +5081,7 @@ function recentSessionRow(session) {
   const track = node('td',undefined,'recent-session-track');
   const venue = session.trackName || session.track || session.filename;
   const layout = session.trackLayout || session.track;
-  const trackTitle = layout && trackCountryKey(layout) !== trackCountryKey(venue) ? venue + ' · ' + layout : venue;
+  const trackTitle = trackLayoutTitle(venue,layout);
   const trackName = trackLabel('strong',trackTitle,venue);
   const addReference = node('button', useAsReferenceLabel, 'reference-add');
   addButtonIcon(addReference, 'bookmark');
@@ -8557,7 +8562,7 @@ async function openCornerComparison(session, request, representative, benchmark,
   if (practiceComparison !== comparison || !reviewingPracticeCorner() || !ready) return;
   const corner = $('corner-time-loss')?.querySelector('[data-corner-index="' + index + '"]');
   if (corner && secondary) {
-    if (!cornerTimeLossOpen) chartRows.find(row => row.key === 'delta')?.cornerAnalysis?.toggle.click();
+    if ($('corner-time-loss').hidden) chartRows.find(row => row.key === 'delta')?.cornerAnalysis?.toggle.click();
     corner.click();
     corner.scrollIntoView({block:'nearest'});
   }
@@ -9692,9 +9697,10 @@ function speedActivationControls(controls, track = false) {
 }
 
 let cornerTimeLossOpen = true;
+let segmentTimeLossOpen = false;
 let cornerTimeLossHeight;
 
-function cornerComparisonLabel(currentLap, comparison, loadedLabel, referenceLabel) {
+function timeLossComparisonLabel(currentLap, comparison, loadedLabel, referenceLabel) {
   const current = currentLap.number == null ? loadedLabel : loadedLabel + ' · Lap ' + currentLap.number;
   const referenceLap = comparison.lap;
   const lapNumber = referenceLap.number == null ? '' : 'Lap ' + referenceLap.number;
@@ -9944,7 +9950,7 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
   const panel = node('section', undefined, 'corner-time-loss');
   panel.id = 'corner-time-loss';
   panel.setAttribute('aria-label', 'Corner Time Loss');
-  const comparisonLabel = cornerComparisonLabel(lap, reference, selectedDriver, comparedDriver);
+  const comparisonLabel = timeLossComparisonLabel(lap, reference, selectedDriver, comparedDriver);
   panel.append(node('p', comparisonLabel));
 
   const evo = Boolean(selected?.evoId);
@@ -9973,23 +9979,17 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
   const cornersByDistance = [...corners].sort((a, b) => a.from - b.from);
   let expandedButton, expandedDetail;
   let expandedMarkers = [];
-  const toggle = node('button', undefined, 'chart-edit');
-  const chevron = node('span', '›', 'corner-toggle-chevron');
-  chevron.setAttribute('aria-hidden', 'true');
-  const toggleLabel = node('span');
-  toggle.append(chevron, toggleLabel);
-  toggle.type = 'button';
-  toggle.setAttribute('aria-controls', panel.id);
+  const {toggle, setExpanded} = timeLossDisclosure('Corner Time Loss',panel);
   const updateVisibility = () => {
-    panel.hidden = !cornerTimeLossOpen;
-    toggleLabel.textContent = cornerTimeLossOpen ? 'Hide Corner Time Loss' : 'Show Corner Time Loss';
-    toggle.setAttribute('aria-expanded', String(cornerTimeLossOpen));
+    const open = cornerTimeLossOpen && !segmentTimeLossOpen;
+    setExpanded(open);
+    sortControl.hidden = segmentTimeLossOpen;
+    cornerEventMarkers = open ? expandedMarkers : [];
   };
-  updateVisibility();
   toggle.onclick = () => {
-    cornerTimeLossOpen = !cornerTimeLossOpen;
+    cornerTimeLossOpen = panel.hidden;
+    segmentTimeLossOpen = false;
     if (cornerTimeLossOpen) resetHeight();
-    cornerEventMarkers = cornerTimeLossOpen ? expandedMarkers : [];
     updateVisibility();
     scheduleRender();
   };
@@ -10144,7 +10144,70 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
     attachChartResize(handle, () => list.getBoundingClientRect().height, setHeight, undefined, resetHeight);
     panel.append(handle);
   }
-  return {toggle, sortControl, panel};
+  updateVisibility();
+  return {toggle, sortControl, panel, updateVisibility};
+}
+
+function timeLossDisclosure(label, panel) {
+  const toggle = node('button', undefined, 'chart-edit');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-controls',panel.id);
+  const chevron = node('span','›','corner-toggle-chevron');
+  chevron.setAttribute('aria-hidden','true');
+  const text = node('span');
+  toggle.append(chevron,text);
+  const setExpanded = open => {
+    panel.hidden = !open;
+    text.textContent = (open ? 'Hide ' : 'Show ') + label;
+    toggle.setAttribute('aria-expanded',String(open));
+  };
+  return {toggle,setExpanded};
+}
+
+function segmentTimeLossPanel(loadedLabel, referenceLabel) {
+  const panel = node('section',undefined,'segment-time-loss');
+  panel.id = 'segment-time-loss';
+  panel.setAttribute('aria-label','Segment Time Loss');
+  const {toggle,setExpanded} = timeLossDisclosure('Segment Time Loss',panel);
+  const updateVisibility = () => setExpanded(segmentTimeLossOpen);
+  const comparison = node('p',timeLossComparisonLabel(lap,reference,loadedLabel,referenceLabel));
+  const status = node('p');
+  status.setAttribute('role','status');
+  const list = node('ol');
+  panel.append(comparison,status,list);
+  const refresh = () => {
+    const segments = savedSegments();
+    const rows = segments.flatMap(segment => {
+      const loaded = measureSegmentTime(segment,primary);
+      const compared = measureSegmentTime(segment,secondary);
+      return loaded === undefined || compared === undefined ? [] :
+        [{segment,loaded,compared,gap:loaded - compared}];
+    }).sort((a,b) => b.gap - a.gap);
+    status.textContent = rows.length ? 'Largest time loss first.' : segments.length
+      ? 'The loaded and reference laps need usable distance data for these segments.'
+      : 'Save a segment from the Segments tab to compare it here.';
+    list.hidden = !rows.length;
+    list.replaceChildren(...rows.map(({segment,loaded,compared,gap}) => {
+      const row = node('li');
+      const button = node('button');
+      button.type = 'button';
+      const times = node('span',undefined,'segment-time-loss-values');
+      times.append(node('span',number(loaded,3) + ' s','selected-color'),' vs ',
+        node('span',number(compared,3) + ' s','reference-color'));
+      button.append(node('strong',segment.name),times,node('strong',timeGapLabel(gap),timeDeltaClass(gap)));
+      button.onclick = () => {
+        stop();
+        selection = null;
+        selectedCorner = undefined;
+        viewSavedSegment(segment);
+      };
+      row.append(button);
+      return row;
+    }));
+  };
+  updateVisibility();
+  refresh();
+  return {toggle,panel,updateVisibility,refresh};
 }
 
 function viewerCarDetails(session) {
@@ -11274,6 +11337,7 @@ function buildCharts() {
       scheduleRender();
     }));
     const cornerAnalysis = key === 'delta' && usesDistanceAxis() ? cornerTimeLossPanel(loadedDriver, referenceLabel) : null;
+    const segmentAnalysis = cornerAnalysis ? segmentTimeLossPanel(loadedDriver,referenceLabel) : null;
     const edit = node('button', configured.length ? 'Edit Overlays' : 'Add Channels', 'chart-edit button-secondary');
     edit.type = 'button';
     edit.setAttribute('aria-label', edit.textContent + ' for ' + title);
@@ -11370,7 +11434,7 @@ function buildCharts() {
     canvas.setAttribute('aria-label', title);
     const resizer = node('button', undefined, 'resize');
     resizer.setAttribute('aria-label', 'Resize ' + title + ' chart. Use arrow keys.');
-    const row = {key, edit, canvas, output, cache:null, group, hasSpeedTrace, cornerAnalysis, deltaWidth, speed,
+    const row = {key, edit, canvas, output, cache:null, group, hasSpeedTrace, cornerAnalysis, segmentAnalysis, deltaWidth, speed,
       loadedLabel, referenceLabel, mainLayout, referenceLayout, hiddenWheels:wheelOptions.hiddenWheels, readings:[]};
     const legend = node('div',undefined,'merge legend');
     if (group) {
@@ -11431,13 +11495,18 @@ function buildCharts() {
     });
     canvas.addEventListener('pointermove', e => {
       const x = position(e);
-      if (selection?.row === row) { selection.x = x; scheduleRender(); }
-      else if (!pinned && !playing) seek(x, false, canvas.ownerDocument.defaultView);
+      const sourceWindow = canvas.ownerDocument.defaultView;
+      if (selection?.row === row) {
+        selection.x = x;
+        scheduleRender(sourceWindow);
+      } else if (!pinned && !playing) seek(x, false, sourceWindow);
     });
     canvas.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
-      selection = {row, initial:position(e), x:position(e), screen:e.clientX};
+      const x = position(e);
+      selection = {row, initial:x, x, screen:e.clientX};
       canvas.setPointerCapture(e.pointerId);
+      scheduleRender(canvas.ownerDocument.defaultView);
     });
     canvas.addEventListener('pointerup', e => {
       if (selection?.row !== row) return;
@@ -11453,12 +11522,12 @@ function buildCharts() {
         updatePin();
       }
       selection = null;
-      scheduleRender();
+      scheduleRender(canvas.ownerDocument.defaultView);
     });
     for (const event of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(event, () => {
       if (selection?.row !== row) return;
       selection = null;
-      scheduleRender();
+      scheduleRender(canvas.ownerDocument.defaultView);
     });
     chart.append(head);
     if (group) chart.append(legend);
@@ -11468,8 +11537,15 @@ function buildCharts() {
     chart.append(plot,resizer);
     if (cornerAnalysis) {
       const cornerBar = node('div', undefined, 'corner-toggle-bar');
-      cornerBar.append(cornerAnalysis.toggle, cornerAnalysis.sortControl);
-      chart.append(cornerBar, cornerAnalysis.panel);
+      cornerBar.append(cornerAnalysis.toggle, segmentAnalysis.toggle, cornerAnalysis.sortControl);
+      cornerAnalysis.toggle.addEventListener('click',segmentAnalysis.updateVisibility);
+      segmentAnalysis.toggle.onclick = () => {
+        segmentTimeLossOpen = !segmentTimeLossOpen;
+        segmentAnalysis.updateVisibility();
+        cornerAnalysis.updateVisibility();
+        scheduleRender();
+      };
+      chart.append(cornerBar, cornerAnalysis.panel, segmentAnalysis.panel);
     }
     return chart;
   });
@@ -12296,6 +12372,12 @@ function segmentDistanceRange(segment,data) {
 function segmentTimeRange(segment,data) {
   return segmentDistanceRange(segment,data).map(data.timeAt);
 }
+function measureSegmentTime(segment,data) {
+  if (!data?.useDistance || data.lap.kind !== 'complete') return;
+  const [start,end] = segmentTimeRange(segment,data);
+  const time = end - start;
+  return Number.isFinite(time) && time > 0 ? time : undefined;
+}
 function viewSavedSegment(segment) {
   if (!segment || !ready || !primary?.useDistance) return;
   const next = segmentTimeRange(segment,primary).map(time => graphPosition(primary,time));
@@ -12327,6 +12409,7 @@ function renderSavedSegments() {
       if (!await confirmInApp(document,{title:'Remove Segment?',detail:segment.name,action:'Remove Segment'})) return;
       save({telemetrySegments:(settings.telemetrySegments ?? []).filter(item => item.id !== segment.id)});
       renderSavedSegments();
+      chartRows.find(row => row.key === 'delta')?.segmentAnalysis?.refresh();
     };
     row.append(open,remove);
     return row;
@@ -12362,7 +12445,7 @@ $('save-telemetry-segment').onclick = () => {
   segmentDraft = {...track,from,to};
   $('telemetry-segment-name').value = '';
   segmentDialog.returnValue = '';
-  $('telemetry-segment-range').textContent = track.track + ' · ' + track.layout;
+  $('telemetry-segment-range').textContent = trackLayoutTitle(track.track,track.layout);
   segmentDialog.showModal();
 };
 segmentDialog.addEventListener('close',() => {
@@ -12373,6 +12456,7 @@ segmentDialog.addEventListener('close',() => {
   renderSavedSegments();
   segmentPicker.value = entry.id;
   renderSavedSegments();
+  chartRows.find(row => row.key === 'delta')?.segmentAnalysis?.refresh();
 });
 segmentDialog.querySelector('form').addEventListener('submit',event => {
   if (event.submitter?.value === 'save' && !$('telemetry-segment-name').value.trim()) event.preventDefault();
@@ -12404,9 +12488,8 @@ $('measure-segment').onclick = async () => {
     try {
       const data = session.path === current.path && primary?.lap === item
         ? primary : prepare(item,await readLapTelemetry(session,item));
-      if (!data.useDistance) { skipped++; continue; }
-      const [start,end] = segmentTimeRange(segment,data);
-      if (Number.isFinite(end - start) && end > start) results.push({session,item,time:end - start});
+      const time = measureSegmentTime(segment,data);
+      if (time !== undefined) results.push({session,item,time});
       else skipped++;
     } catch { skipped++; }
   }
@@ -12749,10 +12832,10 @@ function routeCorners(data, correction) {
   data.corners = corners;
   return corners;
 }
-function frameCurrentCorner(camera, data, referenceData, correction, width, height, baseScale, centreX, centreY) {
+function frameCurrentCorner(camera, data, referenceData, position, correction, width, height, baseScale, centreX, centreY) {
   const corners = routeCorners(data, correction);
   if (!corners.length) return;
-  const time = graphTime(data, cursor);
+  const time = graphTime(data, position);
   const corner = corners.findLast(item => item.start <= time) ?? corners[0];
   const points = [...corner.points];
   if (referenceData && data.useDistance && referenceData.useDistance) {
@@ -12775,9 +12858,9 @@ function frameTrackPoints(camera, points, correction, width, height, baseScale, 
   camera.x = (centreX - (left + right) / 2) * scale;
   camera.y = ((top + bottom) / 2 - centreY) * scale;
 }
-function currentGpsPoint(data) {
-  if (!inGraphExtent(data, cursor)) return null;
-  const time = graphTime(data, cursor);
+function gpsPointAt(data, position) {
+  if (!inGraphExtent(data, position)) return null;
+  const time = graphTime(data, position);
   const point = [sample(data.channels['GPS Longitude'], time)?.[0], sample(data.channels['GPS Latitude'], time)?.[0]];
   return point.every(Number.isFinite) ? [...point, time] : null;
 }
@@ -13266,8 +13349,9 @@ function paintMap(canvas, interactive = false) {
   credit.hidden = trackMap?.attribution !== '© OpenStreetMap contributors';
   canvas.title = trackMap?.outlineNote ?? '';
   if (interactive) trackPanel.toggleAttribute('data-evo-track-view',evo);
+  const position = selection?.x ?? cursor;
   if (trackMap) {
-    paintEvoTrackMap(display,trackMap,graphTime(primary,cursor),interactive);
+    paintEvoTrackMap(display,trackMap,graphTime(primary,position),interactive);
     return;
   }
   const visibleReference = evo ? undefined : visibleReferenceLap();
@@ -13309,13 +13393,15 @@ function paintMap(canvas, interactive = false) {
   const centreX = (minX + maxX) / 2, centreY = (minY + maxY) / 2;
   const automatic = interactive && trackCameraOverride !== cursor;
   if (automatic && trackCameraMode.value === 'corner') {
-    frameCurrentCorner(camera, a.length ? primary : visibleReference, a.length ? visibleReference : null, correction, width, height, baseScale, centreX, centreY);
+    frameCurrentCorner(camera, a.length ? primary : visibleReference, a.length ? visibleReference : null,
+      position, correction, width, height, baseScale, centreX, centreY);
   }
   if (automatic && sectionMode) {
     frameTrackPoints(camera, [...a, ...b], correction, width, height, baseScale, centreX, centreY);
   }
   const scale = baseScale * camera.zoom;
-  const followPoint = automatic && trackCameraMode.value === 'follow' && camera.zoom > 1 ? currentGpsPoint(a.length ? primary : visibleReference) : null;
+  const followPoint = automatic && trackCameraMode.value === 'follow' && camera.zoom > 1
+    ? gpsPointAt(a.length ? primary : visibleReference,position) : null;
   if (followPoint) {
     camera.x = (centreX - followPoint[0] * correction) * scale;
     camera.y = (followPoint[1] - centreY) * scale;
@@ -13384,7 +13470,7 @@ function paintMap(canvas, interactive = false) {
     }
     if (interactive) paintTrackActivations(ctx, data, points, xy);
     if (data === (a.length > 1 ? primary : visibleReference)) paintTrackBoundaries(ctx,data,points,xy,width,height);
-    const point = !sectionMode || (cursor >= range[0] && cursor <= range[1]) ? currentGpsPoint(data) : null;
+    const point = !sectionMode || (position >= range[0] && position <= range[1]) ? gpsPointAt(data,position) : null;
     if (point) {
       const [x,y] = xy(point);
       ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
@@ -13608,48 +13694,48 @@ const builtInColourPresets = {
   'Classic Orange': {interfaceColourMode:'orange'},
   'TRD IMSA': {
     interfaceColour:'#9c1c20', interfaceBackgroundColour:'#080808', graphBackgroundColour:'#0b0b0b',
-    elementColours:{header:'#050505',panel:'#121212',raised:'#1a1a1a',control:'#202020',rule:'#383838',
+    elementColours:{header:'#050505',panel:'#121212',raised:'#1a1a1a',control:'#202020',
       fg:'#f7f7f7',muted:'#bdbdbd',accent:'#ffcf00',reference:'#ff7800',warning:'#ff6266',
       focus:'#ffcf00','graph-grid':'#292929','graph-axis':'#bdbdbd','map-surface':'#0b0b0b',trophy:'#ffcf00'}
   },
   'Slate & Amber': {
     interfaceColour:'#a45412', interfaceBackgroundColour:'#171a20', graphBackgroundColour:'#1e232d',
-    elementColours:{header:'#1b1f28',panel:'#222733',raised:'#2b3240',control:'#323a4b',rule:'#4b5567',
+    elementColours:{header:'#1b1f28',panel:'#222733',raised:'#2b3240',control:'#323a4b',
       fg:'#f3f0e8',muted:'#b4bdcc',accent:'#ffcb79',reference:'#77c8ff','graph-grid':'#364152','map-surface':'#181e29'}
   },
   'Ocean & Coral': {
     interfaceColour:'#0e6776', interfaceBackgroundColour:'#0a141a', graphBackgroundColour:'#0f202a',
-    elementColours:{header:'#132630',panel:'#1c3340',raised:'#2d4857',control:'#385463',rule:'#617f8e',
+    elementColours:{header:'#132630',panel:'#1c3340',raised:'#2d4857',control:'#385463',
       fg:'#f4fbff',muted:'#c0d8e2',accent:'#79eee7',reference:'#ffbfa9','graph-grid':'#436472',
       'graph-axis':'#adc8d4','map-surface':'#142833'}
   },
   'Plum & Gold': {
     interfaceColour:'#713e8f', interfaceBackgroundColour:'#130e1a', graphBackgroundColour:'#1a1324',
-    elementColours:{header:'#21192c',panel:'#302440',raised:'#483657',control:'#523e62',rule:'#7e6a91',
+    elementColours:{header:'#21192c',panel:'#302440',raised:'#483657',control:'#523e62',
       fg:'#fcf5ff',muted:'#e0cce9',accent:'#efc0ff',reference:'#ffda95','graph-grid':'#594768',
       'graph-axis':'#cbb6d7','map-surface':'#21192c'}
   },
   'Midnight & Electric Blue': {
     interfaceColour:'#294bd4', interfaceBackgroundColour:'#080b16', graphBackgroundColour:'#0d1425',
-    elementColours:{header:'#11182b',panel:'#1b2540',raised:'#2b3a59',control:'#34456a',rule:'#63759e',
+    elementColours:{header:'#11182b',panel:'#1b2540',raised:'#2b3a59',control:'#34456a',
       fg:'#f5f7ff',muted:'#c7d2ec',accent:'#9abcff',reference:'#ffc891','graph-grid':'#40557b',
       'graph-axis':'#b8c7e5','map-surface':'#111b30'}
   },
   'Graphite & Mint': {
     interfaceColour:'#0b6653', interfaceBackgroundColour:'#0c1112', graphBackgroundColour:'#121b1d',
-    elementColours:{header:'#172123',panel:'#233033',raised:'#344247',control:'#405055',rule:'#667d83',
+    elementColours:{header:'#172123',panel:'#233033',raised:'#344247',control:'#405055',
       fg:'#f1fcf8',muted:'#c2d8d4',accent:'#8cf5c8',reference:'#ffc8a6','graph-grid':'#455b60',
       'graph-axis':'#b4cdca','map-surface':'#192326'}
   },
   'Espresso & Copper': {
     interfaceColour:'#874329', interfaceBackgroundColour:'#140e0c', graphBackgroundColour:'#1c1310',
-    elementColours:{header:'#201713',panel:'#34251f',raised:'#48352c',control:'#544035',rule:'#8b7160',
+    elementColours:{header:'#201713',panel:'#34251f',raised:'#48352c',control:'#544035',
       fg:'#fff6ee',muted:'#e6cfc0',accent:'#ffca9b',reference:'#9ee4ed','graph-grid':'#654e43',
       'graph-axis':'#d6b9a6','map-surface':'#271b16'}
   },
   'Dusk & Rose': {
     interfaceColour:'#823950', interfaceBackgroundColour:'#140f18', graphBackgroundColour:'#1b1523',
-    elementColours:{header:'#211929',panel:'#32253a',raised:'#463552',control:'#51405e',rule:'#816b8e',
+    elementColours:{header:'#211929',panel:'#32253a',raised:'#463552',control:'#51405e',
       fg:'#fff4fb',muted:'#e4cce0',accent:'#ffb6d2',reference:'#b4e6f8','graph-grid':'#5e4a6a',
       'graph-axis':'#d4b9d5','map-surface':'#241a2e'}
   }
@@ -14512,6 +14598,7 @@ function selectGame(evo, {restore = true} = {}) {
       picker.value = value;
     }
     gameCornerTimeLossOpen[evo ? 'lmu' : 'evo'] = cornerTimeLossOpen;
+    segmentTimeLossOpen = false;
     setupGames[evo ? 'lmu' : 'evo'] = {setupLibrary,loadedSetup,comparisonSetup};
     ({setupLibrary,loadedSetup,comparisonSetup} = setupGames[evo ? 'evo' : 'lmu']);
     if (evo) {
@@ -16390,6 +16477,27 @@ function openPanelWindow(key,title) {
   }
   return popup;
 }
+const customColoursPanel = $('custom-colours-panel');
+$('open-custom-colours').onclick = () => {
+  const existing = popoutWindows.get('colours');
+  if (existing && !existing.closed) {
+    focusPanelPopout('colours',existing);
+    return;
+  }
+  const popup = openPanelWindow('colours','Custom Colours');
+  if (!popup) return;
+  popoutWindows.set('colours',popup);
+  popup.document.body.append(customColoursPanel);
+  customColoursPanel.hidden = false;
+  interfaceColourFields();
+  popup.addEventListener('beforeunload',() => {
+    customColoursPanel.hidden = true;
+    document.body.append(customColoursPanel);
+    popoutWindows.delete('colours');
+  },{once:true});
+};
+$('close-custom-colours').onclick = () => closePanelPopout('colours');
+
 function toggleVisualiser(name,button,indicator) {
   const existing = popoutWindows.get(name);
   if (existing && !existing.closed) {

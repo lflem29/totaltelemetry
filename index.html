@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.012</title>
+<title>Total Telemetry · v1.5.013</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1092,6 +1092,27 @@
     <form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form>
   </div>
 </dialog>
+<section id="custom-colours-panel" aria-label="Custom Colours" hidden>
+  <div class="custom-colours-fields">
+    <div class="appearance-settings">
+      <label>Interface colour
+        <select id="interface-colour-mode">
+          <option value="orange">Orange</option>
+          <option value="green" selected>Green</option>
+          <option value="custom">Custom</option>
+        </select>
+      </label>
+      <label id="custom-interface-colour" hidden>Custom interface colour<input type="color" id="interface-colour" value="#2a6204"></label>
+      <label>Interface background colour<input type="color" id="interface-background-colour" value="#101513"></label>
+      <label>Graph background colour<input type="color" id="graph-background-colour" value="#171e1a"></label>
+    </div>
+    <div id="element-colours" class="appearance-settings"></div>
+  </div>
+  <div class="actions custom-colours-actions">
+    <button id="reset-interface-colours" class="button-secondary" type="button">Reset All Interface Colours</button>
+    <button id="close-custom-colours" class="button-secondary" type="button">Close</button>
+  </div>
+</section>
 <dialog id="folders" aria-labelledby="settings-title">
   <div class="settings-header">
     <form method="dialog"><div class="dialog-title"><h2 id="settings-title">Settings</h2><button class="button-secondary" value="close" aria-label="Close" data-ui-icon="close">Close</button></div></form>
@@ -1163,23 +1184,7 @@
           <button id="save-colour-preset" data-ui-icon="save" type="button" aria-label="Save Preset for Interface Colours">Save Preset</button>
           <button id="remove-colour-preset" class="button-secondary" type="button" disabled>Remove Preset</button>
         </div>
-        <details class="element-colour-settings">
-          <summary>Custom Colours</summary>
-          <div class="appearance-settings">
-            <label>Interface colour
-              <select id="interface-colour-mode">
-                <option value="orange">Orange</option>
-                <option value="green" selected>Green</option>
-                <option value="custom">Custom</option>
-              </select>
-            </label>
-            <label id="custom-interface-colour" hidden>Custom interface colour<input type="color" id="interface-colour" value="#2a6204"></label>
-            <label>Interface background colour<input type="color" id="interface-background-colour" value="#101513"></label>
-            <label>Graph background colour<input type="color" id="graph-background-colour" value="#171e1a"></label>
-          </div>
-          <div id="element-colours" class="appearance-settings"></div>
-          <button id="reset-interface-colours" class="button-secondary" type="button">Reset All Interface Colours</button>
-        </details>
+        <button id="open-custom-colours" data-ui-icon="pop" class="button-secondary" type="button">Custom Colours</button>
         <div class="appearance-settings">
           <label class="check"><input id="show-all-tooltips" type="checkbox"> Show All Tooltips</label>
           <div class="appearance-range-setting">

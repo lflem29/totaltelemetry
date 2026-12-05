@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.012';
+  const version = '1.5.013';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +41,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.012', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.5.013', autoUploadFastestTelemetryPromptSeen: true,
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         trainingEnabled: true, analyseTrainingInBackground: true,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
@@ -123,7 +123,30 @@ async function main() {
         assert.equal(await radius.inputValue(),'24');
       }
       await radius.fill('14');
+      assert.ok(await page.evaluate(() => {
+        const style = getComputedStyle(document.documentElement);
+        return style.getPropertyValue('--rule').trim() === style.getPropertyValue('--raised').trim();
+      }));
+      const openingPalette = app.waitForEvent('window');
+      await page.getByRole('button',{name:'Custom Colours',exact:true}).click();
+      const palette = await openingPalette;
+      await palette.getByRole('region',{name:'Custom Colours'}).waitFor();
+      assert.ok(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()
+        .some(window => window.getTitle().endsWith(' · Custom Colours') && window.isAlwaysOnTop())));
       await page.locator('#folders').evaluate(dialog=>dialog.close());
+      assert.equal(palette.isClosed(),false);
+      await palette.getByLabel('Interface background colour',{exact:true}).evaluate(input => {
+        input.value = '#111b25';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+      await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--bg') === '#111b25');
+      await palette.getByLabel('Interface background colour',{exact:true}).evaluate(input => {
+        input.value = '#140f18';
+        input.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      const closingPalette = palette.waitForEvent('close');
+      await palette.getByRole('button',{name:'Close',exact:true}).click();
+      await closingPalette;
 
       await page.waitForFunction(() => $('schedule-tab').querySelector('img')?.naturalWidth === 96);
       assert.equal(await page.locator('#trainer-tab,[data-evo-tab="trainer"],#trainer,#training-enabled,#analyse-training-in-background').count(),0);
