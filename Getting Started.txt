@@ -18,3 +18,10 @@ Windows 11 x64
 
 See the desktop README and the companion Community Server guide for full
 instructions, sharing options and troubleshooting.
+
+Telemetry announcement voice
+Synthesised with the Piper Alba voice and adjusted for playback.
+Alba speech corpus by Cassia Valentini-Botinhao and Junichi Yamagishi
+(University of Edinburgh, 2019), licensed under CC BY 4.0.
+https://doi.org/10.7488/ds/2506
+https://creativecommons.org/licenses/by/4.0/

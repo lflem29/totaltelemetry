@@ -347,6 +347,8 @@ async function main() {
           'telemetry-tray.png','telemetry-tray-driving.png','telemetry-driving-overlay.png']) {
         await fs.access(path.join(resources,filename));
       }
+      assert.deepEqual(await fs.readFile(path.join(resources,'telemetry-ready.mp3')),
+        await fs.readFile(path.join(__dirname,'..','telemetry-ready.mp3')));
 
       assert.equal(await page.getByRole('checkbox',{name:'Enable Assetto Corsa EVO'}).isChecked(),true);
       await page.locator('#enable-evo').uncheck();

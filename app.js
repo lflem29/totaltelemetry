@@ -10937,8 +10937,8 @@ function renderAeroRakeSpeed(laps, speedUnit) {
   values.push(...trends.flatMap(line => line.map(([,rake]) => rake)));
   const speedAt = kmh => convert('Ground Speed',kmh,'km/h');
   const bounds = evo ? [Math.min(...values)-1,Math.max(...values)+1] : [Math.min(0,...values)-1,Math.max(0,...values)+1];
-  const {svg,x,y,left,right} = suspensionPlot(host,title,480,185,'Ground speed ('+speedUnit+')',
-    [speedAt(first*20),speedAt((last+1)*20)],bounds);
+  const {svg,x,y,left,right,top,bottom} = suspensionPlot(host,title,480,185,'Ground speed ('+speedUnit+')',
+    [speedAt(first*20),speedAt((last+1)*20)],evo ? [bounds[1],bounds[0]] : bounds);
   if (!evo) suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(0),y2:y(0),class:'suspension-grid'});
   suspensionSvg(svg,'text',{x:left,y:9},evo ? 'Front axle (% of total downforce)' : 'Rear − front (mm)');
   series.forEach((points,index) => {
@@ -10970,8 +10970,8 @@ function renderAeroRakeSpeed(laps, speedUnit) {
   if (evo) {
     const labelStyle = {x:right-8,'text-anchor':'end',stroke:'var(--graph-bg,var(--raised))',
       'stroke-width':3,'paint-order':'stroke'};
-    suspensionSvg(svg,'text',{...labelStyle,y:y(bounds[1])+12},'↑ More front share');
-    suspensionSvg(svg,'text',{...labelStyle,y:y(bounds[0])-7},'↓ More rear share');
+    suspensionSvg(svg,'text',{...labelStyle,y:top+12},'↑ More rear share');
+    suspensionSvg(svg,'text',{...labelStyle,y:bottom-7},'↓ More front share');
   }
   svg.parentElement.append(node('small',evo
     ? 'Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral ≤ 0.20 g'
