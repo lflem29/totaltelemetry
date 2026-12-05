@@ -934,6 +934,9 @@ button[data-filter-idle]{visibility:hidden}
   table-layout:fixed;min-width:calc(66em + var(--session-action-width));line-height:1.2
 }
 .recent-session-table :is(th,td){padding:4px 8px}
+.recent-session-table thead th{padding-block:6px}
+.recent-session-table thead th:first-child{padding-inline-start:max(8px,calc(var(--interface-radius) * .5))}
+.recent-session-table thead th:last-child{padding-inline-end:max(8px,calc(var(--interface-radius) * .5))}
 .recent-session-table thead th:first-child{width:14em}
 .recent-session-table thead th:nth-child(3){width:8em}
 .recent-session-table thead th:nth-child(4){width:8em}
