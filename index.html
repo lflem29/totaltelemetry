@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.015</title>
+<title>Total Telemetry · v1.5.016</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -764,7 +764,7 @@
       <div class="plot-pane">
         <div class="plot-column" id="plot-column">
           <section class="map-card">
-            <div class="card-head"><div class="session-details-heading"><h2>Session Details</h2><span id="session-car-thumbnail" aria-hidden="true" hidden></span></div><span id="session-details-matchup" hidden></span><span id="map-status"></span><div class="session-details-actions"><label class="check"><input id="show-track-reference" type="checkbox" checked disabled> Show Reference Trace</label><button id="pop-out-graphs" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Telemetry Graphs" data-tooltip="Pop Out Telemetry Graphs"></button><button id="toggle-graphs-fullscreen" data-ui-icon="full" class="button-secondary" type="button" aria-haspopup="dialog" aria-label="Full Screen Telemetry Graphs" data-tooltip="Full Screen Telemetry Graphs"></button><button id="pin-session-details" data-ui-icon="pin" class="button-secondary" type="button" aria-pressed="false" aria-label="Pin Session Details" data-tooltip="Pin Session Details"></button><button id="toggle-map" type="button" aria-controls="map-content" aria-expanded="true" aria-label="Collapse Session Details"></button></div></div>
+            <div class="card-head"><div class="session-details-heading"><h2>Session Details</h2></div><span id="session-details-matchup" hidden></span><span id="map-status"></span><div class="session-details-actions"><label class="check"><input id="show-track-reference" type="checkbox" checked disabled> Show Reference Trace</label><button id="pop-out-graphs" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Telemetry Graphs" data-tooltip="Pop Out Telemetry Graphs"></button><button id="toggle-graphs-fullscreen" data-ui-icon="full" class="button-secondary" type="button" aria-haspopup="dialog" aria-label="Full Screen Telemetry Graphs" data-tooltip="Full Screen Telemetry Graphs"></button><button id="pin-session-details" data-ui-icon="pin" class="button-secondary" type="button" aria-pressed="false" aria-label="Pin Session Details" data-tooltip="Pin Session Details"></button><button id="toggle-map" type="button" aria-controls="map-content" aria-expanded="true" aria-label="Collapse Session Details"></button></div></div>
             <div id="map-content">
               <section id="map-conditions" aria-labelledby="map-conditions-title">
                 <h3 id="map-conditions-title">Conditions</h3>
@@ -880,10 +880,13 @@
           <section id="telemetry-segments" aria-label="Saved Segments" hidden>
             <div class="actions telemetry-panel-actions">
               <button id="save-telemetry-segment" type="button">Save as Segment</button>
+              <label class="check telemetry-corner-check"><input id="show-track-corners" type="checkbox"> Show Track Corners</label>
+              <button id="export-telemetry-segments" data-ui-icon="download" class="button-secondary" type="button" disabled>Export Segments</button>
               <button id="pop-out-segments" data-ui-icon="pop" class="button-secondary telemetry-popout-button" type="button" aria-label="Pop Out Segments" data-tooltip="Pop Out Segments"></button>
             </div>
             <p id="telemetry-segment-status" role="status"></p>
             <ul id="telemetry-segment-list"></ul>
+            <small id="track-corner-credit" class="evo-map-credit" hidden><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></small>
           </section>
           <section id="track-location" aria-label="Track View" hidden>
             <div class="track-location-toolbar">

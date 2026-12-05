@@ -1,10 +1,9 @@
-## Total Telemetry 1.5.015
+## Total Telemetry 1.5.016
 
-- **Segments** can pop out into its own window. Save or remove segments there, and select any saved segment to zoom the telemetry graph.
-- **Track**, **Telemetry**, **Notes**, and **Segments** use matching pop-out and dock buttons.
-- The **Choose Preset** label and arrow are vertically centred in the telemetry graph toolbar.
-- In **Custom Colours**, the **Link to Cards and Inactive Tabs** switch sits directly below **Borders and Dividers** with a connector showing which colour it controls.
-- Press **Enter** to save segment names, presets, and telemetry notes. Use **Shift+Enter** for a new line in a note.
-- Saved colour presets stay visible and available across Le Mans Ultimate and Assetto Corsa EVO when you save a copy or remove one preset.
+- Turn on **Show Track Corners** in the Segments panel to zoom into and time mapped corners. Detected bends without map names are labelled as estimates.
+- Export the segments for a track layout together in one JSON file. Saved segment names sort naturally, so numbered corners stay in order.
+- Checkboxes use circular controls throughout the desktop app, including Settings and pop-outs.
+- Removed pixel-art cars from LMU Telemetry.
+- Added six livery-inspired colour presets: **555**, **Special Player**, **Oils ain't Oils**, **The Wolf**, **Golf**, and **Blue Cow**. The **TRD IMSA** theme is now **TuRD**, and existing selections carry over. Removed **Dusk & Rose**, **Graphite & Mint**, and **Espresso & Copper**.
 
 Works with the existing Community Server.

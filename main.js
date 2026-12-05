@@ -1837,7 +1837,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     child.webContents.setWindowOpenHandler(() => ({action:'deny'}));
     child.webContents.on('will-navigate', (event,url) => {
       event.preventDefault();
-      if (frameName === 'track' && url === 'https://www.openstreetmap.org/copyright') {
+      if (['track','segments'].includes(frameName) && url === 'https://www.openstreetmap.org/copyright') {
         void shell.openExternal(url).catch(() => {});
       }
     });
@@ -2161,7 +2161,14 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('settings', () => ({...publicSettings(), appVersion: app.getVersion()}));
   const trackMapsDirectory = path.join(app.isPackaged ? process.resourcesPath : __dirname,'track-maps');
   const trackMapKey = value => value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'');
-  let trackMapIndex;
+  let trackMapIndex, cornerCatalogue;
+  const readCornerCatalogue = () => (cornerCatalogue ??= fs.promises.readFile(path.join(trackMapsDirectory,'track-corners.json'),'utf8')
+    .then(JSON.parse).catch(() => ({places:[],maps:{},circuits:[]})));
+  ipcMain.handle('track-corner-catalogue', async ({sender,senderFrame}) => {
+    if (sender !== win.webContents || senderFrame !== sender.mainFrame) return null;
+    const {places,circuits} = await readCornerCatalogue();
+    return {places,circuits};
+  });
   ipcMain.handle('evo-track-map', async ({sender,senderFrame},track,layout) => {
     if (sender !== win.webContents || senderFrame !== sender.mainFrame || !enabledGames().includes('evo') ||
         typeof track !== 'string' || !track || (layout !== undefined && typeof layout !== 'string')) return null;
@@ -2176,7 +2183,11 @@ if (primaryInstance) app.whenReady().then(async () => {
           !layoutKey && layouts.some(variant => trackKey === key + variant));
       });
       if (!entry || !/^[a-z0-9-]+\.json$/.test(entry.file)) return null;
-      return JSON.parse(await fs.promises.readFile(path.join(trackMapsDirectory,entry.file),'utf8'));
+      const [map,corners] = await Promise.all([
+        fs.promises.readFile(path.join(trackMapsDirectory,entry.file),'utf8').then(JSON.parse),
+        readCornerCatalogue()
+      ]);
+      return {...map,namedCorners:corners.maps[entry.file] ?? []};
     } catch {
       return null;
     }
@@ -2323,6 +2334,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (Array.isArray(changes.telemetrySegments)) {
       config.telemetrySegments = changes.telemetrySegments.filter(validTelemetrySegment);
     }
+    if (typeof changes.showTrackCorners === 'boolean') config.showTrackCorners = changes.showTrackCorners;
     if (Array.isArray(changes.telemetryBookmarks)) {
       config.telemetryBookmarks = changes.telemetryBookmarks.filter(validTelemetryNote);
     }
@@ -2699,6 +2711,37 @@ if (primaryInstance) app.whenReady().then(async () => {
     } finally {
       communitySetupTransfers.delete(transfer);
     }
+  });
+  ipcMain.handle('export-telemetry-segments', async ({sender}, entries) => {
+    if (sender !== win.webContents || !Array.isArray(entries) || !entries.length) {
+      throw new Error('Select a track layout with segments.');
+    }
+    const saved = new Map((config.telemetrySegments ?? []).filter(validTelemetrySegment).map(segment => [segment.id,segment]));
+    const segments = entries.map(entry => typeof entry === 'string' ? saved.get(entry) : entry);
+    if (segments.some((segment,index) => !validTelemetrySegment(segment) ||
+        (typeof entries[index] !== 'string' && !['map','estimated'].includes(segment.source)))) {
+      throw new Error('The segments changed. Try exporting again.');
+    }
+
+    const {game,track,layout} = segments[0];
+    const trackLabel = [track, ...(track === layout ? [] : [layout])].join(' - ')
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').trim().slice(0, 120).trimEnd();
+    const filename = game.toUpperCase() + ' - ' + trackLabel + ' - Segments.json';
+    const parent = popouts.get('segments') ?? win;
+    const result = await dialog.showSaveDialog(parent, {
+      title:'Export Segments', filters:[{name:'Total Telemetry Segments', extensions:['json']}],
+      defaultPath:path.join(app.getPath('downloads'),filename)
+    });
+    if (result.canceled || !result.filePath) return null;
+    if (path.extname(result.filePath).toLowerCase() !== '.json') throw new Error('Choose a .json filename for the export.');
+    await fs.promises.writeFile(result.filePath, JSON.stringify({
+      format:'total-telemetry-segments', version:1, game, track, layout,
+      ...(segments.some(segment => segment.source === 'map') ? {
+        attribution:'© OpenStreetMap contributors', license:'ODbL-1.0', licenseUrl:'https://www.openstreetmap.org/copyright'
+      } : {}),
+      segments:segments.map(({name,from,to,source}) => ({name,startFraction:from,endFraction:to,...(source ? {source} : {})}))
+    }, null, 2) + '\n');
+    return path.basename(result.filePath);
   });
   ipcMain.handle('transfer-settings-file', async (_, action, category) => {
     const fields = settingsFileFields.get(category);

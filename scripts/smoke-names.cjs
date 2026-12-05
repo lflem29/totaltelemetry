@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.015';
+  const version = '1.5.016';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +41,9 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.015', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.5.016', autoUploadFastestTelemetryPromptSeen: true,
+        activeColourProfile:'builtin:TRD IMSA', interfaceColourMode:'custom',
+        interfaceColour:'#9c1c20', interfaceBackgroundColour:'#13171d', graphBackgroundColour:'#0b0b0b',
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         trainingEnabled: true, analyseTrainingInBackground: true,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
@@ -121,9 +123,15 @@ async function main() {
           style.getPropertyValue('--button-radius') === '18px';
       });
       const theme = page.locator('#colour-preset');
+      assert.equal(await theme.locator('option[value="builtin:Dusk & Rose"]').count(),0);
+      assert.equal(await theme.inputValue(),'builtin:TuRD');
+      assert.deepEqual(await theme.locator('option[value="builtin:TuRD"]').allTextContents(),['TuRD']);
+      assert.equal(await theme.locator('option[value="builtin:TRD IMSA"]').count(),0);
+      await page.waitForFunction(async () => (await lmu.settings()).activeColourProfile === 'builtin:TuRD');
+      assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--bg')),'#13171d');
       for (const [name,background] of [
-        ['Midnight & Electric Blue','#080b16'], ['Graphite & Mint','#0c1112'],
-        ['Espresso & Copper','#140e0c'], ['Dusk & Rose','#140f18'],
+        ['Midnight & Electric Blue','#080b16'], ['The Wolf','#0c1112'],
+        ['Special Player','#070808'], ['Blue Cow','#080f23'],
       ]) {
         await theme.selectOption({label:name});
         await page.waitForFunction(expected => document.documentElement.style.getPropertyValue('--bg') === expected,background);
@@ -141,10 +149,10 @@ async function main() {
         await editor.waitFor({state:'hidden'});
         assert.equal(await theme.inputValue(),'saved:' + name);
       }
-      await saveColourPreset('My Rose');
-      await theme.selectOption({label:'Graphite & Mint'});
+      await saveColourPreset('My Blue');
+      await theme.selectOption({label:'The Wolf'});
       await saveColourPreset('My Mint');
-      await theme.selectOption({label:'Dusk & Rose'});
+      await theme.selectOption({label:'Blue Cow'});
       await radius.fill('14');
       await buttonRadius.fill('14');
       assert.ok(await page.evaluate(() => {
@@ -165,7 +173,7 @@ async function main() {
       });
       await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--bg') === '#111b25');
       await palette.getByLabel('Interface background colour',{exact:true}).evaluate(input => {
-        input.value = '#140f18';
+        input.value = '#080f23';
         input.dispatchEvent(new Event('change',{bubbles:true}));
       });
       const closingPalette = palette.waitForEvent('close');
@@ -310,17 +318,18 @@ async function main() {
       await page.locator('#switch-evo').click();
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-display').click();
-      await theme.selectOption({label:'My Rose'});
-      await saveColourPreset('My Rose Copy');
+      await theme.selectOption({label:'My Blue'});
+      await saveColourPreset('My Blue Copy');
       const savedColourNames = () => theme.locator('option[value^="saved:"]').allTextContents();
-      assert.deepEqual(await savedColourNames(),['My Rose','My Mint','My Rose Copy']);
+      assert.deepEqual(await savedColourNames(),['My Blue','My Mint','My Blue Copy']);
       await page.locator('#remove-colour-preset').click();
       await page.getByRole('dialog',{name:'Remove Preset?'}).getByRole('button',{name:'Remove Preset'}).click();
-      assert.deepEqual(await savedColourNames(),['My Rose','My Mint']);
-      await page.waitForFunction(async () => !(await lmu.settings()).colourPresets?.['My Rose Copy']);
+      await theme.locator('option[value="saved:My Blue Copy"]').waitFor({state:'detached'});
+      assert.deepEqual(await savedColourNames(),['My Blue','My Mint']);
+      await page.waitForFunction(async () => !(await lmu.settings()).colourPresets?.['My Blue Copy']);
       const savedColours = JSON.parse(await fs.readFile(path.join(profile,'settings.json'),'utf8')).colourPresets;
-      assert.deepEqual(Object.keys(savedColours),['My Rose','My Mint']);
-      assert.equal(savedColours['My Rose'].interfaceBackgroundColour,'#140f18');
+      assert.deepEqual(Object.keys(savedColours),['My Blue','My Mint']);
+      assert.equal(savedColours['My Blue'].interfaceBackgroundColour,'#080f23');
       assert.equal(savedColours['My Mint'].interfaceBackgroundColour,'#0c1112');
       await page.locator('#folders').evaluate(dialog => dialog.close());
       const evoSchedule = page.getByRole('button',{name:'acevo.gg',exact:true});
@@ -331,6 +340,16 @@ async function main() {
         parseFloat(getComputedStyle(button).fontSize) * 1.45));
       const mapFolder = path.join(path.dirname(exe),'resources','track-maps');
       await fs.access(path.join(mapFolder,'README.txt'));
+      const cornerFile = path.join(mapFolder,'track-corners.json');
+      const catalogue = JSON.parse(await fs.readFile(cornerFile,'utf8'));
+      assert.equal(catalogue.license,'ODbL-1.0');
+      assert.ok(catalogue.places.some(place => place.corners.some(corner => corner.name === 'Variante del Rettifilo')));
+      const cornerMaps = await page.evaluate(async () => ({
+        catalogue:await lmu.trackCornerCatalogue(),
+        roadAtlanta:await lmu.evoTrackMap('Road Atlanta','GP'),
+      }));
+      assert.equal(cornerMaps.catalogue.circuits.length,catalogue.circuits.length);
+      assert.ok(cornerMaps.roadAtlanta.namedCorners.some(corner => corner.name === 'The Esses'));
       const {layouts} = JSON.parse(await fs.readFile(path.join(mapFolder,'evo-layouts.json'),'utf8'));
       assert.equal(layouts.length,36);
       assert.equal(layouts.find(entry => entry.track === 'Road Atlanta' && entry.layout === 'GP')?.mapStatus,'timing-line-mapped');

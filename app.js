@@ -257,28 +257,6 @@ function carLabel(tag, text, ...names) {
   return label;
 }
 
-// First livery row for each model in the Le Mans 2026 sprite atlas.
-const sessionCarSprites = [
-  [0,/^(astonmartin)?valkyrie/], [2,/^(toyota)?tr010/], [4,/^(cadillac)?vseriesr/],
-  [5,/^(bmw)?mhybridv8/], [6,/^(genesis)?gmr001/], [9,/^(alpine)?a424/],
-  [12,/^(ferrari)?499p/], [15,/^(peugeot)?9x8/], [18,/^oreca07/],
-  [37,/^(chevrolet)?(corvette)?z06/], [38,/^(mclaren)?720s/], [40,/^(ferrari)?296/],
-  [41,/^(astonmartin)?vantage.*(lm)?gt3/], [43,/^(bmw)?m4.*(lm)?gt3/],
-  [50,/^(mercedes)?amg.*(lm)?gt3/], [54,/^(ford)?mustang/], [55,/^(lexus)?rcf/],
-  [59,/^(porsche)?911.*gt3/],
-];
-function renderSessionCarThumbnail(session) {
-  const thumbnail = $('session-car-thumbnail');
-  if (session?.evoId || isEvoWorkspace()) {
-    thumbnail.hidden = true;
-    return;
-  }
-  const names = [session?.model,session?.car].map(carNameKey);
-  const sprite = sessionCarSprites.find(([, pattern]) => names.some(name => pattern.test(name)));
-  thumbnail.hidden = !sprite;
-  if (sprite) thumbnail.style.backgroundPositionY = sprite[0] / 61 * 100 + '%';
-}
-
 const uiIconPaths = {
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2M3 7v12h16l3-8H7l-4 8',
   wave: 'M2 12h4l3-8 5 16 3-8h5',
@@ -979,11 +957,13 @@ function applyAppearance() {
   }
   root.style.setProperty('--button-ink', elementColour('button-ink',lightButton ? '#000' : '#fff'));
   palette[0] = elementColour('accent','#c6f36c');
-  root.style.setProperty('--checkbox-ink',isLightBackground(palette[0]) ? '#10160d' : '#fff');
   comparison[0] = elementColour('reference','#f0a479');
   root.style.setProperty('--button-shade', lightButton ? '#fff' : '#000');
   const background = backgroundColour(settings.interfaceBackgroundColour, defaultInterfaceBackgroundColour);
   const graphBackground = backgroundColour(settings.graphBackgroundColour, '');
+  const lightInterface = isLightBackground(background);
+  root.style.colorScheme = lightInterface ? 'light' : 'dark';
+  root.toggleAttribute('data-light-interface',lightInterface);
   lightGraphBackground = !!graphBackground && isLightBackground(graphBackground);
   root.style.setProperty('--bg', background);
   timeDeltaColours = isLightBackground(elementColour('panel','#171e1a'))
@@ -992,7 +972,7 @@ function applyAppearance() {
   root.style.setProperty('--time-gain',timeDeltaColours['corner-gain']);
   root.style.setProperty('--temperature-cooler',timeDeltaColours === lightSurfaceDeltaColours ? '#235c91' : '#83bdf2');
   root.style.setProperty('--fastest-lap',timeDeltaColours === lightSurfaceDeltaColours ? '#7425a3' : '#c084fc');
-  root.style.setProperty('--background-text', isLightBackground(background) ? '#000' : '#fff');
+  root.style.setProperty('--background-text', lightInterface ? '#000' : '#fff');
   root.style.setProperty('--graph-bg', graphBackground);
   root.style.setProperty('--graph-text', lightGraphBackground ? '#171e1a' : '');
   root.style.setProperty('--text-scale', String(textScale()));
@@ -6249,6 +6229,7 @@ async function readReferenceTelemetry({session, lap, imported}) {
     return {error};
   }
 }
+let trackCornerCatalogue;
 async function readPrimary() {
   const token = ++loadGeneration;
   const currentLap = lap;
@@ -6284,6 +6265,9 @@ async function readPrimary() {
     const data = prepare(currentLap, channels);
     if (selected?.evoId) {
       data.trackMap = await loadEvoTrackMap(selected,data);
+      if (token !== loadGeneration) return;
+    } else if (currentLap.kind === 'complete' && data.useDistance) {
+      data.cornerCatalogue = await (trackCornerCatalogue ??= lmu.trackCornerCatalogue().catch(() => null));
       if (token !== loadGeneration) return;
     }
     primary = data;
@@ -6832,8 +6816,13 @@ const summaryChartColours = {
   track: '#c6b7ff',
   virtualEnergy: '#c6f36c'
 };
+const lightSummaryChartColours = {
+  tyres:'#8a600b', frontBrakes:'#a74620', rearBrakes:'#1c7182', oil:'#873c8d',
+  water:'#245dab', air:'#227867', track:'#6553a5', virtualEnergy:'#4b6f0c'
+};
 function summaryChannelColour(channel) {
-  return graphColor('summary:' + channel, summaryChartColours[channel] ?? graphColor(channel));
+  const colours = lightGraphBackground ? lightSummaryChartColours : summaryChartColours;
+  return graphColor('summary:' + channel, colours[channel] ?? graphColor(channel));
 }
 function attachChartResize(handle, getSize, setSize, persist, reset, axis = 'y') {
   const horizontal = axis === 'x';
@@ -9033,7 +9022,6 @@ function renderSessionSummary() {
   void updatePracticeReview();
   updateBestLapExport();
   renderMapSectorTimes();
-  renderSessionCarThumbnail(selected);
   const flag = trackCountryFlag(selected?.trackName,selected?.track);
   $('map-track-flag').replaceChildren(...(flag ? [flag] : []));
   const summary = selected?.sessionSummary;
@@ -10243,7 +10231,7 @@ function segmentTimeLossPanel(loadedLabel, referenceLabel) {
   const list = node('ol');
   panel.append(comparison,status,list);
   const refresh = () => {
-    const segments = savedSegments();
+    const segments = visibleSegments();
     const rows = segments.flatMap(segment => {
       const loaded = measureSegmentTime(segment,primary);
       const compared = measureSegmentTime(segment,secondary);
@@ -10252,7 +10240,7 @@ function segmentTimeLossPanel(loadedLabel, referenceLabel) {
     }).sort((a,b) => b.gap - a.gap);
     status.textContent = rows.length ? 'Largest time loss first.' : segments.length
       ? 'The loaded and reference laps need usable distance data for these segments.'
-      : 'Save a segment from the Segments tab to compare it here.';
+      : 'Save a segment or show track corners in the Segments tab to compare it here.';
     list.hidden = !rows.length;
     list.replaceChildren(...rows.map(({segment,loaded,compared,gap}) => {
       const row = node('li');
@@ -12430,7 +12418,160 @@ function segmentMatchesTrack(segment, session) {
     trackCountryKey(segment.layout) === trackCountryKey(track.layout);
 }
 function savedSegments() {
-  return (settings.telemetrySegments ?? []).filter(segment => segmentMatchesTrack(segment,selected));
+  return (settings.telemetrySegments ?? []).filter(segment => segmentMatchesTrack(segment,selected))
+    .sort((a,b) => a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'}));
+}
+function visibleSegments() {
+  return [...savedSegments(),...(settings.showTrackCorners ? trackCornerSegments() : [])];
+}
+function distanceNearGpsPoint(data, points, [x,y]) {
+  // Snap the map point to a recorded GPS segment, interpolating the lap time at the projection.
+  let nearestSquared = 45 ** 2;
+  let time;
+  for (let index = 1; index < points.length; index++) {
+    const [ax,ay,start] = points[index - 1];
+    const [bx,by,end] = points[index];
+    const dx = bx - ax, dy = by - ay;
+    const sizeSquared = dx * dx + dy * dy;
+    if (!sizeSquared) continue;
+    const fraction = Math.max(0,Math.min(1,((x - ax) * dx + (y - ay) * dy) / sizeSquared));
+    const error = (x - ax - fraction * dx) ** 2 + (y - ay - fraction * dy) ** 2;
+    if (error < nearestSquared) {
+      nearestSquared = error;
+      time = start + fraction * (end - start);
+    }
+  }
+  return time === undefined ? undefined : data.distanceAt(time);
+}
+function namedGpsCorners(data, points, correction) {
+  if (!points.length || !data.cornerCatalogue?.places?.length) return [];
+  const [lon,lat] = points[0];
+  const places = data.cornerCatalogue.places.filter(({bounds:[west,south,east,north]}) =>
+    lon >= west - .06 && lon <= east + .06 && lat >= south - .05 && lat <= north + .05);
+  if (!places.length) return [];
+  const project = ([x,y,time]) => [(x - lon) * correction * 111195,(y - lat) * 111195,time];
+  const path = points.map(project);
+  const matched = places.flatMap(({corners}) => corners.flatMap(({name,points:anchors,length}) => {
+    const [first,middle,last] = anchors.map(point => distanceNearGpsPoint(data,path,project(point)));
+    const from = Math.min(first,last), to = Math.max(first,last);
+    // Reject shortcuts, different layouts and ranges spanning the timing line.
+    if (!(middle >= from - 5 && middle <= to + 5 && to - from >= .45 * length && to - from <= 1.8 * length + 20)) return [];
+    return [{name,from,to}];
+  })).sort((a,b) => a.from - b.from);
+  const merged = [];
+  for (const corner of matched) {
+    const previous = merged.findLast(entry => entry.name === corner.name);
+    if (previous && corner.from <= previous.to + 25) previous.to = Math.max(previous.to,corner.to);
+    else merged.push(corner);
+  }
+  return merged;
+}
+// LMU can encode GPS relative to a simulated origin. Match the complete lap's
+// shape to a mapped circuit with a free start position, rotation and direction.
+function namedCircuitCorners(data, points, correction) {
+  const [start,end] = data.extent;
+  const length = end - start;
+  if (points.length < 30) return [];
+  const circuits = (data.cornerCatalogue?.circuits ?? []).filter(circuit => Math.abs(circuit.length - length) <= length * .12);
+  if (!circuits.length) return [];
+  const [lon,lat] = points[0];
+  const recording = points.map(([x,y,time]) => [(x - lon) * 111195 * correction,(y - lat) * 111195,time]);
+  const samples = circuits[0].points.length;
+  let edge = 1;
+  const sampled = Array.from({length:samples}, (_,index) => {
+    const time = data.timeAt(start + length * index / samples);
+    while (edge < recording.length - 1 && recording[edge][2] < time) edge++;
+    const [ax,ay,t0] = recording[edge - 1], [bx,by,t1] = recording[edge];
+    const part = t1 > t0 ? Math.max(0,Math.min(1,(time - t0) / (t1 - t0))) : 0;
+    return [ax + (bx - ax) * part,ay + (by - ay) * part];
+  });
+  function centred(path) {
+    const x = path.reduce((sum,point) => sum + point[0],0) / samples;
+    const y = path.reduce((sum,point) => sum + point[1],0) / samples;
+    return path.map(point => [point[0] - x,point[1] - y]);
+  }
+  const observed = centred(sampled);
+  const power = path => path.reduce((sum,[x,y]) => sum + x * x + y * y,0);
+  const observedPower = power(observed);
+  const loop = index => ((index % samples) + samples) % samples;
+  let best;
+  for (const circuit of circuits) {
+    const shape = centred(circuit.points);
+    function score(phase,direction) {
+      let dot = 0, cross = 0, norm = 0;
+      const offset = Math.floor(phase), fraction = phase - offset;
+      for (let index = 0; index < samples; index++) {
+        const [ax,ay] = observed[index];
+        const [x0,y0] = shape[loop(offset + index * direction)];
+        const [x1,y1] = shape[loop(offset + index * direction + 1)];
+        const bx = x0 + (x1 - x0) * fraction, by = y0 + (y1 - y0) * fraction;
+        dot += ax * bx + ay * by;
+        cross += ax * by - ay * bx;
+        norm += bx * bx + by * by;
+      }
+      const scale = Math.hypot(dot,cross) / norm;
+      return scale >= .85 && scale <= 1.15 ? Math.max(0,(observedPower - scale * scale * norm) / samples) : Infinity;
+    }
+    for (const direction of [1,-1]) {
+      let phase = 0, error = Infinity;
+      for (let shift = 0; shift < samples; shift++) {
+        const candidate = score(shift,direction);
+        if (candidate < error) {
+          phase = shift;
+          error = candidate;
+        }
+      }
+      const coarse = phase;
+      for (let step = -7; step <= 7; step++) {
+        const shift = coarse + step / 8;
+        const candidate = score(shift,direction);
+        if (candidate < error) {
+          phase = shift;
+          error = candidate;
+        }
+      }
+      if (error <= 32 ** 2 && (!best || error < best.error)) best = {circuit,phase,direction,error};
+    }
+  }
+  if (!best) return [];
+  const lapFraction = part => loop((part * samples - best.phase) * best.direction) / samples;
+  return best.circuit.corners.flatMap(({name,from,to}) => {
+    const first = lapFraction(best.direction === 1 ? from : to);
+    const last = first + to - from;
+    return last <= 1.000001 ? [{name,from:first,to:Math.min(last,1)}] : [];
+  });
+}
+function trackCornerSegments() {
+  const track = segmentTrack(selected);
+  if (!ready || !track || !primary?.useDistance || lap?.kind !== 'complete') return [];
+  if (primary.trackCornerSegments) return primary.trackCornerSegments;
+  const [start,end] = primary.extent;
+  if (!(end > start)) return [];
+  const lapFraction = distance => Math.max(0,Math.min(1,(distance - start) / (end - start)));
+  const map = primary.trackMap;
+  let named, bends;
+  if (map?.corners?.length || map?.namedCorners?.length) {
+    named = map.namedCorners ?? [];
+    bends = (map.corners ?? []).map(([from,to]) => ({from:from / map.length,to:to / map.length}));
+  } else {
+    const points = route(primary);
+    const correction = points.length ? Math.cos(points[0][1] * Math.PI / 180) : 1;
+    const fractions = (from,to) => ({from:lapFraction(from),to:lapFraction(to)});
+    named = namedCircuitCorners(primary,points,correction);
+    if (!named.length) {
+      named = namedGpsCorners(primary,points,correction).map(({name,from,to}) => ({name,...fractions(from,to)}));
+    }
+    bends = routeCorners(primary,correction).map(({start,end}) => fractions(primary.distanceAt(start),primary.distanceAt(end)));
+  }
+  const corners = named.map(range => ({...range,source:'map'}));
+  for (const [index,{from,to}] of bends.entries()) {
+    const centre = (from + to) / 2;
+    if (named.some(corner => corner.from <= centre && centre <= corner.to)) continue;
+    corners.push({name:'Estimated Bend ' + (index + 1),from,to,source:'estimated'});
+  }
+  primary.trackCornerSegments = corners.filter(({from,to}) => Number.isFinite(from) && Number.isFinite(to) && to > from)
+    .sort((a,b) => a.from - b.from).map((corner,index) => ({...track,...corner,id:'track-corner:' + index}));
+  return primary.trackCornerSegments;
 }
 function segmentDistanceRange(segment,data) {
   const [start,end] = data.extent;
@@ -12453,14 +12594,23 @@ function viewSavedSegment(segment) {
 const segmentDialog = $('telemetry-segment-dialog');
 $('cancel-telemetry-segment').onclick = () => segmentDialog.close('cancel');
 const segmentPicker = $('segment-timing-picker');
+const exportSegmentsButton = $('export-telemetry-segments');
+const segmentStatus = $('telemetry-segment-status');
+const showTrackCorners = $('show-track-corners');
+let exportingSegments = false;
 let segmentDraft, segmentTimingContext, segmentTimingRequest = 0;
 function renderSavedSegments() {
-  const all = savedSegments();
+  const all = visibleSegments();
+  const hasCorners = all.some(segment => segment.source);
   const active = segmentPicker.value;
+  showTrackCorners.checked = settings.showTrackCorners === true;
+  $('track-corner-credit').hidden = !all.some(segment => segment.source === 'map');
   $('save-telemetry-segment').disabled = !ready || !primary?.useDistance || lap?.kind !== 'complete' || !segmentTrack(selected);
-  $('telemetry-segment-status').textContent = all.length
-    ? 'Select a saved segment to zoom to it.'
-    : 'Select a range on a complete lap to save a segment for this layout.';
+  exportSegmentsButton.disabled = exportingSegments || !all.length;
+  setStatus(segmentStatus, hasCorners ? 'Select a segment to zoom. Track-corner ranges are approximate.'
+    : showTrackCorners.checked ? 'Track corners require a complete lap with usable track geometry and distance.'
+    : all.length ? 'Select a saved segment to zoom to it.'
+    : 'Select a range on a complete lap to save a segment for this layout.', {temporary:false});
   $('telemetry-segment-list').replaceChildren(...all.map(segment => {
     const row = node('li');
     const open = node('button',segment.name,'button-secondary telemetry-segment-open');
@@ -12468,6 +12618,8 @@ function renderSavedSegments() {
     open.title = segment.name;
     open.disabled = !ready || !primary?.useDistance;
     open.onclick = () => viewSavedSegment(segment);
+    row.append(open);
+    if (segment.source) return row;
     const remove = node('button',undefined,'button-secondary telemetry-segment-remove');
     remove.type = 'button';
     remove.dataset.tooltip = 'Remove segment';
@@ -12479,31 +12631,55 @@ function renderSavedSegments() {
       renderSavedSegments();
       chartRows.find(row => row.key === 'delta')?.segmentAnalysis?.refresh();
     };
-    row.append(open,remove);
+    row.append(remove);
     return row;
   }));
   segmentPicker.replaceChildren(...all.map(segment => new Option(segment.name,segment.id)));
   if (all.some(segment => segment.id === active)) segmentPicker.value = active;
-  const context = JSON.stringify([selected?.path,segmentPicker.value]);
+  const segment = all.find(item => item.id === segmentPicker.value);
+  const context = JSON.stringify([selected?.path,segment?.id,segment?.from,segment?.to]);
   if (context !== segmentTimingContext) {
     segmentTimingContext = context;
     resetSegmentTiming();
   }
   $('show-segment-range').disabled = !segmentPicker.value || !ready || !primary?.useDistance;
 }
+showTrackCorners.onchange = () => {
+  save({showTrackCorners:showTrackCorners.checked});
+  renderSavedSegments();
+  chartRows.find(row => row.key === 'delta')?.segmentAnalysis?.refresh();
+};
+exportSegmentsButton.onclick = async () => {
+  const segments = visibleSegments();
+  if (exportingSegments || !segments.length) return;
+  exportingSegments = exportSegmentsButton.disabled = true;
+  try {
+    const filename = await lmu.exportTelemetrySegments(segments.map(segment => segment.source ? segment : segment.id));
+    if (filename) {
+      const count = segments.length === 1 ? '1 segment' : segments.length + ' segments';
+      setStatus(segmentStatus,'Exported ' + count + ' to ' + filename + '.',{temporary:false});
+    }
+  } catch (error) {
+    setStatus(segmentStatus,error.message.replace(/^Error invoking remote method '[^']+': Error: /, ''),
+      {error:true,temporary:false});
+  } finally {
+    exportingSegments = false;
+    exportSegmentsButton.disabled = !visibleSegments().length;
+  }
+};
 function resetSegmentTiming() {
   segmentTimingRequest++;
   $('measure-segment').disabled = !segmentPicker.value;
   $('segment-timing-results').replaceChildren();
   $('segment-timing-status').textContent = segmentPicker.value
     ? 'Compare eligible laps from this session and up to five recent sessions on this layout.'
-    : 'Save a segment from the Segments sidebar to compare lap times.';
+    : 'Save a segment or show track corners in the Segments sidebar to compare lap times.';
 }
 $('save-telemetry-segment').onclick = ({currentTarget}) => {
   if (!ready || !primary?.useDistance || lap?.kind !== 'complete' || segmentDialog.open) return;
   const track = segmentTrack(selected);
   if (!track || isWholeLapRange(range)) {
-    $('telemetry-segment-status').textContent = 'Drag across a graph to select the range first.';
+    setStatus(segmentStatus,'Drag across a graph to select the range first.',{temporary:false});
     return;
   }
   const [start,end] = primary.extent;
@@ -12535,10 +12711,10 @@ segmentDialog.querySelector('form').addEventListener('submit',event => {
   if (event.submitter?.value === 'save' && !$('telemetry-segment-name').value.trim()) event.preventDefault();
 });
 segmentPicker.onchange = renderSavedSegments;
-$('show-segment-range').onclick = () => viewSavedSegment(savedSegments().find(segment => segment.id === segmentPicker.value));
+$('show-segment-range').onclick = () => viewSavedSegment(visibleSegments().find(segment => segment.id === segmentPicker.value));
 
 $('measure-segment').onclick = async () => {
-  const segment = savedSegments().find(item => item.id === segmentPicker.value);
+  const segment = visibleSegments().find(item => item.id === segmentPicker.value);
   const current = selected;
   if (!segment || !current) return;
   const request = ++segmentTimingRequest;
@@ -13334,7 +13510,8 @@ function createCentrelineMap(geometry,data) {
   };
   const corners = canLocate ? centrelineCorners(positionAtDistance,length) : [];
   return {points,length,anchored,hasSeparateFinish:Boolean(geometry.source?.timingLine?.finish),
-    corners,positionAt,sectionAt,attribution:geometry.attribution,orientations:centrelineMapOrientations(points),
+    corners,namedCorners:canLocate ? geometry.namedCorners ?? [] : [],positionAt,sectionAt,
+    attribution:geometry.attribution,orientations:centrelineMapOrientations(points),
     outlineNote:geometry.outlineNote ?? (anchored ? '' : 'Circuit outline. Lap timing alignment is unavailable for this layout.')};
 }
 
@@ -13774,7 +13951,7 @@ function activeGraphPresets() {
 const builtInColourPresets = {
   'Classic Green': {interfaceColourMode:'green'},
   'Classic Orange': {interfaceColourMode:'orange'},
-  'TRD IMSA': {
+  'TuRD': {
     interfaceColour:'#9c1c20', interfaceBackgroundColour:'#080808', graphBackgroundColour:'#0b0b0b',
     elementColours:{header:'#050505',panel:'#121212',raised:'#1a1a1a',control:'#202020',
       fg:'#f7f7f7',muted:'#bdbdbd',accent:'#ffcf00',reference:'#ff7800',warning:'#ff6266',
@@ -13791,35 +13968,52 @@ const builtInColourPresets = {
       fg:'#f4fbff',muted:'#c0d8e2',accent:'#79eee7',reference:'#ffbfa9','graph-grid':'#436472',
       'graph-axis':'#adc8d4','map-surface':'#142833'}
   },
-  'Plum & Gold': {
-    interfaceColour:'#713e8f', interfaceBackgroundColour:'#130e1a', graphBackgroundColour:'#1a1324',
-    elementColours:{header:'#21192c',panel:'#302440',raised:'#483657',control:'#523e62',
-      fg:'#fcf5ff',muted:'#e0cce9',accent:'#efc0ff',reference:'#ffda95','graph-grid':'#594768',
-      'graph-axis':'#cbb6d7','map-surface':'#21192c'}
-  },
   'Midnight & Electric Blue': {
     interfaceColour:'#294bd4', interfaceBackgroundColour:'#080b16', graphBackgroundColour:'#0d1425',
     elementColours:{header:'#11182b',panel:'#1b2540',raised:'#2b3a59',control:'#34456a',
       fg:'#f5f7ff',muted:'#c7d2ec',accent:'#9abcff',reference:'#ffc891','graph-grid':'#40557b',
       'graph-axis':'#b8c7e5','map-surface':'#111b30'}
   },
-  'Graphite & Mint': {
+  '555': {
+    interfaceColour:'#906419', interfaceBackgroundColour:'#090e17', graphBackgroundColour:'#0d1522',
+    elementColours:{header:'#101726',panel:'#142036',raised:'#1e2b44',control:'#263550',
+      fg:'#ffffff',muted:'#bfcbdf',accent:'#f9d279',reference:'#80c8fa',focus:'#ffe09b',
+      'button-ink':'#ffffff','graph-grid':'#344662','graph-axis':'#b9c6df','map-surface':'#101a2a'}
+  },
+  'Special Player': {
+    interfaceColour:'#845925', interfaceBackgroundColour:'#070808', graphBackgroundColour:'#0b0c0a',
+    linkBorderColours:false,
+    elementColours:{header:'#0c0d0b',panel:'#111210',raised:'#1e1f1a',control:'#272720',rule:'#6a512c',
+      fg:'#ffffff',muted:'#c7c5b7',accent:'#f0cc7a',reference:'#a9cbe5',focus:'#f0cc7a',
+      'button-ink':'#ffffff','graph-grid':'#3d3526','graph-axis':'#c7c5b7','map-surface':'#0f100d'}
+  },
+  "Oils ain't Oils": {
+    interfaceColour:'#096340', interfaceBackgroundColour:'#dceee4', graphBackgroundColour:'#fdfffd',
+    linkBorderColours:false,
+    elementColours:{header:'#12392b',panel:'#f5fcf7',raised:'#e0f0e5',control:'#cee6d7',rule:'#a2bfad',
+      fg:'#102820',muted:'#3d594b',accent:'#b22730',reference:'#097046',focus:'#096340',warning:'#a6252c',
+      'button-ink':'#ffffff','graph-grid':'#c8dccf','graph-axis':'#3d594b','map-surface':'#f1faf4',
+      'map-brake':'#ba252b','map-throttle':'#0a7850'}
+  },
+  'The Wolf': {
     interfaceColour:'#0b6653', interfaceBackgroundColour:'#0c1112', graphBackgroundColour:'#121b1d',
-    elementColours:{header:'#172123',panel:'#233033',raised:'#344247',control:'#405055',
-      fg:'#f1fcf8',muted:'#c2d8d4',accent:'#8cf5c8',reference:'#ffc8a6','graph-grid':'#455b60',
-      'graph-axis':'#b4cdca','map-surface':'#192326'}
+    elementColours:{header:'#172123',panel:'#101314',raised:'#324247',control:'#3d4f54',
+      fg:'#f0fcf7',muted:'#bdd5d0',accent:'#8cf5c8',reference:'#ffc8a6',focus:'#e8f0dd',
+      'button-ink':'#ffffff','graph-grid':'#455b60','graph-axis':'#b4cdca','map-surface':'#172123'}
   },
-  'Espresso & Copper': {
-    interfaceColour:'#874329', interfaceBackgroundColour:'#140e0c', graphBackgroundColour:'#1c1310',
-    elementColours:{header:'#201713',panel:'#34251f',raised:'#48352c',control:'#544035',
-      fg:'#fff6ee',muted:'#e6cfc0',accent:'#ffca9b',reference:'#9ee4ed','graph-grid':'#654e43',
-      'graph-axis':'#d6b9a6','map-surface':'#271b16'}
+  'Golf': {
+    interfaceColour:'#1b527a', interfaceBackgroundColour:'#c9e1f0', graphBackgroundColour:'#e8f4fc',
+    linkBorderColours:false,
+    elementColours:{header:'#cae2f2',panel:'#e9f4fa',raised:'#c5deee',control:'#bdd5e5',rule:'#c18d69',
+      fg:'#162c40',muted:'#38536a',accent:'#b14b21',reference:'#275d87',focus:'#9c4016',warning:'#a6252c',
+      'button-ink':'#ffffff','graph-grid':'#bdd3e3','graph-axis':'#405973','map-surface':'#e8f4fc',
+      'map-brake':'#ba252b','map-throttle':'#0a7850'}
   },
-  'Dusk & Rose': {
-    interfaceColour:'#823950', interfaceBackgroundColour:'#140f18', graphBackgroundColour:'#1b1523',
-    elementColours:{header:'#211929',panel:'#32253a',raised:'#463552',control:'#51405e',
-      fg:'#fff4fb',muted:'#e4cce0',accent:'#ffb6d2',reference:'#b4e6f8','graph-grid':'#5e4a6a',
-      'graph-axis':'#d4b9d5','map-surface':'#241a2e'}
+  'Blue Cow': {
+    interfaceColour:'#ca3348', interfaceBackgroundColour:'#080f23', graphBackgroundColour:'#0c1839',
+    elementColours:{header:'#0d1940',panel:'#10204f',raised:'#1a2e64',control:'#294185',
+      fg:'#ffffff',muted:'#bdcbe4',accent:'#ffda45',reference:'#ff909d',focus:'#ffda45',
+      'button-ink':'#ffffff','graph-grid':'#354b79','graph-axis':'#aebfdb','map-surface':'#101e43'}
   }
 };
 
@@ -13933,6 +14127,10 @@ function colourProfileSignature(preset) {
 }
 function restoreActiveColourProfile() {
   const profile = settings.activeColourProfile;
+  if (profile === 'builtin:TRD IMSA') {
+    save({activeColourProfile:'builtin:TuRD'});
+    return;
+  }
   if (typeof profile === 'string' ? colourPresetPatch(profile) : profile) return;
   const colours = colourPresetSettings();
   const signature = colourProfileSignature(colours);
@@ -14228,7 +14426,8 @@ function initHeaderCarAnimation() {
   const activePasses = new Set();
   let timer, introPending = false;
 
-  const canAnimate = () => windowFocus === 'main' && !document.hidden && !reducedMotion.matches;
+  const canAnimate = () => windowFocus === 'main' && !document.hidden && !reducedMotion.matches &&
+    (view !== 'viewer' || isEvoWorkspace());
   const headerAvailable = () => !document.querySelector('dialog:modal,.brand[data-loading]');
   const randomBetween = (min,max) => min + Math.floor(Math.random() * (max - min + 1));
 
