@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.016</title>
+<title>Total Telemetry · v1.5.017</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -795,6 +795,7 @@
                   <tbody id="map-sector-rows"></tbody>
                 </table>
                 <small id="map-sector-note" hidden>Includes unconfirmed laps</small>
+                <small id="map-sector-estimate" hidden>Sector times estimated from mapped distances</small>
               </section>
             </div>
             <div class="playbar">
@@ -839,7 +840,9 @@
               <button type="button" data-zoom-sector="3" data-sector-short="S3" title="Zoom To Sector 3" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 3" aria-label="Zoom To Sector 3" disabled>Sector 3</button>
             </div>
             <div id="graph-preset-actions" class="actions">
-              <select id="graph-preset" aria-label="Active telemetry graph preset"></select>
+              <select id="graph-preset" aria-label="Active telemetry graph preset">
+                <button type="button"><selectedcontent></selectedcontent></button>
+              </select>
               <button id="save-graph-preset" title="Save Graph Preset" data-ui-icon="save" type="button" aria-label="Save Preset for Telemetry Graphs"><span class="icon-button-label">Save Preset</span><span class="graph-compact-label" aria-hidden="true">Save</span></button>
               <button id="remove-graph-preset" data-ui-icon="trash" aria-label="Remove Graph Preset" title="Remove Graph Preset" class="button-secondary" type="button" disabled><span class="icon-button-label">Remove Preset</span><span class="graph-compact-label" aria-hidden="true">Remove</span></button>
               <button id="choose-graphs" title="Active Graphs" data-ui-icon="sliders" type="button" data-tooltip="Select Active Telemetry Graphs" aria-label="Select Active Telemetry Graphs"><span class="icon-button-label">Active Graphs</span><span class="graph-compact-label" aria-hidden="true">Graphs</span></button>
@@ -881,8 +884,10 @@
             <div class="actions telemetry-panel-actions">
               <button id="save-telemetry-segment" type="button">Save as Segment</button>
               <label class="check telemetry-corner-check"><input id="show-track-corners" type="checkbox"> Show Track Corners</label>
-              <button id="export-telemetry-segments" data-ui-icon="download" class="button-secondary" type="button" disabled>Export Segments</button>
-              <button id="pop-out-segments" data-ui-icon="pop" class="button-secondary telemetry-popout-button" type="button" aria-label="Pop Out Segments" data-tooltip="Pop Out Segments"></button>
+              <div class="telemetry-segment-tools">
+                <button id="export-telemetry-segments" data-ui-icon="download" class="button-secondary" type="button" disabled>Export Segments</button>
+                <button id="pop-out-segments" data-ui-icon="pop" class="button-secondary telemetry-popout-button" type="button" aria-label="Pop Out Segments" data-tooltip="Pop Out Segments"></button>
+              </div>
             </div>
             <p id="telemetry-segment-status" role="status"></p>
             <ul id="telemetry-segment-list"></ul>

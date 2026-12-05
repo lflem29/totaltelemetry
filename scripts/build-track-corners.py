@@ -1,5 +1,6 @@
 """Build track-corners.json from ODbL-licensed OSM XML extracts by venue."""
 
+from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 import gzip
@@ -73,11 +74,9 @@ SUZUKA = {
 
 # Full circuits for LMU venues that are not in the AC EVO map collection.
 LMU_CIRCUITS = {
-    'barcelona': (284540, 2049529),
     'daytona': (5254136,),
     'interlagos': (6781071,),
     'le-mans': (2126739,),
-    'lusail': (21297662,),
     'portimao': (7509968,),
     'silverstone': (51160, 51162),
 }
@@ -153,7 +152,54 @@ def relation_circuit(slug, relation, nodes, ways):
     return simplified_circuit(points, corner_ranges(names, distances(points)))
 
 
+def curated_circuit(slug, layout, nodes, ways):
+    # Entries are whole OSM ways, slices from one OSM node to another, or
+    # short temporary road connections that exist only on race weekends.
+    route = []
+    for piece in layout['ways']:
+        if isinstance(piece, int):
+            part = ways[piece][0]
+        elif len(piece) == 2:
+            part = piece
+            if math.dist((0, 0), project(nodes[part[1]], nodes[part[0]])) > 30:
+                raise ValueError(f"{slug}: temporary connection exceeds 30 m")
+        else:
+            way, start, end = piece
+            refs = ways[way][0]
+            a = refs.index(start)
+            z = len(refs) - 1 if refs[-1] == end else refs.index(end)
+            part = refs[a:z + 1] if a < z else refs[z:a + 1][::-1]
+        if route and route[-1] == part[-1]:
+            part = part[::-1]
+        if route and route[-1] != part[0]:
+            raise ValueError(f"{slug}: disconnected route at {piece}")
+        route.extend(part[bool(route):])
+    if route[0] != route[-1]:
+        raise ValueError(f"{slug}: layout is open")
+
+    points = [project(nodes[node], nodes[route[0]]) for node in route]
+    length = distances(points)
+    origin = layout['lapOriginMetres']
+    edge = bisect_right(length, origin)
+    part = (origin - length[edge - 1]) / (length[edge] - length[edge - 1])
+    line = [a + (b - a) * part for a, b in zip(points[edge - 1], points[edge])]
+    points = [line, *points[edge:-1], *points[:edge], line]
+    corners = []
+    for name, first, last in layout['corners']:
+        start = (first - origin) % length[-1]
+        end = start + last - first
+        if not 0 <= start < end <= length[-1]:
+            raise ValueError(f"{slug}: invalid corner range for {name}")
+        corners.append({'name': name, 'from': round(start / length[-1], 7), 'to': round(end / length[-1], 7)})
+    circuit = simplified_circuit(points, sorted(corners, key=lambda corner: corner['from']))
+    return {**circuit, 'venue': slug, 'layout': layout['layout'], 'source': layout['source']}
+
+
 def route_name(slug, tags):
+    # The IMS extract also contains the oval, pit lane and older roval.
+    # Use only the curated road-course loop and labels for Indianapolis.
+    if slug == 'indianapolis':
+        return None
     local = tags.get('name')
     if slug == 'le-mans':
         if tags.get('highway') == 'raceway' or local == "Virage d'Indianapolis":
@@ -267,6 +313,7 @@ def map_corners(geometry, nodes, ways, slug):
 def build(extracts):
     catalogue = {'attribution':'© OpenStreetMap contributors', 'license':'ODbL-1.0',
                  'sourceUrl':'https://www.openstreetmap.org/copyright','places':[],'maps':{},'circuits':[]}
+    curated_layouts = json.loads(Path(__file__).with_name('lmu-corner-layouts.json').read_text())
     for file in sorted(extracts.glob('*.osm*')):
         if file.suffix not in ('.osm','.gz'):
             continue
@@ -286,6 +333,8 @@ def build(extracts):
                 catalogue['maps'][path.name] = corners
                 if circuit := simplified_circuit(geometry['points'], corners):
                     catalogue['circuits'].append(circuit)
+        for layout in curated_layouts.get(slug, ()):
+            catalogue['circuits'].append(curated_circuit(slug, layout, nodes, ways))
         selected_relations = LMU_CIRCUITS.get(slug, ())
         for relation in root.findall('relation'):
             if int(relation.get('id')) in selected_relations:

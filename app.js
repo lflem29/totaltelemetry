@@ -141,7 +141,7 @@ const countryNames = new Intl.DisplayNames('en-AU',{type:'region'});
 function trackCountryCode(track) {
   const name = trackCountryKey(track);
   if (/\b(?:barcelona|catalunya|catalonia)\b/.test(name)) return 'es';
-  if (/\b(?:cota|circuit of the americas)\b/.test(name)) return 'us';
+  if (/\b(?:cota|circuit of the americas|watkins glen|indianapolis|indy road course|ims road course)\b/.test(name)) return 'us';
   if (/\b(?:lusail|losail)\b/.test(name)) return 'qa';
   const paulRicard = /\b(?:(?:circuit ?)?paul ?ricard|le ?castellet|circuit du castellet)\b/.test(name);
   return trackCountryCodes.get(paulRicard ? 'paul ricard' : name);
@@ -6264,6 +6264,7 @@ async function readPrimary() {
     if (token !== loadGeneration) return;
     const data = prepare(currentLap, channels);
     if (selected?.evoId) {
+      data.evoSectorTiming = evoSectorTiming(selected,data);
       data.trackMap = await loadEvoTrackMap(selected,data);
       if (token !== loadGeneration) return;
     } else if (currentLap.kind === 'complete' && data.useDistance) {
@@ -7299,10 +7300,58 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
   plot.append(...series.map(({badge}) => badge));
   return section;
 }
+const learnedEvoSectorTiming = new Map();
+function reportedSectorBoundaries(lap) {
+  const splits = lap?.sectors;
+  if (lap?.kind !== 'complete' || splits?.length !== 3 || !splits.every(value => value > 0) ||
+      Math.abs(splits[0] + splits[1] + splits[2] - (lap.end - lap.start)) > .01) return [];
+  return [lap.start,lap.start + splits[0],lap.start + splits[0] + splits[1],lap.end];
+}
+function evoSectorTiming(session,data) {
+  const track = segmentTrack(session);
+  if (!track || !data.useDistance || data.lap.kind !== 'complete') return;
+  const key = JSON.stringify([trackCountryKey(track.track),trackCountryKey(track.layout)]);
+  const [start,end] = data.extent;
+  const length = end - start;
+  if (!(length > 0)) return;
+  const reported = reportedSectorBoundaries(data.lap);
+  if (reported.length) {
+    const [first,last] = reported.slice(1,-1).map(time => (data.distanceAt(time) - start) / length);
+    if (first > 0 && last > first && last < 1) {
+      learnedEvoSectorTiming.set(key,{length,fractions:[first,last],
+        source:'Estimated from an AC EVO lap with matching game-reported sector times.'});
+    }
+  }
+  const known = learnedEvoSectorTiming.get(key);
+  return known && Math.abs(known.length / length - 1) < .15 ? known : undefined;
+}
+function mappedSectorBoundaries(data, map = data?.trackMap) {
+  if (!data?.useDistance || data.lap.kind !== 'complete') return [];
+  const fractions = data.evoSectorTiming?.fractions ??
+    (map?.sectorFractions?.length && canLocateOnCentreline(data,map.length) ? map.sectorFractions : []);
+  if (!fractions.length) return [];
+  const [start,end] = data.extent;
+  const times = fractions.map(part => data.timeAt(start + (end - start) * part));
+  return [data.lap.start,...times,data.lap.end];
+}
+function mappedSectorTimes(data, map) {
+  const boundaries = mappedSectorBoundaries(data,map);
+  return boundaries.slice(1).map((end,index) => end - boundaries[index]);
+}
 function renderMapSectorTimes() {
   const timed = (selected?.laps ?? []).filter(lap => lap.time > 0);
   const fastest = timed.find(lap => lap.time === selected.best);
-  const referenceLap = visibleReferenceLap() ? reference?.lap : null;
+  const comparison = visibleReferenceLap();
+  const referenceLap = comparison ? reference?.lap : null;
+  const currentEstimate = mappedSectorTimes(primary);
+  const referenceEstimate = comparison && segmentMatchesTrack(segmentTrack(selected) ?? {},reference?.session)
+    ? mappedSectorTimes(comparison,primary?.trackMap) : [];
+  const currentSectors = lap?.sectors?.some(time => time > 0) ? lap.sectors : currentEstimate;
+  const referenceSectors = referenceLap?.sectors?.some(time => time > 0) ? referenceLap.sectors : referenceEstimate;
+  const estimateNote = $('map-sector-estimate');
+  estimateNote.hidden = (!currentEstimate.length || currentSectors !== currentEstimate) &&
+    (!referenceEstimate.length || referenceSectors !== referenceEstimate);
+  estimateNote.title = estimateNote.hidden ? '' : primary.evoSectorTiming?.source ?? primary.trackMap?.sectorSource ?? '';
   const referenceHeading = $('map-reference-gap');
   referenceHeading.hidden = !referenceLap;
   referenceHeading.dataset.tooltip = referenceLap
@@ -7325,9 +7374,10 @@ function renderMapSectorTimes() {
   const rows = bestSectors.map((best, index) => {
     const value = node('td', number(best?.sectors[index], 3));
     if (best?.number != null) value.dataset.tooltip = 'Lap ' + best.number;
-    const current = lap?.sectors?.[index];
-    return ['S' + (index + 1), node('td', number(current, 3)), node('td', number(fastest?.sectors?.[index], 3)), value,
-      ...(referenceLap ? [gapCell(current, referenceLap.sectors?.[index])] : [])];
+    const current = currentSectors[index];
+    const fastestTime = fastest?.sectors?.[index] ?? (fastest && fastest === lap ? current : undefined);
+    return ['S' + (index + 1), node('td', number(current, 3)), node('td', number(fastestTime, 3)), value,
+      ...(referenceLap ? [gapCell(current, referenceSectors[index])] : [])];
   });
   rows.push(['Total', node('td', lapTime(lap?.time)), node('td', lapTime(fastest?.time)), node('td', lapTime(optimal)),
     ...(referenceLap ? [gapCell(lap?.time, referenceLap.time)] : [])]);
@@ -9186,6 +9236,13 @@ function updateSectorZoom(data) {
       state = next;
     }
     addInterval(end);
+  }
+  if (!bounds.size) {
+    const reported = selected?.evoId ? reportedSectorBoundaries(data?.lap) : [];
+    const times = reported.length ? reported : mappedSectorBoundaries(data);
+    times.slice(1).forEach((end,index) => {
+      bounds.set(index + 1,[graphPosition(data,times[index]),graphPosition(data,end)]);
+    });
   }
   for (const button of sectorZoomButtons) {
     const sectorRange = bounds.get(Number(button.dataset.zoomSector));
@@ -12468,11 +12525,20 @@ function namedGpsCorners(data, points, correction) {
 }
 // LMU can encode GPS relative to a simulated origin. Match the complete lap's
 // shape to a mapped circuit with a free start position, rotation and direction.
-function namedCircuitCorners(data, points, correction) {
+function namedCircuitCorners(data, points, correction, track) {
   const [start,end] = data.extent;
   const length = end - start;
   if (points.length < 30) return [];
-  const circuits = (data.cornerCatalogue?.circuits ?? []).filter(circuit => Math.abs(circuit.length - length) <= length * .12);
+  const name = trackCountryKey(track);
+  const venues = [
+    [/bahrain|sakhir/,'bahrain'], [/barcelona|catalunya/,'barcelona'], [/fuji/,'fuji'],
+    [/long beach/,'long-beach'], [/lusail|losail|qatar/,'lusail'],
+    [/indianapolis|indy road course|ims road course/,'indianapolis']
+  ];
+  const venue = venues.find(([pattern]) => pattern.test(name))?.[1];
+  const known = data.cornerCatalogue?.circuits ?? [];
+  const circuits = known.filter(circuit => (venue ? circuit.venue === venue : !circuit.venue) &&
+    Math.abs(circuit.length - length) <= length * .12);
   if (!circuits.length) return [];
   const [lon,lat] = points[0];
   const recording = points.map(([x,y,time]) => [(x - lon) * 111195 * correction,(y - lat) * 111195,time]);
@@ -12557,7 +12623,7 @@ function trackCornerSegments() {
     const points = route(primary);
     const correction = points.length ? Math.cos(points[0][1] * Math.PI / 180) : 1;
     const fractions = (from,to) => ({from:lapFraction(from),to:lapFraction(to)});
-    named = namedCircuitCorners(primary,points,correction);
+    named = namedCircuitCorners(primary,points,correction,track.track);
     if (!named.length) {
       named = namedGpsCorners(primary,points,correction).map(({name,from,to}) => ({name,...fractions(from,to)}));
     }
@@ -13509,8 +13575,18 @@ function createCentrelineMap(geometry,data) {
       positionAtDistance(last)];
   };
   const corners = canLocate ? centrelineCorners(positionAtDistance,length) : [];
+  const sectorTiming = geometry.sectorTiming;
+  const [first,last] = sectorTiming?.splitMetres ?? [];
+  const lapLength = sectorTiming?.lapLengthMetres;
+  const sectorFractions = data.evoSectorTiming?.fractions ??
+    (anchored && first > 0 && last > first && last < lapLength ? [first / lapLength,last / lapLength] : []);
+  const sectorMarkers = sectorFractions.map(part => {
+    const distance = length * part;
+    return [positionAtDistance(distance),positionAtDistance(Math.min(length,distance + 5))];
+  });
   return {points,length,anchored,hasSeparateFinish:Boolean(geometry.source?.timingLine?.finish),
     corners,namedCorners:canLocate ? geometry.namedCorners ?? [] : [],positionAt,sectionAt,
+    sectorFractions,sectorMarkers,sectorSource:sectorTiming?.source,
     attribution:geometry.attribution,orientations:centrelineMapOrientations(points),
     outlineNote:geometry.outlineNote ?? (anchored ? '' : 'Circuit outline. Lap timing alignment is unavailable for this layout.')};
 }
@@ -13576,6 +13652,16 @@ function paintEvoTrackMap({ctx,width,height}, map, time, interactive) {
     if (map.hasSeparateFinish) drawTimingGate(points.at(-1),points.at(-2));
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#fff';
+    ctx.stroke();
+    ctx.beginPath();
+    for (const [i,[gate,adjacent]] of (map.sectorMarkers ?? []).entries()) {
+      drawTimingGate(gate,adjacent);
+      const [x,y] = project(gate);
+      ctx.font = canvasFont();
+      ctx.fillStyle = elementColour('graph-axis','#aebbc8');
+      ctx.fillText('S' + (i + 2),x + 8,y - 6);
+    }
+    ctx.strokeStyle = elementColour('graph-axis','#aebbc8');
     ctx.stroke();
   }
 
@@ -14037,7 +14123,7 @@ const presetControls = {
 };
 function populatePresets(target, selection = presetControls[target].select.value){
   const {select, remove} = presetControls[target];
-  select.replaceChildren();
+  for (const entry of [...select.options]) entry.remove();
   option(select,'Choose Preset','');
   if (target === 'presets') option(select,'All Telemetry Channels',allTelemetryChannelsPreset);
   const defaults = {presets:activeChannelPresets(), graphPresets:activeGraphPresets(), colourPresets:builtInColourPresets}[target];

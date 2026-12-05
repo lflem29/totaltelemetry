@@ -1,0 +1,247 @@
+{
+  "bahrain": [
+    {
+      "layout": "WEC",
+      "source": "https://www.bahraingp.com/blog/events/bahrain-gp-history/",
+      "ways": [4818385, 881756729, 881756728],
+      "lapOriginMetres": 1380,
+      "corners": [
+        ["Turn 1 · Michael Schumacher", 1920, 2034],
+        ["Turn 2", 2040, 2146],
+        ["Turn 3", 2160, 2273],
+        ["Turn 4", 2740, 2871],
+        ["Turn 5", 2960, 3060],
+        ["Turn 6", 3140, 3265],
+        ["Turn 7", 3280, 3418],
+        ["Turn 8", 3440, 3555],
+        ["Turn 9", 3840, 3951],
+        ["Turn 10", 3958, 4059],
+        ["Turn 11", 4690, 4836],
+        ["Turn 12", 5030, 5220],
+        ["Turn 13", 5310, 5458],
+        ["Turn 14", 749, 847],
+        ["Turn 15", 851, 948]
+      ]
+    },
+    {
+      "layout": "Endurance",
+      "source": "https://www.bahraingp.com/blog/events/bahrain-gp-history/",
+      "ways": [4818385, 881756725, 4818387, 4818389, 881756728],
+      "lapOriginMetres": 1380,
+      "corners": [
+        ["Turn 1 · Michael Schumacher", 1920, 2034],
+        ["Turn 2", 2040, 2146],
+        ["Turn 3", 2160, 2273],
+        ["Turn 4", 2740, 2865],
+        ["Turn 5", 2870, 2995],
+        ["Turn 6", 3100, 3260],
+        ["Turn 7", 3296, 3380],
+        ["Turn 8", 3410, 3503],
+        ["Turn 9", 3520, 3620],
+        ["Turn 10", 3645, 3739],
+        ["Turn 11", 3765, 3877],
+        ["Turn 12", 3894, 4019],
+        ["Turn 13", 4040, 4120],
+        ["Turn 14", 4164, 4265],
+        ["Turn 15", 4290, 4390],
+        ["Turn 16", 4410, 4505],
+        ["Turn 17", 4735, 4845],
+        ["Turn 18", 4850, 4960],
+        ["Turn 19", 5585, 5731],
+        ["Turn 20", 5925, 6115],
+        ["Turn 21", 6206, 6365],
+        ["Turn 22", 749, 847],
+        ["Turn 23", 851, 948]
+      ]
+    },
+    {
+      "layout": "Outer",
+      "source": "https://www.bahraingp.com/blog/events/bahrain-gp-history/",
+      "ways": [4818385, 881756725, 881756731],
+      "lapOriginMetres": 1380,
+      "corners": [
+        ["Turn 1 · Michael Schumacher", 1920, 2034],
+        ["Turn 2", 2040, 2146],
+        ["Turn 3", 2160, 2273],
+        ["Turn 4", 2740, 2865],
+        ["Turn 5", 2870, 3010],
+        ["Turn 6", 3115, 3305],
+        ["Turn 7", 3330, 3444],
+        ["Turn 8", 749, 847],
+        ["Turn 9", 851, 948]
+      ]
+    },
+    {
+      "layout": "Paddock",
+      "source": "https://www.bahraingp.com/blog/events/bahrain-gp-history/",
+      "ways": [[4818385, 30957859, 13633419044], 562936453, [881756728, 13633419054, 30957859]],
+      "lapOriginMetres": 1380,
+      "corners": [
+        ["Turn 1 · Michael Schumacher", 1920, 2034],
+        ["Turn 2", 2040, 2146],
+        ["Turn 3", 2170, 2300],
+        ["Turn 4", 2340, 2480],
+        ["Turn 5", 3070, 3262],
+        ["Turn 6", 3280, 3420],
+        ["Turn 7", 3440, 3609],
+        ["Turn 8", 3690, 3855],
+        ["Turn 9", 749, 948]
+      ]
+    }
+  ],
+  "lusail": [
+    {
+      "layout": "WEC",
+      "source": "https://www.fia.com/system/files/decision-document/2026_lusail_event_-_circuit_map_-_lusail_2026.pdf",
+      "ways": [152483595, 1553605580],
+      "lapOriginMetres": 4870,
+      "corners": [
+        ["Turn 1", 94, 253],
+        ["Turn 2", 339, 515],
+        ["Turn 3", 619, 744],
+        ["Turn 4", 1020, 1140],
+        ["Turn 5", 1150, 1287],
+        ["Turn 6", 1476, 1625],
+        ["Turn 7", 1846, 2050],
+        ["Turn 8", 2070, 2189],
+        ["Turn 9", 2340, 2497],
+        ["Turn 10", 2520, 2690],
+        ["Turn 11", 2715, 2882],
+        ["Turn 12", 3070, 3224],
+        ["Turn 13", 3325, 3450],
+        ["Turn 14", 3520, 3655],
+        ["Turn 15", 3815, 3970],
+        ["Turn 16", 4280, 4461]
+      ]
+    },
+    {
+      "layout": "Short",
+      "source": "https://www.fia.com/system/files/decision-document/2026_lusail_event_-_circuit_map_-_lusail_2026.pdf",
+      "ways": [[152483595, 13197221802, 13197221712], 1316236347, [152483595, 13197221701, 13197413609], 1553605580],
+      "lapOriginMetres": 3135,
+      "corners": [
+        ["Turn 1", 94, 253],
+        ["Turn 2", 339, 508],
+        ["Turn 3", 545, 627],
+        ["Turn 4", 650, 735],
+        ["Turn 5", 759, 891],
+        ["Turn 6", 923, 1055],
+        ["Turn 7", 1060, 1265],
+        ["Turn 8", 1320, 1490],
+        ["Turn 9", 1591, 1720],
+        ["Turn 10", 1790, 1915],
+        ["Turn 11", 2081, 2250],
+        ["Turn 12", 2540, 2702]
+      ]
+    }
+  ],
+  "fuji": [
+    {
+      "layout": "WEC",
+      "source": "https://www.fsw.tv/guide/facility/racing.html",
+      "ways": [148622740],
+      "lapOriginMetres": 4080,
+      "corners": [
+        ["TGR Corner", 4520, 4620],
+        ["Turn 2", 133, 254],
+        ["Coca-Cola Corner", 570, 676],
+        ["100R", 736, 1090],
+        ["ADVAN Corner", 1275, 1425],
+        ["300R", 1460, 1855],
+        ["Dunlop Chicane", 2045, 2180],
+        ["Turn 13", 2224, 2371],
+        ["GR Supra Corner", 2400, 2574],
+        ["Turn 15", 2605, 2743],
+        ["Panasonic Corner", 2864, 3060]
+      ]
+    },
+    {
+      "layout": "Classic",
+      "source": "https://www.fsw.tv/guide/facility/racing.html",
+      "ways": [[148622740, 1616995801, 1616987193], 196123181, [148622740, 2064982650, 1616995801]],
+      "lapOriginMetres": 4047,
+      "corners": [
+        ["TGR Corner", 4486, 4587],
+        ["Turn 2", 133, 254],
+        ["Coca-Cola Corner", 570, 676],
+        ["100R", 736, 1090],
+        ["ADVAN Corner", 1275, 1425],
+        ["300R", 1460, 1855],
+        ["Dunlop Bypass", 2047, 2180],
+        ["Turn 13", 2191, 2338],
+        ["GR Supra Corner", 2367, 2541],
+        ["Turn 15", 2572, 2710],
+        ["Panasonic Corner", 2831, 3027]
+      ]
+    }
+  ],
+  "barcelona": [
+    {
+      "layout": "ELMS",
+      "source": "https://www.fia.com/system/files/decision-document/2025_barcelona_event_-_circuit_map_-_barcelona_2025_0.pdf",
+      "ways": [831804327, 1560896065, 1560896066, 1560896061, 893732520, 831804325, 990483278],
+      "lapOriginMetres": 690,
+      "corners": [
+        ["Turn 1 · Elf", 1260, 1330],
+        ["Turn 2 · Elf", 1345, 1440],
+        ["Turn 3 · Renault", 1484, 1730],
+        ["Turn 4 · Repsol", 2010, 2237],
+        ["Turn 5 · SEAT", 2510, 2645],
+        ["Turn 6", 2647, 2718],
+        ["Turn 7 · Würth", 2805, 2902],
+        ["Turn 8 · Würth", 2911, 3051],
+        ["Turn 9 · Campsa", 3236, 3440],
+        ["Turn 10 · La Caixa", 3906, 4082],
+        ["Turn 11", 4084, 4158],
+        ["Turn 12 · Banc Sabadell", 4161, 4305],
+        ["Turn 13 · Europcar", 4410, 4548],
+        ["Turn 14 · Catalunya", 75, 231]
+      ]
+    }
+  ],
+  "indianapolis": [
+    {
+      "layout": "Road Course",
+      "source": "https://www.imsa.com/wp-content/uploads/sites/32/2025/09/10/Indianapolis-2025-Track-Map.pdf",
+      "ways": [1213055866, 1213055864, 297115178, 588780307, 992135043, 588780271],
+      "lapOriginMetres": 0,
+      "corners": [
+        ["Turn 1", 625, 680],
+        ["Turn 2", 704, 778],
+        ["Turn 3", 793, 887],
+        ["Turn 4", 926, 1125],
+        ["Turn 5", 1240, 1291],
+        ["Turn 6", 1291, 1354],
+        ["Turn 7", 2039, 2127],
+        ["Turn 8", 2203, 2280],
+        ["Turn 9", 2280, 2353],
+        ["Turn 10", 2390, 2500],
+        ["Turn 11", 2620, 2940],
+        ["Turn 12", 3048, 3153],
+        ["Turn 13", 3209, 3349],
+        ["Turn 14", 3350, 3620]
+      ]
+    }
+  ],
+  "long-beach": [
+    {
+      "layout": "GP",
+      "source": "https://gplb.com/circuit-map",
+      "ways": [397980023, 397980029, 659566228, 397980027, 382627474, 382627472, 607819369, 967780507, 397980017, 379714762, 27248456, 1315971771, 1054964326, 27248467, 1054964329, 551063704, 397977607, 125415817, 397980028, 428826729, 1069606589, 397980022, 397980014, 397980021, 397980026, 398028508, 400007530, 27252883, 398028511, 398028513, 398028512, 398028505, 398028509, 398031760, 398031751, 398031769, 398031755, 13352560, 398031742, 351202547, 398031747, 561149109, 561149111, 561149112, 561149114, 398031764, 398031781, 398031774, 1315971767, 561149115, [5411470849, 299070906], 983179937, 1315971769, 1315971768],
+      "lapOriginMetres": 190,
+      "corners": [
+        ["Turn 1", 967, 1058],
+        ["Turn 2 · Fountain", 1151, 1215],
+        ["Turn 3 · Fountain", 1218, 1293],
+        ["Turn 4", 1303, 1395],
+        ["Turn 5", 1463, 1543],
+        ["Turn 6", 1879, 1948],
+        ["Turn 7", 1950, 2052],
+        ["Turn 8", 2211, 2282],
+        ["Turn 9", 2820, 2902],
+        ["Turn 10", 3001, 3124],
+        ["Turn 11 · Hairpin", 3137, 3188]
+      ]
+    }
+  ]
+}

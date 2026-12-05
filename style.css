@@ -695,6 +695,7 @@ button.session-favourites-filter[aria-pressed="true"]:hover:not(:disabled){backg
 #telemetry-channels-panel{display:flex;flex:1;flex-direction:column;min-height:0}
 .telemetry-panel-actions{width:100%;min-width:0;flex:none;gap:5px}
 #telemetry-segments .telemetry-panel-actions{flex-wrap:wrap}
+.telemetry-segment-tools{display:flex;align-items:center;gap:inherit;margin-inline-start:auto}
 #telemetry-channel-actions{padding:0 12px 6px}
 #telemetry-channel-actions select{flex:1;min-width:0;text-overflow:ellipsis}
 .telemetry-panel-actions button{white-space:nowrap}
@@ -880,7 +881,8 @@ button[data-filter-idle]{visibility:hidden}
 .sector-zoom{flex:none}
 #graph-preset-actions{margin-inline-start:auto}
 .sector-zoom{margin-inline:auto}
-#graph-preset{align-items:center;field-sizing:content;max-inline-size:17ch;text-overflow:ellipsis}
+#graph-preset{align-items:center;field-sizing:content;max-inline-size:28ch}
+#graph-preset selectedcontent{display:block;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #viewer-message{padding:3px 7px}
 .graph-compact-label{display:none}
 @container graph-toolbar (width < 66rem) {
@@ -1472,13 +1474,14 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 }
 /* Pixel profiles from the 2026, 2023 and 2024 ACO Le Mans guides and the 2025 Road to Le Mans guide. */
 .visualiser-car-profile{background-image:url("visualiser-car-profiles.webp")}
-[data-evo-wireframe] .suspension-profile-art .visualiser-car-profile,
-[data-evo-wireframe] .aero-platform-car .visualiser-car-profile{
-  background-size:contain;background-position:center
+[data-evo-wireframe] .suspension-profile-art .visualiser-car-profile{
+  background-image:url("evo-car-wireframe.svg");background-size:contain;background-position:center
 }
-[data-evo-wireframe] .suspension-profile-art .visualiser-car-profile{background-image:url("evo-car-wireframe.svg")}
-[data-evo-wireframe] .aero-car-body{background-image:url("evo-car-wireframe.svg#body")}
-[data-evo-wireframe] .aero-car-wheels{background-image:url("evo-car-wireframe.svg#wheels")}
+#aero-platform[data-evo-wireframe] .visualiser-car-profile{
+  background:var(--graph-axis,var(--fg));mask:var(--aero-outline) center / contain no-repeat
+}
+#aero-platform[data-evo-wireframe] .aero-car-body{--aero-outline:url("evo-aero-outline.svg#body")}
+#aero-platform[data-evo-wireframe] .aero-car-wheels{--aero-outline:url("evo-aero-outline.svg#wheels")}
 #suspension-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px}
 #suspension-limits label{display:grid;gap:4px}
 #suspension-limits input{width:100%;min-width:0}

@@ -1,9 +1,8 @@
-## Total Telemetry 1.5.016
+## Total Telemetry 1.5.017
 
-- Turn on **Show Track Corners** in the Segments panel to zoom into and time mapped corners. Detected bends without map names are labelled as estimates.
-- Export the segments for a track layout together in one JSON file. Saved segment names sort naturally, so numbered corners stay in order.
-- Checkboxes use circular controls throughout the desktop app, including Settings and pop-outs.
-- Removed pixel-art cars from LMU Telemetry.
-- Added six livery-inspired colour presets: **555**, **Special Player**, **Oils ain't Oils**, **The Wolf**, **Golf**, and **Blue Cow**. The **TRD IMSA** theme is now **TuRD**, and existing selections carry over. Removed **Dusk & Rose**, **Graphite & Mint**, and **Espresso & Copper**.
+- Prepared LMU corner data and US flags for Watkins Glen Grand Prix, Watkins Glen Short and the Indianapolis road course. Added corner segments for Bahrain, Barcelona, Fuji, Long Beach and Lusail.
+- AC EVO can derive sector boundaries from a recorded lap with matching game-reported sector times. Road Atlanta GP also has estimated boundaries from mapped distances.
+- Redrew the AC EVO Aero car outline. The wheels stay grounded as the body responds to ride height and pitch.
+- Moved **Export Segments** beside the pop-out button. Long built-in graph preset names now fit on one line.
 
 Works with the existing Community Server.

@@ -31,4 +31,13 @@ turn-by-turn guide where the mapped names differ:
 https://www.24h-lemans.com/en/news/explore-the-24-hours-of-le-mans-circuit-turn-by-turn-60679
 
 Use scripts/build-track-corners.py with the per-venue OSM XML extracts to
-regenerate the catalogue.
+regenerate the catalogue. scripts/lmu-corner-layouts.json lists the ordered
+OSM ways and approximate metre ranges reviewed against the linked circuit
+guides for Bahrain, Barcelona, Fuji, Indianapolis, Long Beach and Lusail.
+
+AC EVO sector timing
+Road Atlanta GP includes approximate timing-loop positions at 1,580.0 m
+and 3,062.7 m along the supplied 4,087.7 m reference lap. AC EVO's actual
+gate positions have not been verified against these distances. The app
+can also derive split positions on any layout when an exactly matched
+game result supplies all three sector times for the recorded lap.
