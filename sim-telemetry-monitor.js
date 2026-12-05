@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const {createInterface} = require('node:readline');
 
-const stintEndStates = new Set(['pits','garage','finished','idle']);
+const stintEndStates = new Set(['pits','garage','finished','idle','disconnected']);
 const retryDelay = 1500;
 const scanDuration = 35_000;
 
@@ -34,7 +34,7 @@ async function recordingRevision(game, files) {
 }
 
 function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
-  const games = new Map(['lmu','evo'].map(game => [game,{state:'idle'}]));
+  const games = new Map(['lmu','evo'].map(game => [game,{state:'waiting'}]));
   let stopped = false;
 
   function cancelScan(stint) {
@@ -146,6 +146,7 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
   return {
     update,
     eligible,
+    state: game => games.get(game)?.state,
     driving: () => [...games].some(([game,stint]) => enabled(game) && stint.state === 'driving'),
     managing: () => !autoLoad() ? [] : [...games].filter(([game,stint]) => enabled(game) &&
       (stint.started || stint.scan && Date.now() <= stint.scan.until + 15_000)).map(([game]) => game),

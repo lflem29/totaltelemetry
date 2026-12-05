@@ -1769,7 +1769,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     tray?.setImage(driving ? trayAssets.driving : trayAssets.normal);
     tray?.setToolTip(app.getName() + (driving ? ' · Driving' : ''));
     win.setOverlayIcon(driving ? trayAssets.overlay : null,driving ? 'Driving' : '');
-    sendSimTelemetry('sim-telemetry-state',{status,managedGames});
+    const [lmuState,evoState] = ['lmu','evo'].map(game =>
+      enabledGames().includes(game) ? simMonitor?.state(game) : undefined);
+    sendSimTelemetry('sim-telemetry-state',{status,managedGames,lmuState,evoState});
   }
 
   function configureSimTelemetry() {
@@ -2028,7 +2030,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
   let closingWindow = false;
   win.on('close', event => {
-    if (!quitting && tray && config.simTelemetryCloseToTray !== false) {
+    if (!quitting && tray && config.simTelemetryCloseToTray === true) {
       event.preventDefault();
       for (const child of popouts.values()) {
         if (!child.isDestroyed() && child.isVisible()) {
