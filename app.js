@@ -1025,6 +1025,11 @@ function settingsFields() {
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
   $('allow-background-activity').checked = settings.allowBackgroundActivity === true;
+  $('settings-sim-telemetry').hidden = settings.simTelemetryBetaAvailable !== true;
+  $('sim-telemetry-beta').checked = settings.simTelemetryBeta === true;
+  $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray !== false;
+  $('sim-telemetry-announcement').checked = settings.simTelemetryAnnouncement !== false;
+  $('sim-telemetry-options').hidden = settings.simTelemetryBeta !== true;
   $('greyscale-when-paused').checked = settings.greyscaleWhenPaused === true;
   updateGameSelector();
   applyPausedAppearance();
@@ -5279,7 +5284,8 @@ async function autoLoadNewTelemetry(recordings, folder) {
     }
     seenTelemetry.add(recording.path);
   }
-  if (windowFocus === 'background' || settings.autoLoadTelemetry === false || !folder) return false;
+  if (windowFocus === 'background' || simTelemetryManagedGames.includes('lmu') ||
+      settings.autoLoadTelemetry === false || !folder) return false;
 
   // The scanner returns newest recordings first. Open one if a batch arrives together.
   const available = recordings.filter(recording => pendingTelemetry.has(recording.path) && recording.laps.length);
@@ -14786,6 +14792,16 @@ $('allow-background-activity').onchange = event => {
   renderServerStatus();
   if (workTimersStarted) scheduleWorkTimers();
 };
+for (const [id,key] of [
+  ['sim-telemetry-beta','simTelemetryBeta'],
+  ['sim-telemetry-close-to-tray','simTelemetryCloseToTray'],
+  ['sim-telemetry-announcement','simTelemetryAnnouncement']
+]) {
+  $(id).onchange = event => {
+    save({[key]:event.target.checked});
+    if (key === 'simTelemetryBeta') $('sim-telemetry-options').hidden = !event.target.checked;
+  };
+}
 function isEvoWorkspace() {
   return document.documentElement.hasAttribute('data-active-evo');
 }
@@ -15111,7 +15127,7 @@ const seenEvoTelemetryPaths = new Set();
 const seenEvoTelemetryIds = new Set();
 const pendingEvoTelemetry = new Map();
 
-function showEvoTab(tab) {
+function showEvoTab(tab, {focus = true} = {}) {
   evoCurrentTab = tab;
   if (tab !== 'telemetry') stop();
   document.documentElement.toggleAttribute('data-evo-telemetry',tab === 'telemetry');
@@ -15124,7 +15140,7 @@ function showEvoTab(tab) {
     if (button.dataset.evoTab !== 'telemetry' && !sharedEvoViews.has(button.dataset.evoTab)) {
       $('evo-'+button.dataset.evoTab).hidden = !selected;
     }
-    if (selected && activePanel && activePanel.id !== 'evo-'+tab) button.focus();
+    if (focus && selected && activePanel && activePanel.id !== 'evo-'+tab) button.focus();
   }
   if (tab === 'telemetry') {
     if (selected?.evoId || !evoLoadedRecording) setView('viewer');
@@ -15681,7 +15697,8 @@ async function autoLoadNewEvoTelemetry(recordings, folder) {
     seenEvoTelemetryPaths.add(recording.path);
     seenEvoTelemetryIds.add(recording.id);
   }
-  if (!folder || windowFocus === 'background' || settings.autoLoadTelemetry === false) return;
+  if (!folder || windowFocus === 'background' || simTelemetryManagedGames.includes('evo') ||
+      settings.autoLoadTelemetry === false) return;
   const [latest,...older] = recordings.filter(recording =>
     recording.intervals.length && pendingEvoTelemetry.has(recording.path));
   if (!latest || Date.now() < pendingEvoTelemetry.get(latest.path)) return;
@@ -15691,7 +15708,7 @@ async function autoLoadNewEvoTelemetry(recordings, folder) {
     const segment = evoPreferredSegment(evoViewerSession(latest));
     const result = await lmu.evoOpen(latest.id,segment,true);
     if (!gameEnabled('evo') || !pendingEvoTelemetry.has(latest.path)) return;
-    if (windowFocus === 'background') return;
+    if (windowFocus === 'background' || simTelemetryManagedGames.includes('evo')) return;
     pendingEvoTelemetry.delete(latest.path);
     if (request !== evoChartRequest) return;
     if (!document.documentElement.hasAttribute('data-active-evo')) selectGame(true,{restore:false});
@@ -15930,7 +15947,7 @@ function restoreEvoRecording(options) {
   return openEvoRecording(evoLoadedRecording,undefined,evoLapId,{...options,bookmarkReference:evoViewerReference});
 }
 
-async function openEvoRecording(recording, loadedResult, segment, {showViewer = true, bookmarkReference} = {}) {
+async function openEvoRecording(recording, loadedResult, segment, {showViewer = true, bookmarkReference, automatic = false} = {}) {
   ++evoChartRequest;
   const session = evoViewerSession(recording);
   const {laps} = session;
@@ -15941,10 +15958,11 @@ async function openEvoRecording(recording, loadedResult, segment, {showViewer = 
   evoLapId = active.id;
   evoResultId = evoResultsForLoadedRecording()?.id;
   evoViewerReference = undefined;
-  const opening = openSession(session,active,undefined,bookmarkReference);
-  if (showViewer) showEvoTab('telemetry');
-  await opening;
+  const opening = openSession(session,active,undefined,bookmarkReference,{automatic});
+  if (showViewer) showEvoTab('telemetry',{focus:!automatic});
+  const loaded = await opening;
   renderEvoLibrary();
+  return loaded;
 }
 $('evo-open-loaded').onclick = () => showEvoTab('telemetry');
 function clearEvoLoadedRecording(resultId) {
@@ -17051,11 +17069,80 @@ window.addEventListener('resize', () => {
 });
 let localScanTimer, friendSyncTimer, sharedRecordsTimer;
 let workTimersStarted = false;
+let simTelemetryDriving = false;
+let simTelemetryManagedGames = [];
+let simTelemetryLoading = false;
+let simTelemetryVoice;
+
 function automaticBackgroundWorkAllowed() {
-  return windowFocus !== 'background' || settings.allowBackgroundActivity === true;
+  return windowFocus !== 'background' || (settings.allowBackgroundActivity === true && !simTelemetryDriving);
 }
 
+lmu.onSimTelemetryState?.(({status,managedGames}) => {
+  simTelemetryManagedGames = managedGames;
+  $('sim-telemetry-status').textContent = ({
+    watching:'Watching for a driving session.', driving:'Driving. Background work is reduced.',
+    checking:'Checking for a finished recording.', unavailable:'Live sim monitoring is unavailable.'
+  })[status] ?? '';
+  const driving = status === 'driving';
+  if (simTelemetryDriving === driving) return;
+  simTelemetryDriving = driving;
+  renderServerStatus();
+  if (workTimersStarted) scheduleWorkTimers();
+});
+
+function betaTelemetryLap(session) {
+  return session && (fastestValidLap(session) ??
+    session.laps.find(item => item.kind === 'complete' && Number.isFinite(item.time) && item.time > 0));
+}
+
+lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
+  if (!workTimersStarted || simTelemetryLoading || settings.simTelemetryBeta !== true ||
+      settings.autoLoadTelemetry === false || !gameEnabled(game) || movingTelemetry) return;
+  simTelemetryLoading = true;
+  const generation = loadGeneration;
+  const eligible = async () => generation === loadGeneration && await lmu.simTelemetryOffer(id) &&
+    generation === loadGeneration;
+  try {
+    let loaded;
+    if (game === 'evo') {
+      const result = await lmu.evoDiscover();
+      const recording = result?.recordings.find(item => item.path === path);
+      const segment = recording && betaTelemetryLap(evoViewerSession(recording));
+      if (!segment) return;
+      const data = await lmu.evoOpen(recording.id,segment.id,true);
+      if (!await eligible()) return;
+      evoEntries = result.entries;
+      seenEvoTelemetryPaths.add(path);
+      seenEvoTelemetryIds.add(recording.id);
+      pendingEvoTelemetry.delete(path);
+      if (!isEvoWorkspace()) selectGame(true,{restore:false});
+      loaded = await openEvoRecording(recording,data,segment.id,{automatic:true});
+    } else {
+      const result = await lmu.scan();
+      const recording = result?.sessions?.find(item => item.path === path);
+      const complete = betaTelemetryLap(recording);
+      if (!complete || !await eligible()) return;
+      sessions = result.sessions;
+      seenTelemetry.add(path);
+      pendingTelemetry.delete(path);
+      if (isEvoWorkspace()) selectGame(false,{restore:false});
+      selectSummaryCategory('vehicle');
+      loaded = await openSession(recording,complete,undefined,undefined,{automatic:true});
+    }
+    if (loaded && await lmu.simTelemetryOffer(id,true) && settings.simTelemetryAnnouncement !== false) {
+      simTelemetryVoice ??= new Audio('telemetry-ready.mp3');
+      await simTelemetryVoice.play();
+    }
+  } catch (error) {
+    console.warn('Live sim monitoring:',error.message);
+  } finally {
+    simTelemetryLoading = false;
+  }
+});
+
 function scanLocalGames() {
+  if (simTelemetryDriving) return;
   void scan();
   void refreshEvoFolder();
 }
@@ -17073,7 +17160,7 @@ function scheduleWorkTimers() {
       if (!gameEnabled('lmu')) void checkTprUpdate();
     },inBackground ? 120_000 : 30_000);
   }
-  if (inBackground) return;
+  if (inBackground || simTelemetryDriving) return;
   localScanTimer = setInterval(scanLocalGames,5000);
   sharedRecordsTimer = setInterval(() => {
     if (view === 'records') void refreshSharedRecordLaps();
@@ -17134,7 +17221,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   showTelemetrySidebar('track');
   renderLibrary();
   await promptForWelcomeV13();
-  lmu.onFolderChange(scan);
+  lmu.onFolderChange(() => { if (!simTelemetryDriving) void scan(); });
   if (gameEnabled('lmu') && !telemetryFolderKey() && !settings.results) {
     try {
       if (!settings.telemetryReminderSeen) {

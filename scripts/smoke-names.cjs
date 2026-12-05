@@ -1,6 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
@@ -18,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.017';
+  const version = '1.5.018';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +43,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.017', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.5.018', autoUploadFastestTelemetryPromptSeen: true,
         activeColourProfile:'builtin:TRD IMSA', interfaceColourMode:'custom',
         interfaceColour:'#9c1c20', interfaceBackgroundColour:'#13171d', graphBackgroundColour:'#0b0b0b',
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
@@ -306,6 +308,46 @@ async function main() {
       },fixture);
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-system').click();
+      const simBeta = page.locator('#sim-telemetry-beta');
+      const simStatus = page.locator('#sim-telemetry-status');
+      assert.equal(await simBeta.isChecked(),false);
+      await simBeta.check();
+      assert.equal(await page.locator('#sim-telemetry-close-to-tray').isChecked(),true);
+      assert.equal(await page.locator('#sim-telemetry-announcement').isChecked(),true);
+      await page.waitForFunction(() => document.getElementById('sim-telemetry-status').textContent === 'Watching for a driving session.');
+
+      const resources = path.dirname(packageFile);
+      const probeFixture = path.join(profile,'sim-fixture.py');
+      await fs.writeFile(probeFixture,[
+        'import mmap, struct, time',
+        "with mmap.mmap(-1, 62928, tagname='LMU_Data') as mapping:",
+        '    mapping[96] = 3',
+        "    struct.pack_into('<i', mapping, 1632 + 104, 1)",
+        '    mapping[1632 + 108] = 5',
+        '    mapping[1632 + 115] = 1',
+        '    mapping[1632 + 560 + 196] = 1',
+        '    time.sleep(60)'
+      ].join('\n'));
+      const mockSim = spawn(path.join(resources,'runtime','python.exe'),[probeFixture],{windowsHide:true,stdio:'ignore'});
+      try {
+        await once(mockSim,'spawn');
+        await page.waitForFunction(() => simTelemetryDriving);
+        assert.match(await simStatus.textContent(),/^Driving\./);
+        await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].close());
+        assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),false);
+        await app.evaluate(({app})=>app.emit('second-instance'));
+        assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),true);
+      } finally {
+        mockSim.kill();
+      }
+      await page.waitForFunction(() => !simTelemetryDriving);
+      await simBeta.uncheck();
+      await page.waitForFunction(async () => (await lmu.settings()).simTelemetryBeta === false);
+      for (const filename of ['sim-telemetry-monitor.js','sim-telemetry-probe.py','telemetry-ready.mp3',
+          'telemetry-tray.png','telemetry-tray-driving.png','telemetry-driving-overlay.png']) {
+        await fs.access(path.join(resources,filename));
+      }
+
       assert.equal(await page.getByRole('checkbox',{name:'Enable Assetto Corsa EVO'}).isChecked(),true);
       await page.locator('#enable-evo').uncheck();
       await page.waitForFunction(() => !gameEnabled('evo'));

@@ -1,4 +1,4 @@
-const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell} = require('electron');
+const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {randomUUID, randomBytes, createHash, createHmac} = require('node:crypto');
@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const {defaultDiscordWebhook, communityDefaults, evoBetaBuild = false} = require('./package.json');
+const {startSimTelemetryMonitor} = require('./sim-telemetry-monitor');
+const simTelemetryBetaAvailable = process.platform === 'win32';
 const windowIcon = path.join(__dirname, 'total-telemetry-icon.png');
 const defaultInstallation = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Le Mans Ultimate';
 
@@ -986,7 +988,7 @@ function publicSettings() {
     previousRecordDriver, trackRecordDriverProfiles, ...preferences} = config;
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
-  return {...preferences, evoBetaBuild:evoBetaBuild === true, enabledGames:enabledGames(), communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
+  return {...preferences, simTelemetryBetaAvailable, evoBetaBuild:evoBetaBuild === true, enabledGames:enabledGames(), communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
     discordWebhookConfigured:Boolean(discordWebhookEncrypted ?? defaultDiscordWebhook),
     communityConfigured:Boolean(communityKeyEncrypted || communityUsesBundledKey),
     communityOwnerConfigured:Boolean(communityOwnerEncrypted), desktopUpdateSource:desktopUpdateSource(), desktopUpdatesSupported:desktopUpdatesSupported(), publicDesktopEdition:app.getName() === publicProduct};
@@ -1724,15 +1726,96 @@ if (primaryInstance) app.whenReady().then(async () => {
     ...mainPlacement(),
     icon: windowIcon,
     title: app.getName() + ' · v' + app.getVersion(), backgroundColor: '#101513',
-    webPreferences: {preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true}
+    webPreferences: {preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true,
+      autoplayPolicy: 'no-user-gesture-required'}
   });
   win.on('page-title-updated', event => event.preventDefault());
-  app.on('second-instance', () => {
-    if (win.isMinimized()) win.restore();
-    win.focus();
-  });
   Menu.setApplicationMenu(null);
   const popouts = new Map();
+  const hiddenPopouts = new Set();
+  let tray, simMonitor, monitorUnavailable;
+  let quitting = false;
+
+  function restoreFromTray() {
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    if (!win.isVisible()) win.show();
+    for (const child of hiddenPopouts) {
+      if (!child.isDestroyed()) child.showInactive();
+    }
+    hiddenPopouts.clear();
+    win.focus();
+  }
+
+  app.on('second-instance',restoreFromTray);
+  app.on('before-quit', () => { quitting = true; });
+
+  const trayAssets = simTelemetryBetaAvailable && {
+    normal:nativeImage.createFromPath(path.join(__dirname,'telemetry-tray.png')),
+    driving:nativeImage.createFromPath(path.join(__dirname,'telemetry-tray-driving.png')),
+    overlay:nativeImage.createFromPath(path.join(__dirname,'telemetry-driving-overlay.png'))
+  };
+
+  function sendSimTelemetry(channel,value) {
+    if (!win.isDestroyed() && !win.webContents.isLoadingMainFrame()) win.webContents.send(channel,value);
+  }
+
+  function updateSimTelemetryStatus() {
+    if (win.isDestroyed() || !trayAssets) return;
+    const driving = simMonitor?.driving() === true;
+    const managedGames = simMonitor?.managing() ?? [];
+    const status = monitorUnavailable ? 'unavailable' : driving ? 'driving' :
+      managedGames.length ? 'checking' : simMonitor ? 'watching' : 'off';
+    tray?.setImage(driving ? trayAssets.driving : trayAssets.normal);
+    tray?.setToolTip(app.getName() + (driving ? ' · Driving' : ''));
+    win.setOverlayIcon(driving ? trayAssets.overlay : null,driving ? 'Driving' : '');
+    sendSimTelemetry('sim-telemetry-state',{status,managedGames});
+  }
+
+  function configureSimTelemetry() {
+    if (!simTelemetryBetaAvailable) return;
+    if (config.simTelemetryBeta !== true) {
+      const previous = simMonitor;
+      simMonitor = undefined;
+      previous?.stop();
+      tray?.destroy();
+      tray = monitorUnavailable = undefined;
+    } else if (!simMonitor) {
+      let monitor;
+      monitorUnavailable = undefined;
+      if (!tray) {
+        tray = new Tray(trayAssets.normal);
+        tray.setContextMenu(Menu.buildFromTemplate([
+          {label:'Open ' + app.getName(),click:restoreFromTray},
+          {label:'Quit',click:() => app.quit()}
+        ]));
+        tray.on('double-click',restoreFromTray);
+      }
+      simMonitor = monitor = startSimTelemetryMonitor({
+        python:path.join(__dirname,'runtime','python.exe'),
+        enabled:game => enabledGames().includes(game),
+        autoLoad:() => config.autoLoadTelemetry !== false && !movingTelemetry,
+        folders:async game => game === 'evo'
+          ? [(await resolveEvoFolders()).motec] : [config.telemetry,config.secondaryTelemetry],
+        onState:updateSimTelemetryStatus,
+        onRecording:recording => sendSimTelemetry('sim-telemetry-recording',recording),
+        onUnavailable:error => {
+          if (simMonitor !== monitor) return;
+          simMonitor = undefined;
+          monitor.stop();
+          monitorUnavailable = true;
+          logRenderIssue(error);
+          updateSimTelemetryStatus();
+        }
+      });
+    }
+    updateSimTelemetryStatus();
+  }
+
+  ipcMain.handle('sim-telemetry-offer', async ({sender,senderFrame},id,loaded) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame || typeof id !== 'string') return false;
+    return await simMonitor?.eligible(id,loaded === true) === true;
+  });
   function windowFocus() {
     const focused = BrowserWindow.getFocusedWindow();
     if (focused === win) return 'main';
@@ -1761,9 +1844,15 @@ if (primaryInstance) app.whenReady().then(async () => {
   win.on('focus',publishWindowFocus);
   win.on('blur',publishWindowFocus);
   win.on('minimize',publishWindowFocus);
+  win.on('hide',publishWindowFocus);
+  win.on('show', () => {
+    publishWindowFocus();
+    updateSimTelemetryStatus();
+  });
   win.webContents.on('did-finish-load', () => {
     publishedFocus = undefined;
     publishWindowFocus();
+    updateSimTelemetryStatus();
   });
   let taskbarOverlap = 0;
   if (process.platform === 'win32') {
@@ -1938,8 +2027,24 @@ if (primaryInstance) app.whenReady().then(async () => {
     screen.removeListener('display-removed',fit1080pWindows);
   });
   let closingWindow = false;
-  win.on('close', () => {
+  win.on('close', event => {
+    if (!quitting && tray && config.simTelemetryCloseToTray !== false) {
+      event.preventDefault();
+      for (const child of popouts.values()) {
+        if (!child.isDestroyed() && child.isVisible()) {
+          hiddenPopouts.add(child);
+          child.hide();
+        }
+      }
+      win.hide();
+      return;
+    }
     closingWindow = true;
+    const previous = simMonitor;
+    simMonitor = undefined;
+    previous?.stop();
+    tray?.destroy();
+    tray = undefined;
     if (config.lockWindow1080p !== true) rememberWindow('main', win);
     for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key, child);
     save();
@@ -2267,6 +2372,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         automaticRecordSharePreference++;
         lastAutomaticRecordShareCheck = undefined;
       }
+      updateSimTelemetryStatus();
       return publicSettings();
     }
     if (Object.hasOwn(changes,'launchGame')) {
@@ -2345,6 +2451,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (changes.colourSchemePromptVersion === app.getVersion()) config.colourSchemePromptVersion = app.getVersion();
     if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
+    const simPreferences = ['simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement'];
+    for (const key of simPreferences) {
+      if (typeof changes[key] === 'boolean') config[key] = changes[key];
+    }
     if (app.getName() === publicProduct && ['community','github'].includes(changes.desktopUpdateSource)) {
       config.desktopUpdateSource = changes.desktopUpdateSource;
     }
@@ -2372,6 +2482,8 @@ if (primaryInstance) app.whenReady().then(async () => {
       lastAutomaticRecordShareCheck = undefined;
       void checkAutomaticRecordShare();
     } else save();
+    if (Object.hasOwn(changes,'simTelemetryBeta')) configureSimTelemetry();
+    if (Object.hasOwn(changes,'autoLoadTelemetry')) updateSimTelemetryStatus();
     if (popoutPreferenceChanged) {
       for (const [key,child] of popouts) {
         if (key !== 'colours' && !child.isDestroyed()) child.setParentWindow(config.keepPopoutsAboveMain ? win : null);
@@ -2829,6 +2941,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (wasLocked1080p) restoreWindowLayouts();
     save(retained);
     config = retained;
+    configureSimTelemetry();
     closeSchedule();
     trackRecordSyncState = undefined;
     generation++;
@@ -3637,7 +3750,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   async function checkAutomaticRecordShare() {
-    if ((windowFocus() === 'background' && config.allowBackgroundActivity !== true) ||
+    if ((windowFocus() === 'background' && (config.allowBackgroundActivity !== true || simMonitor?.driving())) ||
         !enabledGames().includes('lmu') ||
         config.autoUploadFastestTelemetry !== true || automaticRecordShareRunning ||
         recordShare?.running || bestLapExportInProgress || reviewingRecordShare || movingTelemetry || !sessionIndex.length ||
@@ -4181,6 +4294,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
   if (win.isDestroyed()) return;
   watchFolders(win, windowFocus);
+  configureSimTelemetry();
   win.loadFile(path.join(__dirname, 'index.html'));
 });
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.017</title>
+<title>Total Telemetry · v1.5.018</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1441,6 +1441,16 @@
         <div class="settings-option">
           <label class="check"><input id="greyscale-when-paused" type="checkbox" aria-describedby="greyscale-when-paused-help"> Fade to Greyscale When Paused</label>
           <p id="greyscale-when-paused-help">Fade the app to greyscale while background activity is paused. The Paused badge stays in colour.</p>
+        </div>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-sim-telemetry-title" id="settings-sim-telemetry" hidden>
+        <h3 id="settings-sim-telemetry-title">Live Sim Monitoring (Beta)</h3>
+        <label class="check"><input id="sim-telemetry-beta" type="checkbox" aria-describedby="sim-telemetry-help"> Watch for Finished Telemetry</label>
+        <p id="sim-telemetry-help">Checks for new recordings when you enter the pits, return to the garage, or end a session. Enable Automatically Load New Telemetry to open recordings with a complete lap in the background.</p>
+        <div id="sim-telemetry-options" hidden>
+          <label class="check"><input id="sim-telemetry-close-to-tray" type="checkbox"> Close to System Tray</label>
+          <label class="check"><input id="sim-telemetry-announcement" type="checkbox"> Announce New Telemetry</label>
+          <p id="sim-telemetry-status" role="status"></p>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="settings-notifications-title">
