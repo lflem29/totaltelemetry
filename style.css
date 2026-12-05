@@ -933,10 +933,8 @@ button[data-filter-idle]{visibility:hidden}
   --session-action-width:calc(4 * max(36px,calc(41.65px * var(--text-scale))) + 80px);
   table-layout:fixed;min-width:calc(66em + var(--session-action-width));line-height:1.2
 }
-.recent-session-table :is(th,td){padding:4px 8px}
-.recent-session-table thead th{padding-block:6px}
-.recent-session-table thead th:first-child{padding-inline-start:max(8px,calc(var(--interface-radius) * .5))}
-.recent-session-table thead th:last-child{padding-inline-end:max(8px,calc(var(--interface-radius) * .5))}
+.recent-session-table :is(th,td){padding-inline:8px}
+.recent-session-table td{padding-block:4px}
 .recent-session-table thead th:first-child{width:14em}
 .recent-session-table thead th:nth-child(3){width:8em}
 .recent-session-table thead th:nth-child(4){width:8em}
@@ -2107,6 +2105,16 @@ button:not([role="separator"]),select,#game-selector :is(summary,.game-menu) {
 
 #evo-sessions:has(#evo-sessions-title[aria-selected=false]) #evo-fastest-shared-lap{display:none}
 #evo-my-sessions,#evo-imported-laps{flex:auto}
+:is(.lap-list-table,.results-classification-table) thead th{
+  padding-block:10px;font-size:calc(15.3px * var(--text-scale));line-height:1.35
+}
+:is(.recent-session-table,.results-classification-table,#records-table) thead tr:first-child > th:first-child{
+  padding-inline-start:max(8px,calc(var(--interface-radius) * .5))
+}
+:is(.recent-session-table,.results-classification-table,#records-table) thead tr:first-child > th:last-child{
+  padding-inline-end:max(8px,calc(var(--interface-radius) * .5))
+}
+
 #evo-session-wrap thead th:nth-child(3){width:10em}
 #evo-session-wrap .recent-session-type{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start}
 #evo-folder-status{overflow-wrap:anywhere}
