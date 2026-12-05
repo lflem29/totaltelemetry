@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.013';
+  const version = '1.5.014';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +41,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.013', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.5.014', autoUploadFastestTelemetryPromptSeen: true,
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         trainingEnabled: true, analyseTrainingInBackground: true,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
@@ -109,10 +109,17 @@ async function main() {
       assert.deepEqual(fontFaces,['loaded']);
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-display').click();
-      const radius = page.getByRole('slider',{name:'Corner Radius'});
+      const radius = page.getByRole('slider',{name:'Interface Corner Radius',exact:true});
+      const buttonRadius = page.getByRole('slider',{name:'Button Corner Radius',exact:true});
       assert.equal(await radius.inputValue(),'14');
+      assert.equal(await buttonRadius.inputValue(),'14');
       await radius.fill('24');
-      await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--interface-radius') === '24px');
+      await buttonRadius.fill('18');
+      await page.waitForFunction(() => {
+        const style = document.documentElement.style;
+        return style.getPropertyValue('--interface-radius') === '24px' &&
+          style.getPropertyValue('--button-radius') === '18px';
+      });
       const theme = page.locator('#colour-preset');
       for (const [name,background] of [
         ['Midnight & Electric Blue','#080b16'], ['Graphite & Mint','#0c1112'],
@@ -121,8 +128,10 @@ async function main() {
         await theme.selectOption({label:name});
         await page.waitForFunction(expected => document.documentElement.style.getPropertyValue('--bg') === expected,background);
         assert.equal(await radius.inputValue(),'24');
+        assert.equal(await buttonRadius.inputValue(),'18');
       }
       await radius.fill('14');
+      await buttonRadius.fill('14');
       assert.ok(await page.evaluate(() => {
         const style = getComputedStyle(document.documentElement);
         return style.getPropertyValue('--rule').trim() === style.getPropertyValue('--raised').trim();

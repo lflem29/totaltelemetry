@@ -307,7 +307,7 @@ const uiIconPaths = {
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0',
   sliders: 'M5 3v5m0 4v9m7-18v9m0 4v5m7-18v2m0 4v12M2 8h6v4H2zm7 4h6v4H9zm7-7h6v4h-6z',
   bookmark: 'M10 3H6a1 1 0 0 0-1 1v17l7-4 7 4v-9M17 2v8m-4-4h8',
-  segment: 'M7 5H4v14h3m10-14h3v14h-3M8 12h8',
+  segment: 'M4 12h16M9 7l-5 5 5 5m6-10 5 5-5 5',
   clearBookmark: 'M10 3H6a1 1 0 0 0-1 1v17l7-4 7 4v-9M13 6h8',
   request: 'M8 3v10m-4-4 4 4 4-4M3 15v5h8m11-4a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-5-3v3l2 1',
   close: 'M6 6l12 12M18 6 6 18',
@@ -828,6 +828,7 @@ const orangeInterfaceColour = '#f59e42';
 const greenInterfaceColour = '#2a6204';
 const defaultInterfaceBackgroundColour = '#101513';
 const defaultGraphBackgroundColour = '#171e1a';
+const defaultCardColour = '#1d2721';
 function backgroundColour(value, fallback) {
   return /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
 }
@@ -855,8 +856,8 @@ function activeInterfaceColour() {
 }
 const interfaceColourOptions = [
   ['header','Header','#131a16'], ['panel','Panels and Dialogs','#171e1a'],
-  ['raised','Cards and Inactive Tabs','#1d2721'], ['control','Inputs and Secondary Buttons','#202a23'],
-  ['rule','Borders and Dividers','#1d2721'], ['fg','Primary Text','#ecf2e9'],
+  ['raised','Cards and Inactive Tabs',defaultCardColour], ['control','Inputs and Secondary Buttons','#202a23'],
+  ['rule','Borders and Dividers',defaultCardColour], ['fg','Primary Text','#ecf2e9'],
   ['muted','Secondary Text','#a4b3a7'], ['button-ink','Primary Button Text','#ffffff'],
   ['focus','Keyboard Focus and Graph Cursor','#e8f0dd'],
   ['accent','Loaded Lap and Highlights','#c6f36c'], ['reference','Reference Lap','#f0a479'],
@@ -865,12 +866,29 @@ const interfaceColourOptions = [
   ['map-brake','Track Map Braking','#ff4545'], ['map-throttle','Track Map Throttle','#32e260'],
 ];
 const elementColour = (key, fallback) => backgroundColour(settings.elementColours?.[key],fallback);
+const borderColoursLinked = () => settings.linkBorderColours !== false;
+const linkBorderColours = node('input');
+linkBorderColours.type = 'checkbox';
+linkBorderColours.onchange = () => {
+  const linked = linkBorderColours.checked;
+  const change = {linkBorderColours:linked};
+  if (!linked && !elementColour('rule','')) {
+    change.elementColours = {...settings.elementColours,rule:elementColour('raised',defaultCardColour)};
+  }
+  save(change);
+  refreshTheme();
+};
 const elementColourFields = interfaceColourOptions.map(([key,label,defaultColour]) => {
   const field = node('label',label);
   const input = node('input');
   input.type = 'color';
   field.append(input);
   $('element-colours').append(field);
+  if (key === 'rule') {
+    const link = node('label','Link to Cards and Inactive Tabs');
+    link.append(linkBorderColours);
+    $('element-colours').append(link);
+  }
   input.oninput = () => {
     settings.elementColours = {...settings.elementColours,[key]:input.value};
     applyAppearance();
@@ -885,39 +903,53 @@ const elementColourFields = interfaceColourOptions.map(([key,label,defaultColour
 });
 
 function interfaceColourFields() {
-  const mode = interfaceColourMode();
-  $('interface-colour-mode').value = mode;
-  $('custom-interface-colour').hidden = mode !== 'custom';
-  $('interface-colour').value = backgroundColour(settings.interfaceColour, greenInterfaceColour);
+  $('interface-colour').value = activeInterfaceColour();
+  const linked = borderColoursLinked();
+  linkBorderColours.checked = linked;
   for (const {key,input,defaultColour} of elementColourFields) {
-    const fallback = key === 'rule' ? elementColour('raised',defaultColour) : defaultColour;
-    input.value = elementColour(key,fallback);
+    const linkedBorder = key === 'rule' && linked;
+    input.disabled = linkedBorder;
+    input.value = elementColour(linkedBorder ? 'raised' : key,defaultColour);
   }
 }
-const cornerRadiusControl = $('interface-corner-radius');
-function applyCornerRadius(value) {
-  const radius = Number.isInteger(value) && value >= 0 && value <= 28 ? value : 14;
-  const cssValue = radius + 'px';
-  document.documentElement.style.setProperty('--interface-radius',cssValue);
-  for (const popup of popoutWindows.values()) {
-    if (!popup.closed) popup.document.documentElement.style.setProperty('--interface-radius',cssValue);
+const cornerRadiusControls = [
+  {key:'interfaceCornerRadius',id:'interface-corner-radius',property:'--interface-radius'},
+  {key:'buttonCornerRadius',id:'button-corner-radius',property:'--button-radius'}
+].map(({key,id,property}) => {
+  const input = $(id);
+  const output = $(id + '-value');
+  function update(value) {
+    const radius = Number.isInteger(value) && value >= 0 && value <= 28 ? value : 14;
+    const cssValue = radius + 'px';
+    document.documentElement.style.setProperty(property,cssValue);
+    for (const popup of popoutWindows.values()) {
+      if (!popup.closed) popup.document.documentElement.style.setProperty(property,cssValue);
+    }
+    input.value = radius;
+    input.setAttribute('aria-valuetext',radius + ' pixels');
+    output.value = radius + ' px';
   }
-  cornerRadiusControl.value = radius;
-  cornerRadiusControl.setAttribute('aria-valuetext',radius + ' pixels');
-  $('interface-corner-radius-value').value = radius + ' px';
-}
-cornerRadiusControl.oninput = () => applyCornerRadius(cornerRadiusControl.valueAsNumber);
-cornerRadiusControl.onchange = () => save({interfaceCornerRadius:cornerRadiusControl.valueAsNumber});
+  input.oninput = () => {
+    settings[key] = input.valueAsNumber;
+    update(settings[key]);
+    if (key === 'interfaceCornerRadius') redrawSummaryPlots();
+  };
+  input.onchange = () => save({[key]:input.valueAsNumber});
+  return {key,update};
+});
 function applyAppearance() {
-  applyCornerRadius(settings.interfaceCornerRadius);
+  for (const {key,update} of cornerRadiusControls) update(settings[key]);
   const root = document.documentElement;
   const interfaceColour = activeInterfaceColour();
   root.style.setProperty('--interface-colour', interfaceColour);
   const buttonFill = interfaceColour.toLowerCase() === orangeInterfaceColour ? '#ba5600' : interfaceColour;
   root.style.setProperty('--button-fill', buttonFill);
   const lightButton = isLightBackground(buttonFill);
+  const linkedBorders = borderColoursLinked();
   for (const [key] of interfaceColourOptions) {
-    const colour = elementColour(key,'');
+    const border = key === 'rule';
+    const fallback = border ? defaultCardColour : '';
+    const colour = border && linkedBorders ? '' : elementColour(key,fallback);
     if (colour) root.style.setProperty('--' + key,colour);
     else root.style.removeProperty('--' + key);
   }
@@ -945,7 +977,10 @@ function applyAppearance() {
   }
   $('text-scale-value').value = (settings.textScalePercent ?? 100) + '%';
   for (const chart of chartRows) chart.cache = null;
-  if (selected) paintLapHistory();
+  if (selected) {
+    paintLapHistory();
+    redrawSummaryPlots();
+  }
   scheduleRender();
 }
 function applyPausedAppearance() {
@@ -7007,8 +7042,9 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
     const warningRadius = 4;
     const peakRingRadius = warningRadius + 2;
     const inset = peakRingRadius + 2;
-    let width = 0, height = 0;
-    const x = index => points.length === 1 ? width / 2 : inset + index * (width - 2 * inset) / (points.length - 1);
+    let width = 0, height = 0, cornerInset = 0, traceInset = inset;
+    const x = index => points.length === 1 ? width / 2 :
+      traceInset + index * (width - 2 * traceInset) / (points.length - 1);
     const y = value => span ? height - inset - (value - min) * (height - 2 * inset) / span
       : Math.max(inset, (height - 20 * textScale()) / 2);
     let active = -1;
@@ -7033,14 +7069,14 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
         const labels = series.filter(({badge}) => badge.textContent).map(({field,badge}) => {
           const py = Number.isFinite(point[field]) ? y(point[field]) : height / 2;
           const w = badge.offsetWidth, h = badge.offsetHeight;
-          const left = px + w + 8 <= width ? px + 8 : px - w - 8;
-          return {badge,w,h,py,left:Math.max(0, Math.min(width - w,left)),
+          const left = px + w + 8 <= width - cornerInset ? px + 8 : px - w - 8;
+          return {badge,w,h,py,left:Math.max(cornerInset, Math.min(width - cornerInset - w,left)),
             top:Math.max(0, Math.min(height - h,py - h / 2))};
         });
         const [first,second] = labels;
         if (second && first.top < second.top + second.h && second.top < first.top + first.h) {
           const otherSide = first.left >= px ? px - second.w - 8 : px + 8;
-          if (otherSide >= 0 && otherSide + second.w <= width &&
+          if (otherSide >= cornerInset && otherSide + second.w <= width - cornerInset &&
               (otherSide + second.w <= first.left || otherSide >= first.left + first.w)) {
             second.left = otherSide;
           } else if (first.h + second.h + 2 <= height) {
@@ -7122,14 +7158,15 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
         const preferredSize = 12 * textScale();
         const drawBelow = height - below - 1 >= preferredSize || height - below >= above;
         const labelSize = Math.min(preferredSize, drawBelow ? height - below - 1 : above - 1);
-        if (labelSize <= 0 || width <= 4) return;
+        const labelWidth = width - 2 * cornerInset - 4;
+        if (labelSize <= 0 || labelWidth <= 0) return;
         const labelTop = drawBelow ? below : above - labelSize;
         ctx.font = '700 ' + labelSize + 'px "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
-        const halfWidth = Math.min(ctx.measureText(label).width / 2, (width - 4) / 2);
-        const minX = halfWidth + 2;
-        const maxX = width - halfWidth - 2;
+        const halfWidth = Math.min(ctx.measureText(label).width, labelWidth) / 2;
+        const minX = cornerInset + halfWidth + 2;
+        const maxX = width - cornerInset - halfWidth - 2;
         const centre = Math.max(minX, Math.min(maxX, x(pointIndex)));
         const blocked = occupied
           .filter(rect => rect.top < labelTop + labelSize && rect.bottom > labelTop)
@@ -7140,9 +7177,9 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
         const labelX = candidates[0] ?? centre;
         ctx.strokeStyle = backgroundColour(settings.graphBackgroundColour, '#1d2721');
         ctx.lineWidth = 3;
-        ctx.strokeText(label, labelX, labelTop, width - 4);
+        ctx.strokeText(label, labelX, labelTop, labelWidth);
         ctx.fillStyle = color;
-        ctx.fillText(label, labelX, labelTop, width - 4);
+        ctx.fillText(label, labelX, labelTop, labelWidth);
         occupied.push({left:labelX - halfWidth, right:labelX + halfWidth, top:labelTop, bottom:labelTop + labelSize});
       }
       if (peakIndex !== lowestIndex) drawValueLabel(peakIndex, max, lightGraphBackground ? '#ad1919' : '#ff6565');
@@ -7172,7 +7209,7 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
     }
     canvas.addEventListener('pointermove', event => {
       const rect = canvas.getBoundingClientRect();
-      const fraction = (event.clientX - rect.left - inset) / Math.max(1, width - 2 * inset);
+      const fraction = (event.clientX - rect.left - traceInset) / Math.max(1, width - 2 * traceInset);
       const hit = hitPoint(event);
       canvas.classList.toggle('summary-point-target', Boolean(hit));
       if (hit) activeTrace = hit.trace;
@@ -7227,7 +7264,13 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
       const rect = canvas.getBoundingClientRect();
       width = rect.width;
       height = rect.height;
-      if (width && height) draw(active);
+      if (!width || !height) return;
+      const style = canvas.ownerDocument.defaultView.getComputedStyle(plot);
+      // The browser scales the rounded corners down on short or narrow plots.
+      cornerInset = Math.min(parseFloat(style.borderTopLeftRadius), width / 2, height / 2);
+      traceInset = Math.min(width / 2, Math.max(inset,cornerInset));
+      plot.style.setProperty('--summary-plot-inset', cornerInset + 'px');
+      draw(active);
     });
   } else {
     plot.append(node('div', 'No recorded data', 'summary-chart-empty'));
@@ -13747,6 +13790,7 @@ function colourPresetSettings() {
     interfaceColour:backgroundColour(settings.interfaceColour,greenInterfaceColour),
     interfaceBackgroundColour:backgroundColour(settings.interfaceBackgroundColour,defaultInterfaceBackgroundColour),
     ...(settings.graphBackgroundColour ? {graphBackgroundColour:settings.graphBackgroundColour} : {}),
+    linkBorderColours:borderColoursLinked(),
     elementColours:{...settings.elementColours}
   };
 }
@@ -13770,7 +13814,12 @@ function populatePresets(target, selection = presetControls[target].select.value
   remove.disabled = !select.value.startsWith('saved:');
 }
 function setupPresets(){
-  for(const target of Object.keys(presetControls))populatePresets(target);
+  restoreActiveColourProfile();
+  for (const target of Object.keys(presetControls)) {
+    if (target === 'colourPresets') {
+      populatePresets(target,typeof settings.activeColourProfile === 'string' ? settings.activeColourProfile : '');
+    } else populatePresets(target);
+  }
 }
 $('preset').addEventListener('change',()=>{
   const key=$('preset').value;
@@ -13816,23 +13865,57 @@ $('graph-preset').onchange=()=>{
   if(ready)buildCharts();
 };
 function colourPresetPatch(key) {
-  if (!key) return null;
-  const preset = key.startsWith('saved:') ? settings.colourPresets?.[key.slice(6)] : builtInColourPresets[key.slice(8)];
-  if (!preset) return null;
+  const presets = key.startsWith('saved:') ? settings.colourPresets : builtInColourPresets;
+  const name = key.slice(key.indexOf(':') + 1);
+  const preset = presets && Object.hasOwn(presets,name) ? presets[name] : null;
+  return preset ? colourSettingsPatch(preset) : null;
+}
+function colourSettingsPatch(preset) {
   return {
     interfaceColourMode:preset.interfaceColourMode ?? 'custom',
     interfaceColour:preset.interfaceColour ?? null,
     interfaceBackgroundColour:preset.interfaceBackgroundColour ?? null,
     graphBackgroundColour:preset.graphBackgroundColour ?? null,
+    linkBorderColours:preset.linkBorderColours !== false,
     elementColours:preset.elementColours ?? {}
   };
 }
+function colourProfileSignature(preset) {
+  const colour = preset.interfaceColourMode === 'orange' ? orangeInterfaceColour :
+    preset.interfaceColourMode === 'green' ? greenInterfaceColour :
+      backgroundColour(preset.interfaceColour,greenInterfaceColour);
+  const linkedBorders = preset.linkBorderColours !== false;
+  const elements = Object.entries(preset.elementColours ?? {})
+    .filter(([key]) => !linkedBorders || key !== 'rule').sort(([a],[b]) => a.localeCompare(b));
+  return JSON.stringify([
+    colour, backgroundColour(preset.interfaceBackgroundColour,defaultInterfaceBackgroundColour),
+    backgroundColour(preset.graphBackgroundColour,''), linkedBorders, elements
+  ]).toLowerCase();
+}
+function restoreActiveColourProfile() {
+  const profile = settings.activeColourProfile;
+  if (typeof profile === 'string' ? colourPresetPatch(profile) : profile) return;
+  const colours = colourPresetSettings();
+  const signature = colourProfileSignature(colours);
+  const keys = [
+    ...Object.keys(settings.colourPresets ?? {}).map(name => 'saved:' + name),
+    ...Object.keys(builtInColourPresets).map(name => 'builtin:' + name)
+  ];
+  const matching = keys.find(key => {
+    const colours = colourPresetPatch(key);
+    return colours && colourProfileSignature(colours) === signature;
+  });
+  save({activeColourProfile:matching ?? colours});
+}
 $('colour-preset').onchange = () => {
   const key = $('colour-preset').value;
-  $('remove-colour-preset').disabled = !key.startsWith('saved:');
   const patch = colourPresetPatch(key);
-  if (!patch) return;
-  save(patch);
+  if (!patch) {
+    populatePresets('colourPresets',typeof settings.activeColourProfile === 'string' ? settings.activeColourProfile : '');
+    return;
+  }
+  save({...patch,activeColourProfile:key});
+  $('remove-colour-preset').disabled = !key.startsWith('saved:');
   refreshTheme();
 };
 
@@ -13868,7 +13951,7 @@ async function promptForColourScheme() {
   const select = $('launch-colour-preset');
   const apply = $('apply-launch-colour');
   const original = Object.fromEntries([
-    'interfaceColourMode','interfaceColour','interfaceBackgroundColour','graphBackgroundColour','elementColours'
+    'interfaceColourMode','interfaceColour','interfaceBackgroundColour','graphBackgroundColour','linkBorderColours','elementColours'
   ].map(key => [key,settings[key]]));
   select.replaceChildren(...[...$('colour-preset').options].map(entry => entry.cloneNode(true)));
   select.value = '';
@@ -13884,7 +13967,8 @@ async function promptForColourScheme() {
     dialog.addEventListener('close',resolve,{once:true});
     dialog.showModal();
   });
-  const patch = dialog.returnValue === 'apply' ? colourPresetPatch(select.value) : null;
+  const colours = dialog.returnValue === 'apply' ? colourPresetPatch(select.value) : null;
+  const patch = colours ? {...colours,activeColourProfile:select.value} : null;
   Object.assign(settings,patch ?? original);
   if (patch) populatePresets('colourPresets',select.value);
   applyAppearance();
@@ -13913,7 +13997,11 @@ for(const [target, controls] of Object.entries(presetControls)){
       detail:'This removes the saved preset “' + name + '”.',action:'Remove Preset'})) return;
     const presets = {...viewChannelSetting(target)};
     delete presets[name];
-    save({[target]:presets});
+    const change = {[target]:presets};
+    if (target === 'colourPresets' && settings.activeColourProfile === 'saved:' + name) {
+      change.activeColourProfile = colourPresetSettings();
+    }
+    save(change);
     populatePresets(target, '');
   };
 }
@@ -13923,8 +14011,9 @@ $('preset-form').addEventListener('submit',e=>{
   const name=$('preset-name').value.trim();
   if(!name)return;
   if (presetTarget === 'colourPresets') {
-    save({colourPresets:{...settings.colourPresets,[name]:colourPresetSettings()}});
-    populatePresets(presetTarget, 'saved:'+name);
+    const activeColourProfile = 'saved:' + name;
+    save({colourPresets:{...settings.colourPresets,[name]:colourPresetSettings()},activeColourProfile});
+    populatePresets(presetTarget,activeColourProfile);
     $('preset-dialog').close();
     return;
   }
@@ -14084,9 +14173,11 @@ function initHeaderCarAnimation() {
   const lane = $('header-car-lane');
   const header = lane.parentElement;
   const brand = header.querySelector('.brand');
-  const nav = trophyButton.parentElement;
+  const lmuNav = trophyButton.parentElement;
+  const evoNav = $('evo-tabs');
+  const zoom = $('schedule-zoom');
   const car = $('header-race-car');
-  const connection = $('server-connection');
+  const statusControls = $('server-connection').parentElement;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const minimumDelay = 10_000;
   const maximumDelay = 60_000;
@@ -14103,18 +14194,19 @@ function initHeaderCarAnimation() {
   const randomBetween = (min,max) => min + Math.floor(Math.random() * (max - min + 1));
 
   function positionLane() {
-    const navEnd = nav.querySelector('button:not([hidden]):last-child')?.getBoundingClientRect() ??
-      $('schedule-tab').getBoundingClientRect();
-    const connectionBounds = connection.getBoundingClientRect();
+    const nav = isEvoWorkspace() ? evoNav : lmuNav;
+    const navEnd = nav.lastElementChild.getBoundingClientRect();
+    const zoomBounds = zoom.hidden ? null : zoom.getBoundingClientRect();
+    const statusBounds = statusControls.querySelector('button:not([hidden])').getBoundingClientRect();
     const headerBounds = header.getBoundingClientRect();
-    const middle = (connectionBounds.top + connectionBounds.bottom) / 2;
-    const end = connectionBounds.left - 10;
-    let start = navEnd.right + 10;
-    if (middle <= navEnd.top || middle >= navEnd.bottom) {
+    const middle = (statusBounds.top + statusBounds.bottom) / 2;
+    const end = statusBounds.left - 10;
+    let start = Math.max(navEnd.right,zoomBounds?.right ?? 0) + 10;
+    if (!zoomBounds && (middle <= navEnd.top || middle >= navEnd.bottom)) {
       const brandBounds = brand.getBoundingClientRect();
-      const aboveConnection = Math.max(nav.getBoundingClientRect().bottom,brandBounds.bottom);
+      const aboveStatus = Math.max(nav.getBoundingClientRect().bottom,brandBounds.bottom);
       // When the header wraps, use the empty space to the left of the status buttons.
-      start = aboveConnection <= connectionBounds.top ? Math.max(brandBounds.left,end - 510) : end;
+      start = aboveStatus <= statusBounds.top ? Math.max(brandBounds.left,end - 510) : end;
     }
     const width = end - start;
     if (width <= 0) {
@@ -14261,7 +14353,7 @@ function initHeaderCarAnimation() {
     const awaitingGrid = stage && stage !== 'grid';
     if (awaitingGrid ? width < minimumGridWidth : lane.style.width !== previousWidth) resetSchedule();
   });
-  for (const control of [header,brand,nav,...connection.parentElement.children]) layoutObserver.observe(control);
+  for (const control of [header,brand,lmuNav,evoNav,zoom,...statusControls.children]) layoutObserver.observe(control);
   schedulePass();
   return {
     reset:resetSchedule,
@@ -14305,17 +14397,13 @@ $('reset-library-filters').onclick = () => {
   }
   renderLibrary({resetRecentSessions:true});
 };
-$('interface-colour-mode').onchange = event => {
-  save({interfaceColourMode:event.target.value});
-  interfaceColourFields();
-  applyAppearance();
-};
 $('interface-colour').addEventListener('input', event => {
+  settings.interfaceColourMode = 'custom';
   settings.interfaceColour = event.target.value;
   applyAppearance();
 });
 $('interface-colour').addEventListener('change', event => {
-  save({interfaceColour:event.target.value});
+  save({interfaceColourMode:'custom',interfaceColour:event.target.value});
   applyAppearance();
 });
 $('interface-background-colour').addEventListener('input', event => {
@@ -14348,8 +14436,10 @@ function refreshTheme() {
   }
 }
 $('reset-interface-colours').onclick = () => {
-  save({interfaceColourMode:null, interfaceColour:null, interfaceBackgroundColour:null, graphBackgroundColour:null, elementColours:{}});
-  populatePresets('colourPresets','');
+  const profile = settings.activeColourProfile;
+  const patch = typeof profile === 'string' ? colourPresetPatch(profile) : profile && colourSettingsPatch(profile);
+  if (!patch) return;
+  save(patch);
   refreshTheme();
 };
 $('text-scale').addEventListener('input', event => {

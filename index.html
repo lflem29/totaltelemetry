@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.013</title>
+<title>Total Telemetry · v1.5.014</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -40,7 +40,7 @@
       <button type="button" data-evo-tab="setups" data-ui-icon="sliders" aria-pressed="false" aria-controls="setups">Setups</button>
       <button type="button" class="icon-button" data-evo-tab="schedule" aria-pressed="false" aria-controls="evo-schedule"><img src="acevo-icon.png" alt="" width="16" height="16">acevo.gg</button>
     </nav>
-    <div id="schedule-zoom" role="group" aria-label="Website zoom" hidden>
+    <div id="schedule-zoom" class="segmented-control" role="group" aria-label="Website zoom" hidden>
       <button id="schedule-zoom-out" class="button-secondary" type="button" aria-label="Zoom out" title="Zoom out">−</button>
       <button id="schedule-zoom-reset" class="button-secondary" type="button" aria-label="Reset website zoom to 100%" title="Reset website zoom to 100%">100%</button>
       <button id="schedule-zoom-in" class="button-secondary" type="button" aria-label="Zoom in" title="Zoom in">+</button>
@@ -105,7 +105,7 @@
           <dd id="evo-fastest-shared-lap-details" role="status">No reference suggestion</dd>
         </div>
       </dl>
-      <div id="evo-session-tabs" class="view-tabs session-library-tabs" role="tablist" aria-label="Session Library Views">
+      <div id="evo-session-tabs" class="view-tabs session-library-tabs segmented-control" role="tablist" aria-label="Session Library Views">
         <button id="evo-sessions-title" data-ui-icon="folder" type="button" role="tab" aria-selected="true" aria-controls="evo-my-sessions">My Sessions</button>
         <button id="evo-imported-title" data-ui-icon="importLap" type="button" role="tab" aria-selected="false" aria-controls="evo-imported-laps" tabindex="-1">Imported Laps</button>
         <button id="browse-evo-community-laps" class="community-library-tab" data-ui-icon="globe" type="button" role="tab" aria-selected="false" aria-controls="community-laps-panel" tabindex="-1">Browse Community Server</button>
@@ -399,7 +399,7 @@
             <dd id="fastest-shared-lap-details" role="status">No reference suggestion</dd>
           </div>
         </dl>
-        <div id="library-tabs" class="view-tabs session-library-tabs" role="tablist" aria-label="Session Library Views">
+        <div id="library-tabs" class="view-tabs session-library-tabs segmented-control" role="tablist" aria-label="Session Library Views">
           <button id="recent-sessions-title" data-ui-icon="folder" type="button" role="tab" aria-selected="true" aria-controls="recent-sessions-panel">My Sessions</button>
           <button id="comparison-laps-title" data-ui-icon="importLap" type="button" role="tab" aria-selected="false" aria-controls="comparison-laps" tabindex="-1">Imported Laps</button>
           <button id="browse-community-laps" class="community-library-tab" data-ui-icon="globe" type="button" role="tab" aria-selected="false" aria-controls="community-laps-panel" tabindex="-1">Browse Community Server</button>
@@ -829,11 +829,11 @@
           <div class="graph-toolbar-controls">
             <button id="reset-zoom" aria-label="Reset Zoom" title="Reset Zoom" data-ui-icon="reset" class="button-secondary"><span class="icon-button-label">Reset Zoom</span><span class="graph-compact-label" aria-hidden="true">Reset</span></button>
             <button id="unpin" aria-label="Unlock Cursor" title="Unlock Cursor" data-ui-icon="unlock" class="button-secondary" disabled><span class="icon-button-label">Unlock Cursor</span><span class="graph-compact-label" aria-hidden="true">Unlock</span></button>
-            <div class="graph-axis-switch" role="group" aria-label="Telemetry graph horizontal axis">
+            <div class="graph-axis-switch segmented-control" role="group" aria-label="Telemetry graph horizontal axis">
               <button type="button" data-graph-axis="distance" aria-label="Distance" title="Plot by distance" data-ui-icon="ruler" data-tooltip="Plot by distance" aria-pressed="true" disabled>Distance</button>
               <button type="button" data-graph-axis="time" aria-label="Time" title="Plot by elapsed time" data-ui-icon="clock" data-tooltip="Plot by elapsed time" aria-pressed="false" disabled>Time</button>
             </div>
-            <div class="sector-zoom" role="group" aria-label="Zoom To Sector">
+            <div class="sector-zoom segmented-control" role="group" aria-label="Zoom To Sector">
               <button type="button" data-zoom-sector="1" data-sector-short="S1" title="Zoom To Sector 1" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 1" aria-label="Zoom To Sector 1" disabled>Sector 1</button>
               <button type="button" data-zoom-sector="2" data-sector-short="S2" title="Zoom To Sector 2" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 2" aria-label="Zoom To Sector 2" disabled>Sector 2</button>
               <button type="button" data-zoom-sector="3" data-sector-short="S3" title="Zoom To Sector 3" data-ui-icon="zoomIn" data-tooltip="Zoom To Sector 3" aria-label="Zoom To Sector 3" disabled>Sector 3</button>
@@ -851,7 +851,7 @@
       <button id="viewer-divider" type="button" aria-label="Resize telemetry sidebar"></button>
       <aside class="telemetry" id="telemetry-sidebar">
         <div class="telemetry-head">
-          <div class="telemetry-tabs" role="group" aria-label="Sidebar controls">
+          <div class="telemetry-tabs segmented-control" role="group" aria-label="Sidebar controls">
             <button id="show-track-view" data-ui-icon="circuit" type="button" aria-controls="track-location" aria-pressed="true">Track</button>
             <button id="show-telemetry-channels" data-ui-icon="wave" type="button" aria-controls="telemetry-channels-panel" aria-pressed="false">Telemetry</button>
             <button id="show-telemetry-bookmarks" data-ui-icon="bookmark" type="button" aria-controls="telemetry-bookmarks" aria-pressed="false">Notes</button>
@@ -885,9 +885,11 @@
           <section id="track-location" aria-label="Track View" hidden>
             <div class="track-location-toolbar">
               <div class="actions">
-                <button id="track-zoom-in" type="button" disabled aria-label="Zoom in on track">+</button>
-                <button id="track-zoom-out" type="button" disabled aria-label="Zoom out on track">−</button>
-                <button id="track-fit" data-ui-icon="fitTrack" type="button">Fit Track</button>
+                <div class="segmented-control" role="group" aria-label="Track zoom">
+                  <button id="track-zoom-in" type="button" disabled aria-label="Zoom in on track">+</button>
+                  <button id="track-zoom-out" type="button" disabled aria-label="Zoom out on track">−</button>
+                  <button id="track-fit" data-ui-icon="fitTrack" type="button">Fit Track</button>
+                </div>
                 <select id="track-camera-mode" aria-label="Track camera mode">
                   <option value="follow">Follow Car</option>
                   <option value="corner">Corner View</option>
@@ -914,7 +916,7 @@
                   aria-label="Resize Session Summary. Use arrow keys." aria-controls="session-summary"></button>
           <section id="session-summary" class="session-summary" aria-labelledby="session-summary-title">
             <div class="session-summary-header">
-              <div class="telemetry-tabs" role="tablist" aria-label="Session Views">
+              <div class="telemetry-tabs segmented-control" role="tablist" aria-label="Session Views">
                 <button id="session-summary-title" data-ui-icon="summary" type="button" role="tab" aria-controls="session-summary-panel" aria-selected="true">Summary</button>
                 <button id="compare-sessions" data-ui-icon="compare" type="button" role="tab" aria-controls="compare-sessions-panel" aria-selected="false" tabindex="-1" disabled>Compare</button>
               </div>
@@ -926,13 +928,13 @@
               </div>
             </div>
             <div id="session-summary-panel" role="tabpanel" aria-labelledby="session-summary-title">
-              <div class="summary-performance-switch" role="group" aria-label="Session Summary Category">
+              <div class="summary-performance-switch segmented-control" role="group" aria-label="Session Summary Category">
                 <button id="show-driver-performance" data-ui-icon="wheel" type="button" aria-controls="driver-performance" aria-pressed="false">Driver Performance</button>
                 <button id="show-vehicle-performance" data-ui-icon="gauge" type="button" aria-controls="session-highlights" aria-pressed="true">Vehicle Performance</button>
               </div>
               <div class="session-summary-content">
                 <section id="driver-performance" aria-label="Driver Performance" hidden>
-                  <div id="practice-tabs" class="view-tabs" role="tablist" aria-label="Driver Performance Views">
+                  <div id="practice-tabs" class="view-tabs segmented-control" role="tablist" aria-label="Driver Performance Views">
                     <button id="practice-tab-overview" type="button" role="tab" aria-selected="true" aria-controls="practice-overview">Overview</button>
                     <button id="practice-tab-consistency" type="button" role="tab" aria-selected="false" aria-controls="practice-consistency" tabindex="-1">Lap and Sector Consistency</button>
                     <button id="practice-tab-segments" type="button" role="tab" aria-selected="false" aria-controls="practice-segments" tabindex="-1">Saved Segments</button>
@@ -1095,28 +1097,21 @@
 <section id="custom-colours-panel" aria-label="Custom Colours" hidden>
   <div class="custom-colours-fields">
     <div class="appearance-settings">
-      <label>Interface colour
-        <select id="interface-colour-mode">
-          <option value="orange">Orange</option>
-          <option value="green" selected>Green</option>
-          <option value="custom">Custom</option>
-        </select>
-      </label>
-      <label id="custom-interface-colour" hidden>Custom interface colour<input type="color" id="interface-colour" value="#2a6204"></label>
+      <label>Interface colour<input type="color" id="interface-colour" value="#2a6204"></label>
       <label>Interface background colour<input type="color" id="interface-background-colour" value="#101513"></label>
       <label>Graph background colour<input type="color" id="graph-background-colour" value="#171e1a"></label>
     </div>
     <div id="element-colours" class="appearance-settings"></div>
   </div>
   <div class="actions custom-colours-actions">
-    <button id="reset-interface-colours" class="button-secondary" type="button">Reset All Interface Colours</button>
+    <button id="reset-interface-colours" class="button-secondary" type="button">Reset Theme Colours</button>
     <button id="close-custom-colours" class="button-secondary" type="button">Close</button>
   </div>
 </section>
 <dialog id="folders" aria-labelledby="settings-title">
   <div class="settings-header">
     <form method="dialog"><div class="dialog-title"><h2 id="settings-title">Settings</h2><button class="button-secondary" value="close" aria-label="Close" data-ui-icon="close">Close</button></div></form>
-    <div id="settings-tabs" role="tablist" aria-label="Settings Sections">
+    <div id="settings-tabs" class="segmented-control" role="tablist" aria-label="Settings Sections">
       <button id="settings-tab-general" type="button" role="tab" aria-controls="settings-panel-general" aria-selected="false" tabindex="-1">General</button>
       <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
       <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU</button>
@@ -1192,8 +1187,12 @@
             <input type="range" id="text-scale" min="75" max="150" step="5" value="100">
           </div>
           <div class="appearance-range-setting">
-            <label for="interface-corner-radius">Corner Radius</label><output id="interface-corner-radius-value" for="interface-corner-radius">14 px</output>
+            <label for="interface-corner-radius">Interface Corner Radius</label><output id="interface-corner-radius-value" for="interface-corner-radius">14 px</output>
             <input type="range" id="interface-corner-radius" min="0" max="28" value="14">
+          </div>
+          <div class="appearance-range-setting">
+            <label for="button-corner-radius">Button Corner Radius</label><output id="button-corner-radius-value" for="button-corner-radius">14 px</output>
+            <input type="range" id="button-corner-radius" min="0" max="28" value="14">
           </div>
         </div>
       </section>
@@ -1240,7 +1239,7 @@
       <p id="display-settings-file-status" role="status"></p>
     </div>
     <div id="settings-panel-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-folders" tabindex="0" hidden>
-      <div id="settings-telemetry-tabs" class="settings-game-tabs" role="tablist" aria-label="LMU Settings">
+      <div id="settings-telemetry-tabs" class="settings-game-tabs segmented-control" role="tablist" aria-label="LMU Settings">
         <button id="settings-tab-lmu-folders" type="button" role="tab" aria-controls="settings-panel-lmu-folders" aria-selected="true">Driver &amp; Folders</button>
         <button id="settings-tab-telemetry-data" type="button" role="tab" aria-controls="settings-panel-telemetry-data" aria-selected="false" tabindex="-1">Channels</button>
         <button id="settings-tab-temperatures" type="button" role="tab" aria-controls="settings-panel-temperatures" aria-selected="false" tabindex="-1">Temperature Warning Thresholds</button>
@@ -1330,7 +1329,7 @@
       </div>
     </div>
     <div id="settings-panel-evo" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo" tabindex="0" hidden>
-      <div id="settings-evo-tabs" class="settings-game-tabs" role="tablist" aria-label="AC EVO Settings">
+      <div id="settings-evo-tabs" class="settings-game-tabs segmented-control" role="tablist" aria-label="AC EVO Settings">
         <button id="settings-tab-evo-folders" type="button" role="tab" aria-controls="settings-panel-evo-folders" aria-selected="true">Driver &amp; Folders</button>
         <button id="settings-tab-evo-channels" type="button" role="tab" aria-controls="settings-panel-evo-channels" aria-selected="false" tabindex="-1">Channels</button>
         <button id="settings-tab-evo-thresholds" type="button" role="tab" aria-controls="settings-panel-evo-thresholds" aria-selected="false" tabindex="-1">Temperature Warning Thresholds</button>
@@ -1502,8 +1501,10 @@
   </div>
   <div class="actions community-setup-pagination">
     <p id="community-setup-page" aria-live="polite"></p>
-    <button id="community-setup-prev" class="button-secondary" type="button" disabled>Previous</button>
-    <button id="community-setup-next" class="button-secondary" type="button" disabled>Next</button>
+    <div class="segmented-control" role="group" aria-label="Shared setups pages">
+      <button id="community-setup-prev" class="button-secondary" type="button" disabled>Previous</button>
+      <button id="community-setup-next" class="button-secondary" type="button" disabled>Next</button>
+    </div>
   </div>
 </dialog>
 <dialog id="community-setup-preview" class="setup-compact-comparison" aria-labelledby="community-setup-preview-title">
@@ -1564,7 +1565,7 @@
 </dialog>
 <dialog id="recording-rates-dialog" aria-labelledby="recording-rates-title">
   <form method="dialog"><div class="dialog-title"><h2 id="recording-rates-title">Recording Rates</h2><button class="button-secondary">Close</button></div></form>
-  <div id="recording-rates-source" class="view-tabs" role="group" aria-label="Rate source">
+  <div id="recording-rates-source" class="view-tabs segmented-control" role="group" aria-label="Rate source">
     <button id="recording-rates-loaded" type="button" aria-pressed="true">Loaded Recording</button>
     <button id="recording-rates-config" type="button" aria-pressed="false">Current LMU Configuration</button>
   </div>
@@ -1577,7 +1578,7 @@
 </dialog>
 <dialog id="channel-dialog">
   <form method="dialog"><div class="dialog-title"><h2>Select Telemetry Channels</h2><button class="button-secondary" value="close">Done</button></div></form>
-  <div class="actions channel-modes">
+  <div class="actions channel-modes segmented-control" role="group" aria-label="Channel picker view">
     <button id="channel-select-tab" aria-pressed="true">Select Channels</button>
     <button id="channel-order-tab" aria-pressed="false">Order Channels</button>
   </div>
@@ -1597,7 +1598,7 @@
     <label class="check" hidden><input id="mergeSummaryBrakes" type="checkbox"> Merge Front and Rear Brake Temperatures</label>
     <label class="check" hidden><input id="mergeSummaryEngineTemperatures" type="checkbox"> Merge Engine Oil and Water Temperatures</label>
     <p id="summary-channel-note" hidden></p>
-    <div id="graph-picker-tabs" class="view-tabs" role="group" aria-label="Graph picker view">
+    <div id="graph-picker-tabs" class="view-tabs segmented-control" role="group" aria-label="Graph picker view">
       <button id="graph-select-tab" type="button" aria-pressed="true">Select Graphs</button>
       <button id="graph-order-tab" type="button" aria-pressed="false">Order Graphs</button>
     </div>

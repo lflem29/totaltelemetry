@@ -920,15 +920,24 @@ const settingsMap = validate => value => isSettingsObject(value) && Object.entri
 const settingsText = value => typeof value === 'string';
 const settingsList = value => Array.isArray(value) && value.every(settingsText);
 const settingsNumber = Number.isFinite;
+const settingsCornerRadius = value => Number.isInteger(value) && value >= 0 && value <= 28;
 const settingsColour = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 const temperatureMap = settingsMap(value => value === null || settingsNumber(value));
 const measurementUnitKeys = ['speed','distance','temperature','pressure','fuel'];
+const colourPresetFields = ['interfaceColourMode','interfaceColour','interfaceBackgroundColour',
+  'graphBackgroundColour','linkBorderColours','elementColours'];
+function validColourPreset(preset) {
+  return isSettingsObject(preset) && Object.entries(preset).every(([key,value]) =>
+    colourPresetFields.includes(key) && displayFields[key](value));
+}
 const displayFields = {
+  activeColourProfile:value => typeof value === 'string' ? /^(?:builtin|saved):.+$/.test(value) : validColourPreset(value),
   greyscaleWhenPaused:value => typeof value === 'boolean',
   showAllTooltips:value => typeof value === 'boolean',
   notificationSound:value => typeof value === 'boolean',
   autoLoadTelemetry:value => typeof value === 'boolean',
   elementColours:settingsMap(settingsColour),
+  linkBorderColours:value => typeof value === 'boolean',
   turboPressureReference:value => value === 'absolute' || value === 'gauge',
   measurementUnits:value => isSettingsObject(value) && Object.keys(value).length === measurementUnitKeys.length &&
     measurementUnitKeys.every(key => ['metric','imperial'].includes(value[key])),
@@ -943,7 +952,8 @@ const displayFields = {
   interfaceColour:settingsColour, interfaceColourMode:value => ['green', 'orange', 'custom'].includes(value),
   interfaceBackgroundColour:settingsColour, graphBackgroundColour:settingsColour,
   racingLineSpread:value => [1, 2, 3].includes(value),
-  interfaceCornerRadius:value => Number.isInteger(value) && value >= 0 && value <= 28,
+  interfaceCornerRadius:settingsCornerRadius,
+  buttonCornerRadius:settingsCornerRadius,
   textScalePercent:value => Number.isInteger(value) && value >= 75 && value <= 150,
   telemetryGraphScrollPercent:value => Number.isInteger(value) && value >= 10 && value <= 200 &&
     value % (value <= 100 ? 10 : 25) === 0,
@@ -955,10 +965,7 @@ const settingsFileFields = new Map([
   ['display', {...displayFields, presets:settingsMap(preset => isSettingsObject(preset) &&
     settingsList(preset.enabled) && Object.entries(preset).every(([key, value]) =>
       Object.hasOwn(displayFields, key) && displayFields[key](value))),
-    colourPresets:settingsMap(preset => isSettingsObject(preset) &&
-      Object.entries(preset).every(([key,value]) =>
-        ['interfaceColourMode','interfaceColour','interfaceBackgroundColour','graphBackgroundColour','elementColours'].includes(key) &&
-        displayFields[key](value))),
+    colourPresets:settingsMap(validColourPreset),
     graphPresets:settingsMap(preset => isSettingsObject(preset) &&
       settingsList(preset.hiddenGraphs) && settingsList(preset.extraGraphChannels) &&
       displayFields.heights(preset.heights) && (preset.graphOrder === undefined || settingsList(preset.graphOrder)) &&
@@ -2266,8 +2273,12 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.keepPopoutsAboveMain !== changes.keepPopoutsAboveMain;
     const allowed = ['shareTrackRecords', 'notificationSound', 'autoLoadTelemetry', 'suspensionLimits', 'trainerColdTyreTemperature', 'measurementUnits', 'turboPressureReference', 'limit', 'heights', 'enabled', 'presets', 'graphPresets', 'graphOrder', 'cornerTimeLossOpen', 'tyres', 'colors', 'speedActivations', 'deltaChannels', 'chartOverlays', 'hotTemperatures', 'hotTemperaturesByClass', 'hiddenGraphs', 'hiddenSummary', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures', 'interfaceColour', 'elementColours', 'colourPresets', 'interfaceColourMode', 'interfaceBackgroundColour', 'graphBackgroundColour', 'textScalePercent', 'racingLineSpread', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'summaryHeight', 'telemetrySidebarWidth', 'extraGraphChannels', 'telemetryNames', 'telemetryDecimals', 'telemetryReminderSeen'];
     for (const key of allowed) if (Object.hasOwn(changes, key)) config[key] = changes[key];
-    if (displayFields.interfaceCornerRadius(changes.interfaceCornerRadius)) {
-      config.interfaceCornerRadius = changes.interfaceCornerRadius;
+    if (displayFields.linkBorderColours(changes.linkBorderColours)) config.linkBorderColours = changes.linkBorderColours;
+    if (displayFields.activeColourProfile(changes.activeColourProfile)) {
+      config.activeColourProfile = changes.activeColourProfile;
+    }
+    for (const key of ['interfaceCornerRadius','buttonCornerRadius']) {
+      if (displayFields[key](changes[key])) config[key] = changes[key];
     }
     if (displayFields.telemetryGraphScrollPercent(changes.telemetryGraphScrollPercent)) {
       config.telemetryGraphScrollPercent = changes.telemetryGraphScrollPercent;
@@ -2730,6 +2741,10 @@ if (primaryInstance) app.whenReady().then(async () => {
       }
       if (value === null) delete next[key];
       else next[key] = value;
+    }
+    if (category === 'display' && colourPresetFields.some(key => Object.hasOwn(data.settings,key))) {
+      if (!Object.hasOwn(data.settings,'activeColourProfile')) delete next.activeColourProfile;
+      if (!Object.hasOwn(data.settings,'linkBorderColours')) delete next.linkBorderColours;
     }
     save(next);
     config = next;
