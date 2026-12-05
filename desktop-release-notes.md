@@ -1,9 +1,9 @@
-## Total Telemetry 1.5.010
+## Total Telemetry 1.5.011
 
-- The redesigned interface uses lighter Manrope tab labels, floating telemetry cards, single-row toolbars, and single-pill resize handles.
-- Display settings include a live Corner Radius slider and four additional themes: Midnight & Electric Blue, Graphite & Mint, Espresso & Copper, and Dusk & Rose.
-- LMU and AC EVO can add a third driving trace, save segments for the same track layout, and select the All Telemetry Channels preset.
-- The Sessions tab returns to My Sessions in either game. RaceControl and acevo.gg have website zoom controls.
-- Added Joshua F to the contributor list.
+- The top tabs have stronger orange, green, blue, red, yellow, teal, and purple accents. The game switcher blends into the header.
+- Improved contrast in Ocean & Coral, Plum & Gold, Midnight & Electric Blue, Graphite & Mint, Espresso & Copper, and Dusk & Rose. Select your theme again to load the updated palette.
+- Checkbox controls use compact switches across LMU and AC EVO, including pop-outs. The corner radius defaults to 14 px unless you saved a different value.
+- In LMU, the **Rates** button next to **Session Lap** opens Recording Rates in one click. Playback controls now match the other Session Details buttons.
+- The Segments tab has a range icon. Saved segments use compact rows, and **Save as Segment** and **Add Note** use matching action buttons.
 
 Works with the existing Community Server.

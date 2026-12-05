@@ -300,6 +300,7 @@ const uiIconPaths = {
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0',
   sliders: 'M5 3v5m0 4v9m7-18v9m0 4v5m7-18v2m0 4v12M2 8h6v4H2zm7 4h6v4H9zm7-7h6v4h-6z',
   bookmark: 'M10 3H6a1 1 0 0 0-1 1v17l7-4 7 4v-9M17 2v8m-4-4h8',
+  segment: 'M7 5H4v14h3m10-14h3v14h-3M8 12h8',
   clearBookmark: 'M10 3H6a1 1 0 0 0-1 1v17l7-4 7 4v-9M13 6h8',
   request: 'M8 3v10m-4-4 4 4 4-4M3 15v5h8m11-4a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-5-3v3l2 1',
   close: 'M6 6l12 12M18 6 6 18',
@@ -888,7 +889,7 @@ function interfaceColourFields() {
 }
 const cornerRadiusControl = $('interface-corner-radius');
 function applyCornerRadius(value) {
-  const radius = Number.isInteger(value) && value >= 0 && value <= 28 ? value : 16;
+  const radius = Number.isInteger(value) && value >= 0 && value <= 28 ? value : 14;
   const cssValue = radius + 'px';
   document.documentElement.style.setProperty('--interface-radius',cssValue);
   for (const popup of popoutWindows.values()) {
@@ -12305,13 +12306,16 @@ function renderSavedSegments() {
     : 'Select a range on a complete lap to save a segment for this layout.';
   $('telemetry-segment-list').replaceChildren(...all.map(segment => {
     const row = node('li');
-    const open = node('button',segment.name);
+    const open = node('button',segment.name,'button-secondary telemetry-segment-open');
     open.type = 'button';
+    open.title = segment.name;
     open.disabled = !ready || !primary?.useDistance;
     open.onclick = () => viewSavedSegment(segment);
-    const remove = node('button','Remove','button-secondary');
+    const remove = node('button',undefined,'button-secondary telemetry-segment-remove');
     remove.type = 'button';
+    remove.dataset.tooltip = 'Remove segment';
     remove.setAttribute('aria-label','Remove segment ' + segment.name);
+    addButtonIcon(remove,'trash');
     remove.onclick = async () => {
       if (!await confirmInApp(document,{title:'Remove Segment?',detail:segment.name,action:'Remove Segment'})) return;
       save({telemetrySegments:(settings.telemetrySegments ?? []).filter(item => item.id !== segment.id)});
@@ -13607,34 +13611,40 @@ const builtInColourPresets = {
       fg:'#f3f0e8',muted:'#b4bdcc',accent:'#ffcb79',reference:'#77c8ff','graph-grid':'#364152','map-surface':'#181e29'}
   },
   'Ocean & Coral': {
-    interfaceColour:'#116777', interfaceBackgroundColour:'#101b21', graphBackgroundColour:'#16252e',
-    elementColours:{header:'#14232b',panel:'#10212c',raised:'#223744',control:'#2b414f',rule:'#405c69',
-      fg:'#edf7f9',muted:'#acc5cd',accent:'#6ae0db',reference:'#ffab91','graph-grid':'#304d59','map-surface':'#13242c'}
+    interfaceColour:'#0e6776', interfaceBackgroundColour:'#0a141a', graphBackgroundColour:'#0f202a',
+    elementColours:{header:'#132630',panel:'#1c3340',raised:'#2d4857',control:'#385463',rule:'#617f8e',
+      fg:'#f4fbff',muted:'#c0d8e2',accent:'#79eee7',reference:'#ffbfa9','graph-grid':'#436472',
+      'graph-axis':'#adc8d4','map-surface':'#142833'}
   },
   'Plum & Gold': {
-    interfaceColour:'#704387', interfaceBackgroundColour:'#1b1522', graphBackgroundColour:'#231b2b',
-    elementColours:{header:'#21192a',panel:'#21172b',raised:'#352842',control:'#42334e',rule:'#564461',
-      fg:'#f8effa',muted:'#c6b4d0',accent:'#dfa5f4',reference:'#ffd47e','graph-grid':'#493650','map-surface':'#21192a'}
+    interfaceColour:'#713e8f', interfaceBackgroundColour:'#130e1a', graphBackgroundColour:'#1a1324',
+    elementColours:{header:'#21192c',panel:'#302440',raised:'#483657',control:'#523e62',rule:'#7e6a91',
+      fg:'#fcf5ff',muted:'#e0cce9',accent:'#efc0ff',reference:'#ffda95','graph-grid':'#594768',
+      'graph-axis':'#cbb6d7','map-surface':'#21192c'}
   },
   'Midnight & Electric Blue': {
-    interfaceColour:'#294bd4', interfaceBackgroundColour:'#0b0e1b', graphBackgroundColour:'#111728',
-    elementColours:{header:'#101426',panel:'#151b30',raised:'#202946',control:'#2b3655',rule:'#3e4c70',
-      fg:'#f0f3ff',muted:'#aab4d0',accent:'#88afff',reference:'#ffbc79','graph-grid':'#303b57','map-surface':'#131b2d'}
+    interfaceColour:'#294bd4', interfaceBackgroundColour:'#080b16', graphBackgroundColour:'#0d1425',
+    elementColours:{header:'#11182b',panel:'#1b2540',raised:'#2b3a59',control:'#34456a',rule:'#63759e',
+      fg:'#f5f7ff',muted:'#c7d2ec',accent:'#9abcff',reference:'#ffc891','graph-grid':'#40557b',
+      'graph-axis':'#b8c7e5','map-surface':'#111b30'}
   },
   'Graphite & Mint': {
-    interfaceColour:'#0c6150', interfaceBackgroundColour:'#101415', graphBackgroundColour:'#171e20',
-    elementColours:{header:'#161c1e',panel:'#1a2224',raised:'#263335',control:'#304044',rule:'#415357',
-      fg:'#ebf7f2',muted:'#a6bdba',accent:'#7ff0bc',reference:'#ffbc91','graph-grid':'#314446','map-surface':'#181f21'}
+    interfaceColour:'#0b6653', interfaceBackgroundColour:'#0c1112', graphBackgroundColour:'#121b1d',
+    elementColours:{header:'#172123',panel:'#233033',raised:'#344247',control:'#405055',rule:'#667d83',
+      fg:'#f1fcf8',muted:'#c2d8d4',accent:'#8cf5c8',reference:'#ffc8a6','graph-grid':'#455b60',
+      'graph-axis':'#b4cdca','map-surface':'#192326'}
   },
   'Espresso & Copper': {
-    interfaceColour:'#87452c', interfaceBackgroundColour:'#191310', graphBackgroundColour:'#231a16',
-    elementColours:{header:'#211814',panel:'#281d18',raised:'#382921',control:'#48342a',rule:'#655044',
-      fg:'#faf0e7',muted:'#c8b3a4',accent:'#ffc28e',reference:'#86d6e5','graph-grid':'#4b3a32','map-surface':'#241b17'}
+    interfaceColour:'#874329', interfaceBackgroundColour:'#140e0c', graphBackgroundColour:'#1c1310',
+    elementColours:{header:'#201713',panel:'#34251f',raised:'#48352c',control:'#544035',rule:'#8b7160',
+      fg:'#fff6ee',muted:'#e6cfc0',accent:'#ffca9b',reference:'#9ee4ed','graph-grid':'#654e43',
+      'graph-axis':'#d6b9a6','map-surface':'#271b16'}
   },
   'Dusk & Rose': {
-    interfaceColour:'#793852', interfaceBackgroundColour:'#19151e', graphBackgroundColour:'#211d29',
-    elementColours:{header:'#211b28',panel:'#282130',raised:'#372c40',control:'#463853',rule:'#5c4b68',
-      fg:'#f9eff6',muted:'#c8b2c8',accent:'#ffa7c6',reference:'#a4dcf1','graph-grid':'#45374f','map-surface':'#241e2c'}
+    interfaceColour:'#823950', interfaceBackgroundColour:'#140f18', graphBackgroundColour:'#1b1523',
+    elementColours:{header:'#211929',panel:'#32253a',raised:'#463552',control:'#51405e',rule:'#816b8e',
+      fg:'#fff4fb',muted:'#e4cce0',accent:'#ffb6d2',reference:'#b4e6f8','graph-grid':'#5e4a6a',
+      'graph-axis':'#d4b9d5','map-surface':'#241a2e'}
   }
 };
 
@@ -13878,11 +13888,10 @@ async function showRecordingRates(source) {
 for (const [source,button] of Object.entries(recordingRateTabs)) button.onclick = () => showRecordingRates(source);
 $('view-recording-rates').onclick = () => {
   if (isEvoWorkspace()) return;
-  $('lmu-telemetry-options').open = false;
   void showRecordingRates('loaded');
   recordingRatesDialog.showModal();
 };
-recordingRatesDialog.addEventListener('close',() => $('lmu-telemetry-options').querySelector('summary').focus());
+recordingRatesDialog.addEventListener('close',() => $('view-recording-rates').focus());
 function openChannelPicker({currentTarget}) {
   if (channelDialog.open) return;
   const owner = currentTarget.ownerDocument;

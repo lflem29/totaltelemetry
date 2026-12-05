@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.010</title>
+<title>Total Telemetry · v1.5.011</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -712,6 +712,7 @@
         <div class="viewer-lap-controls">
           <button id="clear-viewer-session" data-ui-icon="close" class="button-secondary" type="button" aria-label="Clear Loaded Session">Clear</button>
           <label for="lap-select">Session Lap</label>
+          <button id="view-recording-rates" data-ui-icon="wave" class="button-secondary" type="button" aria-haspopup="dialog" aria-label="View Recording Rates" data-tooltip="View Recording Rates">Rates</button>
         </div>
         <p id="viewer-loaded-session" class="viewer-lap-details selected-color"></p>
         <select id="lap-select">
@@ -756,10 +757,6 @@
         <button id="aero-tab" data-ui-icon="aero" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Aero Platform" data-tooltip="Pop Out Aero Platform">Aero Platform</button>
         <button id="suspension-tab" data-ui-icon="suspension" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Suspension Visualiser" data-tooltip="Pop Out Suspension Visualiser">Suspension</button>
         <button id="viewer-open-results" class="viewer-toolbar-action" data-ui-icon="summary" type="button" hidden>Open Results</button>
-        <details id="lmu-telemetry-options">
-          <summary class="viewer-toolbar-action">Options</summary>
-          <div class="game-menu"><button id="view-recording-rates" class="button-secondary" type="button" aria-haspopup="dialog">View Recording Rates</button></div>
-        </details>
       </div>
     </div>
     <div class="workbench" id="telemetry-workbench">
@@ -857,7 +854,7 @@
             <button id="show-track-view" data-ui-icon="circuit" type="button" aria-controls="track-location" aria-pressed="true">Track</button>
             <button id="show-telemetry-channels" data-ui-icon="wave" type="button" aria-controls="telemetry-channels-panel" aria-pressed="false">Telemetry</button>
             <button id="show-telemetry-bookmarks" data-ui-icon="bookmark" type="button" aria-controls="telemetry-bookmarks" aria-pressed="false">Notes</button>
-            <button id="show-telemetry-segments" type="button" aria-controls="telemetry-segments" aria-pressed="false">Segments</button>
+            <button id="show-telemetry-segments" data-ui-icon="segment" type="button" aria-controls="telemetry-segments" aria-pressed="false">Segments</button>
           </div>
         </div>
         <div id="telemetry-panels">
@@ -873,7 +870,7 @@
           </section>
           <section id="telemetry-bookmarks" aria-label="Telemetry Notes" hidden>
             <div class="actions telemetry-panel-actions">
-              <button id="add-telemetry-bookmark" data-ui-icon="bookmark" class="button-secondary" type="button" disabled>Add Note</button>
+              <button id="add-telemetry-bookmark" data-ui-icon="bookmark" type="button" disabled>Add Note</button>
               <button id="pop-out-bookmarks" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Notes" data-tooltip="Pop Out Notes"></button>
             </div>
             <p id="telemetry-bookmarks-empty">Add a note for this lap or session. Lock the cursor for a point or zoom in for a zone.</p>
@@ -1189,8 +1186,8 @@
             <input type="range" id="text-scale" min="75" max="150" step="5" value="100">
           </div>
           <div class="appearance-range-setting">
-            <label for="interface-corner-radius">Corner Radius</label><output id="interface-corner-radius-value" for="interface-corner-radius">16 px</output>
-            <input type="range" id="interface-corner-radius" min="0" max="28" value="16">
+            <label for="interface-corner-radius">Corner Radius</label><output id="interface-corner-radius-value" for="interface-corner-radius">14 px</output>
+            <input type="range" id="interface-corner-radius" min="0" max="28" value="14">
           </div>
         </div>
       </section>
