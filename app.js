@@ -14045,74 +14045,74 @@ function activeGraphPresets() {
   return isEvoWorkspace() ? evoGraphPresets : builtInGraphPresets;
 }
 
-const builtInColourPresets = {
-  'Classic Green': {interfaceColourMode:'green'},
-  'Classic Orange': {interfaceColourMode:'orange'},
-  'TuRD': {
-    interfaceColour:'#9c1c20', interfaceBackgroundColour:'#080808', graphBackgroundColour:'#0b0b0b',
-    elementColours:{header:'#050505',panel:'#121212',raised:'#1a1a1a',control:'#202020',
-      fg:'#f7f7f7',muted:'#bdbdbd',accent:'#ffcf00',reference:'#ff7800',warning:'#ff6266',
-      focus:'#ffcf00','graph-grid':'#292929','graph-axis':'#bdbdbd','map-surface':'#0b0b0b',trophy:'#ffcf00'}
-  },
-  'Slate & Amber': {
+const builtInColourPresets = new Map([
+  ['Classic Green', {interfaceColourMode:'green'}],
+  ['Classic Orange', {interfaceColourMode:'orange'}],
+  ['Slate & Amber', {
     interfaceColour:'#a45412', interfaceBackgroundColour:'#171a20', graphBackgroundColour:'#1e232d',
     elementColours:{header:'#1b1f28',panel:'#222733',raised:'#2b3240',control:'#323a4b',
       fg:'#f3f0e8',muted:'#b4bdcc',accent:'#ffcb79',reference:'#77c8ff','graph-grid':'#364152','map-surface':'#181e29'}
-  },
-  'Ocean & Coral': {
+  }],
+  ['Ocean & Coral', {
     interfaceColour:'#0e6776', interfaceBackgroundColour:'#0a141a', graphBackgroundColour:'#0f202a',
     elementColours:{header:'#132630',panel:'#1c3340',raised:'#2d4857',control:'#385463',
       fg:'#f4fbff',muted:'#c0d8e2',accent:'#79eee7',reference:'#ffbfa9','graph-grid':'#436472',
       'graph-axis':'#adc8d4','map-surface':'#142833'}
-  },
-  'Midnight & Electric Blue': {
+  }],
+  ['Midnight & Electric Blue', {
     interfaceColour:'#294bd4', interfaceBackgroundColour:'#080b16', graphBackgroundColour:'#0d1425',
     elementColours:{header:'#11182b',panel:'#1b2540',raised:'#2b3a59',control:'#34456a',
       fg:'#f5f7ff',muted:'#c7d2ec',accent:'#9abcff',reference:'#ffc891','graph-grid':'#40557b',
       'graph-axis':'#b8c7e5','map-surface':'#111b30'}
-  },
-  '555': {
+  }],
+  ['555', {
     interfaceColour:'#906419', interfaceBackgroundColour:'#090e17', graphBackgroundColour:'#0d1522',
     elementColours:{header:'#101726',panel:'#142036',raised:'#1e2b44',control:'#263550',
       fg:'#ffffff',muted:'#bfcbdf',accent:'#f9d279',reference:'#80c8fa',focus:'#ffe09b',
       'button-ink':'#ffffff','graph-grid':'#344662','graph-axis':'#b9c6df','map-surface':'#101a2a'}
-  },
-  'Special Player': {
+  }],
+  ['TuRD', {
+    interfaceColour:'#9c1c20', interfaceBackgroundColour:'#080808', graphBackgroundColour:'#0b0b0b',
+    elementColours:{header:'#050505',panel:'#121212',raised:'#1a1a1a',control:'#202020',
+      fg:'#f7f7f7',muted:'#bdbdbd',accent:'#ffcf00',reference:'#ff7800',warning:'#ff6266',
+      focus:'#ffcf00','graph-grid':'#292929','graph-axis':'#bdbdbd','map-surface':'#0b0b0b',trophy:'#ffcf00'}
+  }],
+  ['Special Player', {
     interfaceColour:'#845925', interfaceBackgroundColour:'#070808', graphBackgroundColour:'#0b0c0a',
     linkBorderColours:false,
     elementColours:{header:'#0c0d0b',panel:'#111210',raised:'#1e1f1a',control:'#272720',rule:'#6a512c',
       fg:'#ffffff',muted:'#c7c5b7',accent:'#f0cc7a',reference:'#a9cbe5',focus:'#f0cc7a',
       'button-ink':'#ffffff','graph-grid':'#3d3526','graph-axis':'#c7c5b7','map-surface':'#0f100d'}
-  },
-  "Oils ain't Oils": {
+  }],
+  ["Oils ain't Oils", {
     interfaceColour:'#096340', interfaceBackgroundColour:'#dceee4', graphBackgroundColour:'#fdfffd',
     linkBorderColours:false,
     elementColours:{header:'#12392b',panel:'#f5fcf7',raised:'#e0f0e5',control:'#cee6d7',rule:'#a2bfad',
       fg:'#102820',muted:'#3d594b',accent:'#b22730',reference:'#097046',focus:'#096340',warning:'#a6252c',
       'button-ink':'#ffffff','graph-grid':'#c8dccf','graph-axis':'#3d594b','map-surface':'#f1faf4',
       'map-brake':'#ba252b','map-throttle':'#0a7850'}
-  },
-  'The Wolf': {
+  }],
+  ['The Wolf', {
     interfaceColour:'#0b6653', interfaceBackgroundColour:'#0c1112', graphBackgroundColour:'#121b1d',
     elementColours:{header:'#172123',panel:'#101314',raised:'#324247',control:'#3d4f54',
       fg:'#f0fcf7',muted:'#bdd5d0',accent:'#8cf5c8',reference:'#ffc8a6',focus:'#e8f0dd',
       'button-ink':'#ffffff','graph-grid':'#455b60','graph-axis':'#b4cdca','map-surface':'#172123'}
-  },
-  'Golf': {
+  }],
+  ['Golf', {
     interfaceColour:'#1b527a', interfaceBackgroundColour:'#c9e1f0', graphBackgroundColour:'#e8f4fc',
     linkBorderColours:false,
     elementColours:{header:'#cae2f2',panel:'#e9f4fa',raised:'#c5deee',control:'#bdd5e5',rule:'#c18d69',
       fg:'#162c40',muted:'#38536a',accent:'#b14b21',reference:'#275d87',focus:'#9c4016',warning:'#a6252c',
       'button-ink':'#ffffff','graph-grid':'#bdd3e3','graph-axis':'#405973','map-surface':'#e8f4fc',
       'map-brake':'#ba252b','map-throttle':'#0a7850'}
-  },
-  'Blue Cow': {
+  }],
+  ['Blue Cow', {
     interfaceColour:'#ca3348', interfaceBackgroundColour:'#080f23', graphBackgroundColour:'#0c1839',
     elementColours:{header:'#0d1940',panel:'#10204f',raised:'#1a2e64',control:'#294185',
       fg:'#ffffff',muted:'#bdcbe4',accent:'#ffda45',reference:'#ff909d',focus:'#ffda45',
       'button-ink':'#ffffff','graph-grid':'#354b79','graph-axis':'#aebfdb','map-surface':'#101e43'}
-  }
-};
+  }],
+]);
 
 function colourPresetSettings() {
   return {
@@ -14137,8 +14137,9 @@ function populatePresets(target, selection = presetControls[target].select.value
   for (const entry of [...select.options]) entry.remove();
   option(select,'Choose Preset','');
   if (target === 'presets') option(select,'All Telemetry Channels',allTelemetryChannelsPreset);
-  const defaults = {presets:activeChannelPresets(), graphPresets:activeGraphPresets(), colourPresets:builtInColourPresets}[target];
-  for (const label of Object.keys(defaults)) option(select,label,'builtin:'+label);
+  const labels = target === 'colourPresets' ? builtInColourPresets.keys() :
+    Object.keys(target === 'presets' ? activeChannelPresets() : activeGraphPresets());
+  for (const label of labels) option(select,label,'builtin:'+label);
   for(const label of Object.keys(viewChannelSetting(target) || {}))option(select,label,'saved:'+label);
   select.value = [...select.options].some(entry => entry.value === selection) ? selection : '';
   remove.disabled = !select.value.startsWith('saved:');
@@ -14195,9 +14196,11 @@ $('graph-preset').onchange=()=>{
   if(ready)buildCharts();
 };
 function colourPresetPatch(key) {
-  const presets = key.startsWith('saved:') ? settings.colourPresets : builtInColourPresets;
   const name = key.slice(key.indexOf(':') + 1);
-  const preset = presets && Object.hasOwn(presets,name) ? presets[name] : null;
+  const saved = settings.colourPresets;
+  const preset = key.startsWith('saved:')
+    ? saved && Object.hasOwn(saved,name) && saved[name]
+    : builtInColourPresets.get(name);
   return preset ? colourSettingsPatch(preset) : null;
 }
 function colourSettingsPatch(preset) {
@@ -14233,7 +14236,7 @@ function restoreActiveColourProfile() {
   const signature = colourProfileSignature(colours);
   const keys = [
     ...Object.keys(settings.colourPresets ?? {}).map(name => 'saved:' + name),
-    ...Object.keys(builtInColourPresets).map(name => 'builtin:' + name)
+    ...Array.from(builtInColourPresets.keys(),name => 'builtin:' + name)
   ];
   const matching = keys.find(key => {
     const colours = colourPresetPatch(key);

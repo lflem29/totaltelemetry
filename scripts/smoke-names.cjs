@@ -128,6 +128,9 @@ async function main() {
       assert.equal(await theme.locator('option[value="builtin:Dusk & Rose"]').count(),0);
       assert.equal(await theme.inputValue(),'builtin:TuRD');
       assert.deepEqual(await theme.locator('option[value="builtin:TuRD"]').allTextContents(),['TuRD']);
+      const themeNames = await theme.locator('option').allTextContents();
+      const specialPlayer = themeNames.indexOf('Special Player');
+      assert.deepEqual(themeNames.slice(specialPlayer-2,specialPlayer+1),['555','TuRD','Special Player']);
       assert.equal(await theme.locator('option[value="builtin:TRD IMSA"]').count(),0);
       await page.waitForFunction(async () => (await lmu.settings()).activeColourProfile === 'builtin:TuRD');
       assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--bg')),'#13171d');
