@@ -399,6 +399,25 @@ function beginLoad(key,label,...views) {
   };
 }
 
+function handleSelectBoundaryKey(event) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      !['Home','End'].includes(event.key)) return;
+  const select = event.target;
+  if (!select.matches?.('select:not(:disabled,[multiple],[size],:open)')) return;
+  const owner = select.ownerDocument.defaultView;
+  if (owner.getComputedStyle(select).appearance !== 'base-select') return;
+  const options = [...select.options].filter(option =>
+    !option.matches(':disabled,[hidden]') && !option.closest('optgroup[hidden]'));
+  const next = event.key === 'Home' ? options[0] : options.at(-1);
+  if (!next) return;
+  event.preventDefault();
+  if (next.selected) return;
+  select.selectedIndex = next.index;
+  select.dispatchEvent(new owner.Event('input',{bubbles:true,composed:true}));
+  select.dispatchEvent(new owner.Event('change',{bubbles:true}));
+}
+document.addEventListener('keydown',handleSelectBoundaryKey);
+
 function option(select, label, value) {
   const el = node('option', label);
   el.value = value;
@@ -16550,6 +16569,7 @@ function openPanelWindow(key,title) {
   doc.documentElement.style.cssText = document.documentElement.style.cssText;
   doc.body.className = 'panel-popout';
   observeTooltips(doc);
+  doc.addEventListener('keydown',handleSelectBoundaryKey);
   popup.addEventListener('focus', scheduleRender);
   doc.addEventListener('visibilitychange', scheduleRender);
   doc.addEventListener('scroll', showScrollbar, true);

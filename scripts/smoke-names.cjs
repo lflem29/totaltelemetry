@@ -251,6 +251,11 @@ async function main() {
       await page.locator('#preset').focus();
       await page.keyboard.press('End');
       assert.equal(await page.locator('#preset').inputValue(),presets[1]);
+      await page.keyboard.press('Space');
+      await page.waitForFunction(() => $('preset').matches(':open'));
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(first => !$('preset').matches(':open') && $('preset').value === first,presets[0]);
       const fixture = path.join(profile,'EVO smoke recording.csv');
       await fs.writeFile(fixture,'Venue,Road Atlanta\nVehicle,BMW M4 GT3 Evo\nTime,Speed,Throttle\ns,km/h,%\n0,100,30\n1,140,70\n2,170,100\n');
       await app.evaluate(({dialog},filePath) => {
