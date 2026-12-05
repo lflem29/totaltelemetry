@@ -1625,7 +1625,13 @@
     <div class="actions"><span id="merge-count"></span><button id="submit-merge">Apply</button></div>
   </form>
 </dialog>
-<dialog id="preset-dialog"><form id="preset-form" method="dialog"><h2 id="preset-dialog-title">Save Telemetry Preset</h2><label>Preset name<input id="preset-name" required maxlength="60"></label><div class="actions"><button class="button-secondary" type="button" id="cancel-preset">Cancel</button><button>Save</button></div></form></dialog>
+<dialog id="preset-dialog" aria-labelledby="preset-dialog-title">
+  <form id="preset-form" method="dialog">
+    <h2 id="preset-dialog-title">Save Telemetry Preset</h2>
+    <label>Preset name<input id="preset-name" required maxlength="60" autofocus></label>
+    <div class="actions"><button class="button-secondary" type="button" id="cancel-preset">Cancel</button><button type="submit">Save</button></div>
+  </form>
+</dialog>
 <dialog id="third-lap-dialog" aria-labelledby="third-lap-title">
   <form method="dialog">
     <h2 id="third-lap-title">Add Comparison Lap</h2>
@@ -1639,7 +1645,7 @@
     <h2 id="telemetry-segment-title">Save Segment</h2>
     <p id="telemetry-segment-range"></p>
     <label>Segment name<input id="telemetry-segment-name" required maxlength="60" autofocus></label>
-    <div class="actions"><button value="cancel" class="button-secondary" formnovalidate>Cancel</button><button value="save">Save</button></div>
+    <div class="actions"><button id="cancel-telemetry-segment" type="button" class="button-secondary">Cancel</button><button type="submit" value="save">Save</button></div>
   </form>
 </dialog>
 <dialog id="telemetry-bookmark-dialog" aria-labelledby="telemetry-bookmark-title">
@@ -1657,8 +1663,8 @@
     <label for="telemetry-bookmark-note">Note</label>
     <textarea id="telemetry-bookmark-note" rows="3" maxlength="500" required autofocus></textarea>
     <div class="actions">
-      <button type="submit" class="button-secondary" value="cancel" formnovalidate>Cancel</button>
-      <button type="submit" value="save">Save Note</button>
+      <button id="cancel-telemetry-bookmark" type="button" class="button-secondary">Cancel</button>
+      <button id="save-telemetry-bookmark" type="submit" value="save">Save Note</button>
     </div>
   </form>
 </dialog>

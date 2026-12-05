@@ -130,6 +130,21 @@ async function main() {
         assert.equal(await radius.inputValue(),'24');
         assert.equal(await buttonRadius.inputValue(),'18');
       }
+      async function saveColourPreset(name) {
+        await page.locator('#save-colour-preset').click();
+        const editor = page.getByRole('dialog',{name:'Save Colour Preset'});
+        const field = editor.getByRole('textbox',{name:'Preset name'});
+        await editor.waitFor();
+        assert.equal(await field.evaluate(input => input === input.ownerDocument.activeElement),true);
+        await field.fill(name);
+        await page.keyboard.press('Enter');
+        await editor.waitFor({state:'hidden'});
+        assert.equal(await theme.inputValue(),'saved:' + name);
+      }
+      await saveColourPreset('My Rose');
+      await theme.selectOption({label:'Graphite & Mint'});
+      await saveColourPreset('My Mint');
+      await theme.selectOption({label:'Dusk & Rose'});
       await radius.fill('14');
       await buttonRadius.fill('14');
       assert.ok(await page.evaluate(() => {
@@ -293,6 +308,21 @@ async function main() {
       await page.locator('#folders').evaluate(dialog => dialog.close());
       await page.locator('#game-selector summary').click();
       await page.locator('#switch-evo').click();
+      await page.locator('#settings-button').click();
+      await page.locator('#settings-tab-display').click();
+      await theme.selectOption({label:'My Rose'});
+      await saveColourPreset('My Rose Copy');
+      const savedColourNames = () => theme.locator('option[value^="saved:"]').allTextContents();
+      assert.deepEqual(await savedColourNames(),['My Rose','My Mint','My Rose Copy']);
+      await page.locator('#remove-colour-preset').click();
+      await page.getByRole('dialog',{name:'Remove Preset?'}).getByRole('button',{name:'Remove Preset'}).click();
+      assert.deepEqual(await savedColourNames(),['My Rose','My Mint']);
+      await page.waitForFunction(async () => !(await lmu.settings()).colourPresets?.['My Rose Copy']);
+      const savedColours = JSON.parse(await fs.readFile(path.join(profile,'settings.json'),'utf8')).colourPresets;
+      assert.deepEqual(Object.keys(savedColours),['My Rose','My Mint']);
+      assert.equal(savedColours['My Rose'].interfaceBackgroundColour,'#140f18');
+      assert.equal(savedColours['My Mint'].interfaceBackgroundColour,'#0c1112');
+      await page.locator('#folders').evaluate(dialog => dialog.close());
       const evoSchedule = page.getByRole('button',{name:'acevo.gg',exact:true});
       await evoSchedule.waitFor();
       assert.equal(await evoSchedule.evaluate(button => getComputedStyle(button).textTransform),'none');
@@ -389,6 +419,18 @@ async function main() {
       await page.locator('#evo-session-rows').getByRole('button',{name:'Open Telemetry'}).click();
       await page.waitForFunction(() => ready && selected?.evoId && primary?.channels['Ground Speed'] && primary?.channels['Throttle Pos']);
       assert.equal(await page.locator('#viewer').isVisible(),true);
+      await page.locator('#show-telemetry-bookmarks').click();
+      await page.locator('#add-telemetry-bookmark').click();
+      const noteEditor = page.getByRole('dialog',{name:'Add Telemetry Note'});
+      const noteField = noteEditor.getByRole('textbox',{name:'Note',exact:true});
+      await noteField.fill('First line');
+      await noteField.press('End');
+      await noteField.press('Shift+Enter');
+      await noteField.press('a');
+      assert.equal(await noteField.inputValue(),'First line\na');
+      await noteField.press('Enter');
+      await noteEditor.waitFor({state:'hidden'});
+      await page.waitForFunction(async () => (await lmu.settings()).telemetryBookmarks?.some(entry => entry.note === 'First line\na'));
       await page.waitForFunction(() => evoSummaryRead?.data?.Speed?.laps['0']);
       // The CSV has no lap beacons. It loads as an opening recording segment,
       // which the lap-aligned summary must exclude.

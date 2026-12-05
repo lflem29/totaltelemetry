@@ -5470,7 +5470,7 @@ const gameChannelKeys = new Set([
   'mergeSummaryBrakes','mergeSummaryEngineTemperatures','colors','speedActivations','cornerTimeLossOpen'
 ]);
 function viewChannelSetting(key) {
-  return isEvoWorkspace() ? settings.evoChannelView?.[key] : settings[key];
+  return isEvoWorkspace() && gameChannelKeys.has(key) ? settings.evoChannelView?.[key] : settings[key];
 }
 function save(change) {
   if (isEvoWorkspace()) {
@@ -12451,6 +12451,7 @@ function viewSavedSegment(segment) {
   zoomToTelemetryRange(next);
 }
 const segmentDialog = $('telemetry-segment-dialog');
+$('cancel-telemetry-segment').onclick = () => segmentDialog.close('cancel');
 const segmentPicker = $('segment-timing-picker');
 let segmentDraft, segmentTimingContext, segmentTimingRequest = 0;
 function renderSavedSegments() {
@@ -12770,7 +12771,16 @@ $('add-telemetry-bookmark').onclick = ({currentTarget}) => {
   showTelemetryNoteDialog(selected,lap,point,zone,currentTarget.ownerDocument);
 };
 bookmarkNote.oninput = () => bookmarkNote.setCustomValidity('');
-$('telemetry-bookmark-form').onsubmit = event => {
+const bookmarkForm = $('telemetry-bookmark-form');
+const saveBookmark = $('save-telemetry-bookmark');
+$('cancel-telemetry-bookmark').onclick = () => bookmarkDialog.close('cancel');
+bookmarkNote.addEventListener('keydown',event => {
+  if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+      event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  bookmarkForm.requestSubmit(saveBookmark);
+});
+bookmarkForm.onsubmit = event => {
   const editing = bookmarkDraft?.editing;
   const entry = editing ?? bookmarkDraft?.[noteScope.value];
   if (event.submitter?.value !== 'save' || !entry) return;
@@ -14013,7 +14023,7 @@ for(const [target, controls] of Object.entries(presetControls)){
     const dialog = $('preset-dialog');
     if (dialog.open) return;
     const owner = controls.save.ownerDocument;
-    if (owner !== document) owner.body.append(dialog);
+    if (dialog.ownerDocument !== owner) owner.body.append(dialog);
     presetTarget = target;
     $('preset-dialog-title').textContent = controls.title;
     $('preset-name').value='';

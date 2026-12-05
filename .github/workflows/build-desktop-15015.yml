@@ -79,4 +79,4 @@ jobs:
           (cd packages && sha256sum -c desktop.sha256)
           release=$(gh release view v1.5.015 -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
           jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$release" >/dev/null
-          gh release upload v1.5.015 -R "$GITHUB_REPOSITORY" packages/*
+          gh release upload v1.5.015 -R "$GITHUB_REPOSITORY" packages/* --clobber
