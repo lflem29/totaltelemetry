@@ -1816,7 +1816,15 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   ipcMain.handle('sim-telemetry-offer', async ({sender,senderFrame},id,loaded) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame || typeof id !== 'string') return false;
-    return await simMonitor?.eligible(id,loaded === true) === true;
+    const accepted = await simMonitor?.eligible(id,loaded === true) === true;
+    if (accepted && loaded === true && config.simTelemetryOpenWindow === true && !quitting && !win.isDestroyed()) {
+      if (config.simTelemetryFocusWindow === true) restoreFromTray();
+      else {
+        win.showInactive();
+        win.moveTop();
+      }
+    }
+    return accepted;
   });
   function windowFocus() {
     const focused = BrowserWindow.getFocusedWindow();
@@ -2453,9 +2461,16 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (changes.colourSchemePromptVersion === app.getVersion()) config.colourSchemePromptVersion = app.getVersion();
     if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
-    const simPreferences = ['simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement'];
+    const simPreferences = ['simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
+      'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
+    }
+    if (Number.isInteger(changes.simTelemetryVolume) && changes.simTelemetryVolume >= 0 && changes.simTelemetryVolume <= 100) {
+      config.simTelemetryVolume = changes.simTelemetryVolume;
+    }
+    if (typeof changes.simTelemetryAudioOutput === 'string' && changes.simTelemetryAudioOutput.length <= 256) {
+      config.simTelemetryAudioOutput = changes.simTelemetryAudioOutput;
     }
     if (app.getName() === publicProduct && ['community','github'].includes(changes.desktopUpdateSource)) {
       config.desktopUpdateSource = changes.desktopUpdateSource;

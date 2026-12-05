@@ -1,7 +1,7 @@
-## Total Telemetry 1.5.019
+## Total Telemetry 1.5.020
 
-- Improved Live Sim Monitoring detection for Le Mans Ultimate and Assetto Corsa EVO when menu or camera fields lag behind the driving session. Settings now show each game's shared-memory connection status.
-- Monitoring, Close to System Tray and Announce New Telemetry are off by default. Explicitly saved preferences carry forward.
-- Kept the compatible-reference filter anchored as counts change and added the divider in Imported Laps for both games.
-- Added manufacturer marks for ADESS, Duqueine, Ginetta and Ligier and kept car badges on a single line.
-- Placed 555 and TuRD directly above Special Player in the colour preset list.
+- Added **Settings → Live** for Live Sim Monitoring, tray behaviour, and telemetry announcements. Announcements have their own volume and output device. If that device disappears, audio returns to the Windows default.
+- Added an option to open Total Telemetry when a new recording loads while the sim keeps focus. The separate **Give Total Telemetry Focus (Not Recommended)** option can activate it. Both options start off.
+- Fixed a timing issue where returning to the garage after the initial pit-lane check could miss a newly finished AC EVO recording.
+- Moved **Main Graphs**, **Telemetry Channels**, and **Summary** into each game's **Channels** settings. Moved **Fade to Greyscale When Paused** under **System → Appearance**.
+- Moved **555** and **TuRD** above **Special Player** in the colour presets.

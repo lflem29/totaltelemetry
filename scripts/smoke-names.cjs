@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.019';
+  const version = '1.5.020';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -43,7 +43,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.019', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.5.020', autoUploadFastestTelemetryPromptSeen: true,
         activeColourProfile:'builtin:TRD IMSA', interfaceColourMode:'custom',
         interfaceColour:'#9c1c20', interfaceBackgroundColour:'#13171d', graphBackgroundColour:'#0b0b0b',
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
@@ -311,13 +311,36 @@ async function main() {
       },fixture);
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-system').click();
-      const simBeta = page.locator('#sim-telemetry-beta');
+      await page.locator('section[aria-labelledby="settings-system-appearance-title"] #greyscale-when-paused').waitFor();
+      await page.locator('#settings-tab-live').click();
+      const simBeta = page.locator('#settings-panel-live #sim-telemetry-beta');
       const simStatus = page.locator('#sim-telemetry-status');
       assert.equal(await simBeta.isChecked(),false);
       await simBeta.check();
       const closeToTray = page.locator('#sim-telemetry-close-to-tray');
       assert.equal(await closeToTray.isChecked(),false);
-      assert.equal(await page.locator('#sim-telemetry-announcement').isChecked(),false);
+      const announcement = page.locator('#sim-telemetry-announcement');
+      const openWindow = page.locator('#sim-telemetry-open-window');
+      const focusWindow = page.getByRole('checkbox',{name:'Give Total Telemetry Focus (Not Recommended)',exact:true});
+      assert.equal(await announcement.isChecked(),false);
+      assert.equal(await openWindow.isChecked(),false);
+      assert.equal(await focusWindow.isChecked(),false);
+      assert.equal(await focusWindow.isDisabled(),true);
+      await openWindow.check();
+      await focusWindow.check();
+      await page.waitForFunction(async () => {
+        const live = await lmu.settings();
+        return live.simTelemetryOpenWindow === true && live.simTelemetryFocusWindow === true;
+      });
+      await focusWindow.uncheck();
+      await openWindow.uncheck();
+      await announcement.check();
+      const volume = page.locator('#sim-telemetry-volume');
+      assert.equal(await volume.inputValue(),'100');
+      assert.equal(await page.locator('#sim-telemetry-output').inputValue(),'');
+      await volume.fill('35');
+      await page.waitForFunction(async () => (await lmu.settings()).simTelemetryVolume === 35);
+      await announcement.uncheck();
       await closeToTray.check();
       await page.waitForFunction(() => document.getElementById('sim-telemetry-status').textContent === 'Watching for a driving session.');
 
@@ -375,6 +398,7 @@ async function main() {
       assert.deepEqual(await fs.readFile(path.join(resources,'telemetry-ready.mp3')),
         await fs.readFile(path.join(__dirname,'..','telemetry-ready.mp3')));
 
+      await page.locator('#settings-tab-system').click();
       assert.equal(await page.getByRole('checkbox',{name:'Enable Assetto Corsa EVO'}).isChecked(),true);
       await page.locator('#enable-evo').uncheck();
       await page.waitForFunction(() => !gameEnabled('evo'));

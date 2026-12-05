@@ -81,7 +81,7 @@ const maxChartOverlays = 3;
 let mergeChoices = new Set();
 let mergeChart;
 const mergeColors = ['#c6f36c','#74d8ff','#ffb583','#d7a5ff','#70e4c0','#ff91ad','#f4dc72','#a2b4ff'];
-const graphColor = (key, fallback = palette[0]) => viewChannelSetting('colors')?.[key] || fallback;
+const graphColor = (key, fallback = palette[0], evo = isEvoWorkspace()) => viewChannelSetting('colors',evo)?.[key] || fallback;
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -1030,11 +1030,16 @@ function settingsFields() {
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
   $('allow-background-activity').checked = settings.allowBackgroundActivity === true;
-  $('settings-sim-telemetry').hidden = settings.simTelemetryBetaAvailable !== true;
+  $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
   $('sim-telemetry-beta').checked = settings.simTelemetryBeta === true;
   $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray === true;
   $('sim-telemetry-announcement').checked = settings.simTelemetryAnnouncement === true;
-  $('sim-telemetry-options').hidden = settings.simTelemetryBeta !== true;
+  $('sim-telemetry-open-window').checked = settings.simTelemetryOpenWindow === true;
+  $('sim-telemetry-focus-window').checked = settings.simTelemetryFocusWindow === true;
+  syncSimTelemetryOptions();
+  $('sim-telemetry-volume').value = simTelemetryAnnouncementVolume();
+  updateSimTelemetryVolume();
+  if (!$('settings-panel-live').hidden) void refreshSimTelemetryOutputs();
   $('greyscale-when-paused').checked = settings.greyscaleWhenPaused === true;
   updateGameSelector();
   applyPausedAppearance();
@@ -1043,8 +1048,7 @@ function settingsFields() {
   $('remember-popout-placement').checked = settings.rememberPopoutPlacement !== false;
   $('lock-window-1080p').checked = settings.lockWindow1080p === true;
   $('racing-line-spread').value = racingLineSpread();
-  $('settings-channels').disabled = !ready;
-  $('settings-channel-note').hidden = ready;
+  updateViewerChannelSettings();
   for (const type of ['telemetry', 'secondaryTelemetry', 'results']) $(type + '-path').textContent = settings[type] || 'Folder not set';
   $('remove-secondary-telemetry').hidden = !settings.secondaryTelemetry;
   $('open-secondary-telemetry').disabled = !settings.secondaryTelemetry;
@@ -1340,6 +1344,8 @@ bindTabs('settings-tabs',() => {
     if (panel.controls[0].parentElement !== panel[game]) panel[game].append(...panel.controls);
   }
   renderTelemetryData();
+  updateViewerChannelSettings();
+  if (!$('settings-panel-live').hidden) void refreshSimTelemetryOutputs();
   refreshUnitFields();
   resetSettingsScroll();
 });
@@ -5460,11 +5466,11 @@ const gameChannelKeys = new Set([
   'chartOverlays','deltaChannels','hiddenSummary','extraSummaryChannels','summaryChannelOrder','summaryChartHeights',
   'mergeSummaryBrakes','mergeSummaryEngineTemperatures','colors','speedActivations','cornerTimeLossOpen'
 ]);
-function viewChannelSetting(key) {
-  return isEvoWorkspace() && gameChannelKeys.has(key) ? settings.evoChannelView?.[key] : settings[key];
+function viewChannelSetting(key, evo = isEvoWorkspace()) {
+  return evo && gameChannelKeys.has(key) ? settings.evoChannelView?.[key] : settings[key];
 }
-function save(change) {
-  if (isEvoWorkspace()) {
+function save(change, {evo = isEvoWorkspace()} = {}) {
+  if (evo) {
     const scoped = Object.entries(change).filter(([key]) => gameChannelKeys.has(key));
     if (scoped.length) {
       change = {...change, evoChannelView:{...settings.evoChannelView,...Object.fromEntries(scoped)}};
@@ -5776,6 +5782,7 @@ function resetLoadedTelemetry() {
   renderLoadingScreen();
   compatibleReferencesOnly = false;
   ready = referenceLoading = pinned = false;
+  updateViewerChannelSettings();
   renderReferenceLoading();
   selected = lap = reference = primary = secondary = undefined;
   renderSavedSegments();
@@ -6246,6 +6253,7 @@ async function readPrimary() {
   const currentLap = lap;
   const refreshEvoSummary = selected?.evoId && !selected.evoChannelNames?.length;
   ready = false;
+  updateViewerChannelSettings();
   stop();
   primary = secondary = null;
   referenceLoading = false;
@@ -6288,6 +6296,7 @@ async function readPrimary() {
     playTime = currentLap.start;
     cursor = graphPosition(primary, playTime);
     ready = true;
+    updateViewerChannelSettings();
     if (refreshEvoSummary) renderSessionSummary();
     updatePin();
     if (pendingSessionResults) loadResultsForOpenedSession();
@@ -6540,6 +6549,11 @@ const wholeNumberTelemetry = new Set([
 function isEvoSettingsPanel() {
   return $('settings-tab-evo').getAttribute('aria-selected') === 'true';
 }
+function updateViewerChannelSettings() {
+  const available = ready && isEvoSettingsPanel() === isEvoWorkspace();
+  $('settings-channels').disabled = !available;
+  $('settings-channel-note').hidden = available;
+}
 function telemetryDisplaySetting(key, evo = Boolean(selected?.evoId)) {
   return settings[evo ? 'evo'+key[0].toUpperCase()+key.slice(1) : key] ?? {};
 }
@@ -6643,11 +6657,11 @@ function telemetryName(key, fallback = defaultTelemetryNames.get(key) ?? key, ev
   const names = telemetryDisplaySetting('telemetryNames',evo);
   return Object.hasOwn(names,key) ? names[key] : (evo ? evoAeroHeightNames.get(key) : undefined) ?? fallback;
 }
-function telemetryGraphName(key, fallback) {
-  if (key !== 'tyres') return telemetryName(key, fallback);
-  const channel = tyreName();
+function telemetryGraphName(key, fallback, evo = isEvoWorkspace()) {
+  if (key !== 'tyres') return telemetryName(key, fallback, evo);
+  const channel = evo === isEvoWorkspace() ? tyreName() : viewChannelSetting('tyres',evo) || 'TyresTempCentre';
   const defaultTitle = ['TyresRubberTemp', 'TyresRimTemp'].includes(channel) ? tyreChannels[channel] : fallback;
-  return telemetryName(channel, telemetryName(key, defaultTitle));
+  return telemetryName(channel, telemetryName(key, defaultTitle, evo), evo);
 }
 const summaryChannelKeys = {
   oil:'Engine Oil Temp', water:'Engine Water Temp',
@@ -6655,16 +6669,16 @@ const summaryChannelKeys = {
 };
 const evoConditionSources = {air:'AIR_TEMP', track:'ROAD_TEMP'};
 const defaultHiddenSummary = ['air', 'track'];
-function hiddenSummaryChannels() {
-  const hidden = new Set(viewChannelSetting('hiddenSummary') ?? defaultHiddenSummary);
+function hiddenSummaryChannels(evo = isEvoWorkspace()) {
+  const hidden = new Set(viewChannelSetting('hiddenSummary',evo) ?? defaultHiddenSummary);
   if (hidden.delete('brakes')) {
     hidden.add('frontBrakes');
     hidden.add('rearBrakes');
   }
   return hidden;
 }
-function orderSummaryOptions(options, keyOf) {
-  const ranks = new Map((viewChannelSetting('summaryChannelOrder') ?? []).map((key, index) => [key, index]));
+function orderSummaryOptions(options, keyOf, evo = isEvoWorkspace()) {
+  const ranks = new Map((viewChannelSetting('summaryChannelOrder',evo) ?? []).map((key, index) => [key, index]));
   return options.sort((a, b) => (ranks.get(keyOf(a)) ?? Infinity) - (ranks.get(keyOf(b)) ?? Infinity));
 }
 const summaryTemperaturePairs = [
@@ -6739,18 +6753,18 @@ function extraSummaryOptions(session) {
   });
 }
 
-function extraSummaryName(name) {
-  if (name === 'TyresPressure') return telemetryName(name, 'Peak Tyre Pressure');
-  if (name === 'Engine RPM') return telemetryName(name, 'PRM peak');
-  if (name === 'Ground Speed') return telemetryName(name, 'Top Speed');
+function extraSummaryName(name, evo = Boolean(selected?.evoId)) {
+  if (name === 'TyresPressure') return telemetryName(name, 'Peak Tyre Pressure', evo);
+  if (name === 'Engine RPM') return telemetryName(name, 'PRM peak', evo);
+  if (name === 'Ground Speed') return telemetryName(name, 'Top Speed', evo);
   if (derivedSummaryChannels.has(name)) {
     const [source, label, wheel] = derivedSummaryChannels.get(name);
-    const channel = telemetryName(source, '');
+    const channel = telemetryName(source, '', evo);
     if (!channel) return label;
     if (wheel !== undefined) return wheels[wheel] + ' ' + channel + ' Peak';
     return channel + (name === 'finishSpeed' ? ' at the Finish Line' : ' Time Active');
   }
-  return name === 'Fuel Level' ? telemetryName(name, 'Fuel Used per Lap') : telemetryName(name);
+  return name === 'Fuel Level' ? telemetryName(name, 'Fuel Used per Lap', evo) : telemetryName(name,undefined,evo);
 }
 
 const evoStandardSummary = [
@@ -6770,11 +6784,11 @@ function evoSummaryOptions(session) {
   const options = evoStandardSummary.map(([key,label,sources,metric]) =>
     [key,label,sources.filter(name => names.has(name)),metric]).filter(([, ,sources]) => sources.length);
   const represented = new Set(options.flatMap(([, ,sources]) => sources));
-  const chosen = new Set(viewChannelSetting('extraSummaryChannels'));
+  const chosen = new Set(viewChannelSetting('extraSummaryChannels',true));
   for (const source of [...names].sort((a,b) => a.localeCompare(b))) {
     if (represented.has(source) || source === 'LAP_BEACON') continue;
     const key = evoChannelKey(source);
-    const label = telemetryName(key,key);
+    const label = telemetryName(key,key,true);
     options.push([key,label,[source],undefined,chosen.has(key)]);
   }
   return options;
@@ -6832,9 +6846,9 @@ const lightSummaryChartColours = {
   tyres:'#8a600b', frontBrakes:'#a74620', rearBrakes:'#1c7182', oil:'#873c8d',
   water:'#245dab', air:'#227867', track:'#6553a5', virtualEnergy:'#4b6f0c'
 };
-function summaryChannelColour(channel) {
+function summaryChannelColour(channel, evo = isEvoWorkspace()) {
   const colours = lightGraphBackground ? lightSummaryChartColours : summaryChartColours;
-  return graphColor('summary:' + channel, colours[channel] ?? graphColor(channel));
+  return graphColor('summary:' + channel, colours[channel] ?? graphColor(channel,undefined,evo),evo);
 }
 function attachChartResize(handle, getSize, setSize, persist, reset, axis = 'y') {
   const horizontal = axis === 'x';
@@ -9323,32 +9337,43 @@ function buildChannels(updateSelector = true) {
   });
   $('channel-list').replaceChildren(...rows);
   if (!rows.length) $('channel-list').append(node('p', 'Use Select Telemetry Channels to show their values here.'));
-  if (updateSelector && $('channel-dialog').open) {
+  if (updateSelector && channelDialog.open && channelPicker.evo === isEvoWorkspace()) {
+    channelPicker.channels = availableChannels();
+    channelPicker.selection = new Set(enabled);
     if ($('channel-order-pane').hidden) buildChannelSelector(); else buildChannelOrder();
   }
   scheduleRender();
 }
+let channelPicker;
 function shownChannels() {
+  const {evo,channels} = channelPicker;
   const filter = $('channel-search').value.trim().toLowerCase();
-  return availableChannels().filter(name => name.toLowerCase().includes(filter) || telemetryName(name).toLowerCase().includes(filter));
+  return channels.filter(name => name.toLowerCase().includes(filter) || telemetryName(name,undefined,evo).toLowerCase().includes(filter));
 }
 function updateChannelCount() {
-  const available = availableChannels();
-  $('channel-count').textContent = available.filter(name => enabled.has(name)).length + ' of ' + available.length + ' enabled';
+  const {channels,selection} = channelPicker;
+  $('channel-count').textContent = channels.filter(name => selection.has(name)).length + ' of ' + channels.length + ' enabled';
+}
+function saveChannelPicker() {
+  const {evo,selection} = channelPicker;
+  save({enabled:[...selection]},{evo});
+  if (evo === isEvoWorkspace()) {
+    enabled = new Set(selection);
+    buildChannels(false);
+  }
 }
 function buildChannelSelector() {
   const options = shownChannels().map(name => {
     const label = node('label');
     const box = node('input');
     box.type = 'checkbox';
-    box.checked = enabled.has(name);
+    box.checked = channelPicker.selection.has(name);
     box.addEventListener('change', () => {
-      if (box.checked) enabled.add(name); else enabled.delete(name);
-      save({enabled:[...enabled]});
-      buildChannels(false);
+      if (box.checked) channelPicker.selection.add(name); else channelPicker.selection.delete(name);
+      saveChannelPicker();
       updateChannelCount();
     });
-    label.append(box, telemetryName(name));
+    label.append(box, telemetryName(name,undefined,channelPicker.evo));
     return label;
   });
   $('channel-options').replaceChildren(...options);
@@ -9357,24 +9382,25 @@ function buildChannelSelector() {
 }
 
 function buildChannelOrder(movedName, direction) {
-  const names = orderedChannels();
+  const {evo,channels,selection} = channelPicker;
+  const names = [...selection].filter(name => channels.includes(name));
   let focusButton;
   const rows = names.map((name, index) => {
     const row = node('li');
-    row.append(node('span', telemetryName(name)));
+    const label = telemetryName(name,undefined,evo);
+    row.append(node('span', label));
     for (const [offset, symbol, action] of [[-1, '↑', 'up'], [1, '↓', 'down']]) {
       const button = node('button', symbol);
-      button.setAttribute('aria-label', 'Move ' + telemetryName(name) + ' ' + action);
+      button.setAttribute('aria-label', 'Move ' + label + ' ' + action);
       const neighbor = names[index+offset];
       button.disabled = neighbor === undefined;
       button.onclick=()=>{
-        const order = [...enabled];
+        const order = [...channelPicker.selection];
         const from = order.indexOf(name);
         const to = order.indexOf(neighbor);
         [order[from], order[to]] = [order[to], order[from]];
-        enabled = new Set(order);
-        save({enabled:order});
-        buildChannels(false);
+        channelPicker.selection = new Set(order);
+        saveChannelPicker();
         buildChannelOrder(name, offset);
       };
       if (name === movedName && !button.disabled && (!focusButton || offset === direction)) focusButton = button;
@@ -9521,17 +9547,18 @@ $('graph-select-tab').onclick = () => showGraphOrder(false);
 $('graph-order-tab').onclick = () => showGraphOrder(true);
 
 let displayPicker;
-function openDisplayPicker(title, key, options, apply) {
+function openDisplayPicker(title, key, options, apply, evo) {
   if ($('graph-dialog').open) return;
-  displayPicker = {key, apply};
+  displayPicker = {key, apply, evo};
   const isSummary = key === 'hiddenSummary';
   $('graph-picker-tabs').hidden = isSummary;
   showGraphOrder(false);
   if (!isSummary) {
     displayPicker.graphLabels = new Map(options.map(([label,name]) => [name,label]));
-    const order = orderTelemetryGraphs(options, ([,name]) => name).map(([,name]) => name);
+    const savedOrder = viewChannelSetting('graphOrder',evo) ?? [];
+    const order = orderTelemetryGraphs(options, ([,name]) => name, savedOrder).map(([,name]) => name);
     const listed = new Set(order);
-    displayPicker.graphOrder = [...order,...(viewChannelSetting('graphOrder') ?? []).filter(name => !listed.has(name))];
+    displayPicker.graphOrder = [...order,...savedOrder.filter(name => !listed.has(name))];
   }
   const list = $('graph-options');
   list.classList.toggle('summary-channel-options', isSummary);
@@ -9539,19 +9566,19 @@ function openDisplayPicker(title, key, options, apply) {
   const summaryNote = $('summary-channel-note');
   summaryNote.hidden = !isSummary;
   if (isSummary) {
-    summaryNote.textContent = isEvoWorkspace()
+    summaryNote.textContent = evo
       ? 'Top speed, peak RPM, peak temperatures and peak tyre pressures show the highest reading per lap. Fuel shows usage per lap. Finish-line channels show the last recorded reading for each lap.'
       : 'Top Speed, RPM peak, temperatures, and tyre pressures show the highest reading per lap. Virtual Energy and Fuel show usage per lap. Finish-line channels show the last reading before the crossing. ABS and TC time active is measured in seconds.';
   }
   for (const {setting,channels} of summaryTemperaturePairs) {
     const input = $(setting);
-    input.parentElement.hidden = !isSummary || (isEvoWorkspace() &&
+    input.parentElement.hidden = !isSummary || (evo &&
       !channels.every(channel => options.some(([,key]) => key === channel)));
-    input.checked = viewChannelSetting(setting) === true;
+    input.checked = viewChannelSetting(setting,evo) === true;
   }
   $('graph-options-search').value = '';
   $('graph-options-empty').hidden = true;
-  const hidden = key === 'hiddenSummary' ? hiddenSummaryChannels() : new Set(viewChannelSetting(key) ?? defaultHiddenGraphs);
+  const hidden = isSummary ? hiddenSummaryChannels(evo) : new Set(viewChannelSetting(key,evo) ?? defaultHiddenGraphs);
   list.replaceChildren(...options.map(([title, value, checked, noData]) => {
     const label = node('label');
     const checkbox = node('input');
@@ -9567,7 +9594,7 @@ function openDisplayPicker(title, key, options, apply) {
     const swatch = node('input', undefined, 'chart-color');
     swatch.type = 'color';
     swatch.dataset.summaryChannel = value;
-    swatch.defaultValue = summaryChannelColour(value);
+    swatch.defaultValue = summaryChannelColour(value,evo);
     swatch.setAttribute('aria-label', title + ' Colour');
     row.append(label,swatch);
     for (const [direction, symbol] of [['up', '↑'], ['down', '↓']]) {
@@ -9625,33 +9652,35 @@ function graphHasLapData(data, name) {
   return false;
 }
 
-function openGraphPicker(event) {
+function openGraphPicker(event, evo = isEvoWorkspace()) {
   const dialog = $('graph-dialog');
   if (dialog.open) return;
   const owner = event.currentTarget.ownerDocument;
   if (owner !== document) owner.body.append(dialog);
-  const chosen = new Set(viewChannelSetting('extraGraphChannels'));
-  const hidden = new Set(viewChannelSetting('hiddenGraphs') ?? defaultHiddenGraphs);
-  const evo = isEvoWorkspace();
-  const recorded = evo ? evoSettingsChannels() : [...availableChannels(), ...sessions.flatMap(session => session.summaryChannels ?? [])];
-  const names = new Set([...chosen, ...(viewChannelSetting('graphOrder') ?? []).filter(name => name !== 'delta'), ...recorded]);
+  const active = evo === isEvoWorkspace();
+  const chosen = new Set(viewChannelSetting('extraGraphChannels',evo));
+  const hidden = new Set(viewChannelSetting('hiddenGraphs',evo) ?? defaultHiddenGraphs);
+  const recorded = evo ? evoSettingsChannels() : [
+    ...(active ? availableChannels() : []), ...sessions.flatMap(session => session.summaryChannels ?? [])
+  ];
+  const names = new Set([...chosen, ...(viewChannelSetting('graphOrder',evo) ?? []).filter(name => name !== 'delta'), ...recorded]);
   const extra = [...names].filter(name => !builtInGraphKeys.has(name)).sort((a, b) => a.localeCompare(b))
-    .map(name => [telemetryName(name), name, chosen.has(name) && !hidden.has(name)]);
+    .map(name => [telemetryName(name,undefined,evo), name, chosen.has(name) && !hidden.has(name)]);
   const supported = evo ? chartSpecs.filter(([,key]) =>
     key === 'tyres' ? Object.keys(tyreChannels).some(name => recorded.has(name)) : recorded.has(key)) : chartSpecs;
-  const options = [[deltaTitle(),'delta'], ...supported.map(([label,key]) => [telemetryGraphName(key,label),key]), ...extra];
-  const annotated = options.map(([label,key,checked]) => {
+  const options = [[deltaTitle(),'delta'], ...supported.map(([label,key]) => [telemetryGraphName(key,label,evo),key]), ...extra];
+  const annotated = active && ready ? options.map(([label,key,checked]) => {
     const name = key === 'tyres' ? tyreName() : key;
     const hasData = key === 'delta' ? canPlotDelta() :
       graphHasLapData(primary,name) || graphHasLapData(secondary,name);
-    return [label,key,checked,ready && !hasData];
-  });
+    return [label,key,checked,!hasData];
+  }) : options;
   openDisplayPicker('Select Active Telemetry Graphs', 'hiddenGraphs', annotated, () => {
     if (ready) buildCharts();
-  });
+  },evo);
 }
 $('choose-graphs').onclick=openGraphPicker;
-$('settings-graphs').onclick=openGraphPicker;
+$('settings-graphs').onclick=event => openGraphPicker(event,isEvoSettingsPanel());
 const telemetryNameFields = $('telemetry-name-fields');
 function telemetryDecimalDefaultLabel(key) {
   const inherited = key === 'tyres' ? null : {tyres:telemetryDisplaySetting('telemetryDecimals',isEvoSettingsPanel()).tyres};
@@ -9734,36 +9763,39 @@ $('telemetry-names-form').onsubmit = event => {
     buildCharts();
   }
 };
-function openSummaryChannelPicker(event) {
+function openSummaryChannelPicker(event, evo = isEvoWorkspace()) {
   const dialog = $('graph-dialog');
   const owner = event?.currentTarget?.ownerDocument;
   if (dialog.open) return;
   if (owner && owner !== document) owner.body.append(dialog);
-  if (isEvoWorkspace()) {
-    const options = evoSummaryOptions(selected?.evoId ? selected : undefined).map(([key,label, , ,enabled]) => [label,key,enabled]);
-    openDisplayPicker('Select Summary Channels','hiddenSummary',orderSummaryOptions(options,([,key]) => key),renderSessionSummary);
-    return;
+  let options;
+  if (evo) {
+    options = evoSummaryOptions(selected?.evoId ? selected : undefined).map(([key,label, , ,enabled]) => [label,key,enabled]);
+  } else {
+    options = [
+      ...summaryTemperatureOptions, ['virtualEnergy', 'Virtual Energy Usage per Lap']
+    ].map(([key, label]) => [telemetryName(summaryChannelKeys[key] ?? key, label, false), key]);
+    const chosen = new Set(viewChannelSetting('extraSummaryChannels',false));
+    const session = isEvoWorkspace() ? lmuViewerSelection?.session : selected;
+    const names = availableSummaryChannels(session?.summaryChannels ?? sessions.flatMap(item => item.summaryChannels ?? []));
+    for (const name of [...names].filter(name => !defaultSummaryChannels.has(name)).sort((a, b) => a.localeCompare(b))) {
+      options.push([extraSummaryName(name,false), name, chosen.has(name)]);
+    }
   }
-  const options = [
-    ...summaryTemperatureOptions, ['virtualEnergy', 'Virtual Energy Usage per Lap']
-  ].map(([key, label]) => [telemetryName(summaryChannelKeys[key] ?? key, label), key]);
-  const chosen = new Set(viewChannelSetting('extraSummaryChannels'));
-  const names = availableSummaryChannels(selected?.summaryChannels ?? sessions.flatMap(session => session.summaryChannels ?? []));
-  for (const name of [...names].filter(name => !defaultSummaryChannels.has(name)).sort((a, b) => a.localeCompare(b))) {
-    options.push([extraSummaryName(name), name, chosen.has(name)]);
-  }
-  openDisplayPicker('Select Summary Channels', 'hiddenSummary', orderSummaryOptions(options, ([, key]) => key), renderSessionSummary);
+  const ordered = orderSummaryOptions(options,([,key]) => key,evo);
+  openDisplayPicker('Select Summary Channels','hiddenSummary',ordered,renderSessionSummary,evo);
 }
-$('settings-summary').onclick = openSummaryChannelPicker;
+$('settings-summary').onclick = event => openSummaryChannelPicker(event,isEvoSettingsPanel());
 $('choose-summary-channels').onclick = openSummaryChannelPicker;
 $('cancel-graphs').onclick=()=>$('graph-dialog').close();
 $('graph-form').onsubmit=event=>{
   event.preventDefault();
-  const isSummary = displayPicker.key === 'hiddenSummary';
-  const hidden = isSummary ? hiddenSummaryChannels() :
-    new Set(isEvoWorkspace() ? viewChannelSetting('hiddenGraphs') ?? defaultHiddenGraphs : []);
+  const {key,evo,apply} = displayPicker;
+  const isSummary = key === 'hiddenSummary';
+  const hidden = isSummary ? hiddenSummaryChannels(evo) :
+    new Set(evo ? viewChannelSetting('hiddenGraphs',evo) ?? defaultHiddenGraphs : []);
   const selectionKey = isSummary ? 'extraSummaryChannels' : 'extraGraphChannels';
-  const chosen = new Set(isSummary ? viewChannelSetting(selectionKey) : []);
+  const chosen = new Set(isSummary ? viewChannelSetting(selectionKey,evo) : []);
   const options = $('graph-options');
   for (const input of options.querySelectorAll('input[type="checkbox"]')) {
     const list = input.hasAttribute('data-extra-channel') ? chosen : hidden;
@@ -9771,24 +9803,24 @@ $('graph-form').onsubmit=event=>{
     if (include) list.add(input.value);
     else list.delete(input.value);
   }
-  const changes = {[displayPicker.key]:[...hidden], [selectionKey]:[...chosen]};
+  const changes = {[key]:[...hidden], [selectionKey]:[...chosen]};
   if (isSummary) {
     for (const {setting} of summaryTemperaturePairs) changes[setting] = $(setting).checked;
     const colours = [...options.querySelectorAll('[data-summary-channel]')].filter(input => input.value !== input.defaultValue);
     if (colours.length) {
-      changes.colors = {...viewChannelSetting('colors')};
+      changes.colors = {...viewChannelSetting('colors',evo)};
       for (const input of colours) changes.colors['summary:' + input.dataset.summaryChannel] = input.value;
     }
   }
   if (isSummary && displayPicker.reordered) {
     const shown = [...options.querySelectorAll('input[type="checkbox"]')].map(input => input.value);
     const shownKeys = new Set(shown);
-    changes.summaryChannelOrder = [...shown, ...(viewChannelSetting('summaryChannelOrder') ?? []).filter(key => !shownKeys.has(key))];
+    changes.summaryChannelOrder = [...shown, ...(viewChannelSetting('summaryChannelOrder',evo) ?? []).filter(key => !shownKeys.has(key))];
   }
   if (!isSummary && displayPicker.reordered) changes.graphOrder = displayPicker.graphOrder;
-  save(changes);
+  save(changes,{evo});
   $('graph-dialog').close();
-  displayPicker.apply();
+  if (evo === isEvoWorkspace()) apply();
 };
 
 function hasActivationData(channel) {
@@ -14425,7 +14457,8 @@ recordingRatesDialog.addEventListener('close',() => {
   $('view-recording-rates').focus();
 });
 function openChannelPicker({currentTarget}) {
-  if (channelDialog.open) return;
+  if (channelDialog.open || !ready) return;
+  channelPicker = {evo:isEvoWorkspace(), channels:availableChannels(), selection:new Set(enabled)};
   const owner = currentTarget.ownerDocument;
   if (channelDialog.ownerDocument !== owner) owner.body.append(channelDialog);
   $('channel-search').value='';
@@ -14434,16 +14467,18 @@ function openChannelPicker({currentTarget}) {
   $('channel-search').focus();
 }
 $('choose-channels').onclick=openChannelPicker;
-$('settings-channels').onclick=openChannelPicker;
+$('settings-channels').onclick=event => {
+  if (isEvoSettingsPanel() === isEvoWorkspace()) openChannelPicker(event);
+};
 $('channel-search').oninput=buildChannelSelector;
 $('channel-select-tab').onclick=()=>showChannelMode(false);
 $('channel-order-tab').onclick=()=>showChannelMode(true);
 for (const id of ['enable-shown', 'disable-shown']) $(id).onclick=()=>{
   for (const name of shownChannels()) {
-    if (id === 'enable-shown') enabled.add(name); else enabled.delete(name);
+    if (id === 'enable-shown') channelPicker.selection.add(name); else channelPicker.selection.delete(name);
   }
-  save({enabled:[...enabled]});
-  buildChannels();
+  saveChannelPicker();
+  buildChannelSelector();
 };
 function applySessionDetailsPin(locked) {
   const button = $('pin-session-details');
@@ -14803,12 +14838,20 @@ $('allow-background-activity').onchange = event => {
 for (const [id,key] of [
   ['sim-telemetry-beta','simTelemetryBeta'],
   ['sim-telemetry-close-to-tray','simTelemetryCloseToTray'],
-  ['sim-telemetry-announcement','simTelemetryAnnouncement']
+  ['sim-telemetry-announcement','simTelemetryAnnouncement'],
+  ['sim-telemetry-open-window','simTelemetryOpenWindow'],
+  ['sim-telemetry-focus-window','simTelemetryFocusWindow']
 ]) {
   $(id).onchange = event => {
     save({[key]:event.target.checked});
-    if (key === 'simTelemetryBeta') $('sim-telemetry-options').hidden = !event.target.checked;
+    syncSimTelemetryOptions();
+    if (key === 'simTelemetryAnnouncement' && event.target.checked) void refreshSimTelemetryOutputs();
   };
+}
+function syncSimTelemetryOptions() {
+  $('sim-telemetry-options').hidden = settings.simTelemetryBeta !== true;
+  $('sim-telemetry-focus-window').disabled = settings.simTelemetryOpenWindow !== true;
+  $('sim-telemetry-audio').disabled = settings.simTelemetryAnnouncement !== true;
 }
 function isEvoWorkspace() {
   return document.documentElement.hasAttribute('data-active-evo');
@@ -17082,6 +17125,68 @@ let simTelemetryManagedGames = [];
 let simTelemetryLoading = false;
 let simTelemetryVoice;
 
+const simTelemetryVolumeInput = $('sim-telemetry-volume');
+const simTelemetryOutputSelect = $('sim-telemetry-output');
+const simTelemetryMediaDevices = navigator.mediaDevices;
+const canSelectSimTelemetryOutput = Boolean(simTelemetryMediaDevices?.enumerateDevices &&
+  typeof HTMLMediaElement.prototype.setSinkId === 'function');
+let simTelemetryOutputRequest = 0;
+
+function simTelemetryAnnouncementVolume() {
+  const volume = settings.simTelemetryVolume;
+  return Number.isInteger(volume) && volume >= 0 && volume <= 100 ? volume : 100;
+}
+
+function updateSimTelemetryVolume() {
+  const volume = simTelemetryVolumeInput.valueAsNumber;
+  $('sim-telemetry-volume-value').value = volume + '%';
+  simTelemetryVolumeInput.setAttribute('aria-valuetext',volume + '%');
+  if (simTelemetryVoice) simTelemetryVoice.volume = volume / 100;
+}
+
+function resetSimTelemetryOutput() {
+  save({simTelemetryAudioOutput:''});
+  simTelemetryOutputSelect.value = '';
+  if (simTelemetryVoice?.sinkId) void simTelemetryVoice.setSinkId('').catch(() => {});
+}
+
+async function refreshSimTelemetryOutputs() {
+  if (settings.simTelemetryBetaAvailable !== true || !canSelectSimTelemetryOutput) return;
+  const request = ++simTelemetryOutputRequest;
+  const devices = await simTelemetryMediaDevices.enumerateDevices().catch(() => null);
+  if (!devices || request !== simTelemetryOutputRequest) return;
+  const outputs = new Map([['','Windows Default']]);
+  for (const {kind,deviceId,label} of devices) {
+    if (kind === 'audiooutput' && deviceId && deviceId !== 'default') {
+      outputs.set(deviceId,label || 'Audio Output ' + outputs.size);
+    }
+  }
+  const selectedOutput = settings.simTelemetryAudioOutput || '';
+  if (!outputs.has(selectedOutput)) resetSimTelemetryOutput();
+  simTelemetryOutputSelect.replaceChildren(...Array.from(outputs,([id,label]) => new Option(label,id)));
+  simTelemetryOutputSelect.value = settings.simTelemetryAudioOutput || '';
+}
+
+simTelemetryVolumeInput.oninput = updateSimTelemetryVolume;
+simTelemetryVolumeInput.onchange = () => save({simTelemetryVolume:simTelemetryVolumeInput.valueAsNumber});
+simTelemetryOutputSelect.onchange = () => save({simTelemetryAudioOutput:simTelemetryOutputSelect.value});
+simTelemetryMediaDevices?.addEventListener('devicechange',refreshSimTelemetryOutputs);
+
+async function playSimTelemetryAnnouncement() {
+  simTelemetryVoice?.pause();
+  const voice = simTelemetryVoice = new Audio('telemetry-ready.mp3');
+  voice.volume = simTelemetryAnnouncementVolume() / 100;
+  const output = settings.simTelemetryAudioOutput;
+  if (output && canSelectSimTelemetryOutput) {
+    try {
+      await voice.setSinkId(output);
+    } catch (error) {
+      if (error.name === 'NotFoundError' && settings.simTelemetryAudioOutput === output) resetSimTelemetryOutput();
+    }
+  }
+  await voice.play();
+}
+
 function automaticBackgroundWorkAllowed() {
   return windowFocus !== 'background' || (settings.allowBackgroundActivity === true && !simTelemetryDriving);
 }
@@ -17164,8 +17269,7 @@ lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
       loaded = await openSession(recording,complete,undefined,undefined,{automatic:true});
     }
     if (loaded && await lmu.simTelemetryOffer(id,true) && settings.simTelemetryAnnouncement === true) {
-      simTelemetryVoice ??= new Audio('telemetry-ready.mp3');
-      await simTelemetryVoice.play();
+      await playSimTelemetryAnnouncement();
     }
   } catch (error) {
     console.warn('Live sim monitoring:',error.message);

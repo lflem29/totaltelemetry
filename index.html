@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.019</title>
+<title>Total Telemetry · v1.5.020</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1127,6 +1127,7 @@
       <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
       <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU</button>
       <button id="settings-tab-evo" type="button" role="tab" aria-controls="settings-panel-evo" aria-selected="false" tabindex="-1" hidden>AC EVO</button>
+      <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1" hidden>Live</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
       <button id="settings-tab-about" type="button" role="tab" aria-controls="settings-panel-about" aria-selected="false" tabindex="-1">About</button>
@@ -1217,12 +1218,6 @@
       </section>
       <section class="settings-section" aria-labelledby="viewer-display-title">
         <h3 id="viewer-display-title">Telemetry Viewer</h3>
-        <div class="viewer-settings-actions">
-          <button id="settings-graphs">Main Graphs</button>
-          <button id="settings-channels" aria-describedby="settings-channel-note">Telemetry Channels</button>
-          <button id="settings-summary">Summary</button>
-        </div>
-        <p id="settings-channel-note" hidden>Open a recording to choose its telemetry channels.</p>
         <div class="appearance-settings">
           <label>Telemetry Graph Scroll Speed
             <select id="telemetry-graph-scroll-speed">
@@ -1314,6 +1309,15 @@
         </section>
       </div>
       <div id="settings-panel-telemetry-data" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-telemetry-data" tabindex="0" hidden>
+        <section class="settings-section" aria-labelledby="viewer-game-settings-title">
+          <h3 id="viewer-game-settings-title">Telemetry Viewer</h3>
+          <div class="viewer-settings-actions">
+            <button id="settings-graphs">Main Graphs</button>
+            <button id="settings-channels" aria-describedby="settings-channel-note">Telemetry Channels</button>
+            <button id="settings-summary">Summary</button>
+          </div>
+          <p id="settings-channel-note" hidden>Open a recording in this game to choose its telemetry channels.</p>
+        </section>
         <form id="telemetry-names-form">
           <input id="telemetry-names-search" type="search" placeholder="Find a channel" aria-label="Find a telemetry channel">
           <div class="telemetry-data-grid telemetry-data-headings" aria-hidden="true"><div class="telemetry-display-row"><strong>Channel</strong><strong>Display Name</strong><strong>Decimal Places</strong></div><div class="telemetry-display-row"><strong>Channel</strong><strong>Display Name</strong><strong>Decimal Places</strong></div></div>
@@ -1386,6 +1390,31 @@
       <div id="settings-panel-evo-channels" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-channels" tabindex="0" hidden></div>
       <div id="settings-panel-evo-thresholds" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-thresholds" tabindex="0" hidden></div>
     </div>
+    <div id="settings-panel-live" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-live" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-sim-telemetry-title" id="settings-sim-telemetry">
+        <h3 id="settings-sim-telemetry-title">Live Sim Monitoring (Beta)</h3>
+        <label class="check"><input id="sim-telemetry-beta" type="checkbox" aria-describedby="sim-telemetry-help"> Watch for Finished Telemetry</label>
+        <p id="sim-telemetry-help">Checks for new recordings when you enter the pits, return to the garage, or end a session, even when Allow Background Activity is off. Enable Automatically Load New Telemetry in General to open recordings with a complete lap.</p>
+        <div id="sim-telemetry-options" hidden>
+          <label class="check"><input id="sim-telemetry-close-to-tray" type="checkbox"> Close to System Tray</label>
+          <label class="check"><input id="sim-telemetry-open-window" type="checkbox"> Open Total Telemetry When New Telemetry Loads</label>
+          <label class="check" id="sim-telemetry-focus-option"><input id="sim-telemetry-focus-window" type="checkbox" disabled> Give Total Telemetry Focus (Not Recommended)</label>
+          <label class="check"><input id="sim-telemetry-announcement" type="checkbox"> Announce New Telemetry</label>
+          <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Telemetry Announcement Audio" disabled>
+            <div class="appearance-range-setting">
+              <label for="sim-telemetry-volume">Announcement Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
+              <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
+            </div>
+            <label>Announcement Output
+              <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
+            </label>
+          </fieldset>
+          <p id="sim-telemetry-status" role="status"></p>
+          <p id="sim-telemetry-lmu-status" role="status" hidden></p>
+          <p id="sim-telemetry-evo-status" role="status" hidden></p>
+        </div>
+      </section>
+    </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
       <section class="settings-section" aria-labelledby="settings-sharing-title">
         <h3 id="settings-sharing-title">Community Sharing</h3>
@@ -1438,21 +1467,12 @@
           <label class="check"><input id="allow-background-activity" type="checkbox" aria-describedby="background-activity-help"> Allow Background Activity</label>
           <p id="background-activity-help">Allow automatic Community Server sync and update checks while the app is unfocused. Turn this off to resume those checks when you return. Manual actions still work.</p>
         </div>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-system-appearance-title">
+        <h3 id="settings-system-appearance-title">Appearance</h3>
         <div class="settings-option">
           <label class="check"><input id="greyscale-when-paused" type="checkbox" aria-describedby="greyscale-when-paused-help"> Fade to Greyscale When Paused</label>
           <p id="greyscale-when-paused-help">Fade the app to greyscale while background activity is paused. The Paused badge stays in colour.</p>
-        </div>
-      </section>
-      <section class="settings-section" aria-labelledby="settings-sim-telemetry-title" id="settings-sim-telemetry" hidden>
-        <h3 id="settings-sim-telemetry-title">Live Sim Monitoring (Beta)</h3>
-        <label class="check"><input id="sim-telemetry-beta" type="checkbox" aria-describedby="sim-telemetry-help"> Watch for Finished Telemetry</label>
-        <p id="sim-telemetry-help">Checks for new recordings when you enter the pits, return to the garage, or end a session. Enable Automatically Load New Telemetry to open recordings with a complete lap in the background.</p>
-        <div id="sim-telemetry-options" hidden>
-          <label class="check"><input id="sim-telemetry-close-to-tray" type="checkbox"> Close to System Tray</label>
-          <label class="check"><input id="sim-telemetry-announcement" type="checkbox"> Announce New Telemetry</label>
-          <p id="sim-telemetry-status" role="status"></p>
-          <p id="sim-telemetry-lmu-status" role="status" hidden></p>
-          <p id="sim-telemetry-evo-status" role="status" hidden></p>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="settings-notifications-title">

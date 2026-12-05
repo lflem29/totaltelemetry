@@ -104,12 +104,11 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
     if (stopped || !stint || stint.state === state) return;
     stint.state = state;
     if (state === 'driving') {
-      if (!stint.started) stint.started = Date.now() - 1000;
-      if (stint.scan) {
-        stint.started = stint.scan.started;
-        cancelScan(stint);
-      }
-    } else if (stintEndStates.has(state) && (stint.started || stint.scan)) {
+      if (!stint.started || (stint.ended && !stint.scan)) stint.started = Date.now() - 1000;
+      stint.ended = false;
+      cancelScan(stint);
+    } else if (stintEndStates.has(state) && stint.started) {
+      stint.ended = true;
       const run = stint.scan;
       if (!enabled(game) || !autoLoad()) {
         stint.started = undefined;
@@ -117,10 +116,10 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
       } else if (run && Date.now() < run.until) {
         run.until = Date.now() + scanDuration;
       } else {
-        const started = stint.started ?? run.started;
-        stint.started = undefined;
+        // The sim may only finish writing when the player returns to the garage or exits.
+        // Keep the stint start for those later transitions if the pit scan times out.
         cancelScan(stint);
-        stint.scan = {started,until:Date.now() + scanDuration,observed:new Map()};
+        stint.scan = {started:stint.started,until:Date.now() + scanDuration,observed:new Map()};
         void scan(game,stint,stint.scan).catch(console.warn);
       }
     }
@@ -136,6 +135,7 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
       if (stint.scan !== run || run.offer !== offer || revision?.stamp !== offer.stamp) return false;
       if (loaded) {
         stint.loaded = {path:offer.path,stamp:offer.stamp};
+        stint.started = undefined;
         finishScan(stint);
       }
       return true;
@@ -149,7 +149,7 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
     state: game => games.get(game)?.state,
     driving: () => [...games].some(([game,stint]) => enabled(game) && stint.state === 'driving'),
     managing: () => !autoLoad() ? [] : [...games].filter(([game,stint]) => enabled(game) &&
-      (stint.started || stint.scan && Date.now() <= stint.scan.until + 15_000)).map(([game]) => game),
+      ((!stint.ended && stint.started) || stint.scan && Date.now() <= stint.scan.until + 15_000)).map(([game]) => game),
     stop() {
       stopped = true;
       for (const stint of games.values()) cancelScan(stint);
