@@ -902,11 +902,16 @@ const elementColourFields = interfaceColourOptions.map(([key,label,defaultColour
   const input = node('input');
   input.type = 'color';
   field.append(input);
-  $('element-colours').append(field);
   if (key === 'rule') {
-    const link = node('label','Link to Cards and Inactive Tabs');
+    const group = node('div',undefined,'border-colour-field');
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label','Border colour settings');
+    const link = node('label','Link to Cards and Inactive Tabs','border-colour-link');
     link.append(linkBorderColours);
-    $('element-colours').append(link);
+    group.append(field,link);
+    $('element-colours').append(group);
+  } else {
+    $('element-colours').append(field);
   }
   input.oninput = () => {
     settings.elementColours = {...settings.elementColours,[key]:input.value};
@@ -12383,7 +12388,7 @@ const telemetrySidebarViews = {
   track:{button:$('show-track-view'), panel:trackPanel, title:'Track View'},
   channels:{button:$('show-telemetry-channels'), panel:$('telemetry-channels-panel'), title:'Telemetry Channels'},
   bookmarks:{button:$('show-telemetry-bookmarks'), panel:$('telemetry-bookmarks'), title:'Notes'},
-  segments:{button:$('show-telemetry-segments'), panel:$('telemetry-segments')}
+  segments:{button:$('show-telemetry-segments'), panel:$('telemetry-segments'), title:'Segments'}
 };
 function showTelemetrySidebar(panel) {
   const views = Object.entries(telemetrySidebarViews);
@@ -12404,12 +12409,12 @@ function showTelemetrySidebar(panel) {
   $('viewer-divider').hidden = sidebar.hidden;
   $('telemetry-divider').hidden = !docked.length || summaryDetached;
   if (!telemetrySidebarViews.bookmarks.panel.hidden) renderTelemetryBookmarks();
-  if (activePanel === 'segments') renderSavedSegments();
+  if (!telemetrySidebarViews.segments.panel.hidden) renderSavedSegments();
   scheduleRender();
 }
 for (const [key, {button,panel,title}] of Object.entries(telemetrySidebarViews)) {
   button.onclick = () => showTelemetrySidebar(key);
-  if (title) $('pop-out-' + key).onclick = () => togglePanelPopout(key,panel,title);
+  $('pop-out-' + key).onclick = () => togglePanelPopout(key,panel,title);
 }
 
 function segmentTrack(session) {
@@ -12468,7 +12473,7 @@ function renderSavedSegments() {
     remove.setAttribute('aria-label','Remove segment ' + segment.name);
     addButtonIcon(remove,'trash');
     remove.onclick = async () => {
-      if (!await confirmInApp(document,{title:'Remove Segment?',detail:segment.name,action:'Remove Segment'})) return;
+      if (!await confirmInApp(remove.ownerDocument,{title:'Remove Segment?',detail:segment.name,action:'Remove Segment'})) return;
       save({telemetrySegments:(settings.telemetrySegments ?? []).filter(item => item.id !== segment.id)});
       renderSavedSegments();
       chartRows.find(row => row.key === 'delta')?.segmentAnalysis?.refresh();
@@ -12493,8 +12498,8 @@ function resetSegmentTiming() {
     ? 'Compare eligible laps from this session and up to five recent sessions on this layout.'
     : 'Save a segment from the Segments sidebar to compare lap times.';
 }
-$('save-telemetry-segment').onclick = () => {
-  if (!ready || !primary?.useDistance || lap?.kind !== 'complete') return;
+$('save-telemetry-segment').onclick = ({currentTarget}) => {
+  if (!ready || !primary?.useDistance || lap?.kind !== 'complete' || segmentDialog.open) return;
   const track = segmentTrack(selected);
   if (!track || isWholeLapRange(range)) {
     $('telemetry-segment-status').textContent = 'Drag across a graph to select the range first.';
@@ -12508,12 +12513,17 @@ $('save-telemetry-segment').onclick = () => {
   $('telemetry-segment-name').value = '';
   segmentDialog.returnValue = '';
   $('telemetry-segment-range').textContent = trackLayoutTitle(track.track,track.layout);
+  const owner = currentTarget.ownerDocument;
+  if (segmentDialog.ownerDocument !== owner) owner.body.append(segmentDialog);
   segmentDialog.showModal();
 };
 segmentDialog.addEventListener('close',() => {
   const name = $('telemetry-segment-name').value.trim();
-  if (segmentDialog.returnValue !== 'save' || !segmentDraft || !name) return;
-  const entry = {...segmentDraft,name,id:crypto.randomUUID()};
+  const draft = segmentDraft;
+  segmentDraft = undefined;
+  if (segmentDialog.ownerDocument !== document) document.body.append(segmentDialog);
+  if (segmentDialog.returnValue !== 'save' || !draft || !name) return;
+  const entry = {...draft,name,id:crypto.randomUUID()};
   save({telemetrySegments:[...(settings.telemetrySegments ?? []),entry]});
   renderSavedSegments();
   segmentPicker.value = entry.id;
@@ -16694,7 +16704,7 @@ function togglePanelPopout(key, panel, title) {
     scheduleRender();
   });
   popup.addEventListener('beforeunload', () => {
-    for (const dialog of [graphDialog,mergeDialog,presetDialog,channelDialog,bookmarkDialog,deleteTelemetryNoteDialog,thirdLapDialog]) {
+    for (const dialog of [graphDialog,mergeDialog,presetDialog,channelDialog,bookmarkDialog,deleteTelemetryNoteDialog,segmentDialog,thirdLapDialog]) {
       if (dialog.ownerDocument !== doc) continue;
       dialog.close();
       document.body.append(dialog);

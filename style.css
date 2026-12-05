@@ -201,7 +201,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 .telemetry-head .telemetry-tabs button{flex:1 1 auto;min-width:0;font-size:calc(16px * var(--text-scale));gap:4px;padding-inline:5px}
 .telemetry-head .icon-button-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #telemetry-segments{flex:1;min-height:0;padding-inline:4px;overflow:auto}
-#save-telemetry-segment{margin-block-start:10px}
+#telemetry-panels > #telemetry-segments .telemetry-panel-actions{margin-block-start:10px}
 #telemetry-segment-list{display:grid;gap:6px;list-style:none;margin:8px 0 10px;padding:0}
 #telemetry-segment-list li{display:flex;gap:6px}
 #telemetry-segment-list button{min-block-size:30px;font-size:.82em;line-height:1.25}
@@ -428,6 +428,18 @@ main{min-width:0;grid-area:2/1}
 #custom-colours-panel input[type="color"]{inline-size:44px;block-size:28px;flex:none}
 #custom-colours-panel input[type="color"]:disabled{cursor:default}
 #element-colours{border-block-start:1px solid var(--rule);padding-block-start:12px}
+.border-colour-field{
+  display:grid;gap:2px;padding:4px 8px;margin-inline:-8px;
+  background:color-mix(in srgb,var(--raised) 40%,var(--panel));
+  border-radius:var(--compact-radius)
+}
+#custom-colours-panel .border-colour-link{position:relative;padding-inline-start:18px;color:var(--muted)}
+.border-colour-link::before{
+  content:"";position:absolute;inset-inline-start:5px;inset-block-start:-2px;
+  inline-size:7px;block-size:calc(50% + 2px);pointer-events:none;opacity:.65;
+  border-inline-start:1px solid currentColor;border-block-end:1px solid currentColor;
+  border-end-start-radius:4px
+}
 .custom-colours-actions{justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 16px;border-block-start:1px solid var(--rule)}
 .custom-colours-actions button{min-block-size:32px;padding:4px 8px}
 .telemetry-recording-guide{display:grid;justify-items:center;gap:6px;text-align:center}
@@ -689,14 +701,17 @@ button.session-favourites-filter[aria-pressed="true"]:hover:not(:disabled){backg
 #telemetry-channel-actions{padding:0 12px 6px}
 #telemetry-channel-actions select{flex:1;min-width:0;text-overflow:ellipsis}
 .telemetry-panel-actions button{white-space:nowrap}
-#pop-out-channels,#pop-out-bookmarks{margin-inline-start:auto;padding:4px 6px}
+button.telemetry-popout-button{
+  flex:none;inline-size:28px;block-size:28px;padding:0;font-size:calc(14px * var(--text-scale))
+}
+.telemetry-panel-actions > .telemetry-popout-button{margin-inline-start:auto}
 @container telemetry (max-width:400px){
   #choose-channels .icon-button-label{display:none}
 }
 @container telemetry (max-width:375px){
   .telemetry-head .telemetry-tabs button>svg{display:none}
 }
-.panel-popout :is(#telemetry-channels-panel,#telemetry-bookmarks){height:100%;min-height:0;padding:12px max(12px,var(--corner-inline-inset))}
+.panel-popout :is(#telemetry-channels-panel,#telemetry-bookmarks,#telemetry-segments){height:100%;min-height:0;padding:12px max(12px,var(--corner-inline-inset))}
 .panel-popout #telemetry-channels-panel{container:telemetry / inline-size}
 #preset,#save-preset,#remove-preset,#choose-channels{font-size:calc(14px * var(--text-scale));padding:4px 6px}
 
@@ -868,7 +883,7 @@ button[data-filter-idle]{visibility:hidden}
 .sector-zoom{flex:none}
 #graph-preset-actions{margin-inline-start:auto}
 .sector-zoom{margin-inline:auto}
-#graph-preset{field-sizing:content;max-inline-size:17ch;text-overflow:ellipsis}
+#graph-preset{align-items:center;field-sizing:content;max-inline-size:17ch;text-overflow:ellipsis}
 #viewer-message{padding:3px 7px}
 .graph-compact-label{display:none}
 @container graph-toolbar (width < 66rem) {
@@ -1965,7 +1980,7 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
   padding-block-end:max(10px,var(--corner-block-inset));
 }
 #channel-list {padding-inline:max(12px,var(--corner-inline-inset))}
-.panel-popout :is(#track-location,#telemetry-bookmarks,#telemetry-channels-panel) {border-radius:var(--interface-radius)}
+.panel-popout :is(#track-location,#telemetry-bookmarks,#telemetry-channels-panel,#telemetry-segments) {border-radius:var(--interface-radius)}
 .panel-popout #telemetry-graphs-toolbar,#graphs-fullscreen #telemetry-graphs-toolbar {margin:0 10px 10px}
 
 #setups{display:flex;flex-direction:column;height:100%;min-width:0;overflow:auto;scrollbar-width:thin;padding:16px 26px 24px}

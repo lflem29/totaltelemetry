@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.014</title>
+<title>Total Telemetry · v1.5.015</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -865,20 +865,23 @@
               <button id="save-preset" data-ui-icon="save" type="button" data-tooltip="Save Channel Preset" aria-label="Save Preset for Telemetry Channels"></button>
               <button id="remove-preset" data-ui-icon="trash" class="button-secondary" type="button" data-tooltip="Remove Channel Preset" aria-label="Remove Preset for Telemetry Channels" disabled></button>
               <button id="choose-channels" data-ui-icon="sliders" type="button" aria-label="Select Telemetry Channels" data-tooltip="Select Telemetry Channels">Select Channels</button>
-              <button id="pop-out-channels" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Telemetry Channels" data-tooltip="Pop Out Telemetry Channels"></button>
+              <button id="pop-out-channels" data-ui-icon="pop" class="button-secondary telemetry-popout-button" type="button" aria-label="Pop Out Telemetry Channels" data-tooltip="Pop Out Telemetry Channels"></button>
             </div>
             <div id="channel-list"></div>
           </section>
           <section id="telemetry-bookmarks" aria-label="Telemetry Notes" hidden>
             <div class="actions telemetry-panel-actions">
               <button id="add-telemetry-bookmark" data-ui-icon="bookmark" type="button" disabled>Add Note</button>
-              <button id="pop-out-bookmarks" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Notes" data-tooltip="Pop Out Notes"></button>
+              <button id="pop-out-bookmarks" data-ui-icon="pop" class="button-secondary telemetry-popout-button" type="button" aria-label="Pop Out Notes" data-tooltip="Pop Out Notes"></button>
             </div>
             <p id="telemetry-bookmarks-empty">Add a note for this lap or session. Lock the cursor for a point or zoom in for a zone.</p>
             <ul id="telemetry-bookmark-list"></ul>
           </section>
           <section id="telemetry-segments" aria-label="Saved Segments" hidden>
-            <button id="save-telemetry-segment" type="button">Save as Segment</button>
+            <div class="actions telemetry-panel-actions">
+              <button id="save-telemetry-segment" type="button">Save as Segment</button>
+              <button id="pop-out-segments" data-ui-icon="pop" class="button-secondary telemetry-popout-button" type="button" aria-label="Pop Out Segments" data-tooltip="Pop Out Segments"></button>
+            </div>
             <p id="telemetry-segment-status" role="status"></p>
             <ul id="telemetry-segment-list"></ul>
           </section>
@@ -899,7 +902,7 @@
                 <span id="track-activations" class="actions" role="group" aria-label="Track driving aids"></span>
                 <div class="track-location-end">
                   <small class="evo-map-credit" hidden data-evo-map-credit><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></small>
-                  <button id="pop-out-track" data-ui-icon="pop" class="button-secondary" type="button" aria-label="Pop Out Track View" data-tooltip="Pop Out Track View"></button>
+                  <button id="pop-out-track" data-ui-icon="pop" class="button-secondary telemetry-popout-button" type="button" aria-label="Pop Out Track View" data-tooltip="Pop Out Track View"></button>
                 </div>
               </div>
               <div class="track-location-key">

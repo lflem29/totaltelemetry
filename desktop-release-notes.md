@@ -1,9 +1,8 @@
-## Total Telemetry 1.5.014
+## Total Telemetry 1.5.015
 
-- Adjust **Interface Corner Radius** and **Button Corner Radius** independently in Settings → Display. Both range from 0 to 28 px and default to 14 px.
-- Rounded panels give text and buttons more room at larger radii. Session Summary chart traces and readouts move inward to clear the corners, and Trophy Activity dates follow the interface radius.
-- Related controls share a connected style across Sessions, Telemetry, Summary, Settings, and zoom. Dropdown menus follow the theme, and Segments uses a horizontal double-headed arrow.
-- Custom Colours includes a direct interface colour swatch. Border and divider colours link to Cards and Inactive Tabs by default, with an option to adjust them independently. Reset Theme Colours restores the current profile.
-- Trophies show the four medal counts on one compact panel. The header status controls share a height, and pixel cars keep clear of website zoom controls.
+- **Segments** can pop out into its own window. Save or remove segments there, and select any saved segment to zoom the telemetry graph.
+- **Track**, **Telemetry**, **Notes**, and **Segments** use matching pop-out and dock buttons.
+- The **Choose Preset** label and arrow are vertically centred in the telemetry graph toolbar.
+- In **Custom Colours**, the **Link to Cards and Inactive Tabs** switch sits directly below **Borders and Dividers** with a connector showing which colour it controls.
 
 Works with the existing Community Server.

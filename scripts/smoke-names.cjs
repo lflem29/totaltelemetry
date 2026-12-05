@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.014';
+  const version = '1.5.015';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -41,7 +41,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.014', autoUploadFastestTelemetryPromptSeen: true,
+        colourSchemePromptVersion: '1.5.015', autoUploadFastestTelemetryPromptSeen: true,
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         trainingEnabled: true, analyseTrainingInBackground: true,
         communityServer: {host: '127.0.0.1', port: 1, https: false}, tprHttpsDefaultsApplied: true,
@@ -256,6 +256,26 @@ async function main() {
       await page.keyboard.press('ArrowUp');
       await page.keyboard.press('Enter');
       await page.waitForFunction(first => !$('preset').matches(':open') && $('preset').value === first,presets[0]);
+      const panelButtons = [
+        ['#show-track-view','#pop-out-track'],
+        ['#show-telemetry-channels','#pop-out-channels'],
+        ['#show-telemetry-bookmarks','#pop-out-bookmarks'],
+        ['#show-telemetry-segments','#pop-out-segments'],
+      ];
+      for (const [tab,button] of panelButtons) {
+        await page.locator(tab).click();
+        const bounds = await page.locator(button).boundingBox();
+        assert.deepEqual([bounds.width,bounds.height],[28,28]);
+      }
+      const openingSegments = app.waitForEvent('window');
+      await page.getByRole('button',{name:'Pop Out Segments',exact:true}).click();
+      const segments = await openingSegments;
+      await segments.locator('#telemetry-segments').waitFor();
+      const closingSegments = segments.waitForEvent('close');
+      await segments.getByRole('button',{name:'Dock Segments',exact:true}).click();
+      await closingSegments;
+      await page.locator('#telemetry-panels #telemetry-segments').waitFor({state:'attached'});
+      await page.locator('#show-telemetry-segments').waitFor();
       const fixture = path.join(profile,'EVO smoke recording.csv');
       await fs.writeFile(fixture,'Venue,Road Atlanta\nVehicle,BMW M4 GT3 Evo\nTime,Speed,Throttle\ns,km/h,%\n0,100,30\n1,140,70\n2,170,100\n');
       await app.evaluate(({dialog},filePath) => {
