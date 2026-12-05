@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.011</title>
+<title>Total Telemetry · v1.5.012</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -42,6 +42,7 @@
     </nav>
     <div id="schedule-zoom" role="group" aria-label="Website zoom" hidden>
       <button id="schedule-zoom-out" class="button-secondary" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+      <button id="schedule-zoom-reset" class="button-secondary" type="button" aria-label="Reset website zoom to 100%" title="Reset website zoom to 100%">100%</button>
       <button id="schedule-zoom-in" class="button-secondary" type="button" aria-label="Zoom in" title="Zoom in">+</button>
     </div>
   </div>
@@ -1558,13 +1559,15 @@
 </dialog>
 <dialog id="recording-rates-dialog" aria-labelledby="recording-rates-title">
   <form method="dialog"><div class="dialog-title"><h2 id="recording-rates-title">Recording Rates</h2><button class="button-secondary">Close</button></div></form>
-  <div class="view-tabs" role="group" aria-label="Rate source">
+  <div id="recording-rates-source" class="view-tabs" role="group" aria-label="Rate source">
     <button id="recording-rates-loaded" type="button" aria-pressed="true">Loaded Recording</button>
     <button id="recording-rates-config" type="button" aria-pressed="false">Current LMU Configuration</button>
   </div>
-  <p id="recording-rates-status" role="status"></p>
-  <div id="recording-rates-table" class="table-wrap" hidden>
-    <table><thead><tr><th scope="col">Channel</th><th scope="col">Sample rate</th></tr></thead><tbody id="recording-rates-rows"></tbody></table>
+  <div id="recording-rates-content">
+    <p id="recording-rates-status" role="status"></p>
+    <div id="recording-rates-table" class="table-wrap" hidden>
+      <table><thead><tr><th scope="col">Channel</th><th scope="col">Sample rate</th></tr></thead><tbody id="recording-rates-rows"></tbody></table>
+    </div>
   </div>
 </dialog>
 <dialog id="channel-dialog">

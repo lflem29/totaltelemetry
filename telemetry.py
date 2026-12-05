@@ -1849,7 +1849,8 @@ def evo_native(path, sidecar=None, segment=None, viewer=False, summary=None):
                         points.append([(sample/rate) - start, value])
             if len(points) >= 2:
                 values = [point[1] for point in points]
-                charts.append({'name': label, 'unit': unit, 'points': points, 'bounds': [min(values), max(values)]})
+                charts.append({'name': label, 'unit': unit, 'points': points, 'sourceRate': rate,
+                               'bounds': [min(values), max(values)]})
         return {**metadata, 'duration': end-start, 'charts': charts}
 
 

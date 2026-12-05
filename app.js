@@ -617,9 +617,11 @@ const visualiserNames = ['aero','suspension'];
 $('setups-tab').onclick = () => setView('setups');
 let finishScheduleLoading;
 let schedulePresentation = 0;
-const scheduleZoom = {lmu:100,evo:100};
+const defaultScheduleZoom = 100;
+const scheduleZoom = {lmu:defaultScheduleZoom,evo:defaultScheduleZoom};
 const scheduleZoomButtons = [
   {button:$('schedule-zoom-out'),step:-10,limit:60},
+  {button:$('schedule-zoom-reset'),limit:defaultScheduleZoom},
   {button:$('schedule-zoom-in'),step:10,limit:160}
 ];
 function renderScheduleZoom(game) {
@@ -628,7 +630,7 @@ function renderScheduleZoom(game) {
 for (const {button,step} of scheduleZoomButtons) {
   button.onclick = () => {
     const game = isEvoWorkspace() ? 'evo' : 'lmu';
-    scheduleZoom[game] += step;
+    scheduleZoom[game] = step === undefined ? defaultScheduleZoom : scheduleZoom[game] + step;
     renderScheduleZoom(game);
     void lmu.setScheduleZoom(game,scheduleZoom[game]).catch(console.warn);
   };
@@ -3373,7 +3375,10 @@ function renderRecordNotifications() {
   const count = pending.length;
   $('notification-count').textContent = count === 0 ? 'No Notifications' :
     count.toLocaleString() + (count === 1 ? ' Notification' : ' Notifications');
-  $('notifications-button').dataset.pending = String(count > 0);
+  const notificationsButton = $('notifications-button');
+  notificationsButton.dataset.pending = String(count > 0);
+  notificationsButton.dataset.count = count > 99 ? '99+' : String(count);
+  notificationsButton.title = $('notification-count').textContent;
   $('notifications-empty').hidden = !!pending.length;
   $('notification-list').hidden = !pending.length;
   $('notification-history-empty').hidden = !!history.length;
@@ -6160,6 +6165,8 @@ function readLapTelemetry(session, lap, imported = session.imported) {
   if (session.evoId) {
     const read = result => {
       if (!session.evoChannelNames?.length) session.evoChannelNames = result.charts.map(chart => chart.name);
+      session.evoRecordingRates = result.charts.flatMap(({name,sourceRate}) =>
+        Number.isFinite(sourceRate) && sourceRate > 0 ? [[name,sourceRate]] : []);
       return evoViewerChannels(result);
     };
     const cached = evoPreloadedTelemetry;
@@ -6533,7 +6540,7 @@ function delta(x) {
   return primary.timeAt(x) - primary.lap.start - (secondary.timeAt(x) - secondary.lap.start);
 }
 function deltaTitle() { return usesDistanceAxis() ? 'Time Delta' : 'Distance Delta'; }
-function canPlotDelta(referenceData = secondary) { return Boolean(primary?.useDistance && referenceData?.useDistance); }
+function canPlotDelta() { return Boolean(primary?.useDistance && secondary?.useDistance); }
 function graphDelta(position) {
   if (usesDistanceAxis()) return delta(position);
   if (!canPlotDelta() || !inGraphExtent(primary, position) || !inGraphExtent(secondary, position)) return NaN;
@@ -11224,7 +11231,7 @@ function buildCharts() {
   const extra = [...chosen].filter(name => !builtInGraphKeys.has(name))
     .sort((a,b) => a.localeCompare(b)).map(name => [defaultTelemetryNames.get(name) ?? name,name]);
   const evo = isEvoWorkspace();
-  const specs = orderTelemetryGraphs([...(visibleReference && canPlotDelta(visibleReference)
+  const specs = orderTelemetryGraphs([...(canPlotDelta()
     ? [[deltaTitle(),'delta']] : []), ...chartSpecs, ...extra]
     .filter(([,key]) => {
       if (key === 'delta') return true;
@@ -11266,7 +11273,7 @@ function buildCharts() {
       }
       scheduleRender();
     }));
-    const cornerAnalysis = key === 'delta' && usesDistanceAxis() ? cornerTimeLossPanel(loadedLabel, referenceLabel) : null;
+    const cornerAnalysis = key === 'delta' && usesDistanceAxis() ? cornerTimeLossPanel(loadedDriver, referenceLabel) : null;
     const edit = node('button', configured.length ? 'Edit Overlays' : 'Add Channels', 'chart-edit button-secondary');
     edit.type = 'button';
     edit.setAttribute('aria-label', edit.textContent + ' for ' + title);
@@ -13858,15 +13865,19 @@ const channelDialog = $('channel-dialog');
 const recordingRatesDialog = $('recording-rates-dialog');
 const recordingRateTabs = {loaded:$('recording-rates-loaded'),config:$('recording-rates-config')};
 let recordingRatesRequest = 0;
+let recordingRatesConfig;
 function renderRecordingRates(rates, description, emptyMessage) {
   const rows = [...rates].sort(([a],[b]) => a.localeCompare(b));
   $('recording-rates-status').textContent = rows.length ? description : emptyMessage;
-  $('recording-rates-table').hidden = !rows.length;
+  const table = $('recording-rates-table');
+  table.hidden = !rows.length;
   $('recording-rates-rows').replaceChildren(...rows.map(([name,rate]) => {
     const row = node('tr');
     row.append(node('td',name),node('td',rate.toLocaleString(undefined,{maximumFractionDigits:6}) + ' Hz'));
     return row;
   }));
+  table.scrollTop = 0;
+  hideScrollThumbs(recordingRatesDialog);
 }
 async function showRecordingRates(source) {
   const request = ++recordingRatesRequest;
@@ -13874,24 +13885,33 @@ async function showRecordingRates(source) {
     button.setAttribute('aria-pressed',String(key === source));
   }
   if (source === 'loaded') {
+    if (isEvoWorkspace()) {
+      const rates = primary ? selected?.evoRecordingRates ?? [] : [];
+      renderRecordingRates(rates,'Sample rates stored in the loaded MoTeC recording.',
+        'No original sample rates are available for this file. Open a native MoTeC .ld recording to see its rates.');
+      return;
+    }
     const rates = Object.entries(primary?.channels ?? {}).flatMap(([name,{rate}]) =>
       Number.isFinite(rate) && rate > 0 ? [[name,rate]] : []);
     renderRecordingRates(rates,'Sample rates stored in the loaded recording.','No sampled channel rates are available for this recording.');
     return;
   }
   renderRecordingRates([],'','Reading LMU telemetry configuration…');
-  const result = await lmu.lmuRecordingRates().catch(() => ({error:'The LMU telemetry configuration could not be read.'}));
+  const result = await (recordingRatesConfig ??= lmu.lmuRecordingRates().catch(() => ({error:'The LMU telemetry configuration could not be read.'})));
   if (!recordingRatesDialog.open || request !== recordingRatesRequest) return;
   renderRecordingRates(result?.rates ?? [],'Sample rates configured for new LMU recordings.',
     result?.error ?? 'No channel rates were found in the LMU configuration.');
 }
 for (const [source,button] of Object.entries(recordingRateTabs)) button.onclick = () => showRecordingRates(source);
 $('view-recording-rates').onclick = () => {
-  if (isEvoWorkspace()) return;
   void showRecordingRates('loaded');
   recordingRatesDialog.showModal();
 };
-recordingRatesDialog.addEventListener('close',() => $('view-recording-rates').focus());
+recordingRatesDialog.addEventListener('close',() => {
+  recordingRatesRequest++;
+  recordingRatesConfig = undefined;
+  $('view-recording-rates').focus();
+});
 function openChannelPicker({currentTarget}) {
   if (channelDialog.open) return;
   const owner = currentTarget.ownerDocument;
