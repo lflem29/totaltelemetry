@@ -1,16 +1,16 @@
 Unicode true
 Name "Total Telemetry"
-OutFile "Total-Telemetry-1.5.024-Setup.exe"
+OutFile "Total-Telemetry-1.5.025-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Total Telemetry"
 InstallDirRegKey HKCU "Software\Total Telemetry" "InstallDir"
 RequestExecutionLevel user
 Icon "total-telemetry-icon.ico"
 UninstallIcon "total-telemetry-icon.ico"
 SetCompressor /SOLID lzma
-VIProductVersion "1.5.24.0"
+VIProductVersion "1.5.25.0"
 VIAddVersionKey "ProductName" "Total Telemetry"
 VIAddVersionKey "FileDescription" "Total Telemetry Setup"
-VIAddVersionKey "FileVersion" "1.5.024"
+VIAddVersionKey "FileVersion" "1.5.025"
 VIAddVersionKey "LegalCopyright" ""
 Var UpdateMode
 
@@ -115,7 +115,7 @@ Section "!Total Telemetry"
   CreateShortcut "$SMPROGRAMS\Total Telemetry.lnk" "$INSTDIR\Total Telemetry.exe" "" "$INSTDIR\total-telemetry-icon.ico"
   WriteRegStr HKCU "Software\Total Telemetry" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "DisplayName" "Total Telemetry"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "DisplayVersion" "1.5.024"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "DisplayVersion" "1.5.025"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "NoRepair" 1
@@ -125,6 +125,8 @@ Section /o "Create a desktop shortcut"
   CreateShortcut "$DESKTOP\Total Telemetry.lnk" "$INSTDIR\Total Telemetry.exe" "" "$INSTDIR\total-telemetry-icon.ico"
 SectionEnd
 Section "Uninstall"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Total Telemetry"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Total Telemetry"
   Delete "$DESKTOP\Total Telemetry.lnk"
   Delete "$SMPROGRAMS\Total Telemetry.lnk"
   RMDir /r "$INSTDIR\resources"

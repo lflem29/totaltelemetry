@@ -1,6 +1,6 @@
-## Total Telemetry 1.5.024
+## Total Telemetry 1.5.025
 
-- Enable Live Engineer in Settings → Live for voice callouts when you beat a friend's Community Server lap record in LMU or AC EVO.
-- A single record callout can name the friend and announce the margin. Passing several friends on one lap produces one callout.
-- Choose Scottish Female, English Female, or American Male for Live Engineer and new telemetry announcements. The selected voice downloads once and runs locally afterward.
-- Close to System Tray is in Settings → System. Turn on Watch for Events in Shared Memory in Live to use it.
+- Live Engineer has separate callouts for getting within one second of your own or a friend's personal best, and for beating either best. Valid laps that qualify for both comparisons get one combined callout.
+- Announcement controls for telemetry and record callouts are under Settings → Live → Live Engineer.
+- Settings → System → Window Behaviour includes Start Minimised with Windows. Launch Total Telemetry again to restore an existing window from the tray.
+- The update button keeps the same size as the download percentage changes.

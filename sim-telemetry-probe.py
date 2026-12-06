@@ -105,6 +105,7 @@ def lmu_lap_sample(data, state):
     clock = f64(data, LMU_SCORING + 68)
     start = f64(data, car + 256)
     last = f64(data, car + 168)
+    best = f64(data, car + 144)
     if not (layout and driver and category and all(map(math.isfinite, (clock, start, last)))):
         return None
     version = i32(data, LMU_GAME_VERSION)
@@ -112,6 +113,7 @@ def lmu_lap_sample(data, state):
         'key': (layout, driver, category, i32(data, LMU_SCORING + 64), i32(data, car)),
         'clock': clock, 'start': start, 'number': struct.unpack_from('<h', data, car + 100)[0],
         'last': round(last * 1000) if 0 < last <= 86400 else 0,
+        'best': round(best * 1000) if 0 < best <= 86400 else 0,
         'valid': data[car + 506] == 2, 'layout': layout, 'driver': driver, 'carClass': category,
         # The packed integer uses the same four digits as the XML GameVersion suffix.
         'gameVersion': f'{version // 10000}.{version % 10000:04}' if version >= 10000 else '',
@@ -129,6 +131,8 @@ EVO_PIT_BOX = 3119
 EVO_PIT_LANE = 3120
 EVO_VALID_LAP = 3121
 EVO_LAPS = 2384
+EVO_CURRENT_LAP = 188
+EVO_LAP_POSITION = 1244
 EVO_LAST_LAP = 2396
 EVO_BEST_LAP = 2400
 EVO_TIMING_INVALID = 2849
@@ -212,9 +216,26 @@ def evo_lap_sample(read, graphics, state):
         'key': (track, layout, car, driver, static[69:71], graphics[24:40]),
         'number': i32(graphics, EVO_LAPS), 'last': i32(graphics, EVO_LAST_LAP),
         'best': i32(graphics, EVO_BEST_LAP),
+        'elapsed': i32(graphics, EVO_CURRENT_LAP),
+        'position': struct.unpack_from('<f', graphics, EVO_LAP_POSITION)[0],
+        'captured': time.monotonic(),
         'valid': graphics[EVO_VALID_LAP] == 1 and graphics[EVO_TIMING_INVALID] == 0,
         'track': track, 'layout': layout, 'driver': driver, 'car': car,
     }
+
+
+def evo_completed_lap(start, sample):
+    last = sample['last']
+    if last == sample['best'] and (start['best'] <= 0 or start['best'] > last):
+        return True
+    # EVO publishes validity for the current lap. To accept a slower lap,
+    # confirm a fresh completed time against the clock across the timing line.
+    before = start['elapsed']
+    after = sample['elapsed']
+    interval = (sample['captured'] - start['captured']) * 1000
+    return (last != start['last'] and 0.90 <= start['position'] <= 1 and 0 <= sample['position'] <= 0.10 and
+            0 < before and 0 <= after <= 3500 and 0 < interval <= 3500 and
+            abs(last - (before + interval - after)) <= 450)
 
 
 class LiveLapTracker:
@@ -246,12 +267,10 @@ class LiveLapTracker:
         if self.game == 'lmu':
             if start['start'] < 0 or abs((sample['start'] - start['start']) * 1000 - last) > 250:
                 return None
-        # EVO exposes validity for the current lap. Require the previous lap
-        # to have been valid and the completed time to be a new timed best.
-        elif last != sample['best'] or 0 < start['best'] <= last:
+        elif not evo_completed_lap(start, sample):
             return None
         return {key: sample[key] for key in ('track', 'layout', 'driver', 'car', 'carClass', 'gameVersion', 'number')
-                if key in sample} | {'timeMs': last, 'session': self.session}
+                if key in sample} | {'timeMs': last, 'session': self.session, 'previousBestMs': start['best']}
 
 
 def windows_reader():
@@ -338,11 +357,15 @@ def main():
     published = {}
     laps = {game: LiveLapTracker(game) for game in ('lmu', 'evo')}
     evo_packet = None
+    running, check_processes_at = None, 0
     while True:
-        try:
-            running = running_games()
-        except OSError:
-            running = None  # Read shared memory if Windows could not list the processes.
+        now = time.monotonic()
+        if now >= check_processes_at:
+            try:
+                running = running_games()
+            except OSError:
+                running = None  # Read shared memory if Windows could not list the processes.
+            check_processes_at = now + 1
         for game in ('lmu', 'evo'):
             sample = None
             try:
@@ -369,7 +392,10 @@ def main():
             lap = laps[game].update(sample)
             if lap is not None:
                 print(json.dumps({'game': game, 'lap': lap}), flush=True)
-        time.sleep(1)
+        evo = laps['evo'].previous
+        crossing_line = evo is not None and (0.90 <= evo['position'] <= 1 or
+                                             0 <= evo['elapsed'] <= 2000)
+        time.sleep(0.2 if crossing_line else 1)
 
 
 if __name__ == '__main__':

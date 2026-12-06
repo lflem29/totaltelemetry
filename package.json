@@ -1,7 +1,7 @@
 {
   "name": "total-telemetry",
   "productName": "Total Telemetry",
-  "version": "1.5.024",
+  "version": "1.5.025",
   "description": "Local Le Mans Ultimate telemetry viewer",
   "main": "main.js",
   "communityDefaults": {

@@ -9,6 +9,9 @@ const {defaultDiscordWebhook, communityDefaults, evoBetaBuild = false} = require
 const {startSimTelemetryMonitor} = require('./sim-telemetry-monitor');
 const {createLiveVoice,voiceSpecs} = require('./live-voice');
 const simTelemetryBetaAvailable = process.platform === 'win32';
+const windowsStartupAvailable = simTelemetryBetaAvailable && app.isPackaged;
+const startMinimisedArg = '--start-minimized';
+const liveEngineerPreferences = ['liveEngineer','liveEngineerNearOwn','liveEngineerNearFriend','liveEngineerOwnBest'];
 const windowIcon = path.join(__dirname, 'total-telemetry-icon.png');
 const defaultInstallation = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Le Mans Ultimate';
 
@@ -989,7 +992,7 @@ function publicSettings() {
     previousRecordDriver, trackRecordDriverProfiles, ...preferences} = config;
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
-  return {...preferences, simTelemetryBetaAvailable, evoBetaBuild:evoBetaBuild === true, enabledGames:enabledGames(), communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
+  return {...preferences, simTelemetryBetaAvailable, windowsStartupAvailable, evoBetaBuild:evoBetaBuild === true, enabledGames:enabledGames(), communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
     notificationSound:config.notificationSound !== false,
     downloadDesktopUpdatesInBackground:config.downloadDesktopUpdatesInBackground !== false,
     discordWebhookConfigured:Boolean(discordWebhookEncrypted ?? defaultDiscordWebhook),
@@ -1746,8 +1749,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     save();
   }
   const mainPlacement = () => windowPlacement('main', 1536, 980, 1024, 620);
+  const startMinimised = windowsStartupAvailable && process.argv.includes(startMinimisedArg);
+  let waitingForStartupRestore = startMinimised;
   const win = new BrowserWindow({
-    ...mainPlacement(),
+    ...mainPlacement(), show:!startMinimised,
     icon: windowIcon,
     title: app.getName() + ' · v' + app.getVersion(), backgroundColor: '#101513',
     webPreferences: {preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true,
@@ -1772,8 +1777,24 @@ if (primaryInstance) app.whenReady().then(async () => {
     win.focus();
   }
 
-  app.on('second-instance',restoreFromTray);
+  app.on('second-instance',(_,argv) => {
+    if (!argv?.includes(startMinimisedArg)) restoreFromTray();
+  });
   app.on('before-quit', () => { quitting = true; liveVoice.stop(); });
+
+  function windowsStartupOptions() {
+    return {name:app.getName(),path:'"' + process.execPath + '"',args:[startMinimisedArg]};
+  }
+
+  ipcMain.handle('windows-startup', ({sender,senderFrame},enabled) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame || !windowsStartupAvailable ||
+        (enabled !== undefined && typeof enabled !== 'boolean')) return null;
+    const options = windowsStartupOptions();
+    if (enabled !== undefined) app.setLoginItemSettings({...options,openAtLogin:enabled});
+    return app.getLoginItemSettings(options).launchItems.some(item =>
+      item.name === options.name && item.scope === 'user' && item.enabled &&
+      item.args.length === 1 && item.args[0] === startMinimisedArg);
+  });
 
   ipcMain.handle('prepare-live-voice', async ({sender,senderFrame},voice) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
@@ -1815,6 +1836,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   function configureSimTelemetry() {
     if (!simTelemetryBetaAvailable) return;
     const watchRecordings = config.simTelemetryBeta === true;
+    const calloutsEnabled = () => liveEngineerPreferences.some(key => config[key] === true);
     if (watchRecordings && !tray) {
       tray = new Tray(trayAssets.normal);
       tray.setContextMenu(Menu.buildFromTemplate([
@@ -1826,7 +1848,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       tray.destroy();
       tray = undefined;
     }
-    if (!watchRecordings && config.liveEngineer !== true) {
+    if (!watchRecordings && !calloutsEnabled()) {
       const previous = simMonitor;
       simMonitor = undefined;
       previous?.stop();
@@ -1843,7 +1865,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         onState:updateSimTelemetryStatus,
         onRecording:recording => sendSimTelemetry('sim-telemetry-recording',recording),
         onLap:lap => {
-          if (config.liveEngineer !== true) return;
+          if (!calloutsEnabled()) return;
           if (lap.game === 'evo') {
             lap.carClass = evoCompetitionClasses.get(evoCompetitionCarKey(String(lap.car ?? '').replace(/^ks[_ -]/i,'')));
           }
@@ -2077,7 +2099,14 @@ if (primaryInstance) app.whenReady().then(async () => {
   if (config.lockWindow1080p === true) {
     if (!config.windowPositions?.main) rememberWindow('main',win);
     fit1080pWindow();
-  } else if (config.windowPositions?.main?.maximized) win.maximize();
+  } else if (!startMinimised && config.windowPositions?.main?.maximized) win.maximize();
+  if (startMinimised) {
+    win.once('restore',() => {
+      waitingForStartupRestore = false;
+      if (config.lockWindow1080p !== true && config.windowPositions?.main?.maximized) win.maximize();
+    });
+    win.minimize();
+  }
   screen.on('display-metrics-changed',fit1080pWindows);
   screen.on('display-removed',fit1080pWindows);
   win.on('closed', () => {
@@ -2103,7 +2132,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     previous?.stop();
     tray?.destroy();
     tray = undefined;
-    if (config.lockWindow1080p !== true) rememberWindow('main', win);
+    if (config.lockWindow1080p !== true && !waitingForStartupRestore) rememberWindow('main', win);
     for (const [key, child] of popouts) if (!child.isDestroyed()) rememberWindow(key, child);
     save();
     for (const child of popouts.values()) if (!child.isDestroyed()) child.close();
@@ -2606,7 +2635,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
-    const simPreferences = ['liveEngineer','simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
+    const simPreferences = [...liveEngineerPreferences,'simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
@@ -2649,7 +2678,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       lastAutomaticRecordShareCheck = undefined;
       void checkAutomaticRecordShare();
     } else save();
-    if (Object.hasOwn(changes,'simTelemetryBeta') || Object.hasOwn(changes,'liveEngineer')) configureSimTelemetry();
+    if (Object.hasOwn(changes,'simTelemetryBeta') || liveEngineerPreferences.some(key => Object.hasOwn(changes,key))) {
+      configureSimTelemetry();
+    }
     if (Object.hasOwn(changes,'autoLoadTelemetry')) updateSimTelemetryStatus();
     if (popoutPreferenceChanged) {
       for (const [key,child] of popouts) {
@@ -3097,6 +3128,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       buttons: ['Cancel', 'Reset All Settings'], defaultId: 0, cancelId: 0
     });
     if (result.response !== 1 || win.isDestroyed()) return;
+    if (windowsStartupAvailable) app.setLoginItemSettings({...windowsStartupOptions(),openAtLogin:false});
     const {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen} = config;
     const {trackRecordClientId,trackRecordSecretEncrypted,primaryDriver,previousRecordDriver,trackRecordDriverProfiles} = config;
     const retained = {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
@@ -3506,12 +3538,12 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
   ipcMain.handle('live-engineer-records', async ({sender,senderFrame},game) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
-        config.liveEngineer !== true || !['lmu','evo'].includes(game) || !enabledGames().includes(game) ||
+        (config.liveEngineer !== true && config.liveEngineerNearFriend !== true) ||
+        !['lmu','evo'].includes(game) || !enabledGames().includes(game) ||
         !publicSettings().communityConfigured) throw new Error('Live Engineer records are unavailable.');
     const standings = await readSharedRecordStandings(game === 'evo' ? '/v1/evo/track-records' : '/v1/track-records');
     if (game === 'evo') {
       standings.records = normalizeEvoSharedRecords(standings.records);
-      standings.localRecords = evoTrackRecords(readEvoLibrary(),config.evoDriver,standings.minimumRecordedDate);
     }
     return standings;
   });

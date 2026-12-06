@@ -308,7 +308,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #sim-telemetry-audio>label{min-width:0;max-width:100%}
 #sim-telemetry-output{max-width:min(100%,26em);text-overflow:ellipsis}
 #sim-telemetry-focus-option:has(input:disabled){opacity:.55}
-#sim-telemetry-test{align-self:end}
+.live-audio-tests{align-self:end;flex-wrap:wrap}
 #sim-telemetry-test-status.status-error{color:var(--warning,#ff8787)}
 .sim-telemetry-games{display:grid;gap:8px;margin:0}
 .sim-telemetry-games>div{display:grid;grid-template-columns:6.25em minmax(0,1fr);column-gap:8px}
@@ -1363,6 +1363,9 @@ button{text-transform:capitalize}
 #notification-list .actions{flex-wrap:wrap;margin-top:4px}
 #notifications-button{min-width:11em;font-variant-numeric:tabular-nums}
 #tpr-update-available[data-progress]{font-variant-numeric:tabular-nums}
+#tpr-update-available .icon-button-label{display:inline-grid}
+#tpr-update-available .update-button-text,#tpr-update-available .icon-button-label::after{grid-area:1/1}
+#tpr-update-available[data-progress] .icon-button-label::after{content:"Downloading update · 100%";visibility:hidden}
 :is(#notifications-button[data-pending="true"],#tpr-update-available:not([hidden],[data-progress])){animation:notification-pulse 1.4s ease-in-out infinite alternate}
 @keyframes notification-pulse{to{box-shadow:0 0 0 3px var(--accent)}}
 @media(prefers-reduced-motion:reduce){:is(#notifications-button[data-pending="true"],#tpr-update-available:not([hidden],[data-progress])){animation:none;box-shadow:0 0 0 2px var(--accent)}}
@@ -1910,7 +1913,10 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
     .masthead .masthead-actions nav button {padding-inline:6px}
     .masthead .masthead-actions nav {gap:4px}
     #tpr-update-available .icon-button-label {display:none}
-    #tpr-update-available[data-progress]::after {content:attr(data-progress) / ""}
+    #tpr-update-available[data-progress]::after {
+      content:attr(data-progress) / "";
+      min-inline-size:calc(3ch + 1em)
+    }
   }
   @container masthead (width < 74rem) or ((width < 90rem) and style(--website-open:yes)) {
     #notifications-button {min-inline-size:var(--masthead-control-height)}

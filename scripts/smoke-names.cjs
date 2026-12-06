@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.024';
+  const version = '1.5.025';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -326,6 +326,18 @@ async function main() {
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-system').click();
       await page.locator('section[aria-labelledby="settings-system-appearance-title"] #greyscale-when-paused').waitFor();
+      const startWithWindows = page.getByRole('checkbox',{name:'Start Minimised with Windows',exact:true});
+      await startWithWindows.waitFor();
+      assert.equal(await startWithWindows.isChecked(),false);
+      try {
+        await startWithWindows.check();
+        await page.waitForFunction(async () => await lmu.windowsStartup() === true);
+        assert.ok(await app.evaluate(({app}) => app.getLoginItemSettings({path:'"' + process.execPath + '"'})
+          .launchItems.some(item => item.name === app.getName() && item.enabled && item.args.includes('--start-minimized'))));
+      } finally {
+        await startWithWindows.uncheck();
+      }
+      await page.waitForFunction(async () => await lmu.windowsStartup() === false);
       assert.equal(await page.getByRole('checkbox',{name:'Sync and Check for Updates When Unfocused',exact:true}).isChecked(),false);
       const backgroundUpdates = page.getByRole('checkbox',{name:'Download Updates in the Background',exact:true});
       assert.equal(await backgroundUpdates.isChecked(),true);
@@ -337,6 +349,9 @@ async function main() {
       const simBeta = page.locator('#settings-panel-live #sim-telemetry-beta');
       const simStatus = page.locator('#sim-telemetry-status');
       assert.equal(await simBeta.isChecked(),false);
+      const liveEngineer = page.getByRole('region',{name:'Live Engineer',exact:true});
+      assert.equal(await liveEngineer.getByLabel('Announcement Voice').isVisible(),true);
+      assert.equal(await liveEngineer.getByRole('checkbox',{name:'Announce New Telemetry'}).isDisabled(),true);
       const autoLoadStatus = page.locator('#sim-telemetry-auto-load-value');
       const autoLoadShortcut = page.getByRole('button',{name:'Change in General',exact:true});
       const autoLoad = page.locator('#auto-load-telemetry');
@@ -445,7 +460,10 @@ async function main() {
         assert.match(await simStatus.textContent(),/^Driving\./);
         await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].close());
         assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),false);
-        await app.evaluate(({app})=>app.emit('second-instance'));
+        const relaunch = spawn(exe,['--user-data-dir=' + profile],{windowsHide:true,stdio:'ignore'});
+        const [relaunchCode] = await once(relaunch,'exit');
+        assert.equal(relaunchCode,0);
+        await page.waitForFunction(() => windowFocus === 'main');
         assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),true);
       } finally {
         mockSim.kill();
@@ -688,6 +706,17 @@ async function main() {
       await page.locator('#recent-sessions-panel').waitFor();
       assert.equal(await page.locator('#recent-sessions-title').getAttribute('aria-selected'),'true');
       await delay(400);
+      await app.close();
+      app = await electron.launch({
+        executablePath:exe,args:['--disable-gpu','--user-data-dir=' + profile,'--start-minimized'],timeout:45_000,
+      });
+      const startupPage = await app.firstWindow();
+      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),true);
+      const relaunch = spawn(exe,['--user-data-dir=' + profile],{windowsHide:true,stdio:'ignore'});
+      const [relaunchCode] = await once(relaunch,'exit');
+      assert.equal(relaunchCode,0);
+      await startupPage.waitForFunction(() => windowFocus === 'main');
+      assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),false);
     }
     assert.deepEqual(errors, []);
     console.log(manifest.productName + ' ' + version + ' passed its packaged Windows smoke test.');

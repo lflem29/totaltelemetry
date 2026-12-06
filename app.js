@@ -1035,9 +1035,11 @@ function settingsFields() {
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
   $('allow-background-activity').checked = settings.allowBackgroundActivity === true;
   $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
-  $('live-engineer').checked = settings.liveEngineer === true;
+  for (const [id,key] of Object.entries(liveEngineerOptions)) $(id).checked = settings[key] === true;
   $('sim-telemetry-beta').checked = settings.simTelemetryBeta === true;
   $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray === true;
+  $('windows-startup-option').hidden = settings.windowsStartupAvailable !== true;
+  if (!$('settings-panel-system').hidden) void refreshWindowsStartup();
   $('sim-telemetry-announcement').checked = settings.simTelemetryAnnouncement === true;
   $('sim-telemetry-open-window').checked = settings.simTelemetryOpenWindow === true;
   $('sim-telemetry-focus-window').checked = settings.simTelemetryFocusWindow === true;
@@ -1350,6 +1352,7 @@ bindTabs('settings-tabs',() => {
   }
   renderTelemetryData();
   if (!$('settings-panel-live').hidden) void refreshSimTelemetryOutputs();
+  if (!$('settings-panel-system').hidden) void refreshWindowsStartup();
   refreshUnitFields();
   resetSettingsScroll();
 });
@@ -14864,7 +14867,9 @@ for (const [id,key] of [
 function syncSimTelemetryOptions() {
   const watching = settings.simTelemetryBeta === true;
   $('sim-telemetry-options').hidden = !watching;
-  $('sim-telemetry-status-panel').hidden = !watching && settings.liveEngineer !== true;
+  $('sim-telemetry-announcement').disabled = !watching;
+  $('sim-telemetry-announcement-help').hidden = watching;
+  $('sim-telemetry-status-panel').hidden = !watching && !liveEngineerEnabled();
   $('settings-system-window').hidden = settings.simTelemetryBetaAvailable !== true;
   $('sim-telemetry-close-to-tray').disabled = !watching;
   $('sim-telemetry-tray-help').textContent = watching
@@ -14872,6 +14877,28 @@ function syncSimTelemetryOptions() {
     : 'Turn on Watch for Events in Shared Memory in Live to use this setting.';
   $('sim-telemetry-focus-window').disabled = settings.simTelemetryOpenWindow !== true;
 }
+
+async function refreshWindowsStartup(enabled) {
+  const option = $('start-with-windows');
+  if (settings.windowsStartupAvailable !== true || option.disabled) return;
+  const status = $('windows-startup-status');
+  option.disabled = true;
+  setStatus(status,'');
+  try {
+    const checked = await lmu.windowsStartup(enabled);
+    option.checked = checked === true;
+    if (typeof enabled === 'boolean' && checked !== enabled) {
+      setStatus(status,'Windows did not apply the startup setting.',{error:true});
+    }
+  } catch {
+    if (typeof enabled === 'boolean') option.checked = !enabled;
+    setStatus(status,'Could not read or change the Windows startup setting.',{error:true});
+  } finally {
+    option.disabled = false;
+  }
+}
+$('start-with-windows').onchange = event => void refreshWindowsStartup(event.target.checked);
+
 function isEvoWorkspace() {
   return document.documentElement.hasAttribute('data-active-evo');
 }
@@ -16331,7 +16358,7 @@ function canDownloadUpdatesInBackground() {
 function renderDesktopUpdateButton(progress, compact = progress) {
   const ready = availableUpdate?.ready;
   updateAvailableButton.hidden = !availableUpdate;
-  updateAvailableButton.querySelector('.icon-button-label').textContent =
+  updateAvailableButton.querySelector('.update-button-text').textContent =
     progress ?? (ready ? 'Update Ready' : 'Update');
   const description = progress ?? (ready ? 'Update Ready to Install' : 'Update Available');
   updateAvailableButton.setAttribute('aria-label',description);
@@ -17377,9 +17404,20 @@ for (const [buttonId,filename,text,named] of [
 }
 
 const liveEngineerSnapshots = new Map();
-const liveEngineerBests = new Map();
+const liveEngineerEligibleBests = new Map();
 const liveEngineerStates = new Map();
+const liveEngineerLastLaps = new Map();
 const liveEngineerRefreshMs = 5 * 60_000;
+const liveEngineerNearMs = 1000;
+const liveEngineerPersonalKey = 'live-engineer-personal-bests';
+const liveEngineerPersonalBests = new Map(Object.entries(readLiveEngineerPersonalBests()));
+let liveEngineerLmuHistory;
+const liveEngineerOptions = {
+  'live-engineer-near-own':'liveEngineerNearOwn',
+  'live-engineer-near-friend':'liveEngineerNearFriend',
+  'live-engineer-own-best':'liveEngineerOwnBest',
+  'live-engineer':'liveEngineer'
+};
 const liveTrackKey = value => String(value ?? '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g,'');
 const liveEvoCarKey = value => liveTrackKey(String(value ?? '').replace(/^ks[_ -]/i,''));
 const liveLmuClasses = new Map(Object.entries({
@@ -17394,35 +17432,81 @@ function liveEngineerDriver(game) {
   return normaliseDriverName(game === 'evo' ? settings.evoDriver : settings.primaryDriver);
 }
 
-function prepareLiveEngineerRecords(game) {
-  const driver = liveEngineerDriver(game);
-  if (settings.liveEngineer !== true || !settings.communityConfigured || !gameEnabled(game) || !driver ||
-      !['garage','pits','waiting-location','driving'].includes(liveEngineerStates.get(game))) return;
-  const generation = friendConnectionGeneration;
-  const previous = liveEngineerSnapshots.get(game);
-  if (previous?.generation === generation && previous.driver === driver && Date.now() < previous.refreshAt) return;
-  const snapshot = {generation,driver,refreshAt:Date.now() + 30_000};
-  liveEngineerSnapshots.set(game,snapshot);
-  void lmu.liveEngineerRecords(game).then(records => {
-    if (liveEngineerSnapshots.get(game) !== snapshot) return;
-    if (game === 'lmu') records.localRecords = localRecordCandidates().map(({session,bestLap,dimensions}) => ({
-      track:dimensions[0], layout:dimensions[1], carClass:session.carClass, lmp2Variant:session.lmp2Variant,
-      time:bestLap.time, validity:bestLap.validity, driver:session.driver, gameVersion:session.gameVersion,
-    }));
-    snapshot.records = records;
-    snapshot.refreshAt = Date.now() + liveEngineerRefreshMs;
-  }).catch(() => {});
+function liveEngineerEnabled() {
+  return Object.values(liveEngineerOptions).some(key => settings[key] === true);
 }
 
-$('live-engineer').onchange = event => {
-  save({liveEngineer:event.target.checked});
-  syncSimTelemetryOptions();
-  if (!event.target.checked) liveEngineerSnapshots.clear();
-  else {
-    void refreshSimTelemetryOutputs();
-    void prepareAnnouncementVoice();
+function liveEngineerFriendsEnabled() {
+  return settings.liveEngineer === true || settings.liveEngineerNearFriend === true;
+}
+
+function readLiveEngineerPersonalBests() {
+  try { return JSON.parse(localStorage.getItem(liveEngineerPersonalKey)) ?? {}; }
+  catch { return {}; }
+}
+
+function liveEngineerLapMs(time) {
+  return Number.isSafeInteger(time) && time > 0 ? time : Infinity;
+}
+
+function rememberLiveEngineerPersonalBest(key,time) {
+  if (time >= liveEngineerLapMs(liveEngineerPersonalBests.get(key))) return;
+  liveEngineerPersonalBests.set(key,time);
+  try { localStorage.setItem(liveEngineerPersonalKey, JSON.stringify(Object.fromEntries(liveEngineerPersonalBests))); }
+  catch { /* The current app instance keeps the best time in memory. */ }
+}
+
+function liveEngineerLmuRecords() {
+  const driver = liveEngineerDriver('lmu');
+  const cached = liveEngineerLmuHistory;
+  if (cached?.sessions === sessions && cached.results === resultRecords && cached.driver === driver) return cached.records;
+  const records = localRecordCandidates().map(({session,bestLap,dimensions}) => ({
+    track:dimensions[0], layout:dimensions[1], carClass:session.carClass, lmp2Variant:session.lmp2Variant,
+    time:bestLap.time, validity:bestLap.validity, driver:session.driver, gameVersion:session.gameVersion,
+  }));
+  liveEngineerLmuHistory = {driver,sessions,results:resultRecords,records};
+  return records;
+}
+
+function prepareLiveEngineerRecords(game) {
+  const driver = liveEngineerDriver(game);
+  if (!liveEngineerEnabled() || !gameEnabled(game) ||
+      !['garage','pits','waiting-location','driving'].includes(liveEngineerStates.get(game))) return;
+  const generation = friendConnectionGeneration;
+  const includeFriends = liveEngineerFriendsEnabled() && settings.communityConfigured;
+  const previous = liveEngineerSnapshots.get(game);
+  const sameDriver = previous?.generation === generation && previous.driver === driver;
+  if (sameDriver && previous.includeFriends === includeFriends && Date.now() < previous.refreshAt) return;
+  const snapshot = {generation,driver,includeFriends,refreshAt:Date.now() + 30_000,
+    localRecords:sameDriver ? previous.localRecords : [],
+    community:sameDriver && includeFriends ? previous.community : undefined};
+  liveEngineerSnapshots.set(game,snapshot);
+  const requests = [];
+  if (game === 'evo') {
+    requests.push(lmu.evoLocalTrackRecords().then(records => { snapshot.localRecords = records; }));
   }
-};
+  if (includeFriends) {
+    requests.push(lmu.liveEngineerRecords(game).then(standings => { snapshot.community = standings; }));
+  }
+  void Promise.allSettled(requests).then(results => {
+    if (results.every(result => result.status === 'fulfilled')) snapshot.refreshAt = Date.now() + liveEngineerRefreshMs;
+  });
+}
+
+for (const [id,key] of Object.entries(liveEngineerOptions)) {
+  $(id).onchange = event => {
+    save({[key]:event.target.checked});
+    syncSimTelemetryOptions();
+    if (!liveEngineerEnabled()) liveEngineerSnapshots.clear();
+    else {
+      for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
+      if (event.target.checked) {
+        void refreshSimTelemetryOutputs();
+        void prepareAnnouncementVoice();
+      }
+    }
+  };
+}
 
 function liveEngineerContest(lap, records) {
   const {game} = lap;
@@ -17457,6 +17541,10 @@ function liveEngineerClip(crossed, rank, gapMs) {
     if (rank <= 3) return ['fastest','second','third'][rank - 1];
     return crossed === 2 ? 'two-friends' : crossed === 3 ? 'three-friends' : 'more-friends';
   }
+  return liveEngineerGapClip(gapMs);
+}
+
+function liveEngineerGapClip(gapMs) {
   if (gapMs < 100) return 'under-a-tenth';
   if (gapMs < 150) return 'one-tenth';
   if (gapMs < 950) return Math.round(gapMs / 100) + '-tenths';
@@ -17479,55 +17567,124 @@ const liveEngineerGapWords = {
 };
 const liveEngineerTenths = ['','','two','three','four','five','six','seven','eight','nine'];
 
-function liveEngineerSpeech(clip, friend) {
-  if (liveEngineerGroupSpeech[clip]) return liveEngineerGroupSpeech[clip];
+function liveEngineerSpokenName(friend) {
   const name = String(friend ?? '').normalize('NFKC').replace(/[^\p{L}\p{M}\p{N}'’ -]/gu,' ')
     .replace(/\s+/g,' ').trim().slice(0,48).trim();
+  return name.replace(/^[’' -]+|[’' -]+$/g,'');
+}
+
+function liveEngineerGapSpeech(clip) {
+  return liveEngineerGapWords[clip] ?? liveEngineerTenths[parseInt(clip,10)] + ' tenths';
+}
+
+function liveEngineerSpeech(clip, friend) {
+  if (liveEngineerGroupSpeech[clip]) return liveEngineerGroupSpeech[clip];
+  const name = liveEngineerSpokenName(friend);
   const owner = name ? name + "'s" : "a friend's";
-  const amount = liveEngineerGapWords[clip] ?? liveEngineerTenths[parseInt(clip,10)] + ' tenths';
+  const amount = liveEngineerGapSpeech(clip);
   return "You've beaten " + owner + ' record by ' + amount + '.';
 }
 
-lmu.onSimTelemetryLap?.(lap => {
+function liveEngineerOfficial(record) {
+  return record.validity === 'official' && Number.isFinite(record.time) && record.time > 0;
+}
+
+function liveEngineerOwnHistory(lap,driver,records) {
+  const contest = liveEngineerContest(lap,records.filter(record =>
+    liveEngineerOfficial(record) && normaliseDriverName(record.driver) === driver));
+  return contest?.entries.reduce((best,record) => Math.min(best,Math.round(record.time * 1000)),Infinity) ?? Infinity;
+}
+
+function liveEngineerFriendsCallout(lap,driver,identity,snapshot,localRecords) {
+  if (!liveEngineerFriendsEnabled() || !settings.communityConfigured || !snapshot?.community) return;
   const {game,timeMs} = lap;
-  const driver = liveEngineerDriver(game);
-  if (settings.liveEngineer !== true || !settings.communityConfigured || !gameEnabled(game) || !driver ||
-      normaliseDriverName(lap.driver) !== driver || !Number.isSafeInteger(timeMs) || timeMs <= 0) return;
-  const snapshot = liveEngineerSnapshots.get(game);
-  prepareLiveEngineerRecords(game);
-  if (!snapshot?.records || snapshot.generation !== friendConnectionGeneration || snapshot.driver !== driver) return;
-  const {records,minimumGameVersion,minimumRecordedDate,localRecords} = snapshot.records;
+  const {records,minimumGameVersion,minimumRecordedDate} = snapshot.community;
   if (game === 'lmu' && !recordMeetsMinimum(lap,minimumGameVersion)) return;
   if (game === 'evo' && minimumRecordedDate > new Date().toLocaleDateString('en-CA')) return;
-
-  const contest = liveEngineerContest(lap,[...records,...(localRecords ?? [])].filter(record =>
-    record.validity === 'official' && Number.isFinite(record.time) && record.time > 0 &&
-    (game !== 'lmu' || recordMeetsMinimum(record,minimumGameVersion))));
+  const eligible = game === 'lmu'
+    ? record => recordMeetsMinimum(record,minimumGameVersion)
+    : record => !minimumRecordedDate || (record.recorded ?? '').slice(0,10) >= minimumRecordedDate;
+  const contest = liveEngineerContest(lap,[...records,...localRecords].filter(record =>
+    liveEngineerOfficial(record) && eligible(record)));
   if (!contest) return;
-  const identity = JSON.stringify([snapshot.generation,game,driver,contest.key]);
+  const boardKey = JSON.stringify([snapshot.generation,identity,contest.key,minimumGameVersion,minimumRecordedDate]);
   const friends = new Map();
-  let previousBest = liveEngineerBests.get(identity) ?? Infinity;
+  let previousBest = Math.min(liveEngineerEligibleBests.get(boardKey) ?? Infinity,liveEngineerLapMs(lap.previousBestMs));
   for (const record of contest.entries) {
     const name = normaliseDriverName(record.driver);
     const time = Math.round(record.time * 1000);
     if (name === driver) previousBest = Math.min(previousBest,time);
     else if (name && time < (friends.get(name)?.time ?? Infinity)) friends.set(name,{name:record.driver,time});
   }
-  if (timeMs >= previousBest) return;
-  liveEngineerBests.set(identity,timeMs);
+  liveEngineerEligibleBests.set(boardKey,Math.min(previousBest,timeMs));
   const crossed = [...friends.values()].filter(entry => entry.time > timeMs && entry.time <= previousBest)
     .sort((a,b) => a.time - b.time);
-  if (!crossed.length) return;
-  const rank = 1 + [...friends.values()].filter(entry => entry.time < timeMs).length;
-  const details = crossed.map(entry => entry.name + ' (−' + ((entry.time - timeMs) / 1000).toFixed(3) + ' s)');
-  const leader = game === 'evo' ? 'AC EVO' : 'LMU';
-  addRecordNotification('live-engineer:' + JSON.stringify([identity,lap.session,lap.number,timeMs]),
-    leader + ' · ' + lapTime(timeMs / 1000) + ' · Ahead of ' + details.join(', '),{quiet:true});
-  if (!simTelemetrySpeechPending && (!simTelemetryVoice || simTelemetryVoice.paused || simTelemetryVoice.ended)) {
+  if (settings.liveEngineer === true && crossed.length) {
+    const rank = 1 + [...friends.values()].filter(entry => entry.time < timeMs).length;
+    const details = crossed.map(entry => entry.name + ' (−' + ((entry.time - timeMs) / 1000).toFixed(3) + ' s)');
+    const label = game === 'evo' ? 'AC EVO' : 'LMU';
+    addRecordNotification('live-engineer:' + JSON.stringify([boardKey,lap.session,lap.number,timeMs]),
+      label + ' · ' + lapTime(timeMs / 1000) + ' · Ahead of ' + details.join(', '),{quiet:true});
     const clip = liveEngineerClip(crossed.length,rank,crossed[0].time - timeMs);
     const named = crossed.length === 1;
-    void playSimTelemetryAnnouncement('live-engineer-audio/' + clip + '.mp3',
-      liveEngineerSpeech(clip,named ? crossed[0].name : ''),named).catch(() => {});
+    return {clip,text:liveEngineerSpeech(clip,named ? crossed[0].name : ''),named};
+  }
+  if (settings.liveEngineerNearFriend !== true) return;
+  let nearest;
+  for (const entry of friends.values()) {
+    const gap = timeMs - entry.time;
+    if (gap >= 0 && gap <= liveEngineerNearMs && (!nearest || entry.time > nearest.time)) nearest = entry;
+  }
+  if (!nearest) return;
+  const name = liveEngineerSpokenName(nearest.name);
+  const owner = name ? name + "'s" : "a friend's";
+  const gap = timeMs - nearest.time;
+  const text = gap === 0 ? 'You matched ' + owner + ' personal best.' :
+    "You're " + liveEngineerGapSpeech(liveEngineerGapClip(gap)) + ' off ' + owner + ' personal best.';
+  return {clip:'near-friend-pb',text,named:true};
+}
+
+function liveEngineerPersonalCallout(timeMs,previousBest) {
+  if (!Number.isFinite(previousBest)) return;
+  if (settings.liveEngineerOwnBest === true && timeMs < previousBest) {
+    const gap = liveEngineerGapSpeech(liveEngineerGapClip(previousBest - timeMs));
+    return {clip:'own-pb',text:'New personal best by ' + gap + '.',named:true};
+  }
+  const gap = timeMs - previousBest;
+  if (settings.liveEngineerNearOwn !== true || gap < 0 || gap > liveEngineerNearMs) return;
+  return {clip:'near-own-pb',text:gap === 0 ? 'You matched your personal best.' :
+    "You're " + liveEngineerGapSpeech(liveEngineerGapClip(gap)) + ' off your personal best.',named:true};
+}
+
+lmu.onSimTelemetryLap?.(lap => {
+  const {game,timeMs} = lap;
+  const driver = normaliseDriverName(lap.driver);
+  const selectedDriver = liveEngineerDriver(game);
+  const layout = liveTrackKey(lap.layout);
+  const category = game === 'lmu' ? liveLmuClasses.get(liveTrackKey(lap.carClass)) :
+    liveTrackKey(lap.carClass) || liveEvoCarKey(lap.car);
+  if (!liveEngineerEnabled() || !gameEnabled(game) || !driver || !layout || !category ||
+      (selectedDriver && selectedDriver !== driver) || !Number.isFinite(liveEngineerLapMs(timeMs))) return;
+  const identity = JSON.stringify([game,driver,liveTrackKey(lap.track),layout,category]);
+  const completion = JSON.stringify([identity,lap.session,lap.number,timeMs]);
+  if (liveEngineerLastLaps.get(game) === completion) return;
+  liveEngineerLastLaps.set(game,completion);
+  prepareLiveEngineerRecords(game);
+  const snapshot = liveEngineerSnapshots.get(game);
+  const current = snapshot?.generation === friendConnectionGeneration && snapshot.driver === selectedDriver ? snapshot : undefined;
+  const localRecords = game === 'lmu' ? liveEngineerLmuRecords() : current?.localRecords ?? [];
+  const known = liveEngineerOwnHistory(lap,driver,[...localRecords,...(current?.community?.records ?? [])]);
+  const previousBest = Math.min(known,liveEngineerLapMs(lap.previousBestMs),
+    liveEngineerLapMs(liveEngineerPersonalBests.get(identity)));
+  rememberLiveEngineerPersonalBest(identity,Math.min(previousBest,timeMs));
+  const personal = liveEngineerPersonalCallout(timeMs,previousBest);
+  const friend = liveEngineerFriendsCallout(lap,driver,identity,current,localRecords);
+  const callouts = (friend && friend.clip !== 'near-friend-pb' ? [friend,personal] : [personal,friend]).filter(Boolean);
+  if (!callouts.length) return;
+  if (!simTelemetrySpeechPending && (!simTelemetryVoice || simTelemetryVoice.paused || simTelemetryVoice.ended)) {
+    const text = callouts.map(callout => callout.text).join(' ');
+    void playSimTelemetryAnnouncement('live-engineer-audio/' + callouts[0].clip + '.mp3',text,
+      callouts.some(callout => callout.named)).catch(() => {});
   }
 });
 
@@ -17695,7 +17852,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   try {
     settings=await lmu.settings();
     updateGameSelector({startup:true});
-    if (settings.simTelemetryBetaAvailable && (settings.liveEngineer === true || announcementVoice() !== 'scottish')) {
+    if (settings.simTelemetryBetaAvailable && (liveEngineerEnabled() || announcementVoice() !== 'scottish')) {
       void prepareAnnouncementVoice();
     }
     for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);

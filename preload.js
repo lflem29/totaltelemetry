@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('lmu', {
   onConfirmation: callback => { ipcRenderer.on('app-confirmation',(_,id,options) => callback(id,options)); },
   answerConfirmation: (id,confirmed) => ipcRenderer.send('app-confirmation-answer',id,confirmed),
   settings: () => ipcRenderer.invoke('settings'),
+  windowsStartup: enabled => ipcRenderer.invoke('windows-startup',enabled),
   lmuRecordingRates: () => ipcRenderer.invoke('lmu-recording-rates'),
   save: changes => ipcRenderer.invoke('save-settings', changes),
   evoLibrary: () => ipcRenderer.invoke('evo-library'),

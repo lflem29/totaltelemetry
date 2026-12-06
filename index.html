@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.024</title>
+<title>Total Telemetry · v1.5.025</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -46,7 +46,7 @@
       <button id="schedule-zoom-in" class="button-secondary" type="button" aria-label="Zoom in" title="Zoom in">+</button>
     </div>
   </div>
-  <div class="head-right"><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden>Update</button><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path class="server-sync-arrows" d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/><path class="server-disconnected-mark" d="M6.5 6.5l11 11m0-11-11 11" stroke-width="2.8"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
+  <div class="head-right"><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden><span class="icon-button-label"><span class="update-button-text">Update</span></span></button><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path class="server-sync-arrows" d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/><path class="server-disconnected-mark" d="M6.5 6.5l11 11m0-11-11 11" stroke-width="2.8"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
   <span id="header-car-lane" aria-hidden="true">
     <span id="header-race-car"></span>
     <span id="header-race-lights"><i></i><i></i><i></i><i></i><i></i></span>
@@ -1410,9 +1410,20 @@
         <div id="sim-telemetry-options" hidden>
           <label class="check"><input id="sim-telemetry-open-window" type="checkbox"> Open Total Telemetry When New Telemetry Loads</label>
           <label class="check" id="sim-telemetry-focus-option"><input id="sim-telemetry-focus-window" type="checkbox" disabled> Give Total Telemetry Focus (Not Recommended)</label>
-          <label class="check"><input id="sim-telemetry-announcement" type="checkbox"> Announce New Telemetry</label>
         </div>
-        <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Telemetry Announcement Audio">
+      </section>
+      <section class="settings-section" aria-labelledby="live-engineer-title">
+        <h3 id="live-engineer-title">Live Engineer</h3>
+        <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
+        <label class="check"><input id="live-engineer-near-friend" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to a Friend’s PB</label>
+        <label class="check"><input id="live-engineer-own-best" type="checkbox"> Announce When I Beat My PB</label>
+        <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
+        <p id="live-engineer-help">Close-PB callouts are for valid laps within one second. Friends’ PBs come from the Community Server.</p>
+        <div class="settings-option">
+          <label class="check"><input id="sim-telemetry-announcement" type="checkbox" aria-describedby="sim-telemetry-announcement-help"> Announce New Telemetry</label>
+          <p id="sim-telemetry-announcement-help" hidden>Turn on Watch for Events in Shared Memory to announce new telemetry.</p>
+        </div>
+        <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Live Announcement Audio">
           <label>Announcement Voice
             <select id="announcement-voice" aria-describedby="announcement-voice-status">
               <option value="scottish">Scottish Female</option>
@@ -1427,16 +1438,13 @@
           <label>Announcement Output
             <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
           </label>
-          <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Announcement</button>
+          <div class="actions live-audio-tests">
+            <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Announcement</button>
+            <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Callout</button>
+          </div>
         </fieldset>
         <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>
         <p id="sim-telemetry-test-status" role="status"></p>
-      </section>
-      <section class="settings-section" aria-labelledby="live-engineer-title">
-        <h3 id="live-engineer-title">Live Engineer</h3>
-        <label class="check"><input id="live-engineer" type="checkbox" aria-describedby="live-engineer-help"> Announce Friends’ Records Beaten</label>
-        <p id="live-engineer-help">After a valid lap, hear whose record you beat on the same track, layout, and class. Uses your selected driver and Community Server records.</p>
-        <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Callout</button>
         <p id="live-engineer-test-status" role="status"></p>
       </section>
       <section id="sim-telemetry-status-panel" class="settings-section" aria-labelledby="sim-telemetry-status-title" hidden>
@@ -1509,6 +1517,11 @@
       </section>
       <section id="settings-system-window" class="settings-section" aria-labelledby="settings-system-window-title" hidden>
         <h3 id="settings-system-window-title">Window Behaviour</h3>
+        <div id="windows-startup-option" class="settings-option" hidden>
+          <label class="check"><input id="start-with-windows" type="checkbox" aria-describedby="windows-startup-help"> Start Minimised with Windows</label>
+          <p id="windows-startup-help">Starts Total Telemetry minimised to the taskbar when you sign in.</p>
+          <p id="windows-startup-status" role="status"></p>
+        </div>
         <div class="settings-option">
           <label class="check"><input id="sim-telemetry-close-to-tray" type="checkbox" aria-describedby="sim-telemetry-tray-help"> Close to System Tray</label>
           <p id="sim-telemetry-tray-help"></p>
