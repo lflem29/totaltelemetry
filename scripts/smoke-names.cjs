@@ -375,7 +375,7 @@ async function main() {
       assert.match(await page.locator('#sim-telemetry-tray-help').textContent(),/Background Activity/);
       await backgroundActivity.selectOption('driving-aware');
       const announcement = page.locator('#sim-telemetry-announcement');
-      assert.equal(await announcement.isChecked(),false);
+      assert.equal(await announcement.isChecked(),true);
       await page.locator('#settings-tab-general').click();
       await newTelemetry.selectOption('window');
       assert.equal(await focusWindow.isChecked(),false);
