@@ -14448,13 +14448,9 @@ async function promptForLiveEngineerIntro() {
   if (intro.returnValue === 'settings') {
     $('settings-button').click();
     if ($('folders').open) {
-      if (settings.backgroundActivityMode === 'driving-aware') {
-        $('settings-tab-live').click();
-        $('settings-tab-live').focus();
-      } else {
-        $('settings-tab-system').click();
-        $('background-activity').focus();
-      }
+      $('settings-tab-live').click();
+      if (settings.backgroundActivityMode === 'driving-aware') $('settings-tab-live').focus();
+      else $('enable-live-announcements').focus();
     }
   }
 }
@@ -14959,21 +14955,41 @@ $('session-row-action').onchange = event => {
   if (view === 'library') renderLibrary();
   if (document.documentElement.hasAttribute('data-active-evo')) renderEvoLibrary();
 };
+const backgroundActivityDescriptions = {
+  off:'Syncs and checks for updates only while you’re using Total Telemetry.',
+  always:'Syncs and checks for updates even when Total Telemetry is in the background.',
+  'driving-aware':'Enables Live Engineer announcements and detects finished recordings. Sync and update checks pause while you drive.'
+};
+
+function showBackgroundActivityDescription(select) {
+  $(select.getAttribute('aria-describedby')).textContent = backgroundActivityDescriptions[select.value];
+}
+
 function setBackgroundActivitySelect(select) {
   select.querySelector('[value="driving-aware"]').hidden = settings.simTelemetryBetaAvailable !== true;
   select.value = settings.backgroundActivityMode ?? 'off';
+  showBackgroundActivityDescription(select);
 }
 
-$('background-activity').onchange = ({target}) => {
-  save({backgroundActivityMode:target.value});
+$('welcome-background-activity').onchange = ({target}) => showBackgroundActivityDescription(target);
+$('background-activity').onchange = ({target}) => setBackgroundActivityMode(target.value);
+$('enable-live-announcements').onclick = () => {
+  setBackgroundActivityMode('driving-aware');
+  $('live-engineer-lap-timing').focus();
+};
+
+function setBackgroundActivityMode(mode) {
+  save({backgroundActivityMode:mode});
+  setBackgroundActivitySelect($('background-activity'));
   syncSimTelemetryOptions();
-  if (target.value === 'driving-aware') {
+  if (mode === 'driving-aware') {
     void refreshSimTelemetryOutputs();
     if (liveEngineerEnabled() || announcementVoice() !== 'scottish') void prepareAnnouncementVoice();
   } else {
     liveEngineerSnapshots.clear();
     liveEngineerPitDepartures.clear();
     liveEngineerLastLaps.clear();
+    liveEngineerSessionTimes.clear();
     simTelemetrySpeechRequest++;
     simTelemetrySpeechPending = false;
     simTelemetryVoice?.pause();
@@ -14981,7 +14997,7 @@ $('background-activity').onchange = ({target}) => {
   }
   renderServerStatus();
   if (workTimersStarted) scheduleWorkTimers();
-};
+}
 for (const [id,key] of [
   ['sim-telemetry-close-to-tray','simTelemetryCloseToTray'],
   ['sim-telemetry-announcement','simTelemetryAnnouncement'],
@@ -15005,13 +15021,12 @@ function syncSimTelemetryOptions() {
   $('live-engineer-options').disabled = !watching;
   $('live-engineer-disabled-help').hidden = watching;
   $('evo-live-timing-option').hidden = !gameEnabled('evo');
-  $('settings-sim-telemetry').hidden = settings.simTelemetryBetaAvailable !== true;
   $('sim-telemetry-status-panel').hidden = !watching;
   $('settings-system-window').hidden = settings.simTelemetryBetaAvailable !== true;
   $('sim-telemetry-close-to-tray').disabled = !watching;
   $('sim-telemetry-tray-help').textContent = watching
     ? 'Close the window and keep Total Telemetry running in the system tray.'
-    : 'Choose the game detection option under System → Performance → Background Activity to use this setting.';
+    : 'Choose Live Monitoring under Background Activity to use this setting.';
 }
 
 async function refreshWindowsStartup(enabled) {
@@ -17508,6 +17523,7 @@ async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', te
   simTelemetryVoice?.pause();
   if (simTelemetryVoiceUrl) URL.revokeObjectURL(simTelemetryVoiceUrl);
   simTelemetryVoiceUrl = audio ? URL.createObjectURL(new Blob([audio],{type:'audio/wav'})) : undefined;
+  if (!audio && !filename) throw new Error('The announcement voice is unavailable.');
   const voice = simTelemetryVoice = new Audio(simTelemetryVoiceUrl ?? filename);
   voice.volume = simTelemetryAnnouncementVolume() / 100;
   const output = settings.simTelemetryAudioOutput;
@@ -17553,6 +17569,7 @@ const liveEngineerOptions = {
   'live-engineer-near-own':'liveEngineerNearOwn',
   'live-engineer-near-friend':'liveEngineerNearFriend',
   'live-engineer-own-best':'liveEngineerOwnBest',
+  'live-engineer-friend-beats':'liveEngineerFriendBeatsLap',
   'live-engineer':'liveEngineer'
 };
 const liveTrackKey = value => String(value ?? '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -17873,6 +17890,77 @@ function announceLiveEngineerPitDeparture(game,state) {
   }
 }
 
+const liveEngineerSessionTimes = new Map();
+let friendBeatCallout, friendBeatTimer;
+
+function flushFriendBeatCallout() {
+  clearTimeout(friendBeatTimer);
+  const callout = friendBeatCallout;
+  if (!callout || Date.now() >= callout.expires ||
+      settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFriendBeatsLap !== true ||
+      liveEngineerStates.get(callout.game) !== 'driving' || liveEngineerSessionTimes.get(callout.game) !== callout.session ||
+      callout.time >= callout.session.best) {
+    friendBeatCallout = undefined;
+    return;
+  }
+  if (!liveEngineerAudioIdle()) {
+    friendBeatTimer = setTimeout(flushFriendBeatCallout,250);
+    return;
+  }
+  friendBeatCallout = undefined;
+  const name = liveEngineerSpokenName(callout.driver) || 'A friend';
+  const gap = liveEngineerGapSpeech(liveEngineerGapClip(callout.session.best - callout.time));
+  void playSimTelemetryAnnouncement(null,name + ' beat your session best by ' + gap + '.',true).catch(() => {});
+}
+
+function liveEngineerSession(game,run) {
+  let session = liveEngineerSessionTimes.get(game);
+  if (session?.run !== run) {
+    session = {run,best:Infinity,rivals:new Map()};
+    liveEngineerSessionTimes.set(game,session);
+  }
+  return session;
+}
+
+lmu.onSimTelemetryRivals?.(({game,run,rivals}) => {
+  if (settings.backgroundActivityMode !== 'driving-aware' || !gameEnabled(game)) return;
+  if (!run) {
+    liveEngineerSessionTimes.delete(game);
+    return;
+  }
+  const session = liveEngineerSession(game,run);
+  const ownLap = session.lap;
+  const snapshot = liveEngineerSnapshots.get(game);
+  const driver = liveEngineerDriver(game);
+  const community = settings.communityConfigured && snapshot?.driver === driver &&
+    snapshot?.generation === friendConnectionGeneration ? snapshot?.community : undefined;
+  const cutoff = game === 'lmu' ? community?.minimumGameVersion : community?.minimumRecordedDate;
+  const eligible = ownLap && community && liveEngineerMeetsCutoff(game,ownLap.stamp,cutoff);
+  const knownLmuDrivers = game === 'lmu' && eligible
+    ? new Set(community.records.filter(liveEngineerOfficial).map(record => normaliseDriverName(record.driver)))
+    : null;
+  let beatenBy;
+  for (const rival of rivals) {
+    const name = normaliseDriverName(rival.driver);
+    const time = liveEngineerLapMs(rival.timeMs);
+    if (!name || !Number.isFinite(time)) continue;
+    const category = game === 'lmu' ? liveLmuClasses.get(liveTrackKey(rival.carClass)) : '';
+    const key = JSON.stringify([name,category]);
+    const previous = session.rivals.get(key) ?? Infinity;
+    if (time >= previous) continue;
+    session.rivals.set(key,time);
+    if (!eligible || name === ownLap.driver || time >= session.best || previous < session.best) continue;
+    if (game === 'lmu') {
+      if (!knownLmuDrivers.has(name) || category !== ownLap.category) continue;
+    } else if (settings.evoLiveLapSharing !== true ||
+        !liveEngineerMeetsCutoff(game,liveEngineerRecordStamp(game,rival),cutoff)) continue;
+    if (!beatenBy || time < beatenBy.time) beatenBy = {driver:rival.driver,time};
+  }
+  if (!beatenBy || settings.liveEngineerFriendBeatsLap !== true || liveEngineerStates.get(game) !== 'driving') return;
+  friendBeatCallout = {game,session,expires:Date.now() + 8000,...beatenBy};
+  flushFriendBeatCallout();
+});
+
 lmu.onSimTelemetryLap?.(lap => {
   const {game,timeMs} = lap;
   const driver = normaliseDriverName(lap.driver);
@@ -17893,6 +17981,20 @@ lmu.onSimTelemetryLap?.(lap => {
   const cutoff = game === 'lmu' ? community?.minimumGameVersion : community?.minimumRecordedDate;
   const stamp = liveEngineerRecordStamp(game,game === 'evo'
     ? {recorded:new Date().toLocaleDateString('en-CA')} : lap);
+  const liveRun = game === 'lmu' ? lap.lmuLiveRun : lap.evoLiveRun;
+  if (liveRun && liveEngineerMeetsCutoff(game,stamp,cutoff)) {
+    const liveSession = liveEngineerSession(game,liveRun);
+    if (liveSession.lap?.driver !== driver || liveSession.lap?.category !== category) liveSession.best = Infinity;
+    liveSession.lap = {stamp,driver,category};
+    liveSession.best = Math.min(liveSession.best,timeMs);
+    // A lap can be the first message after startup, so seed the board without making an announcement.
+    for (const rival of game === 'lmu' ? lap.opponentBests ?? [] : lap.evoLiveBests ?? []) {
+      const name = normaliseDriverName(rival.driver);
+      const rivalClass = game === 'lmu' ? liveLmuClasses.get(liveTrackKey(rival.carClass)) : '';
+      const key = JSON.stringify([name,rivalClass]);
+      liveSession.rivals.set(key,Math.min(liveSession.rivals.get(key) ?? Infinity,liveEngineerLapMs(rival.timeMs)));
+    }
+  }
   if ((settings.communityConfigured && !community) || !liveEngineerMeetsCutoff(game,stamp,cutoff)) {
     rememberLiveEngineerPersonalBest(identity,stamp,timeMs,Infinity);
     return;
@@ -17948,13 +18050,14 @@ function updateSimTelemetryGameStatus(game,state) {
 lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState}) => {
   simTelemetryManagedGames = managedGames;
   $('sim-telemetry-status').textContent = ({
-    watching:'Watching for a driving session.', driving:'Driving. Background work is reduced.',
+    watching:'Watching for a driving session.', driving:'Driving. Sync and update checks are paused.',
     checking:'Checking for a finished recording.', unavailable:'Live sim monitoring is unavailable.'
   })[status] ?? '';
   updateSimTelemetryGameStatus('lmu',lmuState);
   updateSimTelemetryGameStatus('evo',evoState);
   for (const [game,state] of [['lmu',lmuState],['evo',evoState]]) {
     liveEngineerStates.set(game,state);
+    if (['closed','finished','unreadable','disconnected'].includes(state)) liveEngineerSessionTimes.delete(game);
     announceLiveEngineerPitDeparture(game,state);
     prepareLiveEngineerRecords(game);
   }

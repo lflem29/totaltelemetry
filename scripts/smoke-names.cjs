@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.029';
+  const version = '1.5.030';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -70,9 +70,9 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).evoTelemetryReminderSeen === true);
       const intro = page.getByRole('dialog',{name:'Meet Your Live Engineer'});
       await intro.waitFor();
-      await intro.getByRole('button',{name:'Open Settings',exact:true}).click();
+      await intro.getByRole('button',{name:'Open Announcements',exact:true}).click();
       await page.waitForFunction(async () => (await lmu.settings()).liveEngineerIntroSeen === true);
-      await page.waitForFunction(() => document.activeElement?.id === 'background-activity');
+      await page.waitForFunction(() => document.activeElement?.id === 'enable-live-announcements');
       await page.locator('#folders').getByRole('button',{name:'Close',exact:true}).click();
       assert.equal(await page.locator('#colour-scheme-prompt').count(),0);
     }

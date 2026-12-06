@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('lmu', {
   onWindowFocus: callback => { ipcRenderer.on('window-focus', (_, focus) => callback(focus)); },
   onSimTelemetryState: callback => ipcRenderer.on('sim-telemetry-state', (_,state) => callback(state)),
   onSimTelemetryLap: callback => ipcRenderer.on('sim-telemetry-lap', (_,lap) => callback(lap)),
+  onSimTelemetryRivals: callback => ipcRenderer.on('sim-telemetry-rivals', (_,timing) => callback(timing)),
   liveEngineerRecords: game => ipcRenderer.invoke('live-engineer-records',game),
   prepareLiveVoice: voice => ipcRenderer.invoke('prepare-live-voice',voice),
   speakLiveVoice: (voice,text) => ipcRenderer.invoke('speak-live-voice',voice,text),

@@ -327,13 +327,13 @@ class LiveLapTracker:
 
 class LmuOpponentLaps:
     def __init__(self):
-        self.scope = None
+        self.scope = self.run = None
         self.clock = 0
         self.cars = {}
 
     def update(self, data):
         if data is None or not 5 <= data[LMU_SCORING + 108] <= 9:
-            self.scope = None
+            self.scope = self.run = None
             self.cars.clear()
             return
         layout = text(data, LMU_SCORING, 64)
@@ -341,6 +341,7 @@ class LmuOpponentLaps:
         clock = f64(data, LMU_SCORING + 68)
         if self.scope != scope or clock < self.clock - 1:
             self.scope = scope
+            self.run = str(uuid4())
             self.cars.clear()
         self.clock = clock
         if data[LMU_SCORING + 108] == 9:
@@ -467,6 +468,7 @@ def main():
     published = {}
     laps = {game: LiveLapTracker(game) for game in ('lmu', 'evo')}
     opponents = LmuOpponentLaps()
+    lmu_rivals = None
     evo_packet = None
     evo_presence, evo_scope, evo_run = None, None, None
     running, check_processes_at = None, 0
@@ -506,6 +508,10 @@ def main():
             previous[game] = state
             if game == 'lmu':
                 opponents.update(data)
+                snapshot = {'run': opponents.run, 'rivals': opponents.bests()}
+                if snapshot != lmu_rivals:
+                    lmu_rivals = snapshot
+                    print(json.dumps({'game': 'lmu', 'rivalTiming': snapshot}), flush=True)
             else:
                 scope = tuple(presence[key] for key in ('player', 'track', 'layout', 'driver', 'car',
                                                        'version', 'event', 'session', 'type')) if presence else None
@@ -521,8 +527,10 @@ def main():
                     print(json.dumps({'game': 'evo', 'presence': presence}), flush=True)
             lap = laps[game].update(sample)
             if lap is not None:
-                if game == 'lmu' and lap['carClass'].casefold() != 'lmp2':
-                    lap['opponentBests'] = opponents.bests()
+                if game == 'lmu':
+                    lap['lmuLiveRun'] = opponents.run
+                    if lap['carClass'].casefold() != 'lmp2':
+                        lap['opponentBests'] = lmu_rivals['rivals']
                 if game == 'evo' and presence and (lap['driver'], lap['car']) == (presence['driver'], presence['car']):
                     lap['evoLiveRun'] = evo_run
                 print(json.dumps({'game': game, 'lap': lap}), flush=True)

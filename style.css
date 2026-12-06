@@ -277,9 +277,9 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 .settings-section{border-top:1px solid var(--rule);margin-top:15px;padding-top:15px}
 .settings-section h3{margin:0;font-size:calc(18.2px * var(--text-scale))}
 #folders{
-  --settings-top:max(16px,calc((100dvh - 940px) / 2));
+  --settings-top:12px;
   inset-block:var(--settings-top) auto;margin-block:0;
-  width:min(1180px,calc(100% - 32px));max-height:calc(100dvh - var(--settings-top) - 16px);
+  width:min(1180px,calc(100% - 32px));max-height:calc(100dvh - 2 * var(--settings-top));
   padding:0;overflow:hidden
 }
 #folders[open]{display:flex;flex-direction:column}
@@ -302,7 +302,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #settings-panels .check input[type="checkbox"]{width:auto;flex:none;margin:0}
 .settings-option p{margin-top:3px}
 #background-activity,#welcome-background-activity{max-inline-size:100%}
-#settings-sim-telemetry h4,#sim-telemetry-status-title{margin:0}
+#sim-telemetry-status-title{margin:0}
 #new-telemetry-settings{display:grid;justify-items:start;gap:8px;min-width:0;max-width:100%}
 #new-telemetry-action{max-inline-size:100%;text-overflow:ellipsis}
 #new-telemetry-settings p{margin:0}

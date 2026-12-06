@@ -11,7 +11,7 @@ const {createLiveVoice,voiceSpecs} = require('./live-voice');
 const simTelemetryBetaAvailable = process.platform === 'win32';
 const windowsStartupAvailable = simTelemetryBetaAvailable && app.isPackaged;
 const startMinimisedArg = '--start-minimized';
-const liveEngineerPreferences = ['liveEngineer','liveEngineerNearOwn','liveEngineerNearFriend','liveEngineerOwnBest'];
+const liveEngineerPreferences = ['liveEngineer','liveEngineerNearOwn','liveEngineerNearFriend','liveEngineerOwnBest','liveEngineerFriendBeatsLap'];
 const windowIcon = path.join(__dirname, 'total-telemetry-icon.png');
 const defaultInstallation = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Le Mans Ultimate';
 
@@ -708,6 +708,7 @@ const liveSettingsDefaults = {
   liveEngineerNearOwn:true,
   liveEngineerNearFriend:true,
   liveEngineerOwnBest:true,
+  liveEngineerFriendBeatsLap:true,
   liveEngineer:true,
   liveEngineerNearGapMs:1000,
   evoLiveLapSharing:true,
@@ -1891,9 +1892,13 @@ if (primaryInstance) app.whenReady().then(async () => {
         }
         const result = JSON.parse((await readCommunityBody(response,64 * 1024)).toString('utf8'));
         connection.joined = true;
-        if (Array.isArray(result.provisional)) return result.provisional.filter(entry =>
-          typeof entry?.driver === 'string' && typeof entry.recorded === 'string' &&
-          Number.isSafeInteger(entry.timeMs) && entry.timeMs > 0 && entry.timeMs <= 86_400_000);
+        if (Array.isArray(result.provisional) && connection === evoLiveConnection) {
+          const rivals = result.provisional.filter(entry =>
+            typeof entry?.driver === 'string' && typeof entry.recorded === 'string' &&
+            Number.isSafeInteger(entry.timeMs) && entry.timeMs > 0 && entry.timeMs <= 86_400_000);
+          sendSimTelemetry('sim-telemetry-rivals',{game:'evo',run:connection.simRun,rivals});
+          return rivals;
+        }
       } catch {
         connection.retryAfter = Date.now() + 5000;
       }
@@ -1916,6 +1921,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       return previous;
     }
     evoLiveConnection = undefined;
+    if (previous) sendSimTelemetry('sim-telemetry-rivals',{game:'evo',run:null});
     if (previous) void queueEvoLiveTiming(async () => {
       if (!previous.joined) return;
       const response = await requestEvoLiveTiming(previous,{end:true});
@@ -2025,6 +2031,9 @@ if (primaryInstance) app.whenReady().then(async () => {
         onState:updateSimTelemetryStatus,
         onRecording:recording => sendSimTelemetry('sim-telemetry-recording',recording),
         onEvoPresence:updateEvoLivePresence,
+        onLmuRivalTiming:timing => {
+          if (simMonitor === monitor) sendSimTelemetry('sim-telemetry-rivals',{game:'lmu',...timing});
+        },
         onLap:lap => {
           if (simMonitor !== monitor) return;
           if (lap.game !== 'evo') {
