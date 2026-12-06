@@ -467,7 +467,8 @@ main{min-width:0;grid-area:2/1}
 .telemetry-recording-guide+.telemetry-recording-guide{margin-top:16px}
 .telemetry-recording-guide p{font-size:calc(16.8px * var(--text-scale));color:var(--background-text,var(--muted))}
 .telemetry-recording-guide img{display:block;width:440px;max-width:100%;aspect-ratio:11.6;object-fit:cover}
-#recording-guide-evo img{aspect-ratio:auto}
+.telemetry-guide-crop{position:relative;inline-size:min(440px,100%);aspect-ratio:1874/396;overflow:hidden}
+.telemetry-guide-crop img{position:absolute;inset:-40.15% auto auto -9.82%;width:115.8%;max-width:none;aspect-ratio:auto}
 #first-run-telemetry .telemetry-recording-guide p{color:var(--fg)}
 #first-run-telemetry .actions{justify-content:flex-end;margin-top:16px}
 #empty h2,#empty-text,#issues{color:var(--background-text,var(--fg))}
