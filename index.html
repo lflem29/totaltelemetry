@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.030</title>
+<title>Total Telemetry · v1.5.031</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1082,13 +1082,13 @@
 </dialog>
 <dialog id="live-engineer-intro" aria-labelledby="live-engineer-intro-title" aria-describedby="live-engineer-intro-note">
   <h2 id="live-engineer-intro-title">Meet Your Live Engineer</h2>
-  <p id="live-engineer-intro-note">Get voice callouts while you drive in LMU or AC EVO.</p>
+  <p id="live-engineer-intro-note">Get voice announcements while you drive in LMU or AC EVO.</p>
   <ul>
     <li>Hear “I’m timing your laps” as you leave the pits.</li>
     <li>Hear when you beat your personal best or finish within the gap you choose. You can compare with friends’ best laps and hear when a friend beats your best lap in the current session.</li>
     <li>Hear when a new recording is ready. In General, use When a New Telemetry Session Is Ready to choose whether to load it in the Telemetry Viewer and whether to also bring up the Total Telemetry window.</li>
   </ul>
-  <p>Open Announcements and select Enable Live Engineer. Then choose your callouts and test the voice.</p>
+  <p>Open Announcements and select Live Monitoring under Background Activity. Then choose your announcements and test the voice.</p>
   <p id="live-engineer-intro-updates" hidden>Live Monitoring pauses sync and update checks while you drive. You can choose whether to download updates automatically in System.</p>
   <form method="dialog" class="actions">
     <button class="button-secondary" value="dismiss">Got It</button>
@@ -1430,12 +1430,21 @@
       <div id="settings-panel-evo-thresholds" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-thresholds" tabindex="0" hidden></div>
     </div>
     <div id="settings-panel-live" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-live" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="announcements-monitoring-title">
+        <h3 id="announcements-monitoring-title">Live Monitoring</h3>
+        <p id="announcements-monitoring-status" role="status" data-state="off">Live Monitoring is off</p>
+        <div id="live-engineer-disabled-help" class="settings-option">
+          <label for="announcements-background-activity">Background Activity</label>
+          <select id="announcements-background-activity" aria-describedby="announcements-monitoring-help">
+            <option value="off">No background activity</option>
+            <option value="always">Always sync and check for updates</option>
+            <option value="driving-aware">Live Monitoring</option>
+          </select>
+          <p id="announcements-monitoring-help">Choose Live Monitoring to enable announcements.</p>
+        </div>
+      </section>
       <section class="settings-section" aria-labelledby="live-engineer-title">
         <h3 id="live-engineer-title">Live Engineer Announcements</h3>
-        <div id="live-engineer-disabled-help" class="settings-option">
-          <button id="enable-live-announcements" type="button" aria-describedby="enable-live-announcements-help">Enable Live Engineer</button>
-          <p id="enable-live-announcements-help">This switches Background Activity to Live Monitoring. Sync and update checks can run in the background and pause while you drive.</p>
-        </div>
         <fieldset id="live-engineer-options" aria-labelledby="live-engineer-title" disabled>
           <label class="check"><input id="live-engineer-lap-timing" type="checkbox"> Announce When Lap Timing Starts</label>
           <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
@@ -1466,7 +1475,7 @@
             In game announcements are unofficial until the game verifies your results at the end of the session.</p>
           <div id="evo-live-timing-option" class="settings-option">
             <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO</label>
-            <p id="evo-live-timing-help">Use provisional lap times for callouts with friends who enable this on the same Community Server and race in your EVO session. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
+            <p id="evo-live-timing-help">Use provisional lap times for announcements about friends who enable this on the same Community Server and race in your EVO session. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
           </div>
           <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
           <div class="settings-option">
@@ -1489,8 +1498,8 @@
               <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
             </label>
             <div class="actions live-audio-tests">
-              <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Announcement</button>
-              <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Callout</button>
+              <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Telemetry Announcement</button>
+              <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Lap Announcement</button>
             </div>
           </fieldset>
           <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>

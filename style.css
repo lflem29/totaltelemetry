@@ -301,7 +301,10 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #settings-panels .check{display:flex;align-items:center;gap:8px}
 #settings-panels .check input[type="checkbox"]{width:auto;flex:none;margin:0}
 .settings-option p{margin-top:3px}
-#background-activity,#welcome-background-activity{max-inline-size:100%}
+#background-activity,#welcome-background-activity,#announcements-background-activity{max-inline-size:100%}
+#announcements-monitoring-status{display:flex;align-items:center;gap:8px}
+#announcements-monitoring-status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
+#announcements-monitoring-status[data-state="enabled"]::before{background:#62c582}
 #sim-telemetry-status-title{margin:0}
 #new-telemetry-settings{display:grid;justify-items:start;gap:8px;min-width:0;max-width:100%}
 #new-telemetry-action{max-inline-size:100%;text-overflow:ellipsis}

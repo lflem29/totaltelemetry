@@ -14450,7 +14450,7 @@ async function promptForLiveEngineerIntro() {
     if ($('folders').open) {
       $('settings-tab-live').click();
       if (settings.backgroundActivityMode === 'driving-aware') $('settings-tab-live').focus();
-      else $('enable-live-announcements').focus();
+      else $('announcements-background-activity').focus();
     }
   }
 }
@@ -14973,9 +14973,10 @@ function setBackgroundActivitySelect(select) {
 
 $('welcome-background-activity').onchange = ({target}) => showBackgroundActivityDescription(target);
 $('background-activity').onchange = ({target}) => setBackgroundActivityMode(target.value);
-$('enable-live-announcements').onclick = () => {
-  setBackgroundActivityMode('driving-aware');
-  $('live-engineer-lap-timing').focus();
+$('announcements-background-activity').onchange = ({target}) => {
+  const mode = target.value;
+  setBackgroundActivityMode(mode);
+  if (mode === 'driving-aware') $('live-engineer-lap-timing').focus();
 };
 
 function setBackgroundActivityMode(mode) {
@@ -15019,6 +15020,12 @@ function syncSimTelemetryOptions() {
   const watching = settings.backgroundActivityMode === 'driving-aware';
   syncNewTelemetryOptions();
   $('live-engineer-options').disabled = !watching;
+  const background = $('announcements-background-activity');
+  background.value = settings.backgroundActivityMode ?? 'off';
+  const monitoring = $('announcements-monitoring-status');
+  monitoring.dataset.state = watching ? 'enabled' : 'off';
+  const message = watching ? 'Live Monitoring is active and the Live Engineer announcements selected below are active.' : 'Live Monitoring is off';
+  if (monitoring.textContent !== message) monitoring.textContent = message;
   $('live-engineer-disabled-help').hidden = watching;
   $('evo-live-timing-option').hidden = !gameEnabled('evo');
   $('sim-telemetry-status-panel').hidden = !watching;
@@ -17454,7 +17461,7 @@ function prepareAnnouncementVoice() {
   setup.promise = lmu.prepareLiveVoice(id).catch(() => false).then(ready => {
     if (announcementVoiceSetup === setup) {
       announcementVoiceSetup = undefined;
-      setStatus(status,ready ? 'Voice ready for offline playback.' : 'Voice unavailable. Using the original Scottish callouts.',
+      setStatus(status,ready ? 'Voice ready for offline playback.' : 'Voice unavailable. Using the original Scottish announcements.',
         {error:!ready,temporary:false});
     }
     return ready;

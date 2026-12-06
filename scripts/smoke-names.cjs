@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.030';
+  const version = '1.5.031';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -72,7 +72,7 @@ async function main() {
       await intro.waitFor();
       await intro.getByRole('button',{name:'Open Announcements',exact:true}).click();
       await page.waitForFunction(async () => (await lmu.settings()).liveEngineerIntroSeen === true);
-      await page.waitForFunction(() => document.activeElement?.id === 'enable-live-announcements');
+      await page.waitForFunction(() => document.activeElement?.id === 'announcements-background-activity');
       await page.locator('#folders').getByRole('button',{name:'Close',exact:true}).click();
       assert.equal(await page.locator('#colour-scheme-prompt').count(),0);
     }
@@ -405,7 +405,7 @@ async function main() {
         await page.waitForFunction(() => simTelemetryVoice?.src.startsWith('blob:') &&
           !simTelemetryVoice.paused && simTelemetryVoice.volume === .35);
         await page.evaluate(() => simTelemetryVoice.pause());
-        console.log('Verified named callout playback with the ' + voice + ' voice.');
+        console.log('Verified named announcement playback with the ' + voice + ' voice.');
       }
       await voices.selectOption('scottish');
       await announcement.uncheck();
