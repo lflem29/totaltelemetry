@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.026';
+  const version = '1.5.027';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -398,6 +398,7 @@ async function main() {
       const openWindow = page.locator('#sim-telemetry-open-window');
       const focusWindow = page.getByRole('checkbox',{name:'Give Total Telemetry Focus (Not Recommended)',exact:true});
       assert.equal(await announcement.isChecked(),false);
+      await page.locator('#settings-tab-system').click();
       assert.equal(await openWindow.isChecked(),false);
       assert.equal(await focusWindow.isChecked(),false);
       assert.equal(await focusWindow.isDisabled(),true);
@@ -409,6 +410,7 @@ async function main() {
       });
       await focusWindow.uncheck();
       await openWindow.uncheck();
+      await page.locator('#settings-tab-live').click();
       await announcement.check();
       const volume = page.locator('#sim-telemetry-volume');
       assert.equal(await volume.inputValue(),'100');

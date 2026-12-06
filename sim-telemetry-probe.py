@@ -1,4 +1,5 @@
 """Read driving state and completed laps from the Windows sim mappings."""
+from collections import Counter
 import ctypes
 from ctypes import wintypes
 import json
@@ -95,14 +96,21 @@ def lmu_lap_sample(data, state):
     if car is None or data[car + 197] != 0 or data[car + 198] or data[car + 507]:
         return None
     layout = text(data, LMU_SCORING, 64)
-    driver = text(data, car + 4, 32)
     category = text(data, car + 200, 32)
     count, index, has_vehicle = data[LMU_TELEMETRY:LMU_TELEMETRY + 3]
     if has_vehicle and index < count <= LMU_MAX_VEHICLES:
         telemetry = LMU_TELEMETRY_VEHICLES + index * LMU_TELEMETRY_VEHICLE_SIZE
-        if i32(data, telemetry) == i32(data, car) and data[telemetry + LMU_TELEMETRY_CLASS] == 2:
-            category = 'LMP2 ELMS'
-    clock = f64(data, LMU_SCORING + 68)
+        if i32(data, telemetry) == i32(data, car):
+            vehicle_class = data[telemetry + LMU_TELEMETRY_CLASS]
+            if vehicle_class == 2:
+                category = 'LMP2 ELMS'
+            elif vehicle_class == 3 and category.casefold() == 'lmp2':
+                category = 'LMP2 WEC'
+    return lmu_scoring_lap(data, car, layout, category, f64(data, LMU_SCORING + 68))
+
+
+def lmu_scoring_lap(data, car, layout, category, clock):
+    driver = text(data, car + 4, 32)
     start = f64(data, car + 256)
     last = f64(data, car + 168)
     best = f64(data, car + 144)
@@ -239,8 +247,9 @@ def evo_completed_lap(start, sample):
 
 
 class LiveLapTracker:
-    def __init__(self, game):
+    def __init__(self, game, use_scored_best=False):
         self.game = game
+        self.use_scored_best = use_scored_best
         self.previous = None
         self.finished_from = None
         self.session = 0
@@ -261,16 +270,79 @@ class LiveLapTracker:
             self.finished_from = previous if sample['number'] == previous['number'] + 1 else None
             return None
         start, self.finished_from = self.finished_from, None
-        if start is None or not start['valid'] or not 0 < sample['last'] <= 86_400_000:
+        if start is None or not 0 < sample['last'] <= 86_400_000:
             return None
         last = sample['last']
-        if self.game == 'lmu':
-            if start['start'] < 0 or abs((sample['start'] - start['start']) * 1000 - last) > 250:
+        # Remote cars can report their game-scored best before lap timing flags settle.
+        scored_best = self.use_scored_best and last == sample['best'] and (start['best'] <= 0 or last < start['best'])
+        if not scored_best:
+            if not start['valid']:
                 return None
-        elif not evo_completed_lap(start, sample):
-            return None
+            if self.game == 'lmu':
+                if start['start'] < 0 or abs((sample['start'] - start['start']) * 1000 - last) > 250:
+                    return None
+            elif not evo_completed_lap(start, sample):
+                return None
         return {key: sample[key] for key in ('track', 'layout', 'driver', 'car', 'carClass', 'gameVersion', 'number')
                 if key in sample} | {'timeMs': last, 'session': self.session, 'previousBestMs': start['best']}
+
+
+class LmuOpponentLaps:
+    def __init__(self):
+        self.scope = None
+        self.clock = 0
+        self.cars = {}
+
+    def update(self, data):
+        if data is None or not 5 <= data[LMU_SCORING + 108] <= 9:
+            self.scope = None
+            self.cars.clear()
+            return
+        layout = text(data, LMU_SCORING, 64)
+        scope = (layout, i32(data, LMU_SCORING + 64), i32(data, LMU_GAME_VERSION))
+        clock = f64(data, LMU_SCORING + 68)
+        if self.scope != scope or clock < self.clock - 1:
+            self.scope = scope
+            self.cars.clear()
+        self.clock = clock
+        if data[LMU_SCORING + 108] == 9:
+            return  # Keep the session's times while paused.
+        count = i32(data, LMU_SCORING + 104)
+        if not layout or not math.isfinite(clock) or not 0 < count <= LMU_MAX_VEHICLES:
+            self.cars.clear()
+            return
+        telemetry_classes = {}
+        telemetry_count = data[LMU_TELEMETRY]
+        if telemetry_count <= LMU_MAX_VEHICLES:
+            for index in range(telemetry_count):
+                row = LMU_TELEMETRY_VEHICLES + index * LMU_TELEMETRY_VEHICLE_SIZE
+                telemetry_classes[i32(data, row)] = data[row + LMU_TELEMETRY_CLASS]
+        current = {}
+        for index in range(count):
+            car = LMU_SCORING_VEHICLES + index * LMU_SCORING_VEHICLE_SIZE
+            if data[car + 196] or data[car + 197] != 2:  # Remote human-controlled cars.
+                continue
+            slot = i32(data, car)
+            category = text(data, car + 200, 32)
+            if category.casefold() == 'lmp2':
+                # Some scoring pages use LMP2 for both specifications.
+                category = {2: 'LMP2 ELMS', 3: 'LMP2 WEC'}.get(telemetry_classes.get(slot), '')
+            sample = lmu_scoring_lap(data, car, layout, category, clock)
+            if sample is None:
+                continue
+            steam_id = struct.unpack_from('<Q', data, car + 536)[0]
+            identity = (slot, steam_id, sample['driver'], category)
+            tracker, best = self.cars.get(identity) or (LiveLapTracker('lmu', use_scored_best=True), None)
+            lap = tracker.update(sample)
+            if lap is not None and (best is None or lap['timeMs'] < best['timeMs']):
+                best = {key: lap[key] for key in ('driver', 'carClass', 'timeMs')}
+            current[identity] = (tracker, best)
+        self.cars = current
+
+    def bests(self):
+        names = Counter(' '.join(identity[2].lower().split()) for identity in self.cars)
+        return [best for identity, (_, best) in self.cars.items()
+                if best is not None and names[' '.join(identity[2].lower().split())] == 1]
 
 
 def windows_reader():
@@ -356,6 +428,7 @@ def main():
     previous = {}
     published = {}
     laps = {game: LiveLapTracker(game) for game in ('lmu', 'evo')}
+    opponents = LmuOpponentLaps()
     evo_packet = None
     running, check_processes_at = None, 0
     while True:
@@ -368,6 +441,7 @@ def main():
             check_processes_at = now + 1
         for game in ('lmu', 'evo'):
             sample = None
+            data = None
             try:
                 if running is not None and game not in running:
                     state = 'closed'
@@ -389,8 +463,12 @@ def main():
                 print(json.dumps({'game': game, 'state': state}), flush=True)
                 published[game] = state
             previous[game] = state
+            if game == 'lmu':
+                opponents.update(data)
             lap = laps[game].update(sample)
             if lap is not None:
+                if game == 'lmu' and lap['carClass'].casefold() != 'lmp2':
+                    lap['opponentBests'] = opponents.bests()
                 print(json.dumps({'game': game, 'lap': lap}), flush=True)
         evo = laps['evo'].previous
         crossing_line = evo is not None and (0.90 <= evo['position'] <= 1 or

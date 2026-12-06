@@ -1037,6 +1037,7 @@ function settingsFields() {
   $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
   for (const [id,key] of Object.entries(liveEngineerOptions)) $(id).checked = settings[key] === true;
   $('live-engineer-lap-timing').checked = settings.liveEngineerLapTiming === true;
+  $('live-engineer-near-gap').value = liveEngineerNearGapMs();
   $('live-engineer-full-names').checked = settings.liveEngineerFullNames === true;
   $('sim-telemetry-beta').checked = settings.simTelemetryBeta === true;
   $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray === true;
@@ -7166,7 +7167,6 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
       }
       for (const {field,traceColour,limit} of series) {
         ctx.strokeStyle = traceColour;
-        ctx.setLineDash(field === 'second' ? [4,3] : []);
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         let connected = false;
@@ -7196,7 +7196,6 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
           }
         });
       }
-      ctx.setLineDash([]);
       const lowestIndex = isUsage ? points.findIndex(point => point.value === min) : -1;
       ctx.lineWidth = 1.5;
       if (peakIndex !== lowestIndex) {
@@ -10300,7 +10299,6 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
       expandedButton = button;
       expandedDetail = detail;
       cornerEventMarkers = expandedMarkers = evo ? [] : markers;
-      selectedCorner = {from, to, route:evo ? [] : routeSection(primary, primary.timeAt(from), primary.timeAt(to))};
       button.setAttribute('aria-expanded', 'true');
       stop();
       selection = null;
@@ -10309,7 +10307,9 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
       const zoomEnd = showPostCorner
         ? Math.max(to, ...[primary, secondary].map(data => nextBrakeAfterCorner(data, to)?.distance ?? to))
         : to;
-      zoomToTelemetryRange([Math.min(from, ...markers.map(event => event.distance)), zoomEnd],from);
+      const zoom = [Math.min(from, ...markers.map(event => event.distance)), zoomEnd];
+      selectedCorner = {from,to,zoom,route:evo ? [] : routeSection(primary,primary.timeAt(from),primary.timeAt(to))};
+      zoomToTelemetryRange(zoom,from);
     };
     item.append(button);
     items.push({index,item});
@@ -13554,6 +13554,59 @@ function paintTrackBoundaries(ctx, data, points, project, width, height) {
   ctx.restore();
 }
 
+function sessionMapRange(data) {
+  if (selection && Math.abs(selection.initial - selection.x) > .01) {
+    return [Math.min(selection.initial,selection.x), Math.max(selection.initial,selection.x)]
+      .map(position => graphTime(data,position));
+  }
+  if (isWholeLapRange(range)) return;
+  const bounds = selectedCorner?.zoom === range
+    ? [selectedCorner.from,selectedCorner.to].map(distance => graphPosition(primary,primary.timeAt(distance)))
+    : range;
+  return bounds.map(position => graphTime(data,position));
+}
+
+function paintSessionMapRange(ctx, points, project) {
+  if (!points || points.length < 2) return;
+  const projected = points.map(project);
+  const surface = elementColour('map-surface','#111915');
+  const light = isLightBackground(surface);
+  const colour = light ? '#8e5800' : cornerHighlightColour;
+  const highlight = [palette[0],comparison[0]].includes(colour) ?
+    (light ? '#7425a3' : '#d8a4ff') : colour;
+  ctx.save();
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  projected.forEach(([x,y],index) => index ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+  ctx.strokeStyle = surface;
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  ctx.strokeStyle = highlight;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.beginPath();
+  for (const [index,direction] of [[0,1],[projected.length - 1,-1]]) {
+    const [x,y] = projected[index];
+    for (let next = index + direction; projected[next]; next += direction) {
+      const [nextX,nextY] = projected[next];
+      const span = Math.hypot(nextX - x,nextY - y);
+      if (span < .5) continue;
+      const dx = 7 * (nextY - y) / span, dy = 7 * (x - nextX) / span;
+      ctx.moveTo(x - dx,y - dy);
+      ctx.lineTo(x + dx,y + dy);
+      break;
+    }
+  }
+  ctx.strokeStyle = light ? '#fff' : '#171717';
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.strokeStyle = highlight;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+
 async function loadEvoTrackMap(session,data) {
   const geometry = await lmu.evoTrackMap(session.track,session.layout).catch(() => null);
   return createCentrelineMap(geometry,data);
@@ -13736,6 +13789,8 @@ function paintEvoTrackMap({ctx,width,height}, map, time, interactive) {
     ctx.stroke();
   }
 
+  const highlightedRange = !interactive && sessionMapRange(primary);
+  if (highlightedRange) paintSessionMapRange(ctx,map.sectionAt(...highlightedRange),project);
   const position = map.positionAt(time);
   if (position) {
     ctx.beginPath();
@@ -13862,6 +13917,8 @@ function paintMap(canvas, interactive = false) {
     ctx.stroke();
     ctx.restore();
   }
+  const mapData = a.length > 1 ? primary : visibleReference;
+  let highlightedRoute;
   for (const [points,color,data,xy] of [[b,comparison[0],visibleReference,referenceLine],[a,palette[0],primary,selectedLine]]) {
     if(!points.length)continue;
     ctx.beginPath();points.forEach((p,i)=>{const [x,y]=xy(p);if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);});
@@ -13885,14 +13942,21 @@ function paintMap(canvas, interactive = false) {
       }
     }
     if (interactive) paintTrackActivations(ctx, data, points, xy);
-    if (data === (a.length > 1 ? primary : visibleReference)) paintTrackBoundaries(ctx,data,points,xy,width,height);
+    if (data === mapData) {
+      paintTrackBoundaries(ctx,data,points,xy,width,height);
+      const highlightedRange = !interactive && sessionMapRange(data);
+      if (highlightedRange) {
+        highlightedRoute = routeSection(data,...highlightedRange);
+        paintSessionMapRange(ctx,highlightedRoute,xy);
+      }
+    }
     const point = !sectionMode || (position >= range[0] && position <= range[1]) ? gpsPointAt(data,position) : null;
     if (point) {
       const [x,y] = xy(point);
       ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
     }
   }
-  if (selectedCorner?.route.length > 1) {
+  if (interactive && selectedCorner?.route.length > 1) {
     ctx.save();
     ctx.strokeStyle = cornerHighlightColour;
     ctx.lineWidth = 5;
@@ -13905,7 +13969,7 @@ function paintMap(canvas, interactive = false) {
     ctx.stroke();
     ctx.restore();
   }
-  if (!interactive) paintMapWind(ctx, width, height, project, all[0], correction, [a, b, selectedCorner?.route ?? []], xy);
+  if (!interactive) paintMapWind(ctx,width,height,project,all[0],correction,[a,b,highlightedRoute ?? []],xy);
 }
 function renderPlaybackPosition() {
   const duration = lapTime(lap.end - lap.start, 2);
@@ -14895,7 +14959,7 @@ for (const [id,key] of [
 }
 function syncSimTelemetryOptions() {
   const watching = settings.simTelemetryBeta === true;
-  $('sim-telemetry-options').hidden = !watching;
+  $('sim-telemetry-open-window').disabled = !watching;
   $('sim-telemetry-announcement').disabled = !watching;
   $('sim-telemetry-announcement-help').hidden = watching;
   $('sim-telemetry-status-panel').hidden = !watching && settings.liveEngineerLapTiming !== true && !liveEngineerEnabled();
@@ -14904,7 +14968,7 @@ function syncSimTelemetryOptions() {
   $('sim-telemetry-tray-help').textContent = watching
     ? 'Close the window and keep Total Telemetry running in the system tray.'
     : 'Turn on Watch for Events in Shared Memory in Live to use this setting.';
-  $('sim-telemetry-focus-window').disabled = settings.simTelemetryOpenWindow !== true;
+  $('sim-telemetry-focus-window').disabled = !watching || settings.simTelemetryOpenWindow !== true;
 }
 
 async function refreshWindowsStartup(enabled) {
@@ -17438,7 +17502,6 @@ const liveEngineerStates = new Map();
 const liveEngineerPitDepartures = new Set();
 const liveEngineerLastLaps = new Map();
 const liveEngineerRefreshMs = 5 * 60_000;
-const liveEngineerNearMs = 1000;
 const liveEngineerPersonalKey = 'live-engineer-personal-bests';
 const liveEngineerPersonalBests = new Map(Object.entries(readLiveEngineerPersonalBests()));
 let liveEngineerLmuHistory;
@@ -17469,6 +17532,13 @@ function liveEngineerEnabled() {
 function liveEngineerFriendsEnabled() {
   return settings.liveEngineer === true || settings.liveEngineerNearFriend === true;
 }
+
+function liveEngineerNearGapMs() {
+  const gap = settings.liveEngineerNearGapMs;
+  return Number.isInteger(gap) && gap >= 500 && gap <= 5000 && gap % 500 === 0 ? gap : 1000;
+}
+
+$('live-engineer-near-gap').onchange = ({target}) => save({liveEngineerNearGapMs:Number(target.value)});
 
 function readLiveEngineerPersonalBests() {
   try { return JSON.parse(localStorage.getItem(liveEngineerPersonalKey)) ?? {}; }
@@ -17634,6 +17704,14 @@ function liveEngineerGapSpeech(clip) {
   return liveEngineerGapWords[clip] ?? liveEngineerTenths[parseInt(clip,10)] + ' tenths';
 }
 
+function liveEngineerNearGapSpeech(gapMs) {
+  const tenths = Math.round(gapMs / 100);
+  if (tenths <= 10) return liveEngineerGapSpeech(liveEngineerGapClip(gapMs));
+  const numbers = ['zero','one',...liveEngineerTenths.slice(2)];
+  const fraction = tenths % 10;
+  return numbers[Math.floor(tenths / 10)] + (fraction ? ' point ' + numbers[fraction] : '') + ' seconds';
+}
+
 function liveEngineerSpeech(clip, friend) {
   if (liveEngineerGroupSpeech[clip]) return liveEngineerGroupSpeech[clip];
   const name = liveEngineerSpokenName(friend);
@@ -17657,23 +17735,38 @@ function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords
   const {game,timeMs} = lap;
   const {minimumGameVersion,minimumRecordedDate} = snapshot.community;
   const contest = liveEngineerContest(lap,eligibleRecords.filter(liveEngineerOfficial));
-  if (!contest) return;
-  const boardKey = JSON.stringify([snapshot.generation,identity,contest.key,minimumGameVersion,minimumRecordedDate]);
+  const boardKey = JSON.stringify([snapshot.generation,identity,contest?.key,minimumGameVersion,minimumRecordedDate]);
   const friends = new Map();
   let previousBest = Math.min(liveEngineerEligibleBests.get(boardKey) ?? Infinity,sessionBest);
-  for (const record of contest.entries) {
+  for (const record of contest?.entries ?? []) {
     const name = normaliseDriverName(record.driver);
     const time = Math.round(record.time * 1000);
     if (name === driver) previousBest = Math.min(previousBest,time);
     else if (name && time < (friends.get(name)?.time ?? Infinity)) friends.set(name,{name:record.driver,time});
   }
+  if (game === 'lmu' && lap.opponentBests?.length) {
+    const communityDrivers = new Set(snapshot.community.records.filter(liveEngineerOfficial)
+      .map(record => normaliseDriverName(record.driver)));
+    const category = liveLmuClasses.get(liveTrackKey(lap.carClass));
+    for (const rival of lap.opponentBests) {
+      const name = normaliseDriverName(rival.driver);
+      const time = liveEngineerLapMs(rival.timeMs);
+      if (!name || name === driver || !communityDrivers.has(name) ||
+          liveLmuClasses.get(liveTrackKey(rival.carClass)) !== category) continue;
+      if (time < (friends.get(name)?.time ?? Infinity)) {
+        friends.set(name,{name:friends.get(name)?.name ?? rival.driver,time,live:true});
+      }
+    }
+  }
+  if (!friends.size) return;
   liveEngineerEligibleBests.set(boardKey,Math.min(previousBest,timeMs));
   const crossed = [...friends.values()].filter(entry => entry.time > timeMs && entry.time <= previousBest)
     .sort((a,b) => a.time - b.time);
   if (settings.liveEngineer === true && crossed.length) {
     const rank = 1 + [...friends.values()].filter(entry => entry.time < timeMs).length;
     const details = crossed.map(entry => entry.name + ' (−' + ((entry.time - timeMs) / 1000).toFixed(3) + ' s)');
-    const label = game === 'evo' ? 'AC EVO' : 'LMU';
+    const label = game === 'evo' ? 'AC EVO' :
+      [...friends.values()].some(entry => entry.live) ? 'LMU · Live comparison' : 'LMU';
     addRecordNotification('live-engineer:' + JSON.stringify([boardKey,lap.session,lap.number,timeMs]),
       label + ' · ' + lapTime(timeMs / 1000) + ' · Ahead of ' + details.join(', '),{quiet:true});
     const clip = liveEngineerClip(crossed.length,rank,crossed[0].time - timeMs);
@@ -17681,17 +17774,18 @@ function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords
     return {clip,text:liveEngineerSpeech(clip,named ? crossed[0].name : ''),named};
   }
   if (settings.liveEngineerNearFriend !== true) return;
+  const nearMs = liveEngineerNearGapMs();
   let nearest;
   for (const entry of friends.values()) {
     const gap = timeMs - entry.time;
-    if (gap >= 0 && gap <= liveEngineerNearMs && (!nearest || entry.time > nearest.time)) nearest = entry;
+    if (gap >= 0 && gap <= nearMs && (!nearest || entry.time > nearest.time)) nearest = entry;
   }
   if (!nearest) return;
   const name = liveEngineerSpokenName(nearest.name);
   const owner = name ? name + "'s" : "a friend's";
   const gap = timeMs - nearest.time;
   const text = gap === 0 ? 'You matched ' + owner + ' personal best.' :
-    "You're " + liveEngineerGapSpeech(liveEngineerGapClip(gap)) + ' off ' + owner + ' personal best.';
+    "You're " + liveEngineerNearGapSpeech(gap) + ' off ' + owner + ' personal best.';
   return {clip:'near-friend-pb',text,named:true};
 }
 
@@ -17702,9 +17796,9 @@ function liveEngineerPersonalCallout(timeMs,previousBest) {
     return {clip:'own-pb',text:'New personal best by ' + gap + '.',named:true};
   }
   const gap = timeMs - previousBest;
-  if (settings.liveEngineerNearOwn !== true || gap < 0 || gap > liveEngineerNearMs) return;
+  if (settings.liveEngineerNearOwn !== true || gap < 0 || gap > liveEngineerNearGapMs()) return;
   return {clip:'near-own-pb',text:gap === 0 ? 'You matched your personal best.' :
-    "You're " + liveEngineerGapSpeech(liveEngineerGapClip(gap)) + ' off your personal best.',named:true};
+    "You're " + liveEngineerNearGapSpeech(gap) + ' off your personal best.',named:true};
 }
 
 function liveEngineerAudioIdle() {

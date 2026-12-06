@@ -1,8 +1,7 @@
-## Total Telemetry 1.5.026
+## Total Telemetry 1.5.027
 
-- The **Meet Your Live Engineer** welcome appears once after updating, even if you skipped versions, and on a first install. **Open Live Settings** takes you straight to the announcement controls.
-- Enable **Announce When Lap Timing Starts** to hear “I’m timing your laps” as you leave the pits in LMU or AC EVO. You can test announcements and choose the voice, volume and audio output in **Settings → Live**.
-- Friends’ PB callouts use first names by default. Enable **Use Friends’ Full Names** to hear their full names.
-- Personal and friends’ PB callouts follow the Community Server’s record cutoff. If you have no eligible PB, your first qualifying lap sets the benchmark quietly.
-- The recording announcement is labelled **Announce When New Telemetry Is Available**.
-- Resetting settings clears alerts for requested laps that were already ready. Newly ready laps can still notify you.
+- LMU Live Engineer updates friends’ PB comparisons as they set faster valid laps in the same session and class. The Community Server’s record cutoff still applies, and synced results determine official PBs.
+- Choose how close a lap must be to trigger a near-PB callout. In **Settings → Live**, **Announce When Within** ranges from 0.5 to 5 seconds and applies to your PB and friends’ PBs. The default is 1 second.
+- The Session Details map highlights selected segments, corners, saved note zones and zoom ranges in a contrasting colour with a mark at each end.
+- **Open the Total Telemetry Window When New Telemetry Is Detected and Loaded** and its focus option are now under **Settings → System → Window Behaviour**.
+- **Use as Reference Lap** stays on one line, and both channels in merged brake and engine temperature charts use solid lines.

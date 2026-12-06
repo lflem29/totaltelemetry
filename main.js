@@ -2641,6 +2641,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
     }
+    const nearGap = changes.liveEngineerNearGapMs;
+    if (Number.isInteger(nearGap) && nearGap >= 500 && nearGap <= 5000 && nearGap % 500 === 0) {
+      config.liveEngineerNearGapMs = nearGap;
+    }
     if (typeof changes.announcementVoice === 'string' && Object.hasOwn(voiceSpecs,changes.announcementVoice) &&
         changes.announcementVoice !== config.announcementVoice) {
       config.announcementVoice = changes.announcementVoice;
