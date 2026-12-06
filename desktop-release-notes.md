@@ -1,5 +1,5 @@
-## Total Telemetry 1.5.023
+## Total Telemetry 1.5.024
 
-- The header Update button shows download progress, then verification and readiness. Select it to open the update dialog.
-- Background update downloads and notification chimes are on by default. Explicit settings choices carry forward.
-- Select Telemetry Channels from the viewer for a loaded recording. Each game’s Channels settings still include the Main Graphs, Summary, and channel formatting controls.
+- Enable Live Engineer in Settings → Live for voice callouts when you beat a friend's Community Server lap record in LMU or AC EVO.
+- A single record callout can name the friend and announce the margin. Passing several friends on one lap produces one callout.
+- Choose Scottish Female, English Female, American Male, or Australian Female for Live Engineer and new telemetry announcements. The selected voice downloads once and runs locally afterward.

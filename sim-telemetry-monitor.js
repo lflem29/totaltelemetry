@@ -165,8 +165,9 @@ function startSimTelemetryMonitor(options) {
   const lines = createInterface({input:child.stdout});
   lines.on('line', line => {
     try {
-      const {game,state} = JSON.parse(line);
-      monitor.update(game,state);
+      const {game,state,lap} = JSON.parse(line);
+      if (lap && options.enabled(game)) options.onLap?.({game,...lap});
+      else if (typeof state === 'string') monitor.update(game,state);
     } catch (error) { console.warn('Sim telemetry probe:',error.message); }
   });
   child.on('error',error => options.onUnavailable(error.message));

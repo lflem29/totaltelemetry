@@ -14,6 +14,13 @@ if [[ "$APP_KIND" == desktop ]]; then
   app=win/resources/app
   files=(racecontrol-icon.png acevo-icon.png evo-car-wireframe.svg evo-aero-outline.svg sim-telemetry-monitor.js sim-telemetry-probe.py telemetry-ready.mp3 telemetry-tray.png telemetry-tray-driving.png telemetry-driving-overlay.png app.js index.html main.js preload.js style.css lmu-game-logo.png evo-game-logo.svg visualiser-car-profiles.webp telemetry.py le-mans-2026-car-sprites.json geist-latin.woff2 geist-OFL.txt manrope-latin.woff2 manrope-OFL.txt record-telemetry.png record-telemetry-evo.png total-telemetry-icon.ico total-telemetry-icon.png)
   for file in "${files[@]}"; do cp "$file" "$app/"; done
+  mkdir -p "$app/live-engineer-audio"
+  cp live-engineer-audio/*.mp3 "$app/live-engineer-audio/"
+  cp live-voice.js live-voice-worker.py "$app/"
+  cp -R live-voice-models "$app/"
+  python3 -m pip install --disable-pip-version-check --no-compile --no-deps --only-binary=:all: \
+    --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312 \
+    --require-hashes --target "$app/voice-runtime" -r scripts/live-voice-win.txt
   [[ -f "$app/runtime/python.exe" ]]
   cp 'Getting Started.txt' win/
   cp README.md win/
@@ -39,7 +46,7 @@ if (!tpr) {
   assert.ok(!manifest.defaultDiscordWebhook && !manifest.defaultTrophyDiscordWebhook);
 }
 const source = JSON.parse(fs.readFileSync(kind === 'server' ? 'community-server/package.json' : 'package.json','utf8'));
-assert.equal(source.version, kind === 'server' ? '1.5.0' : '1.5.023');
+assert.equal(source.version, kind === 'server' ? '1.5.0' : '1.5.024');
 manifest.version = source.version;
 if (kind === 'desktop') manifest.evoBetaBuild = source.evoBetaBuild === true;
 fs.writeFileSync(filename,JSON.stringify(manifest,null,2) + '\n');
@@ -47,8 +54,8 @@ JS
 
 if [[ "$APP_KIND" == desktop ]]; then
   makensis -V2 installer.nsi
-  built="Total-Telemetry-1.5.023-Setup.exe"
-  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.5.023-Setup.exe"; fi
+  built="Total-Telemetry-1.5.024-Setup.exe"
+  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.5.024-Setup.exe"; fi
   mv "$built" "packages/$asset"
   7z t "packages/$asset" >/dev/null
 else

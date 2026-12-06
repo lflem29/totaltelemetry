@@ -1,0 +1,28 @@
+Total Telemetry announcement voices
+
+Scottish Female uses Piper Alba, derived from the University of Edinburgh
+Alba speech corpus by Cassia Valentini-Botinhao and Junichi Yamagishi.
+The phonemizer was set to Scottish English. CC BY 4.0.
+https://doi.org/10.7488/ds/2506
+
+English Female uses Piper Cori, derived from Cori Samuel's readings in the
+NVIDIA Hi-Fi Multi-Speaker English TTS Dataset. CC BY 4.0.
+https://www.openslr.org/109/
+
+American Male uses Piper Joe. Its voice dataset is released under CC0.
+https://github.com/OHF-Voice/voice-datasets
+
+Australian Female uses Kirra (speaker 3, narrator magdalena) from
+DataCraftsmanAustralia's Australian English LibriVox Piper model.
+The playback rate was adjusted. CC BY 4.0.
+https://huggingface.co/DataCraftsmanAustralia/piper-en_AU-librivox-medium
+
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The standalone speech worker uses Piper 1.5.0 and eSpeak NG.
+Bundled Python packages carry their license notices in voice-runtime.
+Piper source and build files:
+https://github.com/OHF-Voice/piper1-gpl/tree/v1.5.0
+eSpeak NG source:
+https://github.com/espeak-ng/espeak-ng

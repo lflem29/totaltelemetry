@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.023';
+  const version = '1.5.024';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -392,6 +392,20 @@ async function main() {
       assert.equal(await page.locator('#sim-telemetry-output').inputValue(),'');
       await volume.fill('35');
       await page.waitForFunction(async () => (await lmu.settings()).simTelemetryVolume === 35);
+      const voices = page.locator('#announcement-voice');
+      assert.equal(await voices.inputValue(),'scottish');
+      for (const voice of ['scottish','english','american','australian']) {
+        await voices.selectOption(voice);
+        await page.waitForFunction(async voice => (await lmu.settings()).announcementVoice === voice,voice);
+        await page.waitForFunction(() => $('announcement-voice-status').textContent === 'Voice ready for offline playback.',
+          null,{timeout:195_000});
+        await page.locator('#live-engineer-test').click();
+        await page.waitForFunction(() => simTelemetryVoice?.src.startsWith('blob:') &&
+          !simTelemetryVoice.paused && simTelemetryVoice.volume === .35);
+        await page.evaluate(() => simTelemetryVoice.pause());
+        console.log('Verified named callout playback with the ' + voice + ' voice.');
+      }
+      await voices.selectOption('scottish');
       await announcement.uncheck();
       await closeToTray.check();
       await page.waitForFunction(() => document.getElementById('sim-telemetry-status').textContent === 'Watching for a driving session.');

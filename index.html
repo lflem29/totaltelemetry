@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.023</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
+<title>Total Telemetry · v1.5.024</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1414,6 +1414,14 @@
           <label class="check"><input id="sim-telemetry-announcement" type="checkbox"> Announce New Telemetry</label>
         </div>
         <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Telemetry Announcement Audio">
+          <label>Announcement Voice
+            <select id="announcement-voice" aria-describedby="announcement-voice-status">
+              <option value="scottish">Scottish Female</option>
+              <option value="english">English Female</option>
+              <option value="american">American Male</option>
+              <option value="australian">Australian Female</option>
+            </select>
+          </label>
           <div class="appearance-range-setting">
             <label for="sim-telemetry-volume">Announcement Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
             <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
@@ -1423,7 +1431,15 @@
           </label>
           <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Announcement</button>
         </fieldset>
+        <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>
         <p id="sim-telemetry-test-status" role="status"></p>
+      </section>
+      <section class="settings-section" aria-labelledby="live-engineer-title">
+        <h3 id="live-engineer-title">Live Engineer</h3>
+        <label class="check"><input id="live-engineer" type="checkbox" aria-describedby="live-engineer-help"> Announce Friends’ Records Beaten</label>
+        <p id="live-engineer-help">After a valid lap, hear whose record you beat on the same track, layout, and class. Uses your selected driver and Community Server records.</p>
+        <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Callout</button>
+        <p id="live-engineer-test-status" role="status"></p>
       </section>
       <section id="sim-telemetry-status-panel" class="settings-section" aria-labelledby="sim-telemetry-status-title" hidden>
         <h3 id="sim-telemetry-status-title">Status</h3>

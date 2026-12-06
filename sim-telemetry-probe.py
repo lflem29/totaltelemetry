@@ -1,4 +1,4 @@
-"""Read the Windows mapping state used to detect the end of a driving stint."""
+"""Read driving state and completed laps from the Windows sim mappings."""
 import ctypes
 from ctypes import wintypes
 import json
@@ -15,6 +15,18 @@ def i32(data, offset):
     return struct.unpack_from('<i', data, offset)[0]
 
 
+def f64(data, offset):
+    return struct.unpack_from('<d', data, offset)[0]
+
+
+def text(data, offset, size):
+    value = data[offset:offset + size].split(b'\0', 1)[0]
+    try:
+        return value.decode('utf-8').strip()
+    except UnicodeDecodeError:
+        return value.decode('cp1252', errors='replace').strip()
+
+
 # LMU_Data layout from the game's SharedMemoryInterface.hpp.
 LMU_MAX_VEHICLES = 104
 LMU_SCORING = 1632
@@ -23,7 +35,9 @@ LMU_SCORING_VEHICLE_SIZE = 584
 LMU_TELEMETRY = 128464
 LMU_TELEMETRY_VEHICLES = LMU_TELEMETRY + 4
 LMU_TELEMETRY_VEHICLE_SIZE = 1888
-LMU_READ_SIZE = LMU_TELEMETRY_VEHICLES + (LMU_MAX_VEHICLES - 1) * LMU_TELEMETRY_VEHICLE_SIZE + 4
+LMU_TELEMETRY_CLASS = 826
+LMU_READ_SIZE = LMU_TELEMETRY_VEHICLES + (LMU_MAX_VEHICLES - 1) * LMU_TELEMETRY_VEHICLE_SIZE + LMU_TELEMETRY_CLASS + 1
+LMU_GAME_VERSION = 64
 
 
 def lmu_player(data, count):
@@ -71,14 +85,58 @@ def lmu_state(data):
     return 'driving'
 
 
+def lmu_lap_sample(data, state):
+    if state != 'driving' and (state != 'finished' or data[LMU_SCORING + 115] != 1):
+        return None
+    count = i32(data, LMU_SCORING + 104)
+    if not 0 < count <= LMU_MAX_VEHICLES:
+        return None
+    car = lmu_player(data, count)
+    if car is None or data[car + 197] != 0 or data[car + 198] or data[car + 507]:
+        return None
+    layout = text(data, LMU_SCORING, 64)
+    driver = text(data, car + 4, 32)
+    category = text(data, car + 200, 32)
+    count, index, has_vehicle = data[LMU_TELEMETRY:LMU_TELEMETRY + 3]
+    if has_vehicle and index < count <= LMU_MAX_VEHICLES:
+        telemetry = LMU_TELEMETRY_VEHICLES + index * LMU_TELEMETRY_VEHICLE_SIZE
+        if i32(data, telemetry) == i32(data, car) and data[telemetry + LMU_TELEMETRY_CLASS] == 2:
+            category = 'LMP2 ELMS'
+    clock = f64(data, LMU_SCORING + 68)
+    start = f64(data, car + 256)
+    last = f64(data, car + 168)
+    if not (layout and driver and category and all(map(math.isfinite, (clock, start, last)))):
+        return None
+    version = i32(data, LMU_GAME_VERSION)
+    return {
+        'key': (layout, driver, category, i32(data, LMU_SCORING + 64), i32(data, car)),
+        'clock': clock, 'start': start, 'number': struct.unpack_from('<h', data, car + 100)[0],
+        'last': round(last * 1000) if 0 < last <= 86400 else 0,
+        'valid': data[car + 506] == 2, 'layout': layout, 'driver': driver, 'carClass': category,
+        # The packed integer uses the same four digits as the XML GameVersion suffix.
+        'gameVersion': f'{version // 10000}.{version % 10000:04}' if version >= 10000 else '',
+    }
+
+
 # AC EVO Shared Memory SDK graphics and physics layout.
 EVO_GRAPHICS = r'Local\acevo_pmf_graphics'
 EVO_PHYSICS = r'Local\acevo_pmf_physics'
+EVO_STATIC = r'Local\acevo_pmf_static'
 EVO_CAR_LOCATION = 1388
 EVO_SESSION_END = 2564
 EVO_DRIVE_BUTTON = 2585
 EVO_PIT_BOX = 3119
 EVO_PIT_LANE = 3120
+EVO_VALID_LAP = 3121
+EVO_LAPS = 2384
+EVO_LAST_LAP = 2396
+EVO_BEST_LAP = 2400
+EVO_TIMING_INVALID = 2849
+EVO_DRIVER_NAME = 3020
+EVO_DRIVER_SURNAME = 3053
+EVO_CAR_MODEL = 3086
+EVO_STATIC_TRACK = 136
+EVO_STATIC_LAYOUT = 169
 EVO_PHYSICS_SPEED = 28
 EVO_AI_CONTROLLED = 416
 
@@ -108,28 +166,92 @@ def evo_state(data):
 
 
 def evo_snapshot(read, last_packet, was_driving):
-    graphics = read(EVO_GRAPHICS, EVO_PIT_LANE + 1)
+    graphics = read(EVO_GRAPHICS, EVO_VALID_LAP + 1)
     if graphics is None:
-        return 'disconnected', None
+        return 'disconnected', None, None
     state = evo_state(graphics)
     if state not in ('waiting-location', 'garage') or graphics[EVO_PIT_BOX] == 1:
-        return state, None
+        return state, None, graphics
 
     # An unassigned car location can leave the Drive button flag as the only
     # UI hint. Look for advancing local physics before relying on that hint.
     try:
         physics = read(EVO_PHYSICS, EVO_AI_CONTROLLED + 4)
     except OSError:
-        return state, None
+        return state, None, graphics
     if physics is None:
-        return state, None
+        return state, None, graphics
     packet = i32(physics, 0)
     speed = struct.unpack_from('<f', physics, EVO_PHYSICS_SPEED)[0]
     if (last_packet is not None and packet != last_packet and
             i32(physics, EVO_AI_CONTROLLED) == 0 and math.isfinite(speed) and
             (speed > 1 or (was_driving and state == 'waiting-location'))):
-        return 'driving', packet
-    return state, packet
+        return 'driving', packet, graphics
+    return state, packet, graphics
+
+
+def evo_lap_sample(read, graphics, state):
+    if state not in ('driving', 'finished') or graphics is None or len(graphics) <= EVO_VALID_LAP:
+        return None
+    try:
+        static = read(EVO_STATIC, EVO_STATIC_LAYOUT + 33)
+        physics = read(EVO_PHYSICS, EVO_AI_CONTROLLED + 4)
+    except OSError:
+        return None
+    if (static is None or physics is None or i32(physics, EVO_AI_CONTROLLED) != 0 or
+            graphics[EVO_PIT_BOX] or graphics[EVO_PIT_LANE]):
+        return None
+    track = text(static, EVO_STATIC_TRACK, 33)
+    layout = text(static, EVO_STATIC_LAYOUT, 33)
+    car = text(graphics, EVO_CAR_MODEL, 33)
+    driver = ' '.join(filter(None, (text(graphics, EVO_DRIVER_NAME, 33),
+                                    text(graphics, EVO_DRIVER_SURNAME, 33))))
+    if not (track and car and driver):
+        return None
+    return {
+        'key': (track, layout, car, driver, static[69:71], graphics[24:40]),
+        'number': i32(graphics, EVO_LAPS), 'last': i32(graphics, EVO_LAST_LAP),
+        'best': i32(graphics, EVO_BEST_LAP),
+        'valid': graphics[EVO_VALID_LAP] == 1 and graphics[EVO_TIMING_INVALID] == 0,
+        'track': track, 'layout': layout, 'driver': driver, 'car': car,
+    }
+
+
+class LiveLapTracker:
+    def __init__(self, game):
+        self.game = game
+        self.previous = None
+        self.finished_from = None
+        self.session = 0
+
+    def update(self, sample):
+        previous, self.previous = self.previous, sample
+        if sample is None or sample['number'] < 0:
+            self.previous = self.finished_from = None
+            return None
+        if (previous is None or previous['key'] != sample['key'] or
+                sample['number'] < previous['number'] or
+                sample.get('clock', 0) < previous.get('clock', 0) - 1):
+            self.session += 1
+            self.finished_from = None
+            return None
+        # The lap counter may advance before the times. Check the next snapshot.
+        if sample['number'] != previous['number']:
+            self.finished_from = previous if sample['number'] == previous['number'] + 1 else None
+            return None
+        start, self.finished_from = self.finished_from, None
+        if start is None or not start['valid'] or not 0 < sample['last'] <= 86_400_000:
+            return None
+        last = sample['last']
+        if self.game == 'lmu':
+            if start['start'] < 0 or abs((sample['start'] - start['start']) * 1000 - last) > 250:
+                return None
+        # EVO exposes validity for the current lap. Require the previous lap
+        # to have been valid and the completed time to be a new timed best.
+        elif last != sample['best'] or 0 < start['best'] <= last:
+            return None
+        return {key: sample[key] for key in ('track', 'layout', 'driver', 'car', 'carClass', 'gameVersion', 'number')
+                if key in sample} | {'timeMs': last, 'session': self.session}
 
 
 def windows_reader():
@@ -214,6 +336,7 @@ def main():
     running_games = windows_game_processes()
     previous = {}
     published = {}
+    laps = {game: LiveLapTracker(game) for game in ('lmu', 'evo')}
     evo_packet = None
     while True:
         try:
@@ -221,6 +344,7 @@ def main():
         except OSError:
             running = None  # Read shared memory if Windows could not list the processes.
         for game in ('lmu', 'evo'):
+            sample = None
             try:
                 if running is not None and game not in running:
                     state = 'closed'
@@ -229,8 +353,11 @@ def main():
                 elif game == 'lmu':
                     data = read('LMU_Data', LMU_READ_SIZE)
                     state = lmu_state(data) if data is not None else 'disconnected'
+                    if data is not None:
+                        sample = lmu_lap_sample(data, state)
                 else:
-                    state, evo_packet = evo_snapshot(read, evo_packet, published.get(game) == 'driving')
+                    state, evo_packet, graphics = evo_snapshot(read, evo_packet, published.get(game) == 'driving')
+                    sample = evo_lap_sample(read, graphics, state)
             except OSError:
                 state = 'unreadable'
                 if game == 'evo':
@@ -239,6 +366,9 @@ def main():
                 print(json.dumps({'game': game, 'state': state}), flush=True)
                 published[game] = state
             previous[game] = state
+            lap = laps[game].update(sample)
+            if lap is not None:
+                print(json.dumps({'game': game, 'lap': lap}), flush=True)
         time.sleep(1)
 
 

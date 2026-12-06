@@ -7,6 +7,7 @@ const path = require('node:path');
 const os = require('node:os');
 const {defaultDiscordWebhook, communityDefaults, evoBetaBuild = false} = require('./package.json');
 const {startSimTelemetryMonitor} = require('./sim-telemetry-monitor');
+const {createLiveVoice,voiceSpecs} = require('./live-voice');
 const simTelemetryBetaAvailable = process.platform === 'win32';
 const windowIcon = path.join(__dirname, 'total-telemetry-icon.png');
 const defaultInstallation = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Le Mans Ultimate';
@@ -1757,6 +1758,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   const popouts = new Map();
   const hiddenPopouts = new Set();
   let tray, simMonitor, monitorUnavailable;
+  const liveVoice = createLiveVoice(path.join(app.getPath('userData'),'announcement-voices'));
   let quitting = false;
 
   function restoreFromTray() {
@@ -1771,7 +1773,20 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   app.on('second-instance',restoreFromTray);
-  app.on('before-quit', () => { quitting = true; });
+  app.on('before-quit', () => { quitting = true; liveVoice.stop(); });
+
+  ipcMain.handle('prepare-live-voice', async ({sender,senderFrame},voice) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        !simTelemetryBetaAvailable || voice !== (config.announcementVoice ?? 'scottish') ||
+        !liveVoice.available()) return false;
+    await liveVoice.prepare(voice);
+    return true;
+  });
+  ipcMain.handle('speak-live-voice', ({sender,senderFrame},voice,text) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        voice !== (config.announcementVoice ?? 'scottish')) return null;
+    return liveVoice.speak(voice,text);
+  });
 
   const trayAssets = simTelemetryBetaAvailable && {
     normal:nativeImage.createFromPath(path.join(__dirname,'telemetry-tray.png')),
@@ -1799,31 +1814,41 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   function configureSimTelemetry() {
     if (!simTelemetryBetaAvailable) return;
-    if (config.simTelemetryBeta !== true) {
+    const watchRecordings = config.simTelemetryBeta === true;
+    if (watchRecordings && !tray) {
+      tray = new Tray(trayAssets.normal);
+      tray.setContextMenu(Menu.buildFromTemplate([
+        {label:'Open ' + app.getName(),click:restoreFromTray},
+        {label:'Quit',click:() => app.quit()}
+      ]));
+      tray.on('double-click',restoreFromTray);
+    } else if (!watchRecordings && tray) {
+      tray.destroy();
+      tray = undefined;
+    }
+    if (!watchRecordings && config.liveEngineer !== true) {
       const previous = simMonitor;
       simMonitor = undefined;
       previous?.stop();
-      tray?.destroy();
-      tray = monitorUnavailable = undefined;
+      monitorUnavailable = undefined;
     } else if (!simMonitor) {
       let monitor;
       monitorUnavailable = undefined;
-      if (!tray) {
-        tray = new Tray(trayAssets.normal);
-        tray.setContextMenu(Menu.buildFromTemplate([
-          {label:'Open ' + app.getName(),click:restoreFromTray},
-          {label:'Quit',click:() => app.quit()}
-        ]));
-        tray.on('double-click',restoreFromTray);
-      }
       simMonitor = monitor = startSimTelemetryMonitor({
         python:path.join(__dirname,'runtime','python.exe'),
         enabled:game => enabledGames().includes(game),
-        autoLoad:() => config.autoLoadTelemetry !== false && !movingTelemetry,
+        autoLoad:() => config.simTelemetryBeta === true && config.autoLoadTelemetry !== false && !movingTelemetry,
         folders:async game => game === 'evo'
           ? [(await resolveEvoFolders()).motec] : [config.telemetry,config.secondaryTelemetry],
         onState:updateSimTelemetryStatus,
         onRecording:recording => sendSimTelemetry('sim-telemetry-recording',recording),
+        onLap:lap => {
+          if (config.liveEngineer !== true) return;
+          if (lap.game === 'evo') {
+            lap.carClass = evoCompetitionClasses.get(evoCompetitionCarKey(String(lap.car ?? '').replace(/^ks[_ -]/i,'')));
+          }
+          sendSimTelemetry('sim-telemetry-lap',lap);
+        },
         onUnavailable:error => {
           if (simMonitor !== monitor) return;
           simMonitor = undefined;
@@ -2581,10 +2606,15 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
-    const simPreferences = ['simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
+    const simPreferences = ['liveEngineer','simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
+    }
+    if (typeof changes.announcementVoice === 'string' && Object.hasOwn(voiceSpecs,changes.announcementVoice) &&
+        changes.announcementVoice !== config.announcementVoice) {
+      config.announcementVoice = changes.announcementVoice;
+      liveVoice.stop();
     }
     if (Number.isInteger(changes.simTelemetryVolume) && changes.simTelemetryVolume >= 0 && changes.simTelemetryVolume <= 100) {
       config.simTelemetryVolume = changes.simTelemetryVolume;
@@ -2619,7 +2649,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       lastAutomaticRecordShareCheck = undefined;
       void checkAutomaticRecordShare();
     } else save();
-    if (Object.hasOwn(changes,'simTelemetryBeta')) configureSimTelemetry();
+    if (Object.hasOwn(changes,'simTelemetryBeta') || Object.hasOwn(changes,'liveEngineer')) configureSimTelemetry();
     if (Object.hasOwn(changes,'autoLoadTelemetry')) updateSimTelemetryStatus();
     if (popoutPreferenceChanged) {
       for (const [key,child] of popouts) {
@@ -3079,6 +3109,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (wasLocked1080p) restoreWindowLayouts();
     save(retained);
     config = retained;
+    liveVoice.stop();
     if (activeUpdate?.background) activeUpdate.controller?.abort();
     configureSimTelemetry();
     closeSchedule();
@@ -3472,6 +3503,17 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (sender !== win.webContents) throw new Error('Trophy Standings are available from the main window.');
     if (!publicSettings().communityConfigured) throw new Error('Connect a Community Server to see Trophy Standings.');
     return (await readSharedRecordStandings('/v1/track-records')).records;
+  });
+  ipcMain.handle('live-engineer-records', async ({sender,senderFrame},game) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        config.liveEngineer !== true || !['lmu','evo'].includes(game) || !enabledGames().includes(game) ||
+        !publicSettings().communityConfigured) throw new Error('Live Engineer records are unavailable.');
+    const standings = await readSharedRecordStandings(game === 'evo' ? '/v1/evo/track-records' : '/v1/track-records');
+    if (game === 'evo') {
+      standings.records = normalizeEvoSharedRecords(standings.records);
+      standings.localRecords = evoTrackRecords(readEvoLibrary(),config.evoDriver,standings.minimumRecordedDate);
+    }
+    return standings;
   });
   async function readSharedRecordStandings(endpoint) {
     const server = configuredCommunity();
@@ -4054,8 +4096,11 @@ if (primaryInstance) app.whenReady().then(async () => {
       }
       if (identity) standings = await readSharedRecordStandings(endpoint);
     }
+    return {...standings,records:normalizeEvoSharedRecords(standings.records)};
+  });
+  function normalizeEvoSharedRecords(records) {
     const unique = new Map();
-    for (const record of standings.records) {
+    for (const record of records) {
       const carClass = evoCompetitionClass(record.car,record.carClass);
       const layout = splitEvoResultLayout(record.layout).layout || record.track;
       const key = JSON.stringify([record.driver,record.track,layout,record.car,record.gameVersion]
@@ -4065,8 +4110,8 @@ if (primaryInstance) app.whenReady().then(async () => {
         unique.set(key,{...record,layout,carClass});
       }
     }
-    return {...standings,records:[...unique.values()]};
-  });
+    return [...unique.values()];
+  }
   ipcMain.handle('evo-local-track-records', (event,minimumRecordedDate) => {
     requireEvo(event);
     return evoTrackRecords(readEvoLibrary(),config.evoDriver,

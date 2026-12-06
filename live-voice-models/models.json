@@ -1,0 +1,23 @@
+{
+  "scottish": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/a6a610ca99eea18a5730d7db5b46ad129b80d5ac/en/en_GB/alba/medium/en_GB-alba-medium.onnx",
+    "sha256": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
+    "size": 63221984
+  },
+  "english": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/a6a610ca99eea18a5730d7db5b46ad129b80d5ac/en/en_GB/cori/medium/en_GB-cori-medium.onnx",
+    "sha256": "2e0a55e140de672aa19b182602b407607bd2e6c35fc6020c0b1516053c02e995",
+    "size": 63221984
+  },
+  "american": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/a6a610ca99eea18a5730d7db5b46ad129b80d5ac/en/en_US/joe/medium/en_US-joe-medium.onnx",
+    "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
+    "size": 63221984
+  },
+  "australian": {
+    "url": "https://huggingface.co/DataCraftsmanAustralia/piper-en_AU-librivox-medium/resolve/3faad046064c56f7316ffd745d5a8b14035f35df/en_AU-librivox-medium.onnx",
+    "sha256": "f34849bce64d803d0fe90087766d5d6f2a8215a12edad43e486d77072df7dd41",
+    "size": 77072486,
+    "speaker": 3
+  }
+}
