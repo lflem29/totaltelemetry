@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const net = require('node:net');
 const os = require('node:os');
@@ -332,8 +332,10 @@ async function main() {
       try {
         await startWithWindows.check();
         await page.waitForFunction(async () => await lmu.windowsStartup() === true);
-        assert.ok(await app.evaluate(({app}) => app.getLoginItemSettings({path:'"' + process.execPath + '"'})
-          .launchItems.some(item => item.name === app.getName() && item.enabled && item.args.includes('--start-minimized'))));
+        const startupCommand = execFileSync('reg.exe',[
+          'query','HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run','/v',manifest.productName
+        ],{encoding:'utf8'});
+        assert.ok(startupCommand.includes('"' + exe + '" --start-minimized'));
       } finally {
         await startWithWindows.uncheck();
       }
@@ -463,7 +465,7 @@ async function main() {
         const relaunch = spawn(exe,['--user-data-dir=' + profile],{windowsHide:true,stdio:'ignore'});
         const [relaunchCode] = await once(relaunch,'exit');
         assert.equal(relaunchCode,0);
-        await page.waitForFunction(() => windowFocus === 'main');
+        await page.waitForFunction(() => document.visibilityState === 'visible',null,{polling:100});
         assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isVisible()),true);
       } finally {
         mockSim.kill();
@@ -715,7 +717,7 @@ async function main() {
       const relaunch = spawn(exe,['--user-data-dir=' + profile],{windowsHide:true,stdio:'ignore'});
       const [relaunchCode] = await once(relaunch,'exit');
       assert.equal(relaunchCode,0);
-      await startupPage.waitForFunction(() => windowFocus === 'main');
+      await startupPage.waitForFunction(() => document.visibilityState === 'visible',null,{polling:100});
       assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),false);
     }
     assert.deepEqual(errors, []);

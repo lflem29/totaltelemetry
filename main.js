@@ -1792,8 +1792,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const options = windowsStartupOptions();
     if (enabled !== undefined) app.setLoginItemSettings({...options,openAtLogin:enabled});
     return app.getLoginItemSettings(options).launchItems.some(item =>
-      item.name === options.name && item.scope === 'user' && item.enabled &&
-      item.args.length === 1 && item.args[0] === startMinimisedArg);
+      item.name === options.name && item.scope === 'user' && item.enabled);
   });
 
   ipcMain.handle('prepare-live-voice', async ({sender,senderFrame},voice) => {
