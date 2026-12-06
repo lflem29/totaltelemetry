@@ -357,7 +357,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 .summary-channel-option button{padding:1px 8px}
 
 .viewer-settings-actions{display:flex;flex-wrap:wrap;gap:7px}
-#settings-channel-note,#racing-line-spread-note{margin-top:6px;font-size:calc(16.8px * var(--text-scale))}
+#racing-line-spread-note{margin-top:6px;font-size:calc(16.8px * var(--text-scale))}
 
 .channel-modes{margin-top:10px}
 :is(#channel-order-options,#graph-order-options){max-height:52vh;overflow:auto;margin:10px 0 0;padding:0;list-style:none}
@@ -1354,11 +1354,12 @@ button{text-transform:capitalize}
 #server-events li,#notification-list li,#notification-history li{padding:6px;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
 #notification-list .actions{flex-wrap:wrap;margin-top:4px}
 #notifications-button{min-width:11em;font-variant-numeric:tabular-nums}
-:is(#notifications-button[data-pending="true"],#tpr-update-available:not([hidden])){animation:notification-pulse 1.4s ease-in-out infinite alternate}
+#tpr-update-available[data-progress]{font-variant-numeric:tabular-nums}
+:is(#notifications-button[data-pending="true"],#tpr-update-available:not([hidden],[data-progress])){animation:notification-pulse 1.4s ease-in-out infinite alternate}
 @keyframes notification-pulse{to{box-shadow:0 0 0 3px var(--accent)}}
-@media(prefers-reduced-motion:reduce){:is(#notifications-button[data-pending="true"],#tpr-update-available:not([hidden])){animation:none;box-shadow:0 0 0 2px var(--accent)}}
+@media(prefers-reduced-motion:reduce){:is(#notifications-button[data-pending="true"],#tpr-update-available:not([hidden],[data-progress])){animation:none;box-shadow:0 0 0 2px var(--accent)}}
 :root:is([data-window-focus="background"],[data-window-focus="popout"])
-  :is(#notifications-button[data-pending="true"],#tpr-update-available:not([hidden])){
+  :is(#notifications-button[data-pending="true"],#tpr-update-available:not([hidden],[data-progress])){
   animation:none;box-shadow:0 0 0 2px var(--accent)
 }
 .record-medals{display:flex;flex-wrap:wrap;gap:2px 6px;padding:1px 4px;background:var(--raised);border-radius:var(--interface-radius)}
@@ -1901,6 +1902,7 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
     .masthead .masthead-actions nav button {padding-inline:6px}
     .masthead .masthead-actions nav {gap:4px}
     #tpr-update-available .icon-button-label {display:none}
+    #tpr-update-available[data-progress]::after {content:attr(data-progress) / ""}
   }
   @container masthead (width < 74rem) or ((width < 90rem) and style(--website-open:yes)) {
     #notifications-button {min-inline-size:var(--masthead-control-height)}

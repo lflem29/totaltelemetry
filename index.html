@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.022</title>
+<title>Total Telemetry · v1.5.023</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1321,10 +1321,8 @@
           <h3 id="viewer-game-settings-title">Telemetry Viewer</h3>
           <div class="viewer-settings-actions">
             <button id="settings-graphs">Main Graphs</button>
-            <button id="settings-channels" aria-describedby="settings-channel-note">Telemetry Channels</button>
             <button id="settings-summary">Summary</button>
           </div>
-          <p id="settings-channel-note" hidden>Open a recording in this game to choose its telemetry channels.</p>
         </section>
         <form id="telemetry-names-form">
           <input id="telemetry-names-search" type="search" placeholder="Find a channel" aria-label="Find a telemetry channel">
@@ -1502,7 +1500,7 @@
       </section>
       <section class="settings-section" aria-labelledby="settings-notifications-title">
         <h3 id="settings-notifications-title">Notifications</h3>
-        <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help"> Play a Notification Chime</label>
+        <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help" checked> Play a Notification Chime</label>
         <p id="notification-sound-help">Play a sound for new lap requests, record alerts, and system notices.</p>
       </section>
       <section class="settings-section" aria-labelledby="settings-updates-title" id="settings-updates" hidden>
@@ -1511,7 +1509,7 @@
           <select id="desktop-update-source"><option value="community">Community Server</option><option value="github">GitHub</option></select>
         </label>
         <div class="settings-option">
-          <label class="check"><input id="download-desktop-updates" type="checkbox" aria-describedby="download-desktop-updates-help"> Download Updates in the Background</label>
+          <label class="check"><input id="download-desktop-updates" type="checkbox" aria-describedby="download-desktop-updates-help" checked> Download Updates in the Background</label>
           <p id="download-desktop-updates-help">Download updates from your selected source while Total Telemetry is running. You’ll get a notification when an update is ready to install.</p>
         </div>
         <button id="check-tpr-update" data-ui-icon="update" type="button">Check for Total Telemetry Updates</button>

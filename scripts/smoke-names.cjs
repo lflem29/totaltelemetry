@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.022';
+  const version = '1.5.023';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -328,8 +328,8 @@ async function main() {
       await page.locator('section[aria-labelledby="settings-system-appearance-title"] #greyscale-when-paused').waitFor();
       assert.equal(await page.getByRole('checkbox',{name:'Sync and Check for Updates When Unfocused',exact:true}).isChecked(),false);
       const backgroundUpdates = page.getByRole('checkbox',{name:'Download Updates in the Background',exact:true});
-      assert.equal(await backgroundUpdates.isChecked(),false);
-      await backgroundUpdates.check();
+      assert.equal(await backgroundUpdates.isChecked(),true);
+      assert.equal(await page.getByRole('checkbox',{name:'Play a Notification Chime',exact:true}).isChecked(),true);
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === true);
       await backgroundUpdates.uncheck();
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === false);

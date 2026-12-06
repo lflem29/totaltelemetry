@@ -989,6 +989,8 @@ function publicSettings() {
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
   return {...preferences, simTelemetryBetaAvailable, evoBetaBuild:evoBetaBuild === true, enabledGames:enabledGames(), communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
+    notificationSound:config.notificationSound !== false,
+    downloadDesktopUpdatesInBackground:config.downloadDesktopUpdatesInBackground !== false,
     discordWebhookConfigured:Boolean(discordWebhookEncrypted ?? defaultDiscordWebhook),
     communityConfigured:Boolean(communityKeyEncrypted || communityUsesBundledKey),
     communityOwnerConfigured:Boolean(communityOwnerEncrypted), desktopUpdateSource:desktopUpdateSource(), desktopUpdatesSupported:desktopUpdatesSupported(), publicDesktopEdition:app.getName() === publicProduct};
@@ -2420,7 +2422,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (expectedSource !== source) throw new Error('The update source changed. Check for updates again.');
     if (activeUpdate) throw new Error('An update is already in progress.');
     const background = action === 'download';
-    if (background && (config.downloadDesktopUpdatesInBackground !== true || simMonitor?.driving())) return {cancelled:true};
+    if (background && (config.downloadDesktopUpdatesInBackground === false || simMonitor?.driving())) return {cancelled:true};
     const controller = new AbortController();
     activeUpdate = {controller,background};
     let installDirectory;

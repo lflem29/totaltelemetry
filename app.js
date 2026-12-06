@@ -1050,7 +1050,6 @@ function settingsFields() {
   $('remember-popout-placement').checked = settings.rememberPopoutPlacement !== false;
   $('lock-window-1080p').checked = settings.lockWindow1080p === true;
   $('racing-line-spread').value = racingLineSpread();
-  updateViewerChannelSettings();
   for (const type of ['telemetry', 'secondaryTelemetry', 'results']) $(type + '-path').textContent = settings[type] || 'Folder not set';
   $('remove-secondary-telemetry').hidden = !settings.secondaryTelemetry;
   $('open-secondary-telemetry').disabled = !settings.secondaryTelemetry;
@@ -1346,7 +1345,6 @@ bindTabs('settings-tabs',() => {
     if (panel.controls[0].parentElement !== panel[game]) panel[game].append(...panel.controls);
   }
   renderTelemetryData();
-  updateViewerChannelSettings();
   if (!$('settings-panel-live').hidden) void refreshSimTelemetryOutputs();
   refreshUnitFields();
   resetSettingsScroll();
@@ -5803,7 +5801,6 @@ function resetLoadedTelemetry() {
   renderLoadingScreen();
   compatibleReferencesOnly = false;
   ready = referenceLoading = pinned = false;
-  updateViewerChannelSettings();
   renderReferenceLoading();
   selected = lap = reference = primary = secondary = undefined;
   renderSavedSegments();
@@ -6274,7 +6271,6 @@ async function readPrimary() {
   const currentLap = lap;
   const refreshEvoSummary = selected?.evoId && !selected.evoChannelNames?.length;
   ready = false;
-  updateViewerChannelSettings();
   stop();
   primary = secondary = null;
   referenceLoading = false;
@@ -6317,7 +6313,6 @@ async function readPrimary() {
     playTime = currentLap.start;
     cursor = graphPosition(primary, playTime);
     ready = true;
-    updateViewerChannelSettings();
     if (refreshEvoSummary) renderSessionSummary();
     updatePin();
     if (pendingSessionResults) loadResultsForOpenedSession();
@@ -6569,11 +6564,6 @@ const wholeNumberTelemetry = new Set([
 ]);
 function isEvoSettingsPanel() {
   return $('settings-tab-evo').getAttribute('aria-selected') === 'true';
-}
-function updateViewerChannelSettings() {
-  const available = ready && isEvoSettingsPanel() === isEvoWorkspace();
-  $('settings-channels').disabled = !available;
-  $('settings-channel-note').hidden = available;
 }
 function telemetryDisplaySetting(key, evo = Boolean(selected?.evoId)) {
   return settings[evo ? 'evo'+key[0].toUpperCase()+key.slice(1) : key] ?? {};
@@ -14489,9 +14479,6 @@ function openChannelPicker({currentTarget}) {
   $('channel-search').focus();
 }
 $('choose-channels').onclick=openChannelPicker;
-$('settings-channels').onclick=event => {
-  if (isEvoSettingsPanel() === isEvoWorkspace()) openChannelPicker(event);
-};
 $('channel-search').oninput=buildChannelSelector;
 $('channel-select-tab').onclick=()=>showChannelMode(false);
 $('channel-order-tab').onclick=()=>showChannelMode(true);
@@ -16331,11 +16318,21 @@ function canDownloadUpdatesInBackground() {
   return settings.downloadDesktopUpdatesInBackground === true && !simTelemetryDriving;
 }
 
-function renderDesktopUpdate(source = settings.desktopUpdateSource ?? 'community') {
+function renderDesktopUpdateButton(progress, compact = progress) {
   const ready = availableUpdate?.ready;
   updateAvailableButton.hidden = !availableUpdate;
-  updateAvailableButton.querySelector('.icon-button-label').textContent = ready ? 'Update Ready' : 'Update';
-  updateAvailableButton.setAttribute('aria-label',ready ? 'Update Ready to Install' : 'Update Available');
+  updateAvailableButton.querySelector('.icon-button-label').textContent =
+    progress ?? (ready ? 'Update Ready' : 'Update');
+  const description = progress ?? (ready ? 'Update Ready to Install' : 'Update Available');
+  updateAvailableButton.setAttribute('aria-label',description);
+  updateAvailableButton.title = description;
+  if (progress) updateAvailableButton.dataset.progress = compact;
+  else delete updateAvailableButton.dataset.progress;
+}
+
+function renderDesktopUpdate(source = settings.desktopUpdateSource ?? 'community') {
+  renderDesktopUpdateButton();
+  const ready = availableUpdate?.ready;
   installUpdateButton.hidden = !availableUpdate;
   installUpdateButton.textContent = 'Install and Restart';
   const edition = settings.publicDesktopEdition ? 'Total Telemetry' : 'TPR Edition';
@@ -16358,6 +16355,7 @@ async function downloadBackgroundDesktopUpdate(update) {
   cancelUpdateButton.textContent = 'Cancel Download';
   cancelUpdateButton.hidden = false;
   cancelUpdateButton.disabled = false;
+  renderDesktopUpdateButton('Downloading update · 0%','0%');
   updateStatus.textContent = 'Downloading update…';
   try {
     const result = await lmu.downloadTprUpdate(update.version,update.source);
@@ -16372,6 +16370,7 @@ async function downloadBackgroundDesktopUpdate(update) {
   } catch (error) {
     updateStatus.textContent = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
   } finally {
+    renderDesktopUpdateButton();
     cancelUpdateButton.hidden = true;
     installUpdateButton.disabled = false;
     downloadingInBackground = false;
@@ -16470,6 +16469,8 @@ installUpdateButton.onclick = async () => {
   cancelUpdateButton.textContent = availableUpdate.ready ? 'Cancel' : 'Cancel Download';
   cancelUpdateButton.hidden = false;
   cancelUpdateButton.disabled = false;
+  if (availableUpdate.ready) renderDesktopUpdateButton('Verifying…');
+  else renderDesktopUpdateButton('Downloading update · 0%','0%');
   updateStatus.textContent = availableUpdate.ready ? 'Verifying the installer…' : 'Downloading update…';
   try {
     const result = await lmu.installTprUpdate(availableUpdate.version,availableUpdate.source);
@@ -16486,6 +16487,7 @@ installUpdateButton.onclick = async () => {
     updateStatus.textContent = message;
   } finally {
     updateInProgress = false;
+    renderDesktopUpdateButton();
     $('desktop-update-source').disabled = false;
     installUpdateButton.disabled = false;
     cancelUpdateButton.hidden = true;
@@ -16494,10 +16496,12 @@ installUpdateButton.onclick = async () => {
 cancelUpdateButton.onclick = async () => {
   if (downloadingInBackground) cancelledBackgroundUpdate = availableUpdate?.version;
   cancelUpdateButton.disabled = true;
+  renderDesktopUpdateButton('Cancelling…','Cancel…');
   updateStatus.textContent = 'Cancelling…';
   try {
     if (!await lmu.cancelTprUpdate() && !cancelUpdateButton.hidden) {
       updateStatus.textContent = 'Starting the installer…';
+      renderDesktopUpdateButton('Installing…');
       cancelUpdateButton.hidden = true;
     }
   } catch (error) {
@@ -16507,11 +16511,15 @@ cancelUpdateButton.onclick = async () => {
   }
 };
 lmu.onTprUpdateProgress?.((percent,stage) => {
+  if (!updateInProgress) return;
   if (stage === 'installing') {
     cancelUpdateButton.hidden = true;
     updateStatus.textContent = 'Starting the installer…';
+    renderDesktopUpdateButton('Installing…');
   } else if (!cancelUpdateButton.disabled) {
     updateStatus.textContent = percent === 100 ? 'Verifying the installer…' : 'Downloading update… ' + percent + '%';
+    if (percent === 100) renderDesktopUpdateButton('Verifying…');
+    else renderDesktopUpdateButton('Downloading update · ' + percent + '%',percent + '%');
   }
 });
 
