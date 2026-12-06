@@ -14236,8 +14236,9 @@ const builtInColourPresets = new Map([
       'map-brake':'#ba252b','map-throttle':'#0a7850'}
   }],
   ['The Wolf', {
-    interfaceColour:'#0b6653', interfaceBackgroundColour:'#0c1112', graphBackgroundColour:'#121b1d',
-    elementColours:{header:'#172123',panel:'#101314',raised:'#324247',control:'#3d4f54',
+    interfaceColour:'#0f6254', interfaceBackgroundColour:'#0c1112', graphBackgroundColour:'#121b1d',
+    linkBorderColours:true,
+    elementColours:{header:'#172123',panel:'#101314',raised:'#21292b',control:'#3b4e53',
       fg:'#f0fcf7',muted:'#bdd5d0',accent:'#8cf5c8',reference:'#ffc8a6',focus:'#e8f0dd',
       'button-ink':'#ffffff','graph-grid':'#455b60','graph-axis':'#b4cdca','map-surface':'#172123'}
   }],
