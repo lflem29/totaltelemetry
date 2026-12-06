@@ -463,8 +463,11 @@ main{min-width:0;grid-area:2/1}
 .custom-colours-actions{justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 16px;border-block-start:1px solid var(--rule)}
 .custom-colours-actions button{min-block-size:32px;padding:4px 8px}
 .telemetry-recording-guide{display:grid;justify-items:center;gap:6px;text-align:center}
+.telemetry-recording-guide h3{margin:0}
+.telemetry-recording-guide+.telemetry-recording-guide{margin-top:16px}
 .telemetry-recording-guide p{font-size:calc(16.8px * var(--text-scale));color:var(--background-text,var(--muted))}
 .telemetry-recording-guide img{display:block;width:440px;max-width:100%;aspect-ratio:11.6;object-fit:cover}
+#recording-guide-evo img{aspect-ratio:auto}
 #first-run-telemetry .telemetry-recording-guide p{color:var(--fg)}
 #first-run-telemetry .actions{justify-content:flex-end;margin-top:16px}
 #empty h2,#empty-text,#issues{color:var(--background-text,var(--fg))}

@@ -12,7 +12,7 @@ if [[ "$APP_KIND" == desktop ]]; then
   find win -maxdepth 1 -iname '*uninstall*' -type f -delete
   mv "win/$product.exe" 'win/LMU Lap Workbench.exe'
   app=win/resources/app
-  files=(racecontrol-icon.png acevo-icon.png evo-car-wireframe.svg evo-aero-outline.svg sim-telemetry-monitor.js sim-telemetry-probe.py telemetry-ready.mp3 telemetry-tray.png telemetry-tray-driving.png telemetry-driving-overlay.png app.js index.html main.js preload.js style.css lmu-game-logo.png evo-game-logo.svg visualiser-car-profiles.webp telemetry.py le-mans-2026-car-sprites.json geist-latin.woff2 geist-OFL.txt manrope-latin.woff2 manrope-OFL.txt record-telemetry.png total-telemetry-icon.ico total-telemetry-icon.png)
+  files=(racecontrol-icon.png acevo-icon.png evo-car-wireframe.svg evo-aero-outline.svg sim-telemetry-monitor.js sim-telemetry-probe.py telemetry-ready.mp3 telemetry-tray.png telemetry-tray-driving.png telemetry-driving-overlay.png app.js index.html main.js preload.js style.css lmu-game-logo.png evo-game-logo.svg visualiser-car-profiles.webp telemetry.py le-mans-2026-car-sprites.json geist-latin.woff2 geist-OFL.txt manrope-latin.woff2 manrope-OFL.txt record-telemetry.png record-telemetry-evo.png total-telemetry-icon.ico total-telemetry-icon.png)
   for file in "${files[@]}"; do cp "$file" "$app/"; done
   [[ -f "$app/runtime/python.exe" ]]
   cp 'Getting Started.txt' win/

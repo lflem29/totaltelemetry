@@ -65,6 +65,13 @@ async function main() {
       await intro.waitFor();
       await intro.getByRole('button',{name:'Got It',exact:true}).click();
       await page.waitForFunction(async () => (await lmu.settings()).liveMonitoringIntroSeen === true);
+      const recordingReminder = page.getByRole('dialog',{name:'Enable Telemetry Recording'});
+      await recordingReminder.waitFor();
+      await recordingReminder.getByRole('heading',{name:'Assetto Corsa EVO',exact:true}).waitFor();
+      assert.match(await recordingReminder.textContent(),/For each session, manually set Telemetry Laps above zero/);
+      await page.waitForFunction(() => document.querySelector('#recording-guide-evo img').naturalWidth > 0);
+      await recordingReminder.getByRole('button',{name:'Got It',exact:true}).click();
+      await page.waitForFunction(async () => (await lmu.settings()).evoTelemetryReminderSeen === true);
       assert.equal(await page.locator('#colour-scheme-prompt').count(),0);
     }
     if (server) {

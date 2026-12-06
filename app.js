@@ -14349,6 +14349,27 @@ async function promptForLiveMonitoringIntro() {
   }
 }
 
+async function promptForTelemetryRecording(lmuNeedsSetup) {
+  const guides = {
+    lmu:lmuNeedsSetup && !settings.telemetryReminderSeen,
+    evo:gameEnabled('evo') && (!settings.evoTelemetryReminderSeen ||
+      lmuNeedsSetup && !settings.telemetryReminderSeen)
+  };
+  if (!guides.lmu && !guides.evo) return;
+  $('recording-guide-lmu').hidden = !guides.lmu;
+  $('recording-guide-evo').hidden = !guides.evo;
+  const reminder = $('first-run-telemetry');
+  await new Promise(resolve => {
+    reminder.addEventListener('close',resolve,{once:true});
+    reminder.showModal();
+  });
+  const seen = {};
+  if (guides.lmu) seen.telemetryReminderSeen = true;
+  if (guides.evo) seen.evoTelemetryReminderSeen = true;
+  await lmu.save(seen);
+  Object.assign(settings,seen);
+}
+
 for(const [target, controls] of Object.entries(presetControls)){
   controls.save.onclick=()=>{
     const dialog = $('preset-dialog');
@@ -17466,17 +17487,14 @@ document.addEventListener('visibilitychange', scheduleRender);
   await promptForWelcomeV13();
   await promptForLiveMonitoringIntro();
   lmu.onFolderChange(() => { if (!simTelemetryDriving) void scan(); });
-  if (gameEnabled('lmu') && !telemetryFolderKey() && !settings.results) {
+  const lmuNeedsSetup = gameEnabled('lmu') && !telemetryFolderKey() && !settings.results;
+  try {
+    await promptForTelemetryRecording(lmuNeedsSetup);
+  } catch (error) {
+    notifySystem(error.message,{error:true});
+  }
+  if (lmuNeedsSetup) {
     try {
-      if (!settings.telemetryReminderSeen) {
-        const reminder = $('first-run-telemetry');
-        await new Promise(resolve => {
-          reminder.addEventListener('close', resolve, {once:true});
-          reminder.showModal();
-        });
-        await lmu.save({telemetryReminderSeen:true});
-        settings.telemetryReminderSeen = true;
-      }
       choosingLmuFolder = true;
       try {
         Object.assign(settings, await lmu.folder('first-run-installation'));

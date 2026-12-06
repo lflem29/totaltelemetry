@@ -2573,6 +2573,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
     if (changes.liveMonitoringIntroSeen === true) config.liveMonitoringIntroSeen = true;
+    if (changes.evoTelemetryReminderSeen === true) config.evoTelemetryReminderSeen = true;
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
     if (typeof changes.downloadDesktopUpdatesInBackground === 'boolean') {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
