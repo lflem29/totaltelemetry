@@ -995,10 +995,6 @@ function applyAppearance() {
   }
   scheduleRender();
 }
-function applyPausedAppearance() {
-  document.documentElement.toggleAttribute('data-greyscale-when-paused',settings.greyscaleWhenPaused === true);
-}
-
 function settingsFields() {
   $('desktop-update-source-row').hidden = !settings.publicDesktopEdition;
   $('desktop-update-source').value = settings.desktopUpdateSource ?? 'community';
@@ -1035,7 +1031,6 @@ function settingsFields() {
   setBackgroundActivitySelect($('background-activity'));
   $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
   for (const [id,key] of Object.entries(liveEngineerOptions)) $(id).checked = settings[key] === true;
-  $('live-engineer-lap-timing').checked = settings.liveEngineerLapTiming === true;
   $('live-engineer-near-gap').value = liveEngineerNearGapMs();
   $('evo-live-lap-sharing').checked = settings.evoLiveLapSharing === true;
   $('live-engineer-full-names').checked = settings.liveEngineerFullNames === true;
@@ -1049,9 +1044,7 @@ function settingsFields() {
   $('sim-telemetry-volume').value = simTelemetryAnnouncementVolume();
   updateSimTelemetryVolume();
   if (!$('settings-panel-live').hidden) void refreshSimTelemetryOutputs();
-  $('greyscale-when-paused').checked = settings.greyscaleWhenPaused === true;
   updateGameSelector();
-  applyPausedAppearance();
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
   $('show-all-tooltips').checked = settings.showAllTooltips === true;
   $('remember-popout-placement').checked = settings.rememberPopoutPlacement !== false;
@@ -1314,15 +1307,15 @@ $('primary-driver-confirm').onclick = async () => {
     updateDriverConfirmation();
   }
 };
-function bindTabs(listId, onChange) {
-  const tabs = [...$(listId).querySelectorAll('[role=tab]')];
+function bindTabs(listId, onChange, root = document) {
+  const tabs = [...root.getElementById(listId).querySelectorAll('[role=tab]')];
   function select(activeTab) {
     if (activeTab.hidden || activeTab.disabled || activeTab.getAttribute('aria-selected') === 'true') return;
     for (const tab of tabs) {
       const active = tab === activeTab;
       tab.setAttribute('aria-selected', String(active));
       tab.tabIndex = active ? 0 : -1;
-      $(tab.getAttribute('aria-controls')).hidden = !active;
+      root.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
     }
     onChange?.();
   }
@@ -1353,10 +1346,7 @@ bindTabs('settings-tabs',() => {
   }
   renderTelemetryData();
   const live = $('settings-panel-live');
-  if (!live.hidden) {
-    renderEngineerControllerBindings();
-    void refreshSimTelemetryOutputs();
-  } else if (engineerControllerCapturing) void setEngineerControllerCapture(false);
+  if (!live.hidden) void refreshSimTelemetryOutputs();
   syncSimTelemetryOptions();
   if (!$('settings-panel-system').hidden) void refreshWindowsStartup();
   refreshUnitFields();
@@ -14967,7 +14957,7 @@ $('session-row-action').onchange = event => {
 };
 const backgroundActivityDescriptions = {
   off:'Syncs and checks for updates while Total Telemetry is in focus. Live announcements and controller reports are off.',
-  'driving-aware':'Detects the sim for announcements, controller reports and new recordings. Sync and update checks pause while you drive.'
+  'driving-aware':'Uses sim telemetry to detect when you’re driving and pauses sync and update checks to reduce background work.'
 };
 
 function showBackgroundActivityDescription(select) {
@@ -14996,8 +14986,8 @@ function setBackgroundActivityMode(mode) {
     if (liveEngineerEnabled() || announcementVoice() !== 'scottish') void prepareAnnouncementVoice();
   } else {
     liveEngineerSnapshots.clear();
-    liveEngineerPitDepartures.clear();
     liveEngineerLastLaps.clear();
+    liveEngineerLastSpokenLaps.clear();
     liveEngineerSessionTimes.clear();
     simTelemetrySpeechRequest++;
     simTelemetrySpeechPending = false;
@@ -15009,8 +14999,6 @@ function setBackgroundActivityMode(mode) {
 }
 for (const [id,key] of [
   ['sim-telemetry-close-to-tray','simTelemetryCloseToTray'],
-  ['sim-telemetry-announcement','simTelemetryAnnouncement'],
-  ['live-engineer-lap-timing','liveEngineerLapTiming'],
   ['live-engineer-full-names','liveEngineerFullNames'],
   ['evo-live-lap-sharing','evoLiveLapSharing'],
   ['sim-telemetry-focus-window','simTelemetryFocusWindow']
@@ -15018,10 +15006,6 @@ for (const [id,key] of [
   $(id).onchange = event => {
     save({[key]:event.target.checked});
     syncSimTelemetryOptions();
-    if (['simTelemetryAnnouncement','liveEngineerLapTiming'].includes(key) && event.target.checked) {
-      void refreshSimTelemetryOutputs();
-      if (liveEngineerEnabled() || announcementVoice() !== 'scottish') void prepareAnnouncementVoice();
-    }
   };
 }
 let liveMonitoringUnavailable = false;
@@ -15035,32 +15019,48 @@ function updateLiveMonitoringStatus(watching = settings.backgroundActivityMode =
   $('live-monitoring-performance').hidden = active;
 }
 
-function syncSimTelemetryOptions() {
-  const watching = settings.backgroundActivityMode === 'driving-aware';
-  syncNewTelemetryOptions();
-  const announcementsEnabled = settings.liveAnnouncementsEnabled !== false;
-  const engineerEnabled = settings.liveEngineerFeedbackEnabled === true;
-  $('live-announcements-enabled').checked = announcementsEnabled;
-  $('live-engineer-feedback-enabled').checked = engineerEnabled;
-  $('live-engineer-options').disabled = !watching || !announcementsEnabled;
-  $('sim-telemetry-audio').disabled = !watching || (!announcementsEnabled && !engineerEnabled);
-  for (const [id,key] of [
-    ['engineer-startup-time','engineerStartupTime'],
+$('live-lap-options-button').onclick = ({currentTarget}) => {
+  const panel = $('live-lap-options');
+  panel.hidden = !panel.hidden;
+  currentTarget.setAttribute('aria-expanded',String(!panel.hidden));
+};
+
+const liveEngineerOptionsPanel = $('live-on-track-options');
+const liveEngineerOption = id => liveEngineerOptionsPanel.querySelector('#' + id);
+const liveEngineerOptionKeys = [
+  ['engineer-pit-exit-greeting','engineerPitExitGreeting'],
+  ['engineer-startup-time','engineerStartupTime'],
   ['engineer-time-reminders','engineerTimeReminders'],
   ['engineer-final-lap','engineerFinalLap'],
   ['engineer-pit-fuel','engineerPitFuel'],
   ['engineer-blue-flag','engineerBlueFlag'],
   ['engineer-closing-countdown','engineerClosingCountdown'],
   ['engineer-damage-announcements','engineerDamageAnnouncements'],
-    ['engineer-overheat-announcements','engineerOverheatAnnouncements'],
-    ['engineer-adjustment-announcements','engineerAdjustmentAnnouncements']
-  ]) {
-    $(id).disabled = !watching || !engineerEnabled;
-    $(id).checked = settings[key] === true;
+  ['engineer-overheat-announcements','engineerOverheatAnnouncements'],
+  ['engineer-adjustment-announcements','engineerAdjustmentAnnouncements']
+];
+
+function syncSimTelemetryOptions() {
+  const watching = settings.backgroundActivityMode === 'driving-aware';
+  syncNewTelemetryOptions();
+  const announcementsEnabled = settings.communityRecordAnnouncements !== false;
+  const engineerEnabled = settings.liveEngineerFeedbackEnabled === true;
+  $('live-announcements-enabled').checked = announcementsEnabled;
+  $('sim-telemetry-announcement').checked = settings.simTelemetryAnnouncement === true;
+  $('live-engineer-feedback-enabled').checked = engineerEnabled;
+  $('live-engineer-options').disabled = !watching || !announcementsEnabled;
+  $('sim-telemetry-audio').disabled = !watching || (!announcementsEnabled && !engineerEnabled && settings.simTelemetryAnnouncement !== true);
+  for (const [id,key] of liveEngineerOptionKeys) {
+    const option = liveEngineerOption(id);
+    option.disabled = !watching || !engineerEnabled;
+    option.checked = settings[key] === true;
   }
-  const adjustmentMode = $('engineer-adjustment-mode');
-  adjustmentMode.value = settings.engineerAdjustmentMode === 'relative' ? 'relative' : 'actual';
+  const adjustmentMode = liveEngineerOption('engineer-adjustment-mode');
+  adjustmentMode.value = settings.engineerAdjustmentMode === 'actual' ? 'actual' : 'relative';
   adjustmentMode.disabled = !watching || !engineerEnabled || settings.engineerAdjustmentAnnouncements !== true;
+  const countdownStart = liveEngineerOption('engineer-closing-countdown-start');
+  countdownStart.value = String(engineerClosingCountdownTicks());
+  countdownStart.disabled = !watching || !engineerEnabled || settings.engineerClosingCountdown !== true;
   updateLiveMonitoringStatus(watching);
   $('evo-live-timing-option').hidden = !gameEnabled('evo');
   $('sim-telemetry-status-panel').hidden = !watching;
@@ -15085,6 +15085,8 @@ const engineerControllerActions = [
   ['engine-temperatures','Engine Temperatures'],
   ['braking-temperatures','Last Heavy Braking Temperatures']
 ];
+const engineerControllerPanel = $('engineer-controller-section');
+const controllerBindingElement = id => engineerControllerPanel.querySelector('#' + id);
 let engineerControllerCapturing = false;
 let engineerControllerCaptureRequest = 0;
 
@@ -15095,9 +15097,9 @@ function engineerControllerInputName({name,button}) {
 
 function renderEngineerControllerBindings() {
   const bindings = settings.engineerControllerBindings ?? [];
-  const table = $('engineer-controller-table');
+  const table = controllerBindingElement('engineer-controller-table');
   table.hidden = bindings.length === 0;
-  const rows = $('engineer-controller-rows');
+  const rows = controllerBindingElement('engineer-controller-rows');
   rows.replaceChildren(...bindings.map(binding => {
     const name = engineerControllerInputName(binding);
     const row = node('tr');
@@ -15125,7 +15127,7 @@ function renderEngineerControllerBindings() {
       save({engineerControllerBindings:(settings.engineerControllerBindings ?? []).filter(item =>
         item.device !== binding.device || item.button !== binding.button)});
       renderEngineerControllerBindings();
-      $('engineer-controller-add').focus();
+      controllerBindingElement('engineer-controller-add').focus();
     };
     cell.append(remove);
     row.append(cell);
@@ -15136,29 +15138,25 @@ function renderEngineerControllerBindings() {
 async function setEngineerControllerCapture(armed) {
   const request = ++engineerControllerCaptureRequest;
   engineerControllerCapturing = armed;
-  $('engineer-controller-add').textContent = armed ? 'Cancel Capture' : 'Add Binding';
-  $('engineer-controller-status').textContent = armed ? 'Press a button or move a POV hat on your wheel or controller.' : '';
+  controllerBindingElement('engineer-controller-add').textContent = armed ? 'Cancel Capture' : 'Add Binding';
+  controllerBindingElement('engineer-controller-status').textContent = armed ? 'Press a button or move a POV hat on your wheel or controller.' : '';
   try {
     if (await lmu.captureEngineerController(armed) || request !== engineerControllerCaptureRequest) return;
   } catch {
     if (request !== engineerControllerCaptureRequest) return;
   }
   engineerControllerCapturing = false;
-  $('engineer-controller-add').textContent = 'Add Binding';
-  $('engineer-controller-status').textContent = 'Could not start controller capture.';
+  controllerBindingElement('engineer-controller-add').textContent = 'Add Binding';
+  controllerBindingElement('engineer-controller-status').textContent = 'Could not start controller capture.';
 }
 
-$('engineer-controller-add').onclick = () => void setEngineerControllerCapture(!engineerControllerCapturing);
-$('folders').addEventListener('close',() => {
-  if (engineerControllerCapturing) void setEngineerControllerCapture(false);
-});
-
+controllerBindingElement('engineer-controller-add').onclick = () => void setEngineerControllerCapture(!engineerControllerCapturing);
 lmu.onEngineerControllerCapture?.(result => {
   if (!engineerControllerCapturing) return;
   engineerControllerCaptureRequest++;
   engineerControllerCapturing = false;
-  $('engineer-controller-add').textContent = 'Add Binding';
-  const status = $('engineer-controller-status');
+  controllerBindingElement('engineer-controller-add').textContent = 'Add Binding';
+  const status = controllerBindingElement('engineer-controller-status');
   if (result.error) {
     status.textContent = result.error;
     return;
@@ -15177,7 +15175,7 @@ lmu.onEngineerControllerCapture?.(result => {
   }]});
   status.textContent = engineerControllerInputName(result) + ' added.';
   renderEngineerControllerBindings();
-  $('engineer-controller-rows').lastElementChild?.querySelector('select')?.focus();
+  controllerBindingElement('engineer-controller-rows').lastElementChild?.querySelector('select')?.focus();
 });
 
 function engineerTemperatureSpeech(value) {
@@ -15282,20 +15280,20 @@ function engineerInformationSpeech(action,info) {
 }
 
 for (const [id,key] of [
-  ['live-announcements-enabled','liveAnnouncementsEnabled'],
+  ['live-announcements-enabled','communityRecordAnnouncements'],
+  ['sim-telemetry-announcement','simTelemetryAnnouncement'],
   ['live-engineer-feedback-enabled','liveEngineerFeedbackEnabled'],
-  ['engineer-startup-time','engineerStartupTime'],
-  ['engineer-time-reminders','engineerTimeReminders'],
-  ['engineer-final-lap','engineerFinalLap'],
-  ['engineer-pit-fuel','engineerPitFuel'],
-  ['engineer-blue-flag','engineerBlueFlag'],
-  ['engineer-closing-countdown','engineerClosingCountdown'],
-  ['engineer-damage-announcements','engineerDamageAnnouncements'],
-  ['engineer-overheat-announcements','engineerOverheatAnnouncements'],
-  ['engineer-adjustment-announcements','engineerAdjustmentAnnouncements']
+  ...liveEngineerOptionKeys
 ]) {
-  $(id).onchange = ({target}) => {
+  const control = $(id);
+  control.onchange = ({target}) => {
     save({[key]:target.checked});
+    if (target.checked && ['simTelemetryAnnouncement','communityRecordAnnouncements','liveEngineerFeedbackEnabled'].includes(key)) {
+      void prepareAnnouncementVoice();
+      if (key === 'communityRecordAnnouncements') {
+        for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
+      }
+    }
     if (!target.checked && liveSpeechGroup === key) {
       simTelemetrySpeechRequest++;
       simTelemetrySpeechPending = false;
@@ -15309,10 +15307,19 @@ for (const [id,key] of [
   };
 }
 
+function engineerClosingCountdownTicks() {
+  const value = settings.engineerClosingCountdownTicks;
+  return Number.isInteger(value) && value >= 1 && value <= 10 ? value : 4;
+}
+liveEngineerOption('engineer-closing-countdown-start').onchange = ({target}) => {
+  save({engineerClosingCountdownTicks:Number(target.value)});
+};
+
 const engineerClosingTones = new Map();
 function engineerClosingTone(tick) {
-  if (![4,3,2,1].includes(tick)) return;
-  if (!engineerClosingTones.has(tick)) {
+  if (!Number.isInteger(tick) || tick < 1 || tick > engineerClosingCountdownTicks()) return;
+  const frequency = 440 + (engineerClosingCountdownTicks() - tick) * 90;
+  if (!engineerClosingTones.has(frequency)) {
     const rate = 16000;
     const samples = rate / 8;
     const bytes = new Uint8Array(44 + samples * 2);
@@ -15331,12 +15338,12 @@ function engineerClosingTone(tick) {
     wav.setUint32(40,samples * 2,true);
     for (let sample = 0; sample < samples; sample++) {
       const envelope = Math.sin(Math.PI * sample / samples) ** 2;
-      const wave = Math.sin(2 * Math.PI * (440 + (4 - tick) * 110) * sample / rate);
+      const wave = Math.sin(2 * Math.PI * frequency * sample / rate);
       wav.setInt16(44 + sample * 2,10000 * envelope * wave,true);
     }
-    engineerClosingTones.set(tick,URL.createObjectURL(new Blob([bytes],{type:'audio/wav'})));
+    engineerClosingTones.set(frequency,URL.createObjectURL(new Blob([bytes],{type:'audio/wav'})));
   }
-  return engineerClosingTones.get(tick);
+  return engineerClosingTones.get(frequency);
 }
 
 async function playEngineerClosingTone(tick) {
@@ -15365,6 +15372,7 @@ lmu.onEngineerStintAnnouncement?.(({kind,info}) => {
   const remaining = engineerInformationSpeech('time-left',info);
   const session = /^qualif/i.test(info.sessionType) ? 'Qualifying' : info.sessionType;
   const speech = {
+    'pit-exit-greeting':"I've got you.",
     'blue-flag':'Blue flag.',
     start:'Green, green, green.',
     finish:'Race finished.' + (info.classPosition ? ' Class position ' + info.classPosition + '.' :
@@ -15392,7 +15400,7 @@ lmu.onEngineerDamageAnnouncement?.(({damage}) => {
 });
 
 const pendingEngineerAdjustments = new Map();
-$('engineer-adjustment-mode').onchange = ({target}) => {
+liveEngineerOption('engineer-adjustment-mode').onchange = ({target}) => {
   clearTimeout(engineerAdjustmentTimer);
   pendingEngineerAdjustments.clear();
   save({engineerAdjustmentMode:target.value});
@@ -16802,10 +16810,6 @@ async function importEvoFiles() {
   }
 }
 for (const button of evoImportButtons) button.onclick = importEvoFiles;
-$('greyscale-when-paused').onchange = ({target}) => {
-  save({greyscaleWhenPaused:target.checked});
-  applyPausedAppearance();
-};
 $('keep-popouts-above-main').onchange = event => save({keepPopoutsAboveMain:event.target.checked});
 $('show-all-tooltips').onchange = ({target}) => save({showAllTooltips:target.checked});
 $('remember-popout-placement').onchange = ({target}) => save({rememberPopoutPlacement:target.checked});
@@ -17713,22 +17717,28 @@ $('open-live-event-catalogue').onclick = () => {
     focusPanelPopout('events',existing);
     return;
   }
-  const popup = openPanelWindow('events','Live Event Catalogue');
+  const popup = openPanelWindow('events','Live Engineer Setup');
   if (!popup) return;
   popoutWindows.set('events',popup);
-  popup.addEventListener('beforeunload',() => popoutWindows.delete('events'),{once:true});
+  popup.addEventListener('beforeunload',() => {
+    if (engineerControllerCapturing) void setEngineerControllerCapture(false);
+    engineerControllerPanel.hidden = true;
+    liveEngineerOptionsPanel.hidden = true;
+    document.body.append(engineerControllerPanel,liveEngineerOptionsPanel);
+    popoutWindows.delete('events');
+  },{once:true});
 
   const doc = popup.document;
   const panel = node('main',null,'live-event-catalogue');
   panel.setAttribute('aria-labelledby','live-event-title');
   const toolbar = node('header',null,'live-event-toolbar');
   const heading = node('div',null,'live-event-heading');
-  const title = node('h1','Live Event Catalogue');
+  const title = node('h1','Live Engineer Setup');
   title.id = 'live-event-title';
   const close = node('button','Close','button-secondary');
   close.onclick = () => closePanelPopout('events');
   heading.append(title,close);
-  const legend = node('p','Minimal is the starting preset. Applying a preset replaces the event choices and priorities below. The master switches in Settings still control playback.');
+  const legend = node('p','Start with Minimal, apply another preset, or customise individual events and their speech priorities. Applying a preset replaces your current event choices and priorities.');
   const filters = node('div',null,'live-event-filters');
   const search = node('input');
   search.type = 'search';
@@ -17747,7 +17757,7 @@ $('open-live-event-catalogue').onclick = () => {
     return select;
   };
   const group = selectFilter('Group',new Set(liveEventCatalogue.map(row => row[1])));
-  const status = selectFilter('Status',['Live','Idea','Verify']);
+  const status = selectFilter('Status',['Live','Verify']);
   const game = selectFilter('Game',['LMU','EVO','App']);
   const review = selectFilter('Review',['Requested','Skipped','Existing']);
   const priority = selectFilter('Suggested priority',['Urgent','High','Normal','On request','Silent / in-app']);
@@ -17794,7 +17804,8 @@ $('open-live-event-catalogue').onclick = () => {
     engineerPitFuel:settings.engineerPitFuel === true,
     engineerAdjustmentAnnouncements:settings.engineerAdjustmentAnnouncements === true,
     liveEventOverrides:{...settings.liveEventOverrides},
-    engineerAdjustmentMode:settings.engineerAdjustmentMode === 'relative' ? 'relative' : 'actual',
+    engineerAdjustmentMode:settings.engineerAdjustmentMode === 'actual' ? 'actual' : 'relative',
+    engineerClosingCountdownTicks:engineerClosingCountdownTicks(),
     liveEngineerNearGapMs:liveEngineerNearGapMs(),
     liveEngineerFullNames:settings.liveEngineerFullNames === true
   });
@@ -17810,13 +17821,10 @@ $('open-live-event-catalogue').onclick = () => {
     const selected = preset.selectedOptions[0];
     try {
       const custom = (settings.liveEventCustomPresets ?? []).find(item => preset.value === 'saved:' + item.name);
-      const options = custom?.options ?? liveEventPresetSettings(liveEventPresets[selected.textContent]);
+      const options = custom ? {engineerPitExitGreeting:true,...custom.options} : liveEventPresetSettings(liveEventPresets[selected.textContent]);
       await persist(options,selected.textContent + ' applied.');
-      adjustment.value = settings.engineerAdjustmentMode === 'relative' ? 'relative' : 'actual';
-      useNames.checked = settings.liveEngineerFullNames === true;
-      gap.value = String(liveEngineerNearGapMs());
-      $('live-engineer-near-gap').value = gap.value;
-      $('live-engineer-full-names').checked = useNames.checked;
+      $('live-engineer-near-gap').value = String(liveEngineerNearGapMs());
+      $('live-engineer-full-names').checked = settings.liveEngineerFullNames === true;
       render();
     } catch (error) {
       presetStatus.textContent = error.message;
@@ -17865,63 +17873,11 @@ $('open-live-event-catalogue').onclick = () => {
       confirmDelete.disabled = false;
     }
   };
-  const variationBar = node('div',null,'live-event-actions');
-  const toggleSetting = (label,key) => {
-    const field = node('label',label,'check');
-    const input = node('input');
-    input.type = 'checkbox';
-    input.setAttribute('aria-label',label);
-    input.checked = settings[key] === true;
-    input.onchange = () => {
-      save({[key]:input.checked});
-      if (input.checked && ['liveEngineerFeedbackEnabled','liveAnnouncementsEnabled'].includes(key)) void prepareAnnouncementVoice();
-      if (!input.checked && liveSpeechGroup === key) {
-        simTelemetrySpeechRequest++;
-        simTelemetrySpeechPending = false;
-        simTelemetryVoice?.pause();
-      }
-      syncSimTelemetryOptions();
-      for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
-    };
-    field.prepend(input);
-    variationBar.append(field);
-    return input;
-  };
-  toggleSetting('Live Engineer','liveEngineerFeedbackEnabled');
-  toggleSetting('Lap Announcements','liveAnnouncementsEnabled');
-  const bindings = node('button','Controller Bindings','button-secondary');
-  bindings.onclick = () => {
-    focusPanelPopout('main',window);
-    $('engineer-controller-add').focus();
-    $('engineer-controller-section').scrollIntoView({block:'nearest'});
-  };
-  variationBar.append(bindings);
-  const useNames = toggleSetting('Use Friends’ Full Names','liveEngineerFullNames');
-  const styleField = node('label','In-car adjustments');
-  const adjustment = node('select');
-  adjustment.setAttribute('aria-label','In-car adjustments');
-  option(adjustment,'Actual value','actual');
-  option(adjustment,'Clicks from starting value','relative');
-  adjustment.value = settings.engineerAdjustmentMode === 'relative' ? 'relative' : 'actual';
-  adjustment.onchange = () => {
-    clearTimeout(engineerAdjustmentTimer);
-    pendingEngineerAdjustments.clear();
-    save({engineerAdjustmentMode:adjustment.value});
-    syncSimTelemetryOptions();
-  };
-  styleField.append(adjustment);
-  const gapField = node('label','Near-PB gap');
-  const gap = node('select');
-  gap.setAttribute('aria-label','Near-PB gap');
-  for (let ms = 500; ms <= 5000; ms += 500) option(gap,ms / 1000 + ' s',String(ms));
-  gap.value = String(liveEngineerNearGapMs());
-  gap.onchange = () => {
-    save({liveEngineerNearGapMs:Number(gap.value)});
-    $('live-engineer-near-gap').value = gap.value;
-  };
-  gapField.append(gap);
-  variationBar.append(styleField,gapField);
-  toolbar.append(heading,legend,presetBar,variationBar,filters,actions);
+  const navigation = node('div',null,'actions live-event-tabs');
+  navigation.id = 'live-setup-tabs';
+  navigation.setAttribute('role','tablist');
+  navigation.setAttribute('aria-label','Live Engineer Setup views');
+  toolbar.append(heading,navigation);
 
   const scroller = node('div',null,'table-wrap live-event-scroll');
   scroller.tabIndex = 0;
@@ -17939,8 +17895,39 @@ $('open-live-event-catalogue').onclick = () => {
   headers.append(headerRow);
   table.append(headers);
   scroller.append(table);
-  panel.append(toolbar,scroller);
+  const events = node('section',null,'live-event-view');
+  events.id = 'live-events-view';
+  const eventControls = node('div',null,'live-event-toolbar');
+  eventControls.append(legend,presetBar,filters,actions);
+  events.append(eventControls,scroller);
+  const views = [
+    ['Events',events],
+    ['Controller Bindings',engineerControllerPanel],
+    ['Options',liveEngineerOptionsPanel]
+  ];
+  for (const [label,view] of views) {
+    const active = view === events;
+    const tab = node('button',label,'button-secondary');
+    tab.type = 'button';
+    tab.id = view.id + '-tab';
+    tab.setAttribute('role','tab');
+    tab.setAttribute('aria-controls',view.id);
+    tab.setAttribute('aria-selected',String(active));
+    tab.tabIndex = active ? 0 : -1;
+    view.setAttribute('role','tabpanel');
+    view.setAttribute('aria-labelledby',tab.id);
+    view.hidden = !active;
+    navigation.append(tab);
+  }
+  panel.append(toolbar,...views.map(([,view]) => view));
   doc.body.append(panel);
+  bindTabs(navigation.id,() => {
+    if (!engineerControllerPanel.hidden) renderEngineerControllerBindings();
+    else if (engineerControllerCapturing) void setEngineerControllerCapture(false);
+    syncSimTelemetryOptions();
+    if (!events.hidden) render();
+  },doc);
+  syncSimTelemetryOptions();
   let visible = [];
 
   const render = () => {
@@ -18021,7 +18008,17 @@ $('open-live-event-catalogue').onclick = () => {
       } else {
         controls.textContent = eventStatus === 'Live' ? 'In-app' : liveEventReviewYes.has(id) ? 'Requested' : liveEventReviewNo.has(id) ? 'Skipped' : '—';
       }
-      row.append(label,availability,controls,priorityCell,node('td',trigger),node('td',variations));
+      const triggerCell = node('td',trigger);
+      if (Object.values(liveEventRequests).includes(id)) {
+        const bindingTab = node('button','Controller Bindings','button-secondary');
+        bindingTab.onclick = () => {
+          const tab = doc.getElementById(engineerControllerPanel.id + '-tab');
+          tab.click();
+          tab.focus();
+        };
+        triggerCell.append(bindingTab);
+      }
+      row.append(label,availability,controls,priorityCell,triggerCell,node('td',variations));
       body.append(row);
     }
     count.textContent = visible.length
@@ -18337,7 +18334,7 @@ function flushLiveEventSpeech() {
   if (liveEngineerAudioIdle() || (priority === 0 && currentLiveEventPriority > 0)) {
     liveEventSpeechQueue.delete(event.id);
     if (priority === 0) simTelemetryVoice?.pause();
-    void playSimTelemetryAnnouncement(event.filename,event.speech,event.named,event.group,priority).catch(() => {});
+    void playSimTelemetryAnnouncement(event.filename,event.speech,event.named,event.group,priority,event).catch(() => {});
   }
   if (liveEventSpeechQueue.size) liveEventSpeechTimer = setTimeout(flushLiveEventSpeech,125);
 }
@@ -18353,8 +18350,11 @@ function liveAdjustmentEvent(control) {
 }
 
 let liveSpeechGroup;
-async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', text = 'New telemetry available.', named = false, group, priority = Infinity) {
-  if (group && settings[group] === false) return;
+async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', text = 'New telemetry available.', named = false, group, priority = Infinity, event) {
+  const available = () => (!group || settings[group] !== false) && (!event ||
+    Date.now() < event.expires && settings.backgroundActivityMode === 'driving-aware' &&
+    liveEventEnabled(event.id) && liveEventPriority(event.id) !== 'Silent');
+  if (!available()) return;
   liveSpeechGroup = group;
   currentLiveEventPriority = priority;
   const request = ++simTelemetrySpeechRequest;
@@ -18366,6 +18366,7 @@ async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', te
   }
   if (request !== simTelemetrySpeechRequest) return;
   simTelemetrySpeechPending = false;
+  if (!available()) return;
   simTelemetryVoice?.pause();
   if (simTelemetryVoiceUrl) URL.revokeObjectURL(simTelemetryVoiceUrl);
   simTelemetryVoiceUrl = audio ? URL.createObjectURL(new Blob([audio],{type:'audio/wav'})) : undefined;
@@ -18380,7 +18381,7 @@ async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', te
       if (error.name === 'NotFoundError' && settings.simTelemetryAudioOutput === output) resetSimTelemetryOutput();
     }
   }
-  if (voice === simTelemetryVoice && (!group || settings[group] !== false)) await voice.play();
+  if (request === simTelemetrySpeechRequest && voice === simTelemetryVoice && available()) await voice.play();
 }
 
 for (const [buttonId,filename,speech,named] of [
@@ -18405,8 +18406,8 @@ for (const [buttonId,filename,speech,named] of [
 const liveEngineerSnapshots = new Map();
 const liveEngineerEligibleBests = new Map();
 const liveEngineerStates = new Map();
-const liveEngineerPitDepartures = new Set();
 const liveEngineerLastLaps = new Map();
+const liveEngineerLastSpokenLaps = new Map();
 const liveEngineerRefreshMs = 5 * 60_000;
 const liveLmuPolicyRefreshMs = 30_000;
 const liveEngineerPersonalKey = 'live-engineer-personal-bests';
@@ -18434,7 +18435,7 @@ function liveEngineerDriver(game) {
 }
 
 function liveEngineerEnabled() {
-  return settings.backgroundActivityMode === 'driving-aware' && settings.liveAnnouncementsEnabled !== false && Object.values(liveEngineerOptions).some(key => settings[key] === true);
+  return settings.backgroundActivityMode === 'driving-aware' && settings.communityRecordAnnouncements !== false && Object.values(liveEngineerOptions).some(key => settings[key] === true);
 }
 
 function liveEngineerFriendsEnabled() {
@@ -18742,19 +18743,6 @@ function liveEngineerAudioIdle() {
   return !simTelemetrySpeechPending && (!simTelemetryVoice || simTelemetryVoice.paused || simTelemetryVoice.ended);
 }
 
-function announceLiveEngineerPitDeparture(game,state) {
-  if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveAnnouncementsEnabled === false) return;
-  if (state === 'garage' || state === 'pits') liveEngineerPitDepartures.add(game);
-  else if (state === 'driving') {
-    if (liveEngineerPitDepartures.delete(game) && gameEnabled(game) &&
-        settings.liveEngineerLapTiming === true) {
-      playLiveEvent('lap-timing','live-engineer-audio/lap-timing-started.mp3',"I'm timing your laps.",false,'liveAnnouncementsEnabled');
-    }
-  } else if (!['waiting-location','waiting-player','paused'].includes(state)) {
-    liveEngineerPitDepartures.delete(game);
-  }
-}
-
 const liveEngineerSessionTimes = new Map();
 let friendBeatCallout, friendBeatTimer;
 
@@ -18762,7 +18750,7 @@ function flushFriendBeatCallout() {
   clearTimeout(friendBeatTimer);
   const callout = friendBeatCallout;
   if (!callout || Date.now() >= callout.expires ||
-      settings.backgroundActivityMode !== 'driving-aware' || settings.liveAnnouncementsEnabled === false || settings.liveEngineerFriendBeatsLap !== true ||
+      settings.backgroundActivityMode !== 'driving-aware' || settings.communityRecordAnnouncements === false || settings.liveEngineerFriendBeatsLap !== true ||
       liveEngineerStates.get(callout.game) !== 'driving' || liveEngineerSessionTimes.get(callout.game) !== callout.session ||
       callout.time >= callout.session.best) {
     friendBeatCallout = undefined;
@@ -18775,7 +18763,7 @@ function flushFriendBeatCallout() {
   friendBeatCallout = undefined;
   const name = liveEngineerSpokenName(callout.driver) || 'A friend';
   const gap = liveEngineerGapSpeech(liveEngineerGapClip(callout.session.best - callout.time));
-  playLiveEvent('friend-beats',null,name + ' beat your session best by ' + gap + '.',true,'liveAnnouncementsEnabled');
+  playLiveEvent('friend-beats',null,name + ' beat your session best by ' + gap + '.',true,'communityRecordAnnouncements');
 }
 
 function liveEngineerSession(game,run) {
@@ -18821,15 +18809,20 @@ lmu.onSimTelemetryRivals?.(({game,run,rivals}) => {
         !liveEngineerMeetsCutoff(game,liveEngineerRecordStamp(game,rival),cutoff)) continue;
     if (!beatenBy || time < beatenBy.time) beatenBy = {driver:rival.driver,time};
   }
-  if (!beatenBy || settings.liveAnnouncementsEnabled === false || settings.liveEngineerFriendBeatsLap !== true || liveEngineerStates.get(game) !== 'driving') return;
+  if (!beatenBy || settings.communityRecordAnnouncements === false || settings.liveEngineerFriendBeatsLap !== true || liveEngineerStates.get(game) !== 'driving') return;
   friendBeatCallout = {game,session,expires:Date.now() + 8000,...beatenBy};
   flushFriendBeatCallout();
 });
 
 lmu.onSimTelemetryLap?.(lap => {
   const {game,timeMs} = lap;
-  if (settings.liveEngineerFeedbackEnabled === true && Number.isFinite(timeMs)) {
-    playLiveEvent('last-lap',null,'Last lap, ' + lapTime(timeMs / 1000) + '.',true,'liveEngineerFeedbackEnabled');
+  if (settings.liveEngineerFeedbackEnabled === true && liveEventEnabled('last-lap') && gameEnabled(game) &&
+      Number.isFinite(liveEngineerLapMs(timeMs))) {
+    const spokenLap = JSON.stringify([lap.session,lap.number,timeMs,lap.driver,lap.layout]);
+    if (liveEngineerLastSpokenLaps.get(game) !== spokenLap) {
+      liveEngineerLastSpokenLaps.set(game,spokenLap);
+      playLiveEvent('last-lap',null,'Last lap, ' + lapTime(timeMs / 1000) + '.',true,'liveEngineerFeedbackEnabled');
+    }
   }
   const driver = normaliseDriverName(lap.driver);
   const selectedDriver = liveEngineerDriver(game);
@@ -18885,7 +18878,7 @@ lmu.onSimTelemetryLap?.(lap => {
   if (callouts.length) {
     const first = callouts[0];
     playLiveEvent(first.id,'live-engineer-audio/' + first.clip + '.mp3',
-      callouts.map(callout => callout.text).join(' '),callouts.some(callout => callout.named),'liveAnnouncementsEnabled');
+      callouts.map(callout => callout.text).join(' '),callouts.some(callout => callout.named),'communityRecordAnnouncements');
   }
 });
 
@@ -18931,7 +18924,6 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState}) => {
   for (const [game,state] of [['lmu',lmuState],['evo',evoState]]) {
     liveEngineerStates.set(game,state);
     if (['closed','finished','unreadable','disconnected'].includes(state)) liveEngineerSessionTimes.delete(game);
-    announceLiveEngineerPitDeparture(game,state);
     prepareLiveEngineerRecords(game);
   }
   const driving = status === 'driving';
@@ -18950,12 +18942,20 @@ function betaTelemetryLap(session) {
 }
 
 lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
+  const shouldAnnounce = () => settings.backgroundActivityMode === 'driving-aware' &&
+    liveEventEnabled('new-telemetry') &&
+    liveEventPriority('new-telemetry') !== 'Silent';
   if (!workTimersStarted || simTelemetryLoading || settings.backgroundActivityMode !== 'driving-aware' ||
-      settings.autoLoadTelemetry === false || !gameEnabled(game) || movingTelemetry) return;
+      (settings.autoLoadTelemetry === false && !shouldAnnounce()) || !gameEnabled(game) || movingTelemetry) return;
   simTelemetryLoading = true;
   const generation = loadGeneration;
   const eligible = async () => generation === loadGeneration && await lmu.simTelemetryOffer(id) &&
     generation === loadGeneration;
+  const announceWithoutLoading = async () => {
+    if (shouldAnnounce() && await lmu.simTelemetryOffer(id,'announced') && shouldAnnounce()) {
+      playLiveEvent('new-telemetry',undefined,undefined,false,'simTelemetryAnnouncement');
+    }
+  };
   try {
     let loaded;
     if (game === 'evo') {
@@ -18963,8 +18963,10 @@ lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
       const recording = result?.recordings.find(item => item.path === path);
       const segment = recording && betaTelemetryLap(evoViewerSession(recording));
       if (!segment) return;
+      if (settings.autoLoadTelemetry === false) return await announceWithoutLoading();
       const data = await lmu.evoOpen(recording.id,segment.id,true);
       if (!await eligible()) return;
+      if (settings.autoLoadTelemetry === false) return await announceWithoutLoading();
       evoEntries = result.entries;
       seenEvoTelemetryPaths.add(path);
       seenEvoTelemetryIds.add(recording.id);
@@ -18976,6 +18978,7 @@ lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
       const recording = result?.sessions?.find(item => item.path === path);
       const complete = betaTelemetryLap(recording);
       if (!complete || !await eligible()) return;
+      if (settings.autoLoadTelemetry === false) return await announceWithoutLoading();
       sessions = result.sessions;
       seenTelemetry.add(path);
       pendingTelemetry.delete(path);
@@ -18983,9 +18986,8 @@ lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
       selectSummaryCategory('vehicle');
       loaded = await openSession(recording,complete,undefined,undefined,{automatic:true});
     }
-    if (loaded && await lmu.simTelemetryOffer(id,true) && settings.backgroundActivityMode === 'driving-aware' &&
-        settings.liveAnnouncementsEnabled !== false && settings.simTelemetryAnnouncement === true) {
-      playLiveEvent('new-telemetry',undefined,undefined,false,'liveAnnouncementsEnabled');
+    if (loaded && await lmu.simTelemetryOffer(id,true) && shouldAnnounce()) {
+      playLiveEvent('new-telemetry',undefined,undefined,false,'simTelemetryAnnouncement');
     }
   } catch (error) {
     console.warn('Live sim monitoring:',error.message);
@@ -19064,7 +19066,6 @@ document.addEventListener('visibilitychange', scheduleRender);
       void prepareAnnouncementVoice();
     }
     for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
-    applyPausedAppearance();
     $('record-each-car').checked = recordEachCarForGame(isEvoWorkspace() ? 'evo' : 'lmu');
     showRecordShareMode();
   } finally {

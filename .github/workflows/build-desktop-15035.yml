@@ -1,0 +1,82 @@
+name: Build and test the standard Windows desktop 1.5.035
+on:
+  push:
+    branches: [build-desktop-15035]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'lflem29/totaltelemetry'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APP_KIND: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build from verified Windows runtimes
+        run: bash scripts/package-names.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Total-Telemetry-1.5.035-Windows-test-build
+          path: packages/*
+          if-no-files-found: error
+          retention-days: 30
+  smoke:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      APP_KIND: desktop
+      EDITION: public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Total-Telemetry-1.5.035-Windows-test-build
+          path: packages
+      - name: Verify the installer checksum
+        shell: bash
+        run: cd packages && sha256sum -c desktop.sha256
+      - name: Install the package on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-Item 'packages/Total-Telemetry-1.5.035-Setup.exe'
+          if ($installer.VersionInfo.FileVersion -ne '1.5.035') { throw 'Unexpected installer version metadata.' }
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)." }
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs/Total Telemetry'
+          $python = Join-Path $folder 'resources/app/runtime/python.exe'
+          & $python -c "import duckdb; assert duckdb.sql('SELECT 42').fetchall() == [(42,)]"
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled telemetry backend failed.' }
+          $exe = Join-Path $folder 'Total Telemetry.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Desktop executable is missing.' }
+          "TT_RELEASE_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Exercise the packaged app on Windows
+        shell: bash
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.56.1
+          node scripts/smoke-names.cjs
+  stage-release:
+    needs: smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Total-Telemetry-1.5.035-Windows-test-build
+          path: packages
+      - name: Upload the verified installer to the draft release
+        run: |
+          (cd packages && sha256sum -c desktop.sha256)
+          release=$(gh release view v1.5.035 -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
+          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$release" >/dev/null
+          gh release upload v1.5.035 -R "$GITHUB_REPOSITORY" packages/* --clobber

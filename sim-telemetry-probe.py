@@ -565,7 +565,7 @@ class LmuClosingCars:
         self.announced = {}
         self.clock = None
 
-    def sample(self, data):
+    def sample(self, data, start_ticks=4):
         count = i32(data, LMU_SCORING + 104)
         player = lmu_player(data, count)
         length = f64(data, LMU_SCORING + 88)
@@ -580,6 +580,8 @@ class LmuClosingCars:
             self.previous.clear()
             self.announced.clear()
         self.clock = clock
+        start_seconds = start_ticks / 2
+        max_distance = min(length / 2, max(120, 85 * start_seconds))
         here = f64(data, player + 104)  # metres along the racing lap
         distances = {}
         estimates = []
@@ -591,7 +593,7 @@ class LmuClosingCars:
             if not (0 <= here <= length and 0 <= there <= length):
                 continue
             distance = (here - there) % length
-            if not 0 < distance <= 120:
+            if not 0 < distance <= max_distance:
                 continue
             slot = i32(data, car)
             distances[slot] = distance
@@ -604,11 +606,11 @@ class LmuClosingCars:
         if not estimates:
             return None
         eta, slot = min(estimates)
-        if eta > 2:
+        if eta > start_seconds:
             return None
         # A threshold is only announced once while that car remains behind.
         tick = max(1, math.ceil(eta * 2))
-        if tick >= self.announced.get(slot, 5):
+        if tick >= self.announced.get(slot, start_ticks + 1):
             return None
         self.announced[slot] = tick
         return tick
@@ -985,15 +987,19 @@ def main():
     brakes = {game: BrakingTemperatures() for game in ('lmu', 'evo')}
     read_brakes = threading.Event()
     read_closing = threading.Event()
+    closing_start_ticks = 4
     closing = LmuClosingCars()
 
     def monitor_commands():
+        nonlocal closing_start_ticks
         for command in sys.stdin:
             if command.strip() == 'brakes-on':
                 read_brakes.set()
             elif command.strip() == 'brakes-off':
                 read_brakes.clear()
-            elif command.strip() == 'closing-on':
+            elif command.strip().startswith('closing-on'):
+                _, _, threshold = command.strip().partition(' ')
+                closing_start_ticks = int(threshold) if threshold in tuple(map(str, range(1, 11))) else 4
                 read_closing.set()
             elif command.strip() == 'closing-off':
                 read_closing.clear()
@@ -1054,7 +1060,7 @@ def main():
                 engineer_info[game] = info
             if game == 'lmu':
                 if read_closing.is_set() and state == 'driving' and data is not None:
-                    tick = closing.sample(data)
+                    tick = closing.sample(data, closing_start_ticks)
                     if tick is not None:
                         print(json.dumps({'game': 'lmu', 'closingTick': tick}), flush=True)
                 else:

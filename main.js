@@ -719,19 +719,20 @@ function validControllerBindings(bindings) {
 const liveSettingsDefaults = {
   backgroundActivityMode:'off',
   engineerControllerBindings:[],
-  liveAnnouncementsEnabled:true,
+  communityRecordAnnouncements:true,
   liveEngineerFeedbackEnabled:false,
   engineerStartupTime:true,
+  engineerPitExitGreeting:true,
   engineerTimeReminders:true,
   engineerFinalLap:true,
   engineerPitFuel:true,
   engineerBlueFlag:true,
   engineerClosingCountdown:false,
+  engineerClosingCountdownTicks:4,
   engineerDamageAnnouncements:true,
   engineerOverheatAnnouncements:true,
   engineerAdjustmentAnnouncements:true,
-  engineerAdjustmentMode:'actual',
-  liveEngineerLapTiming:true,
+  engineerAdjustmentMode:'relative',
   liveEngineerNearOwn:true,
   liveEngineerNearFriend:true,
   liveEngineerOwnBest:true,
@@ -985,7 +986,6 @@ function validColourPreset(preset) {
 }
 const displayFields = {
   activeColourProfile:value => typeof value === 'string' ? /^(?:builtin|saved):.+$/.test(value) : validColourPreset(value),
-  greyscaleWhenPaused:value => typeof value === 'boolean',
   showAllTooltips:value => typeof value === 'boolean',
   notificationSound:value => typeof value === 'boolean',
   autoLoadTelemetry:value => typeof value === 'boolean',
@@ -1567,7 +1567,11 @@ function checkGithubDesktopUpdate() {
   // Focus and background timers can both request checks. Share those requests on GitHub’s anonymous quota.
   if (!cachedGithubUpdate || now - githubUpdateCheckedAt >= 120_000) {
     githubUpdateCheckedAt = now;
-    cachedGithubUpdate = availableGithubUpdate();
+    const check = availableGithubUpdate().catch(error => {
+      if (cachedGithubUpdate === check) cachedGithubUpdate = undefined;
+      throw error;
+    });
+    cachedGithubUpdate = check;
   }
   return cachedGithubUpdate;
 }
@@ -1779,9 +1783,29 @@ if (primaryInstance) app.whenReady().then(async () => {
   cleanUpTprUpdate();
   fs.mkdirSync(app.getPath('userData'), {recursive: true});
   configPath = path.join(app.getPath('userData'), 'settings.json');
-  let migratedBackgroundActivity = false;
+  let migratedBackgroundActivity = false, removedPausedGreyscale = false, removedLapTimingAnnouncement = false, splitLegacyAnnouncements = false;
   try {
-    const {allowBackgroundActivity,simTelemetryBeta,...saved} = JSON.parse(fs.readFileSync(configPath,'utf8'));
+    const {allowBackgroundActivity,simTelemetryBeta,greyscaleWhenPaused,liveEngineerLapTiming,liveAnnouncementsEnabled,...saved} = JSON.parse(fs.readFileSync(configPath,'utf8'));
+    removedPausedGreyscale = greyscaleWhenPaused !== undefined;
+    removedLapTimingAnnouncement = liveEngineerLapTiming !== undefined;
+    if (typeof liveAnnouncementsEnabled === 'boolean') {
+      splitLegacyAnnouncements = true;
+      if (typeof saved.communityRecordAnnouncements !== 'boolean') {
+        saved.communityRecordAnnouncements = liveAnnouncementsEnabled;
+        if (!liveAnnouncementsEnabled) saved.simTelemetryAnnouncement = false;
+      }
+    }
+    for (const options of [saved,...(Array.isArray(saved.liveEventCustomPresets)
+      ? saved.liveEventCustomPresets.map(preset => preset?.options).filter(isSettingsObject) : [])]) {
+      if (Object.hasOwn(options,'liveEngineerLapTiming')) {
+        delete options.liveEngineerLapTiming;
+        removedLapTimingAnnouncement = true;
+      }
+      if (isSettingsObject(options.liveEventOverrides) && Object.hasOwn(options.liveEventOverrides,'lap-timing')) {
+        delete options.liveEventOverrides['lap-timing'];
+        removedLapTimingAnnouncement = true;
+      }
+    }
     const previousMode = saved.backgroundActivityMode;
     const backgroundActivityMode = previousMode === 'off' ? 'off' :
       previousMode === 'always' || previousMode === 'driving-aware' ||
@@ -1821,7 +1845,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     config.tprHttpsDefaultsApplied = true;
     save();
-  } else if (migratedBackgroundActivity || resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
+  } else if (migratedBackgroundActivity || removedPausedGreyscale || removedLapTimingAnnouncement || splitLegacyAnnouncements || resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
     save();
   }
   const mainPlacement = () => windowPlacement('main', 1536, 980, 1024, 620);
@@ -1921,7 +1945,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   function refreshControllerProbe() {
     simMonitor?.setClosingSampling?.(config.liveEngineerFeedbackEnabled === true &&
       config.engineerClosingCountdown === true && config.backgroundActivityMode === 'driving-aware' &&
-      enabledGames().includes('lmu'));
+      enabledGames().includes('lmu'),config.engineerClosingCountdownTicks);
     const bindings = validControllerBindings(config.engineerControllerBindings) ? config.engineerControllerBindings : [];
     const needed = simTelemetryBetaAvailable && !quitting && !closingWindow &&
       (controllerCaptureTimer || (config.backgroundActivityMode === 'driving-aware' &&
@@ -2136,7 +2160,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!simTelemetryBetaAvailable) return;
     const watching = config.backgroundActivityMode === 'driving-aware';
     refreshControllerProbe();
-    const calloutsEnabled = () => liveEngineerPreferences.some(key => config[key] === true);
+    const calloutsEnabled = () => config.communityRecordAnnouncements !== false && liveEngineerPreferences.some(key => config[key] === true);
     if (watching && !tray) {
       tray = new Tray(trayAssets.normal);
       tray.setContextMenu(Menu.buildFromTemplate([
@@ -2163,7 +2187,10 @@ if (primaryInstance) app.whenReady().then(async () => {
       simMonitor = monitor = startSimTelemetryMonitor({
         python:path.join(__dirname,'runtime','python.exe'),
         enabled:game => enabledGames().includes(game),
-        autoLoad:() => config.backgroundActivityMode === 'driving-aware' && config.autoLoadTelemetry !== false && !movingTelemetry,
+        autoLoad:() => config.backgroundActivityMode === 'driving-aware' && !movingTelemetry &&
+          (config.autoLoadTelemetry !== false ||
+           config.simTelemetryAnnouncement === true &&
+           config.liveEventOverrides?.['new-telemetry']?.priority !== 'Silent'),
         folders:async game => game === 'evo'
           ? [(await resolveEvoFolders()).motec] : [config.telemetry,config.secondaryTelemetry],
         onState:updateSimTelemetryStatus,
@@ -2249,7 +2276,9 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   ipcMain.handle('sim-telemetry-offer', async ({sender,senderFrame},id,loaded) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame || typeof id !== 'string') return false;
-    const accepted = await simMonitor?.eligible(id,loaded === true) === true;
+    const acknowledged = loaded === true || loaded === 'announced' && config.simTelemetryAnnouncement === true && config.liveEventOverrides?.['new-telemetry']?.priority !== 'Silent';
+    const accepted = await simMonitor?.eligible(id,acknowledged) === true;
+    if (loaded === 'announced' && !acknowledged) return false;
     if (accepted && loaded === true && config.autoLoadTelemetry !== false && config.backgroundActivityMode === 'driving-aware' &&
         config.simTelemetryOpenWindow === true && !quitting && !win.isDestroyed()) {
       if (config.simTelemetryFocusWindow === true) restoreFromTray();
@@ -2334,7 +2363,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
   }
   const panelTitles = {track:'Track View', channels:'Telemetry Channels', bookmarks:'Notes', segments:'Segments',
-    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours', events:'Live Event Catalogue'};
+    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours', events:'Live Engineer Setup'};
   const popoutMinWidth = 360, popoutMinHeight = 260;
   function popoutPlacement(key) {
     const bounds = win.getBounds();
@@ -3018,10 +3047,10 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
-    const simPreferences = [...liveEngineerPreferences,'liveEngineerLapTiming','liveEngineerFullNames','evoLiveLapSharing',
-      'simTelemetryCloseToTray','simTelemetryAnnouncement','liveAnnouncementsEnabled','liveEngineerFeedbackEnabled',
+    const simPreferences = [...liveEngineerPreferences,'liveEngineerFullNames','evoLiveLapSharing',
+      'simTelemetryCloseToTray','simTelemetryAnnouncement','communityRecordAnnouncements','liveEngineerFeedbackEnabled',
       'engineerDamageAnnouncements','engineerOverheatAnnouncements','engineerAdjustmentAnnouncements',
-      'engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel','engineerBlueFlag','engineerClosingCountdown',
+      'engineerPitExitGreeting','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel','engineerBlueFlag','engineerClosingCountdown',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
@@ -3032,9 +3061,13 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (validLiveEventOverrides(changes.liveEventOverrides)) config.liveEventOverrides = changes.liveEventOverrides;
     if (validLiveEventPresets(changes.liveEventCustomPresets)) {
       config.liveEventCustomPresets = changes.liveEventCustomPresets.map(({name,options}) => ({
-        name,options:Object.fromEntries([...Object.keys(liveEventPresetSettings([])),'engineerAdjustmentMode','liveEngineerNearGapMs','liveEngineerFullNames']
+        name,options:Object.fromEntries([...Object.keys(liveEventPresetSettings([])),'engineerAdjustmentMode','engineerClosingCountdownTicks','liveEngineerNearGapMs','liveEngineerFullNames']
           .filter(key => Object.hasOwn(options,key)).map(key => [key,options[key]]))
       }));
+    }
+    if (Number.isInteger(changes.engineerClosingCountdownTicks) &&
+        changes.engineerClosingCountdownTicks >= 1 && changes.engineerClosingCountdownTicks <= 10) {
+      config.engineerClosingCountdownTicks = changes.engineerClosingCountdownTicks;
     }
     const nearGap = changes.liveEngineerNearGapMs;
     if (Number.isInteger(nearGap) && nearGap >= 500 && nearGap <= 5000 && nearGap % 500 === 0) {
@@ -3054,7 +3087,6 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (app.getName() === publicProduct && ['community','github'].includes(changes.desktopUpdateSource)) {
       config.desktopUpdateSource = changes.desktopUpdateSource;
     }
-    if (typeof changes.greyscaleWhenPaused === 'boolean') config.greyscaleWhenPaused = changes.greyscaleWhenPaused;
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
     if (typeof changes.showAllTooltips === 'boolean') config.showAllTooltips = changes.showAllTooltips;
     if (typeof changes.rememberPopoutPlacement === 'boolean') config.rememberPopoutPlacement = changes.rememberPopoutPlacement;
@@ -3082,13 +3114,13 @@ if (primaryInstance) app.whenReady().then(async () => {
         .some(key => Object.hasOwn(changes,key))) damageAnnouncements.reset();
     if (['liveEngineerFeedbackEnabled','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel']
         .some(key => Object.hasOwn(changes,key))) stintAnnouncements.reset();
-    if (controllerBindingsChanged || ['liveEngineerFeedbackEnabled','engineerClosingCountdown'].some(key => Object.hasOwn(changes,key))) {
+    if (controllerBindingsChanged || ['liveEngineerFeedbackEnabled','engineerClosingCountdown','engineerClosingCountdownTicks'].some(key => Object.hasOwn(changes,key))) {
       controllerGestures.cancel();
       refreshControllerProbe();
     }
     if (backgroundActivityChanged) pauseAutomaticUpdateIfNeeded();
     if (backgroundActivityChanged ||
-        ['liveEngineerLapTiming','evoLiveLapSharing',...liveEngineerPreferences].some(key => Object.hasOwn(changes,key))) {
+        ['evoLiveLapSharing',...liveEngineerPreferences].some(key => Object.hasOwn(changes,key))) {
       configureSimTelemetry();
     } else if (Object.hasOwn(changes,'evoDriver')) reconcileEvoLiveTiming();
     if (Object.hasOwn(changes,'autoLoadTelemetry')) updateSimTelemetryStatus();

@@ -1,7 +1,7 @@
-## Total Telemetry 1.5.034
+## Total Telemetry 1.5.035
 
-- Live Information brings lap and recording announcements, Live Engineer, audio and controller bindings into one settings tab.
-- Background Activity now offers Off and Live Monitoring. Existing Off settings stay off, and Always settings move to Live Monitoring.
-- The Live Event Catalogue adds event switches, speech priorities, built-in and custom presets, and CSV export. Minimal is the starting preset for new profiles.
-- New optional cues include race start in LMU, race finish, last lap time, invalidated laps, close class traffic behind in LMU, and low fuel or Virtual Energy range.
-- In-car adjustment announcements can read the actual value or clicks from the starting value for supported controls.
+- Live Information separates Community Record Announcements from New Telemetry Announcements. The new-recording message can play with automatic loading off.
+- Live Engineer Setup brings automatic events, controller bindings and options into one window. The event catalogue no longer lists ideas.
+- The pit-exit greeting says “I’ve got you” when Live Engineer is enabled. The LMU closing-car countdown starts at a selectable 0.5 to 5 seconds, in half-second steps.
+- In-car adjustment announcements default to clicks from the starting value. Existing explicit choices carry over.
+- Removed the paused greyscale effect and its saved setting. Delayed speech is rechecked before playback, and GitHub update checks recover immediately after a failed request.

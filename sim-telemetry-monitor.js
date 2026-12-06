@@ -132,7 +132,8 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
       const offer = run?.offer;
       if (!offer || offer.id !== id || Date.now() > run.until + 15_000 || !enabled(game) || !autoLoad()) continue;
       const revision = await recordingRevision(game,offer.files);
-      if (stint.scan !== run || run.offer !== offer || revision?.stamp !== offer.stamp) return false;
+      if (stint.scan !== run || run.offer !== offer || revision?.stamp !== offer.stamp ||
+          Date.now() > run.until + 15_000 || !enabled(game) || !autoLoad()) return false;
       if (loaded) {
         stint.loaded = {path:offer.path,stamp:offer.stamp};
         stint.started = undefined;
@@ -184,10 +185,12 @@ function startSimTelemetryMonitor(options) {
       brakeSampling = enabled;
       child.stdin.write(enabled ? 'brakes-on\n' : 'brakes-off\n');
     },
-    setClosingSampling(enabled) {
-      if (closingSampling === enabled || child.stdin.destroyed) return;
-      closingSampling = enabled;
-      child.stdin.write(enabled ? 'closing-on\n' : 'closing-off\n');
+    setClosingSampling(enabled, ticks = 4) {
+      const threshold = Number.isInteger(ticks) && ticks >= 1 && ticks <= 10 ? ticks : 4;
+      const command = enabled ? 'closing-on ' + threshold : 'closing-off';
+      if (closingSampling === command || child.stdin.destroyed) return;
+      closingSampling = command;
+      child.stdin.write(command + '\n');
     },
     stop() {
       monitor.stop();
@@ -384,6 +387,14 @@ function createStintAnnouncements(onAnnouncement) {
       }
       const timed = settingsAvailable(info);
       const pitExit = info.state === 'driving' && ['garage','pits'].includes(previous?.state);
+      if (['garage','pits'].includes(info.state)) {
+        session.pitGreetingReady = true;
+      } else if (info.state === 'driving') {
+        if (session.pitGreetingReady && preferences.engineerPitExitGreeting === true) onAnnouncement('pit-exit-greeting',info);
+        session.pitGreetingReady = false;
+      } else if (info.state !== 'waiting-location') {
+        session.pitGreetingReady = false;
+      }
       const ignitionStarted = info.ignition === true && (previous?.ignition === false ||
         (!previous && ['garage','pits'].includes(info.state)));
       if (preferences.engineerStartupTime && timed && !session.started) {

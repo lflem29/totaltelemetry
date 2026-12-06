@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.034';
+  const version = '1.5.035';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -44,7 +44,7 @@ async function main() {
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
         autoUploadFastestTelemetryPromptSeen: true, liveMonitoringIntroSeen: true,
-        activeColourProfile:'builtin:TRD IMSA', interfaceColourMode:'custom',
+        greyscaleWhenPaused:true, activeColourProfile:'builtin:TRD IMSA', interfaceColourMode:'custom',
         interfaceColour:'#9c1c20', interfaceBackgroundColour:'#13171d', graphBackgroundColour:'#0b0b0b',
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
         trainingEnabled: true, analyseTrainingInBackground: true,
@@ -216,42 +216,23 @@ async function main() {
       await assert.rejects(page.evaluate(() => lmu.save({enabledGames:[]})), /Choose at least one/);
       await page.locator('#setups-tab').waitFor();
       await page.locator('#viewer-tab').waitFor();
-      await page.emulateMedia({reducedMotion:'no-preference'});
+      const savedSettings = JSON.parse(await fs.readFile(path.join(profile,'settings.json'),'utf8'));
+      assert.equal(Object.hasOwn(savedSettings,'greyscaleWhenPaused'),false);
       const pauseStyles = await page.evaluate(() => {
-        const badge = $('server-connection');
-        const main = document.querySelector('main');
-        const filter = () => getComputedStyle(main).filter;
         const savedFocus = windowFocus;
         const savedBackground = settings.backgroundActivityMode;
-        const savedFade = settings.greyscaleWhenPaused;
         try {
           windowFocus = 'background';
           settings.backgroundActivityMode = 'off';
           renderServerStatus();
-          const defaultState = [badge.dataset.state,filter(),$('greyscale-when-paused').checked];
-          settings.greyscaleWhenPaused = true;
-          applyPausedAppearance();
-          filter();
-          const fade = main.getAnimations().find(animation => animation.transitionProperty === 'filter');
-          const duration = fade.effect.getTiming().duration;
-          fade.pause();
-          fade.currentTime = 1000;
-          const midpoint = filter();
-          fade.finish();
-          const paused = [filter(),getComputedStyle(badge).filter,getComputedStyle(badge.querySelector('.server-sync-icon')).color];
-          windowFocus = 'main';
-          renderServerStatus();
-          return {defaultState,duration,midpoint,paused,resumed:filter()};
+          return [$('server-connection').dataset.state,getComputedStyle(document.querySelector('main')).filter];
         } finally {
           windowFocus = savedFocus;
           settings.backgroundActivityMode = savedBackground;
-          settings.greyscaleWhenPaused = savedFade;
-          applyPausedAppearance();
           renderServerStatus();
         }
       });
-      assert.deepEqual(pauseStyles,{defaultState:['paused','none',false],duration:2000,midpoint:'grayscale(0.5)',
-        paused:['grayscale(1)','none','rgb(255, 206, 64)'],resumed:'none'});
+      assert.deepEqual(pauseStyles,['paused','none']);
       assert.equal(await page.locator('#library .loaded-sessions > div').count(),3);
       assert.equal(await page.locator('#fastest-shared-lap dt').textContent(),'Suggested Reference Lap');
       assert.equal(await page.locator('#event-show-race-chat').textContent(),'Race Chat');
@@ -327,7 +308,7 @@ async function main() {
       },fixture);
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-system').click();
-      await page.locator('section[aria-labelledby="settings-system-appearance-title"] #greyscale-when-paused').waitFor();
+      assert.equal(await page.getByRole('checkbox',{name:'Fade to Greyscale When Paused',exact:true}).count(),0);
       const startWithWindows = page.getByRole('checkbox',{name:'Start Minimised with Windows',exact:true});
       await startWithWindows.waitFor();
       assert.equal(await startWithWindows.isChecked(),false);
@@ -356,8 +337,10 @@ async function main() {
       const simStatus = page.locator('#sim-telemetry-status');
       const live = page.getByRole('tabpanel',{name:'Live Information',exact:true});
       assert.equal(await live.getByLabel('Announcement Voice').isVisible(),true);
-      await live.getByText('Lap and Recording Options',{exact:true}).click();
-      assert.equal(await live.getByRole('checkbox',{name:'Announce When New Telemetry Is Available',exact:true}).isDisabled(),true);
+      const communityOptions = live.getByRole('button',{name:'Community Record Announcements Options',exact:true});
+      await communityOptions.click();
+      assert.equal(await communityOptions.getAttribute('aria-expanded'),'true');
+      assert.equal(await live.getByRole('checkbox',{name:'New Telemetry Announcements',exact:true}).isEnabled(),true);
       await page.locator('#settings-tab-general').click();
       const newTelemetry = page.locator('#new-telemetry-action');
       const focusWindow = page.getByRole('checkbox',{name:'Take Focus (Not Recommended)',exact:true});
