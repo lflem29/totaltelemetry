@@ -7,7 +7,7 @@ RequestExecutionLevel user
 Icon "total-telemetry-icon.ico"
 UninstallIcon "total-telemetry-icon.ico"
 SetCompressor /SOLID lzma
-VIProductVersion "1.5.35.0"
+VIProductVersion "1.5.36.0"
 VIAddVersionKey "ProductName" "Total Telemetry"
 VIAddVersionKey "FileDescription" "Total Telemetry Setup"
 VIAddVersionKey "FileVersion" "1.5.036"
