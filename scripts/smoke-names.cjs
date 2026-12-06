@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.025';
+  const version = '1.5.026';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -43,7 +43,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        autoUploadFastestTelemetryPromptSeen: true,
+        autoUploadFastestTelemetryPromptSeen: true, liveMonitoringIntroSeen: true,
         activeColourProfile:'builtin:TRD IMSA', interfaceColourMode:'custom',
         interfaceColour:'#9c1c20', interfaceBackgroundColour:'#13171d', graphBackgroundColour:'#0b0b0b',
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
@@ -61,10 +61,6 @@ async function main() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     if (!server) {
-      const intro = page.getByRole('dialog',{name:'Live Monitoring and Updates'});
-      await intro.waitFor();
-      await intro.getByRole('button',{name:'Got It',exact:true}).click();
-      await page.waitForFunction(async () => (await lmu.settings()).liveMonitoringIntroSeen === true);
       const recordingReminder = page.getByRole('dialog',{name:'Enable Telemetry Recording'});
       await recordingReminder.waitFor();
       await recordingReminder.getByRole('heading',{name:'Assetto Corsa EVO',exact:true}).waitFor();
@@ -72,6 +68,12 @@ async function main() {
       await page.waitForFunction(() => document.querySelector('#recording-guide-evo img').naturalWidth > 0);
       await recordingReminder.getByRole('button',{name:'Got It',exact:true}).click();
       await page.waitForFunction(async () => (await lmu.settings()).evoTelemetryReminderSeen === true);
+      const intro = page.getByRole('dialog',{name:'Meet Your Live Engineer'});
+      await intro.waitFor();
+      await intro.getByRole('button',{name:'Open Live Settings',exact:true}).click();
+      await page.waitForFunction(async () => (await lmu.settings()).liveEngineerIntroSeen === true);
+      await page.getByRole('tabpanel',{name:'Live',exact:true}).waitFor();
+      await page.locator('#folders').getByRole('button',{name:'Close',exact:true}).click();
       assert.equal(await page.locator('#colour-scheme-prompt').count(),0);
     }
     if (server) {
@@ -351,9 +353,9 @@ async function main() {
       const simBeta = page.locator('#settings-panel-live #sim-telemetry-beta');
       const simStatus = page.locator('#sim-telemetry-status');
       assert.equal(await simBeta.isChecked(),false);
-      const liveEngineer = page.getByRole('region',{name:'Live Engineer',exact:true});
+      const liveEngineer = page.getByRole('region',{name:'Live Engineer Announcements',exact:true});
       assert.equal(await liveEngineer.getByLabel('Announcement Voice').isVisible(),true);
-      assert.equal(await liveEngineer.getByRole('checkbox',{name:'Announce New Telemetry'}).isDisabled(),true);
+      assert.equal(await liveEngineer.getByRole('checkbox',{name:'Announce When New Telemetry Is Available',exact:true}).isDisabled(),true);
       const autoLoadStatus = page.locator('#sim-telemetry-auto-load-value');
       const autoLoadShortcut = page.getByRole('button',{name:'Change in General',exact:true});
       const autoLoad = page.locator('#auto-load-telemetry');

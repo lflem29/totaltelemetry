@@ -1847,7 +1847,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       tray.destroy();
       tray = undefined;
     }
-    if (!watchRecordings && !calloutsEnabled()) {
+    if (!watchRecordings && config.liveEngineerLapTiming !== true && !calloutsEnabled()) {
       const previous = simMonitor;
       simMonitor = undefined;
       previous?.stop();
@@ -2628,13 +2628,15 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
     if (changes.liveMonitoringIntroSeen === true) config.liveMonitoringIntroSeen = true;
+    if (changes.liveEngineerIntroSeen === true) config.liveEngineerIntroSeen = true;
     if (changes.evoTelemetryReminderSeen === true) config.evoTelemetryReminderSeen = true;
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
     if (typeof changes.downloadDesktopUpdatesInBackground === 'boolean') {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
-    const simPreferences = [...liveEngineerPreferences,'simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
+    const simPreferences = [...liveEngineerPreferences,'liveEngineerLapTiming','liveEngineerFullNames',
+      'simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
@@ -2677,7 +2679,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       lastAutomaticRecordShareCheck = undefined;
       void checkAutomaticRecordShare();
     } else save();
-    if (Object.hasOwn(changes,'simTelemetryBeta') || liveEngineerPreferences.some(key => Object.hasOwn(changes,key))) {
+    if (['simTelemetryBeta','liveEngineerLapTiming',...liveEngineerPreferences].some(key => Object.hasOwn(changes,key))) {
       configureSimTelemetry();
     }
     if (Object.hasOwn(changes,'autoLoadTelemetry')) updateSimTelemetryStatus();
@@ -3131,7 +3133,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen} = config;
     const {trackRecordClientId,trackRecordSecretEncrypted,primaryDriver,previousRecordDriver,trackRecordDriverProfiles} = config;
     const retained = {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
-      liveMonitoringIntroSeen:true,
+      liveMonitoringIntroSeen:true,liveEngineerIntroSeen:true,requestedLapReadyResetAt:Date.now(),
       telemetryBookmarks:config.telemetryBookmarks,
       deletedTelemetryRecordings:config.deletedTelemetryRecordings,
       trackRecordClientId,trackRecordSecretEncrypted,trackRecordDriverProfiles,previousRecordDriver:primaryDriver || previousRecordDriver};
@@ -3537,7 +3539,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
   ipcMain.handle('live-engineer-records', async ({sender,senderFrame},game) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
-        (config.liveEngineer !== true && config.liveEngineerNearFriend !== true) ||
+        !liveEngineerPreferences.some(key => config[key] === true) ||
         !['lmu','evo'].includes(game) || !enabledGames().includes(game) ||
         !publicSettings().communityConfigured) throw new Error('Live Engineer records are unavailable.');
     const standings = await readSharedRecordStandings(game === 'evo' ? '/v1/evo/track-records' : '/v1/track-records');
