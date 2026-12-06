@@ -1006,7 +1006,15 @@ button[data-filter-idle]{visibility:hidden}
 .records-filters > label{flex:1 1 8em;min-width:min(100%,7em)}
 .record-version-filter{display:grid;gap:3px;flex:0 0 auto;min-width:0;max-width:100%}
 .record-version-controls{display:flex;align-items:center;gap:8px}
-.record-version-controls select{width:auto;min-width:7em}
+.record-version-select{position:relative}
+.record-version-select select{width:auto;min-width:7em}
+.record-version-select > svg{
+  display:none;position:absolute;inset-inline-start:7px;inset-block-start:50%;transform:translateY(-50%);
+  width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;
+  stroke-linejoin:round;color:var(--fg);pointer-events:none
+}
+.record-version-controls:has(#record-version-lock:not([hidden])) .record-version-select > svg{display:block}
+.record-version-controls:has(#record-version-lock:not([hidden])) .record-version-select select{padding-inline-start:calc(1em + 12px)}
 #record-version-lock{color:var(--muted);font-size:.9em;white-space:nowrap}
 .records-feedback{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 12px}
 #records-status{color:inherit}

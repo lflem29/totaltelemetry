@@ -310,6 +310,7 @@ const uiIconPaths = {
   save: 'M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v6h10V3M7 21v-7h10v7',
   zoomIn: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6M7 10h6m-3-3v6',
   pin: 'M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Zm3 11v7',
+  lock: 'M7 11V7a5 5 0 0 1 10 0v4m-5 4v2M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z',
   unlock: 'M7 11V7a5 5 0 0 1 9-3m-4 11v2M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z',
   play: 'M7 4l14 8-14 8V4Z',
   pause: 'M7 5h3v14H7zm7 0h3v14h-3z',
@@ -335,6 +336,7 @@ function addButtonIcon(button, key) {
 for (const button of document.querySelectorAll('[data-ui-icon]')) {
   addButtonIcon(button, button.dataset.uiIcon);
 }
+$('record-version').before(uiIcon('lock'));
 
 const activeLoads = new Map();
 const screenLoadKeys = new Set(['startup','session-index','primary-lap',
