@@ -1408,7 +1408,6 @@
           <button id="sim-telemetry-auto-load-settings" type="button" class="button-secondary">Change in General</button>
         </div>
         <div id="sim-telemetry-options" hidden>
-          <label class="check"><input id="sim-telemetry-close-to-tray" type="checkbox"> Close to System Tray</label>
           <label class="check"><input id="sim-telemetry-open-window" type="checkbox"> Open Total Telemetry When New Telemetry Loads</label>
           <label class="check" id="sim-telemetry-focus-option"><input id="sim-telemetry-focus-window" type="checkbox" disabled> Give Total Telemetry Focus (Not Recommended)</label>
           <label class="check"><input id="sim-telemetry-announcement" type="checkbox"> Announce New Telemetry</label>
@@ -1507,6 +1506,13 @@
         <div class="settings-option">
           <label class="check"><input id="allow-background-activity" type="checkbox" aria-describedby="background-activity-help"> Sync and Check for Updates When Unfocused</label>
           <p id="background-activity-help">Allow Community Server sync and update checks while Total Telemetry is unfocused. If automatic LMU fastest-lap uploads are on, they can also run while unfocused. Live Sim Monitoring pauses these tasks while you drive.</p>
+        </div>
+      </section>
+      <section id="settings-system-window" class="settings-section" aria-labelledby="settings-system-window-title" hidden>
+        <h3 id="settings-system-window-title">Window Behaviour</h3>
+        <div class="settings-option">
+          <label class="check"><input id="sim-telemetry-close-to-tray" type="checkbox" aria-describedby="sim-telemetry-tray-help"> Close to System Tray</label>
+          <p id="sim-telemetry-tray-help"></p>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="settings-system-appearance-title">

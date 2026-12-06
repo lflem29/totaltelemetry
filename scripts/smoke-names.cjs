@@ -368,9 +368,13 @@ async function main() {
           delete window.smokePlayback;
         });
       }
-      await simBeta.check();
-      const closeToTray = page.locator('#sim-telemetry-close-to-tray');
+      await page.locator('#settings-tab-system').click();
+      const closeToTray = page.locator('#settings-panel-system #sim-telemetry-close-to-tray');
       assert.equal(await closeToTray.isChecked(),false);
+      assert.equal(await closeToTray.isDisabled(),true);
+      assert.match(await page.locator('#sim-telemetry-tray-help').textContent(),/Watch for Events in Shared Memory/);
+      await page.locator('#settings-tab-live').click();
+      await simBeta.check();
       const announcement = page.locator('#sim-telemetry-announcement');
       const openWindow = page.locator('#sim-telemetry-open-window');
       const focusWindow = page.getByRole('checkbox',{name:'Give Total Telemetry Focus (Not Recommended)',exact:true});
@@ -407,7 +411,10 @@ async function main() {
       }
       await voices.selectOption('scottish');
       await announcement.uncheck();
+      await page.locator('#settings-tab-system').click();
+      assert.equal(await closeToTray.isDisabled(),false);
       await closeToTray.check();
+      await page.locator('#settings-tab-live').click();
       await page.waitForFunction(() => document.getElementById('sim-telemetry-status').textContent === 'Watching for a driving session.');
       await page.getByRole('heading',{name:'Status',exact:true}).waitFor();
 

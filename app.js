@@ -14862,8 +14862,14 @@ for (const [id,key] of [
   };
 }
 function syncSimTelemetryOptions() {
-  $('sim-telemetry-options').hidden = settings.simTelemetryBeta !== true;
-  $('sim-telemetry-status-panel').hidden = settings.simTelemetryBeta !== true && settings.liveEngineer !== true;
+  const watching = settings.simTelemetryBeta === true;
+  $('sim-telemetry-options').hidden = !watching;
+  $('sim-telemetry-status-panel').hidden = !watching && settings.liveEngineer !== true;
+  $('settings-system-window').hidden = settings.simTelemetryBetaAvailable !== true;
+  $('sim-telemetry-close-to-tray').disabled = !watching;
+  $('sim-telemetry-tray-help').textContent = watching
+    ? 'Close the window and keep Total Telemetry running in the system tray.'
+    : 'Turn on Watch for Events in Shared Memory in Live to use this setting.';
   $('sim-telemetry-focus-window').disabled = settings.simTelemetryOpenWindow !== true;
 }
 function isEvoWorkspace() {
