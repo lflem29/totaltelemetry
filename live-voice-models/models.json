@@ -13,5 +13,10 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/a6a610ca99eea18a5730d7db5b46ad129b80d5ac/en/en_US/joe/medium/en_US-joe-medium.onnx",
     "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
     "size": 63221984
+  },
+  "northern": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/a6a610ca99eea18a5730d7db5b46ad129b80d5ac/en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx",
+    "sha256": "41199d55776c142c151e018cf77bea80ca5f01b7b834f81cd781df5b751bf2fb",
+    "size": 63221984
   }
 }

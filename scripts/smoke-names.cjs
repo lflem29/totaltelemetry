@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.027';
+  const version = '1.5.028';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -419,7 +419,7 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).simTelemetryVolume === 35);
       const voices = page.locator('#announcement-voice');
       assert.equal(await voices.inputValue(),'scottish');
-      for (const voice of ['scottish','english','american']) {
+      for (const voice of ['scottish','english','american','northern']) {
         await voices.selectOption(voice);
         await page.waitForFunction(async voice => (await lmu.settings()).announcementVoice === voice,voice);
         await page.waitForFunction(() => $('announcement-voice-status').textContent === 'Voice ready for offline playback.',

@@ -7,6 +7,7 @@ import math
 import struct
 import sys
 import time
+from uuid import uuid4
 
 
 SIM_EXECUTABLES = {'le mans ultimate.exe': 'lmu', 'assettocorsaevo.exe': 'evo'}
@@ -134,6 +135,7 @@ EVO_PHYSICS = r'Local\acevo_pmf_physics'
 EVO_STATIC = r'Local\acevo_pmf_static'
 EVO_CAR_LOCATION = 1388
 EVO_SESSION_END = 2564
+EVO_SERVER_DISCONNECTED = 2583
 EVO_DRIVE_BUTTON = 2585
 EVO_PIT_BOX = 3119
 EVO_PIT_LANE = 3120
@@ -149,6 +151,9 @@ EVO_DRIVER_SURNAME = 3053
 EVO_CAR_MODEL = 3086
 EVO_STATIC_TRACK = 136
 EVO_STATIC_LAYOUT = 169
+EVO_STATIC_ONLINE = 86
+EVO_ROSTER = 3940
+EVO_ROSTER_SIZE = 60
 EVO_PHYSICS_SPEED = 28
 EVO_AI_CONTROLLED = 416
 
@@ -214,7 +219,7 @@ def evo_lap_sample(read, graphics, state):
             graphics[EVO_PIT_BOX] or graphics[EVO_PIT_LANE]):
         return None
     track = text(static, EVO_STATIC_TRACK, 33)
-    layout = text(static, EVO_STATIC_LAYOUT, 33)
+    layout = text(static, EVO_STATIC_LAYOUT, 33) or track
     car = text(graphics, EVO_CAR_MODEL, 33)
     driver = ' '.join(filter(None, (text(graphics, EVO_DRIVER_NAME, 33),
                                     text(graphics, EVO_DRIVER_SURNAME, 33))))
@@ -229,6 +234,39 @@ def evo_lap_sample(read, graphics, state):
         'captured': time.monotonic(),
         'valid': graphics[EVO_VALID_LAP] == 1 and graphics[EVO_TIMING_INVALID] == 0,
         'track': track, 'layout': layout, 'driver': driver, 'car': car,
+    }
+
+
+def evo_live_presence(read, graphics, state):
+    if graphics is None or state in ('disconnected', 'unreadable', 'idle', 'finished') or i32(graphics, 4) not in (2, 3):
+        return None
+    player = bytes(graphics[24:40])
+    if not any(player) or graphics[EVO_SERVER_DISCONNECTED]:
+        return None
+    try:
+        static = read(EVO_STATIC, EVO_STATIC_LAYOUT + 33)
+        if static is None or not static[EVO_STATIC_ONLINE]:
+            return None
+        full = read(EVO_GRAPHICS, EVO_ROSTER + EVO_ROSTER_SIZE * 16)
+    except OSError:
+        return None
+    if (full is None or len(full) != EVO_ROSTER + EVO_ROSTER_SIZE * 16 or full[24:40] != player
+            or i32(full, 4) not in (2, 3) or full[EVO_SERVER_DISCONNECTED] or i32(full, EVO_SESSION_END) != 0):
+        return None
+    roster = {bytes(full[offset:offset + 16]) for offset in range(EVO_ROSTER, len(full), 16)}
+    if player not in roster:
+        return None
+    track = text(static, EVO_STATIC_TRACK, 33)
+    version = text(static, 15, 15)
+    car = text(full, EVO_CAR_MODEL, 33)
+    driver = ' '.join(filter(None, (text(full, EVO_DRIVER_NAME, 33), text(full, EVO_DRIVER_SURNAME, 33))))
+    if not (track and version and car and driver):
+        return None
+    return {
+        'player': player.hex(), 'roster': sorted(other.hex() for other in roster if other != player and any(other)),
+        'track': track, 'layout': text(static, EVO_STATIC_LAYOUT, 33) or track,
+        'driver': driver, 'car': car, 'version': version, 'event': static[69],
+        'session': static[70], 'type': i32(static, 32),
     }
 
 
@@ -430,6 +468,7 @@ def main():
     laps = {game: LiveLapTracker(game) for game in ('lmu', 'evo')}
     opponents = LmuOpponentLaps()
     evo_packet = None
+    evo_presence, evo_scope, evo_run = None, None, None
     running, check_processes_at = None, 0
     while True:
         now = time.monotonic()
@@ -442,6 +481,7 @@ def main():
         for game in ('lmu', 'evo'):
             sample = None
             data = None
+            presence = None
             try:
                 if running is not None and game not in running:
                     state = 'closed'
@@ -455,6 +495,7 @@ def main():
                 else:
                     state, evo_packet, graphics = evo_snapshot(read, evo_packet, published.get(game) == 'driving')
                     sample = evo_lap_sample(read, graphics, state)
+                    presence = evo_live_presence(read, graphics, state)
             except OSError:
                 state = 'unreadable'
                 if game == 'evo':
@@ -465,10 +506,25 @@ def main():
             previous[game] = state
             if game == 'lmu':
                 opponents.update(data)
+            else:
+                scope = tuple(presence[key] for key in ('player', 'track', 'layout', 'driver', 'car',
+                                                       'version', 'event', 'session', 'type')) if presence else None
+                if scope != evo_scope:
+                    # A changed multiplayer session cannot complete a lap started in the previous one.
+                    if scope and evo_scope:
+                        laps[game].update(None)
+                    evo_scope, evo_run = scope, str(uuid4()) if scope else None
+                if presence is not None:
+                    presence['run'] = evo_run
+                if presence != evo_presence:
+                    evo_presence = presence
+                    print(json.dumps({'game': 'evo', 'presence': presence}), flush=True)
             lap = laps[game].update(sample)
             if lap is not None:
                 if game == 'lmu' and lap['carClass'].casefold() != 'lmp2':
                     lap['opponentBests'] = opponents.bests()
+                if game == 'evo' and presence and (lap['driver'], lap['car']) == (presence['driver'], presence['car']):
+                    lap['evoLiveRun'] = evo_run
                 print(json.dumps({'game': game, 'lap': lap}), flush=True)
         evo = laps['evo'].previous
         crossing_line = evo is not None and (0.90 <= evo['position'] <= 1 or

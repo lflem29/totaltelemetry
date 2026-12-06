@@ -1,7 +1,5 @@
-## Total Telemetry 1.5.027
+## Total Telemetry 1.5.028
 
-- LMU Live Engineer updates friends’ PB comparisons as they set faster valid laps in the same session and class. The Community Server’s record cutoff still applies, and synced results determine official PBs.
-- Choose how close a lap must be to trigger a near-PB callout. In **Settings → Live**, **Announce When Within** ranges from 0.5 to 5 seconds and applies to your PB and friends’ PBs. The default is 1 second.
-- The Session Details map highlights selected segments, corners, saved note zones and zoom ranges in a contrasting colour with a mark at each end.
-- **Open the Total Telemetry Window When New Telemetry Is Detected and Loaded** and its focus option are now under **Settings → System → Window Behaviour**.
-- **Use as Reference Lap** stays on one line, and both channels in merged brake and engine temperature charts use solid lines.
+- **Settings → Live** adds **Northern English Male** to the announcement voices. The voice downloads on first use and then works offline.
+- Enable **Share Live Lap Times in AC EVO** to compare provisional PBs with friends who opt in on the same Community Server and appear in each other’s EVO session. This option requires Community Server 1.5.1 or later. Synced results determine official PBs.
+- Updated the PB gap layout and help text, AC EVO folder detection note, and previous driver guidance. Removed the Favourites Only sentence from General settings.

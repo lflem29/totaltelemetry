@@ -1038,6 +1038,7 @@ function settingsFields() {
   for (const [id,key] of Object.entries(liveEngineerOptions)) $(id).checked = settings[key] === true;
   $('live-engineer-lap-timing').checked = settings.liveEngineerLapTiming === true;
   $('live-engineer-near-gap').value = liveEngineerNearGapMs();
+  $('evo-live-lap-sharing').checked = settings.evoLiveLapSharing === true;
   $('live-engineer-full-names').checked = settings.liveEngineerFullNames === true;
   $('sim-telemetry-beta').checked = settings.simTelemetryBeta === true;
   $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray === true;
@@ -14945,6 +14946,7 @@ for (const [id,key] of [
   ['sim-telemetry-announcement','simTelemetryAnnouncement'],
   ['live-engineer-lap-timing','liveEngineerLapTiming'],
   ['live-engineer-full-names','liveEngineerFullNames'],
+  ['evo-live-lap-sharing','evoLiveLapSharing'],
   ['sim-telemetry-open-window','simTelemetryOpenWindow'],
   ['sim-telemetry-focus-window','simTelemetryFocusWindow']
 ]) {
@@ -14962,7 +14964,9 @@ function syncSimTelemetryOptions() {
   $('sim-telemetry-open-window').disabled = !watching;
   $('sim-telemetry-announcement').disabled = !watching;
   $('sim-telemetry-announcement-help').hidden = watching;
-  $('sim-telemetry-status-panel').hidden = !watching && settings.liveEngineerLapTiming !== true && !liveEngineerEnabled();
+  const evoSharing = settings.evoLiveLapSharing === true && gameEnabled('evo');
+  $('evo-live-timing-option').hidden = !gameEnabled('evo');
+  $('sim-telemetry-status-panel').hidden = !watching && settings.liveEngineerLapTiming !== true && !liveEngineerEnabled() && !evoSharing;
   $('settings-system-window').hidden = settings.simTelemetryBetaAvailable !== true;
   $('sim-telemetry-close-to-tray').disabled = !watching;
   $('sim-telemetry-tray-help').textContent = watching
@@ -17382,7 +17386,7 @@ const canSelectSimTelemetryOutput = Boolean(simTelemetryMediaDevices?.enumerateD
 let simTelemetryOutputRequest = 0;
 
 function announcementVoice() {
-  return ['english','american'].includes(settings.announcementVoice) ? settings.announcementVoice : 'scottish';
+  return ['english','american','northern'].includes(settings.announcementVoice) ? settings.announcementVoice : 'scottish';
 }
 
 function prepareAnnouncementVoice() {
@@ -17758,6 +17762,17 @@ function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords
       }
     }
   }
+  if (game === 'evo' && settings.evoLiveLapSharing === true) {
+    for (const rival of lap.evoLiveBests ?? []) {
+      const name = normaliseDriverName(rival.driver);
+      const time = liveEngineerLapMs(rival.timeMs);
+      if (!name || name === driver ||
+          !liveEngineerMeetsCutoff(game,liveEngineerRecordStamp(game,rival),minimumRecordedDate)) continue;
+      if (time < (friends.get(name)?.time ?? Infinity)) {
+        friends.set(name,{name:friends.get(name)?.name ?? rival.driver,time,live:true});
+      }
+    }
+  }
   if (!friends.size) return;
   liveEngineerEligibleBests.set(boardKey,Math.min(previousBest,timeMs));
   const crossed = [...friends.values()].filter(entry => entry.time > timeMs && entry.time <= previousBest)
@@ -17765,8 +17780,8 @@ function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords
   if (settings.liveEngineer === true && crossed.length) {
     const rank = 1 + [...friends.values()].filter(entry => entry.time < timeMs).length;
     const details = crossed.map(entry => entry.name + ' (−' + ((entry.time - timeMs) / 1000).toFixed(3) + ' s)');
-    const label = game === 'evo' ? 'AC EVO' :
-      [...friends.values()].some(entry => entry.live) ? 'LMU · Live comparison' : 'LMU';
+    const gameName = game === 'evo' ? 'AC EVO' : 'LMU';
+    const label = [...friends.values()].some(entry => entry.live) ? gameName + ' · Live comparison' : gameName;
     addRecordNotification('live-engineer:' + JSON.stringify([boardKey,lap.session,lap.number,timeMs]),
       label + ' · ' + lapTime(timeMs / 1000) + ' · Ahead of ' + details.join(', '),{quiet:true});
     const clip = liveEngineerClip(crossed.length,rank,crossed[0].time - timeMs);

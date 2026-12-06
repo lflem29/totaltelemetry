@@ -1765,6 +1765,8 @@ if (primaryInstance) app.whenReady().then(async () => {
   let tray, simMonitor, monitorUnavailable;
   const liveVoice = createLiveVoice(path.join(app.getPath('userData'),'announcement-voices'));
   let quitting = false;
+  let evoLivePresence, evoLiveConnection;
+  let evoLiveQueue = Promise.resolve();
 
   function restoreFromTray() {
     if (win.isDestroyed()) return;
@@ -1780,7 +1782,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   app.on('second-instance',(_,argv) => {
     if (!argv?.includes(startMinimisedArg)) restoreFromTray();
   });
-  app.on('before-quit', () => { quitting = true; liveVoice.stop(); });
+  app.on('before-quit', () => { quitting = true; reconcileEvoLiveTiming(); liveVoice.stop(); });
 
   function windowsStartupOptions() {
     return {name:app.getName(),path:'"' + process.execPath + '"',args:[startMinimisedArg]};
@@ -1818,6 +1820,124 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!win.isDestroyed() && !win.webContents.isLoadingMainFrame()) win.webContents.send(channel,value);
   }
 
+  function queueEvoLiveTiming(task) {
+    evoLiveQueue = evoLiveQueue.then(task).catch(() => undefined);
+    return evoLiveQueue;
+  }
+
+  async function requestEvoLiveTiming(connection,body) {
+    const {server,identity} = connection;
+    const response = await fetch(server.origin + '/v1/evo/live-timing',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(1800),
+      headers:{Authorization:'Bearer ' + server.token,'Content-Type':'application/json',
+        'x-tt-record-client':identity.client,'x-tt-record-secret':identity.secret},
+      body:JSON.stringify({...body,run:connection.run})
+    });
+    if (!response.ok) await response.body?.cancel();
+    return response;
+  }
+
+  function sendEvoLiveTiming(connection,lap) {
+    if (Date.now() < (connection.retryAfter ?? 0)) return;
+    return queueEvoLiveTiming(async () => {
+      if (connection !== evoLiveConnection || !config.evoLiveLapSharing ||
+          Date.now() < (connection.retryAfter ?? 0)) return;
+      const body = {presence:connection.presence,...(lap && {lap:{number:lap.number,timeMs:lap.timeMs}})};
+      try {
+        let response = await requestEvoLiveTiming(connection,body);
+        if (response.status === 428) {
+          // Register the installation using the existing identity handshake, without submitting records.
+          const {server,identity,driver} = connection;
+          const registration = await communityFetch(server,'',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({...identity,driver,epoch:null,cursor:0,records:[]})
+          },'/v1/evo/track-records');
+          await discardCommunityBody(registration);
+          if (connection !== evoLiveConnection || !config.evoLiveLapSharing) return;
+          response = await requestEvoLiveTiming(connection,body);
+        }
+        if (!response.ok) {
+          connection.retryAfter = Date.now() + 45_000;
+          return;
+        }
+        const result = JSON.parse((await readCommunityBody(response,64 * 1024)).toString('utf8'));
+        connection.joined = true;
+        if (Array.isArray(result.provisional)) return result.provisional.filter(entry =>
+          typeof entry?.driver === 'string' && typeof entry.recorded === 'string' &&
+          Number.isSafeInteger(entry.timeMs) && entry.timeMs > 0 && entry.timeMs <= 86_400_000);
+      } catch {
+        connection.retryAfter = Date.now() + 5000;
+      }
+    });
+  }
+
+  function reconcileEvoLiveTiming() {
+    const previous = evoLiveConnection;
+    const presence = evoLivePresence;
+    const driver = config.evoDriver;
+    let server;
+    if (!quitting && config.evoLiveLapSharing === true && presence && driver &&
+        driverIdentity(presence.driver) === driverIdentity(driver) &&
+        enabledGames().includes('evo') && publicSettings().communityConfigured) {
+      try { server = configuredCommunity(); } catch {}
+    }
+    if (server && previous?.simRun === presence.run && previous.driver === driver &&
+        previous.server.origin === server.origin && previous.server.token === server.token) {
+      previous.presence.roster = presence.roster.map(evoLiveCarId);
+      return previous;
+    }
+    evoLiveConnection = undefined;
+    if (previous) void queueEvoLiveTiming(async () => {
+      if (!previous.joined) return;
+      const response = await requestEvoLiveTiming(previous,{end:true});
+      await response.body?.cancel();
+    });
+    if (!server) return;
+    try {
+      const identity = evoTrackRecordIdentity();
+      const model = evoCompetitionCarKey(presence.car.replace(/^ks[_ -]/i,''));
+      const category = evoCompetitionClasses.has(model) ? 'class:' + evoCompetitionClasses.get(model) : 'car:' + model;
+      evoLiveConnection = {server,identity,driver,simRun:presence.run,run:randomUUID(),presence:{
+        player:evoLiveCarId(presence.player),roster:presence.roster.map(evoLiveCarId),
+        track:presence.track,layout:presence.layout,version:presence.version,car:presence.car,category,
+        event:presence.event,session:presence.session,type:presence.type,recorded:new Date().toLocaleDateString('en-CA')
+      }};
+      void sendEvoLiveTiming(evoLiveConnection);
+    } catch { /* A missing installation identity leaves the existing record comparisons available. */ }
+    return evoLiveConnection;
+  }
+
+  function evoLiveCarId(id) {
+    return createHash('sha256').update(id).digest('hex');
+  }
+
+  function updateEvoLivePresence(presence) {
+    evoLivePresence = presence;
+    reconcileEvoLiveTiming();
+  }
+
+  const evoLiveHeartbeat = setInterval(() => {
+    const previous = evoLiveConnection;
+    const connection = reconcileEvoLiveTiming();
+    if (connection && connection === previous) void sendEvoLiveTiming(connection);
+  },12_000);
+  evoLiveHeartbeat.unref();
+
+  async function withEvoLiveTimes(lap) {
+    const connection = reconcileEvoLiveTiming();
+    if (!connection || connection.simRun !== lap.evoLiveRun) return lap;
+    let timer;
+    try {
+      const provisional = await Promise.race([sendEvoLiveTiming(connection,lap),new Promise(resolve => {
+        timer = setTimeout(resolve,1000);
+      })]);
+      if (Array.isArray(provisional) && connection === evoLiveConnection) lap.evoLiveBests = provisional;
+    } finally {
+      clearTimeout(timer);
+    }
+    return lap;
+  }
+
   function updateSimTelemetryStatus() {
     if (win.isDestroyed() || !trayAssets) return;
     const driving = simMonitor?.driving() === true;
@@ -1847,11 +1967,13 @@ if (primaryInstance) app.whenReady().then(async () => {
       tray.destroy();
       tray = undefined;
     }
-    if (!watchRecordings && config.liveEngineerLapTiming !== true && !calloutsEnabled()) {
+    if (!watchRecordings && config.liveEngineerLapTiming !== true && !calloutsEnabled() &&
+        !(config.evoLiveLapSharing === true && enabledGames().includes('evo'))) {
       const previous = simMonitor;
       simMonitor = undefined;
       previous?.stop();
       monitorUnavailable = undefined;
+      updateEvoLivePresence(null);
     } else if (!simMonitor) {
       let monitor;
       monitorUnavailable = undefined;
@@ -1863,23 +1985,30 @@ if (primaryInstance) app.whenReady().then(async () => {
           ? [(await resolveEvoFolders()).motec] : [config.telemetry,config.secondaryTelemetry],
         onState:updateSimTelemetryStatus,
         onRecording:recording => sendSimTelemetry('sim-telemetry-recording',recording),
+        onEvoPresence:updateEvoLivePresence,
         onLap:lap => {
-          if (!calloutsEnabled()) return;
-          if (lap.game === 'evo') {
-            lap.carClass = evoCompetitionClasses.get(evoCompetitionCarKey(String(lap.car ?? '').replace(/^ks[_ -]/i,'')));
+          if (lap.game !== 'evo') {
+            if (calloutsEnabled()) sendSimTelemetry('sim-telemetry-lap',lap);
+            return;
           }
-          sendSimTelemetry('sim-telemetry-lap',lap);
+          if (!calloutsEnabled() && config.evoLiveLapSharing !== true) return;
+          lap.carClass = evoCompetitionClasses.get(evoCompetitionCarKey(String(lap.car ?? '').replace(/^ks[_ -]/i,'')));
+          void withEvoLiveTimes(lap).then(lap => {
+            if (calloutsEnabled() && enabledGames().includes('evo')) sendSimTelemetry('sim-telemetry-lap',lap);
+          });
         },
         onUnavailable:error => {
           if (simMonitor !== monitor) return;
           simMonitor = undefined;
           monitor.stop();
           monitorUnavailable = true;
+          updateEvoLivePresence(null);
           logRenderIssue(error);
           updateSimTelemetryStatus();
         }
       });
     }
+    reconcileEvoLiveTiming();
     updateSimTelemetryStatus();
   }
 
@@ -2550,7 +2679,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         automaticRecordSharePreference++;
         lastAutomaticRecordShareCheck = undefined;
       }
-      updateSimTelemetryStatus();
+      configureSimTelemetry();
       return publicSettings();
     }
     if (Object.hasOwn(changes,'launchGame')) {
@@ -2635,7 +2764,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
-    const simPreferences = [...liveEngineerPreferences,'liveEngineerLapTiming','liveEngineerFullNames',
+    const simPreferences = [...liveEngineerPreferences,'liveEngineerLapTiming','liveEngineerFullNames','evoLiveLapSharing',
       'simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
@@ -2683,9 +2812,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       lastAutomaticRecordShareCheck = undefined;
       void checkAutomaticRecordShare();
     } else save();
-    if (['simTelemetryBeta','liveEngineerLapTiming',...liveEngineerPreferences].some(key => Object.hasOwn(changes,key))) {
+    if (['simTelemetryBeta','liveEngineerLapTiming','evoLiveLapSharing',...liveEngineerPreferences].some(key => Object.hasOwn(changes,key))) {
       configureSimTelemetry();
-    }
+    } else if (Object.hasOwn(changes,'evoDriver')) reconcileEvoLiveTiming();
     if (Object.hasOwn(changes,'autoLoadTelemetry')) updateSimTelemetryStatus();
     if (popoutPreferenceChanged) {
       for (const [key,child] of popouts) {
@@ -3530,6 +3659,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     communityToken(communityServer, next.communityKeyEncrypted);
     save(next);
     config = next;
+    reconcileEvoLiveTiming();
     return publicSettings();
   });
   ipcMain.handle('sync-track-records', ({sender}) => {

@@ -12,6 +12,11 @@ https://www.openslr.org/109/
 American Male uses Piper Joe. Its voice dataset is released under CC0.
 https://github.com/OHF-Voice/voice-datasets
 
+Northern English Male uses the Piper northern_english_male model. Its
+dataset is released under CC BY-SA 4.0.
+https://www.openslr.org/83/
+https://creativecommons.org/licenses/by-sa/4.0/
+
 https://creativecommons.org/licenses/by/4.0/
 https://creativecommons.org/publicdomain/zero/1.0/
 

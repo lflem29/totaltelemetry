@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.027</title>
+<title>Total Telemetry · v1.5.028</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1173,7 +1173,7 @@
           </label>
         </div>
         <label class="check"><input id="ignore-zero-lap-sessions" type="checkbox" aria-describedby="ignore-zero-lap-sessions-description" checked> Hide Sessions with No Timed Laps</label>
-        <p id="ignore-zero-lap-sessions-description">Hides sessions with zero timed laps from My Recent Sessions. Favourites Only shows all starred sessions.</p>
+        <p id="ignore-zero-lap-sessions-description">Hides sessions with zero timed laps from My Recent Sessions.</p>
         <label class="check"><input id="auto-load-telemetry" type="checkbox" aria-describedby="auto-load-telemetry-description" checked> Automatically Load New Telemetry</label>
         <p id="auto-load-telemetry-description">Checks for new recordings while the app is in use and when you return to it. Loads the newest recording with available laps and switches to the Telemetry tab.</p>
       </section>
@@ -1272,7 +1272,7 @@
             <button id="settings-confirm-driver" type="button" hidden>Confirm Your Driver</button>
           </div>
           <label>Previous Driver Name <select id="previous-stats-driver" aria-describedby="previous-stats-driver-note"></select></label>
-          <p id="previous-stats-driver-note">Includes this name in your local driving stats. Sharing uses your primary driver.</p>
+          <p id="previous-stats-driver-note">Includes this name in your local driving stats. Sharing uses your primary driver. Leave this alone unless you have changed your driver name.</p>
           <p id="previous-stats-driver-status" role="status"></p>
         </section>
         <section class="settings-section game-folder-settings" aria-labelledby="settings-folders-title">
@@ -1368,7 +1368,7 @@
       </section>
       <section class="settings-section game-folder-settings" aria-labelledby="settings-evo-folders-title">
         <h3 id="settings-evo-folders-title">Game Folders</h3>
-        <p>TT detects the AC EVO folder automatically. Choose the game folder to fill the paths, or select each folder separately.</p>
+        <p>AC EVO folder is detected automatically.</p>
         <button id="evo-choose-folder" type="button">Choose AC EVO Folder</button>
         <div class="folder-item">
           <div><strong>Telemetry</strong><p id="evo-folder-motec">Folder not set</p></div>
@@ -1417,23 +1417,32 @@
         <label class="check"><input id="live-engineer-lap-timing" type="checkbox"> Announce When Lap Timing Starts</label>
         <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
         <label class="check"><input id="live-engineer-near-friend" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to a Friend’s PB</label>
-        <label for="live-engineer-near-gap">Announce When Within
-          <select id="live-engineer-near-gap" aria-describedby="live-engineer-help">
-            <option value="500">0.5 seconds</option>
-            <option value="1000" selected>1 second</option>
-            <option value="1500">1.5 seconds</option>
-            <option value="2000">2 seconds</option>
-            <option value="2500">2.5 seconds</option>
-            <option value="3000">3 seconds</option>
-            <option value="3500">3.5 seconds</option>
-            <option value="4000">4 seconds</option>
-            <option value="4500">4.5 seconds</option>
-            <option value="5000">5 seconds</option>
-          </select>
-        </label>
+        <div class="settings-option">
+          <div class="actions">
+            <label for="live-engineer-near-gap">Announce When Within</label>
+            <select id="live-engineer-near-gap" aria-describedby="live-engineer-gap-help">
+              <option value="500">0.5 seconds</option>
+              <option value="1000" selected>1 second</option>
+              <option value="1500">1.5 seconds</option>
+              <option value="2000">2 seconds</option>
+              <option value="2500">2.5 seconds</option>
+              <option value="3000">3 seconds</option>
+              <option value="3500">3.5 seconds</option>
+              <option value="4000">4 seconds</option>
+              <option value="4500">4.5 seconds</option>
+              <option value="5000">5 seconds</option>
+            </select>
+          </div>
+          <p id="live-engineer-gap-help">The gap applies to your PB and to your friends’ PBs.</p>
+        </div>
         <label class="check"><input id="live-engineer-own-best" type="checkbox"> Announce When I Beat My PB</label>
         <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
-        <p id="live-engineer-help">The gap applies to your PB and friends’ PBs. Callouts follow the Community Server’s record cutoff. In LMU, friends’ live laps in the same class can update the comparison until results sync.</p>
+        <p id="live-engineer-help">Announcements respect the Community Server’s set game version.<br>
+          In game announcements are unofficial until the game verifies your results at the end of the session.</p>
+        <div id="evo-live-timing-option" class="settings-option">
+          <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO</label>
+          <p id="evo-live-timing-help">Use provisional lap times for callouts with friends who enable this on the same Community Server and race in your EVO session. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
+        </div>
         <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
         <div class="settings-option">
           <label class="check"><input id="sim-telemetry-announcement" type="checkbox" aria-describedby="sim-telemetry-announcement-help"> Announce When New Telemetry Is Available</label>
@@ -1445,6 +1454,7 @@
               <option value="scottish">Scottish Female</option>
               <option value="english">English Female</option>
               <option value="american">American Male</option>
+              <option value="northern">Northern English Male</option>
             </select>
           </label>
           <div class="appearance-range-setting">
