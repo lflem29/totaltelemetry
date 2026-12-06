@@ -511,7 +511,8 @@ async function main() {
       assert.deepEqual(cornerMaps.roadAtlanta.sectorTiming.splitMetres,[1580,3062.7]);
       const indy = cornerMaps.catalogue.circuits.find(circuit => circuit.venue === 'indianapolis');
       assert.equal(indy.layout,'Road Course');
-      assert.equal(indy.corners.length,14);
+      assert.equal(indy.corners.filter(({name}) => /^Turn \d+$/.test(name)).length,14);
+      assert.ok(indy.corners.some(({name}) => name === 'Hulman Straight'));
       assert.ok(catalogue.maps['watkins-glen-gp-inner-loop.json'].some(corner => corner.name === 'The Toe'));
       assert.ok(catalogue.maps['watkins-glen-short-inner-loop.json'].some(corner => corner.name === 'Inner Loop'));
       await fs.access(path.join(path.dirname(exe),'resources','app','evo-aero-outline.svg'));
