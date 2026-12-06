@@ -702,14 +702,15 @@ function validBackgroundActivityMode(mode) {
   return mode === 'off' || mode === 'always' || (mode === 'driving-aware' && simTelemetryBetaAvailable);
 }
 
-const controllerActions = new Set(['time-left','range','gaps','position','laps-left','saving-target','damage','engine-temperatures','braking-temperatures']);
+const controllerActions = new Set(['time-left','range','gaps','position','laps-left','saving-target','damage','engine-temperatures','braking-temperatures',
+  'usage-leader','usage-ahead','usage-behind']);
 const controllerButtonKey = binding => JSON.stringify([binding.device,binding.button]);
 
 function validControllerBindings(bindings) {
   return Array.isArray(bindings) && bindings.length <= 64 && bindings.every(binding =>
     isSettingsObject(binding) && typeof binding.device === 'string' && binding.device.length > 0 &&
     binding.device.length <= 100 && typeof binding.name === 'string' && binding.name.length <= 32 &&
-    Number.isInteger(binding.button) && binding.button >= 1 && binding.button <= 32 &&
+    Number.isInteger(binding.button) && binding.button >= 1 && binding.button <= 40 &&
     controllerActions.has(binding.single) && (binding.double === '' || controllerActions.has(binding.double))) &&
     new Set(bindings.map(controllerButtonKey)).size === bindings.length;
 }
@@ -723,6 +724,8 @@ const liveSettingsDefaults = {
   engineerTimeReminders:true,
   engineerFinalLap:true,
   engineerPitFuel:true,
+  engineerBlueFlag:true,
+  engineerClosingCountdown:false,
   engineerDamageAnnouncements:true,
   engineerOverheatAnnouncements:true,
   engineerAdjustmentAnnouncements:true,
@@ -1567,9 +1570,9 @@ function checkGithubDesktopUpdate() {
   return cachedGithubUpdate;
 }
 
-async function fetchGithubInstaller(update,signal) {
+async function fetchGithubInstaller(update,signal,headers) {
   const url = 'https://github.com/' + ttGithubRepository + '/releases/download/v' + update.version + '/' + update.filename;
-  const response = await fetch(url,{redirect:'manual',signal});
+  const response = await fetch(url,{redirect:'manual',signal,headers});
   if (![301,302,303,307,308].includes(response.status)) return response;
   const location = response.headers.get('location');
   await response.body?.cancel();
@@ -1578,7 +1581,7 @@ async function fetchGithubInstaller(update,signal) {
       !['https://release-assets.githubusercontent.com','https://objects.githubusercontent.com'].includes(destination.origin)) {
     throw new Error('GitHub returned an unexpected installer download location.');
   }
-  return fetch(destination,{redirect:'error',signal});
+  return fetch(destination,{redirect:'error',signal,headers});
 }
 
 function requireCompatibleUpdateServer(serverVersion,minimum) {
@@ -1619,7 +1622,9 @@ async function availableCommunityUpdate(server,signal) {
   return update;
 }
 
-async function downloadDesktopUpdate(server,update,installer,progress,signal) {
+const automaticUpdatePaused = new Error('Automatic update download paused.');
+
+async function downloadDesktopUpdate(server,update,installer,progress,signal,resume = false) {
   const inactivity = new AbortController();
   const timeout = AbortSignal.timeout(20 * 60_000);
   const downloadSignal = AbortSignal.any([inactivity.signal,timeout,...(signal ? [signal] : [])]);
@@ -1632,15 +1637,26 @@ async function downloadDesktopUpdate(server,update,installer,progress,signal) {
   let inactivityTimer;
   try {
     resetInactivityTimer();
+    const existing = resume ? await fs.promises.stat(installer).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    }) : undefined;
+    let downloaded = existing?.size ?? 0;
+    if (downloaded >= update.size) downloaded = 0;
+    const range = downloaded ? {Range:'bytes=' + downloaded + '-'} : {};
     const response = server ? await fetch(server.origin + communityUpdateEndpoint() + '/' + update.filename,{
-      headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:downloadSignal
-    }) : await fetchGithubInstaller(update,downloadSignal);
+      headers:{Authorization:'Bearer ' + server.token,...range},redirect:'error',signal:downloadSignal
+    }) : await fetchGithubInstaller(update,downloadSignal,range);
+    // Servers that ignore Range send the whole installer with status 200.
+    const append = downloaded > 0 && response.status === 206;
+    if (!append) downloaded = 0;
     if (server && response.status === 409) {
       const {blocked,serverVersion} = JSON.parse((await readCommunityBody(response,8192)).toString('utf8'));
       requireCompatibleUpdateServer(serverVersion,blocked?.minimumServerVersion);
     }
     const length = response.headers.get('content-length');
-    if (!response.ok || !response.body || ((server || length !== null) && Number(length) !== update.size)) {
+    const contentRange = 'bytes ' + downloaded + '-' + (update.size - 1) + '/' + update.size;
+    if (!(response.status === 200 || append && response.headers.get('content-range') === contentRange) ||
+        !response.body || ((server || length !== null) && Number(length) !== update.size - downloaded)) {
       await response.body?.cancel();
       throw new Error('The installer is unavailable or changed. Check for updates again.');
     }
@@ -1653,8 +1669,12 @@ async function downloadDesktopUpdate(server,update,installer,progress,signal) {
       }
     }
     const hash = createHash('sha256');
-    const file = await fs.promises.open(installer,'wx');
-    let downloaded = 0, lastPercent = -1;
+    if (append) {
+      for await (const chunk of fs.createReadStream(installer,{signal:downloadSignal})) hash.update(chunk);
+    }
+    const file = await fs.promises.open(installer,append ? 'a' : resume ? 'w' : 'wx');
+    let lastPercent = Math.floor(downloaded * 100 / update.size);
+    progress(lastPercent);
     try {
       for await (const chunk of response.body) {
         if (!chunk.byteLength) continue;
@@ -1675,7 +1695,7 @@ async function downloadDesktopUpdate(server,update,installer,progress,signal) {
       throw new Error('The installer failed verification. Check for updates and try again.');
     }
   } catch (error) {
-    await fs.promises.rm(installer,{force:true}).catch(() => {});
+    if (!resume || signal?.reason !== automaticUpdatePaused) await fs.promises.rm(installer,{force:true}).catch(() => {});
     if (timeout.aborted && error === timeout.reason) throw new Error('The download exceeded the 20-minute time limit.');
     throw inactivity.signal.reason ?? error;
   } finally {
@@ -1897,6 +1917,9 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
 
   function refreshControllerProbe() {
+    simMonitor?.setClosingSampling?.(config.liveEngineerFeedbackEnabled === true &&
+      config.engineerClosingCountdown === true && config.backgroundActivityMode === 'driving-aware' &&
+      enabledGames().includes('lmu'));
     const bindings = validControllerBindings(config.engineerControllerBindings) ? config.engineerControllerBindings : [];
     const needed = simTelemetryBetaAvailable && !quitting && !closingWindow &&
       (controllerCaptureTimer || (config.backgroundActivityMode === 'driving-aware' &&
@@ -1947,7 +1970,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     endControllerCapture();
     if (armed === true) {
       controllerGestures.cancel();
-      controllerCaptureTimer = setTimeout(() => endControllerCapture({error:'No controller button was detected.'}),20_000);
+      controllerCaptureTimer = setTimeout(() => endControllerCapture({error:'No controller button or POV direction was detected.'}),20_000);
       refreshControllerProbe();
     }
     return true;
@@ -2082,8 +2105,14 @@ if (primaryInstance) app.whenReady().then(async () => {
       (windowFocus() !== 'background' || config.backgroundActivityMode !== 'off');
   }
 
+  function automaticUpdateDownloadAllowed() {
+    return windowFocus() !== 'background' && !simMonitor?.driving();
+  }
+
   function pauseAutomaticUpdateIfNeeded() {
-    if (activeUpdate?.background && !automaticBackgroundWorkAllowed()) activeUpdate.controller?.abort();
+    if (activeUpdate?.background && !automaticUpdateDownloadAllowed()) {
+      activeUpdate.controller?.abort(automaticUpdatePaused);
+    }
   }
 
   function updateSimTelemetryStatus() {
@@ -2159,6 +2188,11 @@ if (primaryInstance) app.whenReady().then(async () => {
             damageAnnouncements.sample(game,damage || overheating !== undefined
               ? {...info,damage:{zones:[],...damage,overheating}}
               : null);
+          }
+        },
+        onClosingTick:tick => {
+          if (simMonitor === monitor && config.liveEngineerFeedbackEnabled === true && config.engineerClosingCountdown === true) {
+            sendSimTelemetry('engineer-stint-announcement',{kind:'closing-tick',info:{tick}});
           }
         },
         onLmuRivalTiming:timing => {
@@ -2795,7 +2829,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (expectedSource !== source) throw new Error('The update source changed. Check for updates again.');
     if (activeUpdate) throw new Error('An update is already in progress.');
     const background = action === 'download';
-    if (background && (config.downloadDesktopUpdatesInBackground === false || !automaticBackgroundWorkAllowed())) return {cancelled:true};
+    if (background && config.downloadDesktopUpdatesInBackground === false) return {cancelled:true};
+    if (background && !automaticUpdateDownloadAllowed()) return {paused:true};
     const controller = new AbortController();
     activeUpdate = {controller,background};
     let installDirectory;
@@ -2812,8 +2847,9 @@ if (primaryInstance) app.whenReady().then(async () => {
         await fs.promises.mkdir(updateCache,{recursive:true});
         const partial = path.join(updateCache,update.sha256 + '.part');
         try {
-          if (simMonitor?.driving()) return {deferred:true};
-          await downloadDesktopUpdate(server,update,partial,progress,controller.signal);
+          if (!automaticUpdateDownloadAllowed()) controller.abort(automaticUpdatePaused);
+          controller.signal.throwIfAborted();
+          await downloadDesktopUpdate(server,update,partial,progress,controller.signal,true);
           if (desktopUpdateSource() !== source || (server &&
               (!publicSettings().communityConfigured || configuredCommunity().origin !== origin))) controller.abort();
           controller.signal.throwIfAborted();
@@ -2824,8 +2860,10 @@ if (primaryInstance) app.whenReady().then(async () => {
           await fs.promises.rename(updateManifest + '.tmp',updateManifest);
           stagedUpdate = entry;
         } catch (error) {
-          await fs.promises.rm(partial,{force:true}).catch(() => {});
-          await pruneStagedDesktopUpdates(stagedUpdate?.update.sha256);
+          if (controller.signal.reason !== automaticUpdatePaused) {
+            await fs.promises.rm(partial,{force:true}).catch(() => {});
+            await pruneStagedDesktopUpdates(stagedUpdate?.update.sha256);
+          }
           throw error;
         }
         await pruneStagedDesktopUpdates(update.sha256);
@@ -2847,6 +2885,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       app.quit();
     } catch (error) {
       if (installDirectory) await fs.promises.rm(installDirectory,{recursive:true,force:true}).catch(() => {});
+      if (controller.signal.reason === automaticUpdatePaused) return {paused:true};
       if (controller.signal.aborted) return {cancelled:true};
       throw error;
     } finally {
@@ -2962,7 +3001,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const simPreferences = [...liveEngineerPreferences,'liveEngineerLapTiming','liveEngineerFullNames','evoLiveLapSharing',
       'simTelemetryCloseToTray','simTelemetryAnnouncement','liveAnnouncementsEnabled','liveEngineerFeedbackEnabled',
       'engineerDamageAnnouncements','engineerOverheatAnnouncements','engineerAdjustmentAnnouncements',
-      'engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel',
+      'engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel','engineerBlueFlag','engineerClosingCountdown',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
@@ -3013,7 +3052,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         .some(key => Object.hasOwn(changes,key))) damageAnnouncements.reset();
     if (['liveEngineerFeedbackEnabled','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel']
         .some(key => Object.hasOwn(changes,key))) stintAnnouncements.reset();
-    if (controllerBindingsChanged || Object.hasOwn(changes,'liveEngineerFeedbackEnabled')) {
+    if (controllerBindingsChanged || ['liveEngineerFeedbackEnabled','engineerClosingCountdown'].some(key => Object.hasOwn(changes,key))) {
       controllerGestures.cancel();
       refreshControllerProbe();
     }
@@ -3892,7 +3931,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   async function readSharedRecordStandings(endpoint) {
     const server = configuredCommunity();
     const records = new Map();
-    let epoch = null, cursor = 0, minimumGameVersion = '', minimumRecordedDate = '';
+    let epoch = null, cursor = 0, minimumGameVersion = null, minimumRecordedDate = '';
     let more;
     do {
       const response = await communityFetch(server,'',{
@@ -3910,7 +3949,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         else records.set(record.id,record);
       }
       ({epoch,cursor,more} = page);
-      minimumGameVersion = typeof page.minimumGameVersion === 'string' ? page.minimumGameVersion : '';
+      if (typeof page.minimumGameVersion === 'string') minimumGameVersion = page.minimumGameVersion;
       minimumRecordedDate = typeof page.minimumRecordedDate === 'string' ? page.minimumRecordedDate : '';
     } while (more);
     return {records:[...records.values()],minimumGameVersion,minimumRecordedDate};

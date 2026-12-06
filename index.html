@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.032</title>
+<title>Total Telemetry · v1.5.033</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1523,6 +1523,9 @@
         <label class="check"><input id="engineer-final-lap" type="checkbox"> Announce the Final Lap</label>
         <label class="check"><input id="engineer-pit-fuel" type="checkbox" aria-describedby="engineer-pit-fuel-help"> Warn When I Need to Pit for Fuel or VE</label>
         <p id="engineer-pit-fuel-help">Uses virtual energy when available. Hear “Box, box, box” near pit entry or at 90% of the lap.</p>
+        <label class="check"><input id="engineer-blue-flag" type="checkbox"> Announce Blue Flags</label>
+        <label class="check"><input id="engineer-closing-countdown" type="checkbox" aria-describedby="engineer-closing-countdown-help"> Closing Car Countdown (LMU)</label>
+        <p id="engineer-closing-countdown-help">Hear four rising tones as a car behind gets within an estimated two seconds of catching you.</p>
         <label class="check"><input id="engineer-damage-announcements" type="checkbox" aria-describedby="engineer-damage-help"> Announce New Damage</label>
         <p id="engineer-damage-help">Reports new or worsening damage a few seconds after it happens.</p>
         <label class="check"><input id="engineer-overheat-announcements" type="checkbox" aria-describedby="engineer-overheat-help"> Warn When the Engine Overheats</label>
@@ -1539,7 +1542,7 @@
         <p id="engineer-controller-status" role="status"></p>
         <div id="engineer-controller-table" class="table-wrap" hidden>
           <table aria-label="Controller Bindings">
-            <thead><tr><th scope="col">Controller Button</th><th scope="col">Single Press</th><th scope="col">Double Tap</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Controller Input</th><th scope="col">Single Press</th><th scope="col">Double Tap</th><th scope="col">Actions</th></tr></thead>
             <tbody id="engineer-controller-rows"></tbody>
           </table>
         </div>
@@ -1647,8 +1650,8 @@
           <select id="desktop-update-source"><option value="community">Community Server</option><option value="github">GitHub</option></select>
         </label>
         <div class="settings-option">
-          <label class="check"><input id="download-desktop-updates" type="checkbox" aria-describedby="download-desktop-updates-help" checked> Download Updates in the Background</label>
-          <p id="download-desktop-updates-help">Download updates from your selected source while Total Telemetry is running. You’ll get a notification when an update is ready to install.</p>
+          <label class="check"><input id="download-desktop-updates" type="checkbox" aria-describedby="download-desktop-updates-help" checked> Download Updates Automatically</label>
+          <p id="download-desktop-updates-help">Automatically download updates from your selected source while Total Telemetry is in focus. Downloads pause when you switch away and continue when you return. You’ll get a notification when an update is ready to install.</p>
         </div>
         <button id="check-tpr-update" data-ui-icon="update" type="button">Check for Total Telemetry Updates</button>
       </section>

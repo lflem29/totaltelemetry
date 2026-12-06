@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.032';
+  const version = '1.5.033';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -347,7 +347,7 @@ async function main() {
       await backgroundActivity.selectOption('always');
       await page.waitForFunction(async () => (await lmu.settings()).backgroundActivityMode === 'always');
       await backgroundActivity.selectOption('off');
-      const backgroundUpdates = page.getByRole('checkbox',{name:'Download Updates in the Background',exact:true});
+      const backgroundUpdates = page.getByRole('checkbox',{name:'Download Updates Automatically',exact:true});
       assert.equal(await backgroundUpdates.isChecked(),true);
       assert.equal(await page.getByRole('checkbox',{name:'Play a Notification Chime',exact:true}).isChecked(),true);
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === true);

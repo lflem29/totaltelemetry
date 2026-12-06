@@ -165,23 +165,29 @@ function startSimTelemetryMonitor(options) {
   const lines = createInterface({input:child.stdout});
   lines.on('line', line => {
     try {
-      const {game,state,lap,presence,rivalTiming,engineerInfo} = JSON.parse(line);
+      const {game,state,lap,presence,rivalTiming,engineerInfo,closingTick} = JSON.parse(line);
       if (lap && options.enabled(game)) options.onLap?.({game,...lap});
       else if (game === 'lmu' && rivalTiming && options.enabled(game)) options.onLmuRivalTiming?.(rivalTiming);
       else if (game === 'evo' && presence !== undefined) options.onEvoPresence?.(presence);
       else if (engineerInfo !== undefined && options.enabled(game)) options.onEngineerInfo?.(game,engineerInfo);
+      else if (Number.isInteger(closingTick) && options.enabled(game)) options.onClosingTick?.(closingTick);
       else if (typeof state === 'string') monitor.update(game,state);
     } catch (error) { console.warn('Sim telemetry probe:',error.message); }
   });
   child.on('error',error => options.onUnavailable(error.message));
   child.on('exit', () => options.onUnavailable('Sim telemetry probe stopped.'));
   child.stdin.on('error', () => {}); // The probe can exit while a preference changes.
-  let brakeSampling;
+  let brakeSampling,closingSampling;
   return {...monitor,
     setBrakeSampling(enabled) {
       if (brakeSampling === enabled || child.stdin.destroyed) return;
       brakeSampling = enabled;
       child.stdin.write(enabled ? 'brakes-on\n' : 'brakes-off\n');
+    },
+    setClosingSampling(enabled) {
+      if (closingSampling === enabled || child.stdin.destroyed) return;
+      closingSampling = enabled;
+      child.stdin.write(enabled ? 'closing-on\n' : 'closing-off\n');
     },
     stop() {
       monitor.stop();
@@ -338,6 +344,8 @@ function createStintAnnouncements(onAnnouncement) {
       }
       const previous = session.info;
       session.info = info;
+      if (preferences.engineerBlueFlag && info.state === 'driving' && info.blueFlag &&
+          (!previous?.blueFlag || previous.state !== 'driving')) onAnnouncement('blue-flag',info);
       session.lastSampleAt = Date.now();
       if (session.startup && (info.ignition === false || !preferences.engineerStartupTime)) {
         clearTimeout(session.startup);

@@ -466,6 +466,11 @@ def windows_game_processes():
     return running
 
 
+def pov_button(angle):
+    # Reserve inputs 33–40 for eight directions, clockwise from north.
+    return 33 + ((angle + 2250) // 4500) % 8 if 0 <= angle < 36000 else None
+
+
 def controller_buttons():
     """Read button edges from Windows joystick devices, including wheels and gamepads."""
     class JoyInfo(ctypes.Structure):
@@ -492,18 +497,22 @@ def controller_buttons():
                 caps = JoyCaps()
                 if winmm.joyGetDevCapsW(slot, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
                     name = caps.name.strip() or 'Controller'
-                    found[slot] = (f'{slot}:{caps.manufacturer}:{caps.product}:{name}', name)
+                    found[slot] = (f'{slot}:{caps.manufacturer}:{caps.product}:{name}', name, caps.capabilities[15])
             devices = found
             previous = {slot: value for slot, value in previous.items()
                         if slot in devices and devices[slot][0] == value[0]}
             next_scan = now + 1
-        for slot, (device, name) in devices.items():
-            info = JoyInfo(size=ctypes.sizeof(JoyInfo), flags=0x80)  # JOY_RETURNBUTTONS
+        for slot, (device, name, capabilities) in devices.items():
+            flags = 0x80  # JOY_RETURNBUTTONS
+            if capabilities & 0x10:  # JOYCAPS_HASPOV
+                flags |= 0x200 if capabilities & 0x40 else 0x40  # JOY_RETURNPOVCTS / JOY_RETURNPOV
+            info = JoyInfo(size=ctypes.sizeof(JoyInfo), flags=flags, pov=0xffff)
             if winmm.joyGetPosEx(slot, ctypes.byref(info)):
                 previous.pop(slot, None)
                 continue
             prior = previous.get(slot)
-            previous[slot] = (device, info.buttons)
+            direction = pov_button(info.pov)
+            previous[slot] = (device, info.buttons, direction)
             if prior is None:
                 continue  # A held button on connection is not a new press.
             pressed = info.buttons & ~prior[1]
@@ -511,6 +520,8 @@ def controller_buttons():
                 bit = pressed & -pressed
                 print(json.dumps({'device': device, 'name': name, 'button': bit.bit_length()}), flush=True)
                 pressed ^= bit
+            if direction is not None and direction != prior[2]:
+                print(json.dumps({'device': device, 'name': name, 'button': direction}), flush=True)
         time.sleep(0.014)
 
 
@@ -546,6 +557,165 @@ class LmuStintRange:
         return {'resource': 'virtual energy' if self.ve else 'fuel',
                 'remaining': remaining,
                 'rangeLaps': remaining / median(self.used) if remaining is not None and self.used else None}
+
+
+class LmuClosingCars:
+    def __init__(self):
+        self.previous = {}
+        self.announced = {}
+        self.clock = None
+
+    def sample(self, data):
+        count = i32(data, LMU_SCORING + 104)
+        player = lmu_player(data, count)
+        length = f64(data, LMU_SCORING + 88)
+        clock = f64(data, LMU_SCORING + 68)
+        if player is None or not math.isfinite(clock) or not 0 < length < 100000:
+            self.__init__()
+            return None
+        if self.clock is not None and clock == self.clock:
+            return None
+        elapsed = clock - self.clock if self.clock is not None else 0
+        if not 0 < elapsed <= 0.8:
+            self.previous.clear()
+            self.announced.clear()
+        self.clock = clock
+        here = f64(data, player + 104)  # metres along the racing lap
+        distances = {}
+        estimates = []
+        for index in range(count):
+            car = LMU_SCORING_VEHICLES + index * LMU_SCORING_VEHICLE_SIZE
+            if car == player or data[car + 197] > 2 or data[car + 198] or data[car + 457] in (2, 3, 4):
+                continue
+            there = f64(data, car + 104)
+            if not (0 <= here <= length and 0 <= there <= length):
+                continue
+            distance = (here - there) % length
+            if not 0 < distance <= 120:
+                continue
+            slot = i32(data, car)
+            distances[slot] = distance
+            if slot in self.previous and elapsed > 0:
+                rate = (self.previous[slot] - distance) / elapsed
+                if 2 <= rate <= 85:
+                    estimates.append((distance / rate, slot))
+        self.previous = distances
+        self.announced = {slot: tick for slot, tick in self.announced.items() if slot in distances}
+        if not estimates:
+            return None
+        eta, slot = min(estimates)
+        if eta > 2:
+            return None
+        # A threshold is only announced once while that car remains behind.
+        tick = max(1, math.ceil(eta * 2))
+        if tick >= self.announced.get(slot, 5):
+            return None
+        self.announced[slot] = tick
+        return tick
+
+
+class LmuRaceUsage:
+    """Compare completed laps using fresh, per-car telemetry from LMU."""
+    def __init__(self):
+        self.scope = None
+        self.clock = 0
+        self.cars = {}
+
+    def update(self, data, player, count, clock):
+        scoring = LMU_SCORING
+        session = i32(data, scoring + 64)
+        if session < 10 or not math.isfinite(clock):
+            self.__init__()
+            return {}
+        scope = (text(data, scoring, 64), session, i32(data, LMU_GAME_VERSION))
+        if scope != self.scope or clock < self.clock:
+            self.cars.clear()
+        self.scope, self.clock = scope, clock
+
+        telemetry_count = data[LMU_TELEMETRY]
+        telemetry = {}
+        if 0 < telemetry_count <= LMU_MAX_VEHICLES:
+            for index in range(telemetry_count):
+                row = LMU_TELEMETRY_VEHICLES + index * LMU_TELEMETRY_VEHICLE_SIZE
+                if abs(f64(data, row + 12) - clock) <= 3:
+                    telemetry[i32(data, row)] = row
+        ranked = []
+        current = {}
+        for index in range(count):
+            car = LMU_SCORING_VEHICLES + index * LMU_SCORING_VEHICLE_SIZE
+            position = data[car + 199]
+            if not 0 < position <= count or data[car + 197] > 2:
+                continue
+            slot = i32(data, car)
+            row = telemetry.get(slot)
+            category = text(data, car + 200, 32).casefold()
+            if category == 'lmp2' and row is not None:
+                category = {2: 'lmp2 elms', 3: 'lmp2 wec'}.get(data[row + LMU_TELEMETRY_CLASS], 'lmp2')
+            ranked.append((position, car, category))
+            if row is None:
+                continue
+            capacity = measured(f64(data, row + 608), 0.01, 1000)
+            fuel = measured(f64(data, row + 524), 0, capacity) if capacity is not None else None
+            energy = measured(struct.unpack_from('<f', data, row + 776)[0], 0, 1)
+            identity = (slot, text(data, car + 4, 32), text(data, car + 36, 64), category)
+            tracker, last_clock = self.cars.get(identity, (None, None))
+            if tracker is None or clock - last_clock > 3:
+                tracker = LmuStintRange()
+            on_track = not data[car + 198] and data[car + 457] not in (2, 3, 4)
+            lap = struct.unpack_from('<h', data, car + 100)[0]
+            if on_track and lap >= 0:
+                tracker.update(identity, lap, fuel, energy, True, data[car + 506] == 2)
+                current[identity] = (tracker, clock)
+        self.cars = current
+
+        ranked.sort()
+        player_category = next((category for _, car, category in ranked if car == player), '')
+        if not player_category or player_category == 'lmp2':
+            return {}
+        # An unresolved LMP2 may be the adjacent car in either LMP2 class.
+        categories = {player_category}
+        if player_category in ('lmp2 elms', 'lmp2 wec'):
+            categories.add('lmp2')
+        order = [(car, category) for _, car, category in ranked if category in categories]
+        player_rank = order.index((player, player_category))
+        by_slot = {identity[0]: tracker for identity, (tracker, _) in current.items()}
+        own = by_slot.get(i32(data, player))
+        result = {}
+        targets = (
+            ('leader', order[0]),
+            ('ahead', order[max(0, player_rank - 1)]),
+            ('behind', order[min(len(order) - 1, player_rank + 1)]),
+        )
+        for key, (target, category) in targets:
+            if category != player_category:
+                continue
+            if target == player:
+                result[key] = 'last' if key == 'behind' else 'leading'
+                continue
+            comparison = self.gap(data, ranked, player, target) if key != 'leader' else {}
+            other = by_slot.get(i32(data, target))
+            if own and other and own.used and other.used and own.ve == other.ve:
+                comparison.update(delta=sum(own.used) / len(own.used) - sum(other.used) / len(other.used),
+                                  resource='virtual energy' if own.ve else 'fuel')
+            if comparison:
+                result[key] = comparison
+        return result
+
+    @staticmethod
+    def gap(data, ranked, player, target):
+        # Scoring gaps are to the next car overall. Add each intervening gap
+        # so that the timing and usage both refer to the same class rival.
+        first, last = sorted((data[player + 199], data[target + 199]))
+        between = [(position, car) for position, car, _ in ranked if first < position <= last]
+        if [position for position, _ in between] != list(range(first + 1, last + 1)):
+            return {}
+        laps = [i32(data, car + 240) for _, car in between]
+        if any(value < 0 for value in laps):
+            return {}
+        if sum(laps):
+            return {'gapLaps': sum(laps)}
+        seconds = [measured(f64(data, car + 232), 0.001, 86400) for _, car in between]
+        return {'gapSeconds': sum(seconds)} if all(value is not None for value in seconds) else {}
 
 
 def measured(value, low, high):
@@ -687,9 +857,11 @@ def evo_adjustments(graphics):
     return values
 
 
-def lmu_engineer_info(data, state, stint):
+def lmu_engineer_info(data, state, stint, race_usage=None):
     if data is None or state not in ('driving', 'pits', 'garage', 'waiting-location'):
         stint.update(None, 0, None, None, False, False)
+        if race_usage is not None:
+            race_usage.__init__()
         return None
     scoring = LMU_SCORING
     count = i32(data, scoring + 104)
@@ -717,6 +889,9 @@ def lmu_engineer_info(data, state, stint):
     info['lapsLeft'] = (max(0, max_laps - number - (progress or 0)) if 0 < max_laps < 1000000 else
                         remaining / last if remaining is not None and last else None)
     info['race'] = session >= 10
+    info['blueFlag'] = data[car + 504] == 6
+    if race_usage is not None:
+        info['usageComparison'] = race_usage.update(data, car, count, clock)
     info.update(lap=number, progress=progress, clock=clock if math.isfinite(clock) else None,
                 finalLap=session >= 10 and 0 < max_laps < 1000000 and number == max_laps - 1)
     place = data[car + 199]
@@ -773,7 +948,7 @@ def evo_engineer_info(read, graphics, state):
             'sessionType': phase if phase.casefold() in ('race', 'practice', 'qualifying', 'qualify') else '',
             'sessionScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), phase, total),
             'lap': number, 'progress': progress, 'ignition': bool(full[1872 + 37]) if any(player) else None,
-            'finalLap': full[2421] == 1,
+            'finalLap': full[2421] == 1, 'blueFlag': i32(full, 2404) == 4,
             'pitApproach': i32(full, EVO_CAR_LOCATION) == 2 and not full[EVO_PIT_LANE] and not full[EVO_PIT_BOX],
             'adjustments': evo_adjustments(full) if any(player) else {},
             'adjustmentScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), text(full, 2476, 33)),
@@ -798,9 +973,12 @@ def main():
     laps = {game: LiveLapTracker(game) for game in ('lmu', 'evo')}
     opponents = LmuOpponentLaps()
     stint = LmuStintRange()
+    race_usage = LmuRaceUsage()
     engineer_info, next_info = {}, 0
     brakes = {game: BrakingTemperatures() for game in ('lmu', 'evo')}
     read_brakes = threading.Event()
+    read_closing = threading.Event()
+    closing = LmuClosingCars()
 
     def monitor_commands():
         for command in sys.stdin:
@@ -808,6 +986,10 @@ def main():
                 read_brakes.set()
             elif command.strip() == 'brakes-off':
                 read_brakes.clear()
+            elif command.strip() == 'closing-on':
+                read_closing.set()
+            elif command.strip() == 'closing-off':
+                read_closing.clear()
 
     if '--control' in sys.argv[1:]:
         threading.Thread(target=monitor_commands, daemon=True).start()
@@ -855,7 +1037,7 @@ def main():
                 brakes[game].sample(now, None)
             if now >= next_info:
                 try:
-                    info = lmu_engineer_info(data, state, stint) if game == 'lmu' else evo_engineer_info(read, graphics, state)
+                    info = lmu_engineer_info(data, state, stint, race_usage) if game == 'lmu' else evo_engineer_info(read, graphics, state)
                 except OSError:
                     info = None
                 if info is not None and brakes[game].last is not None:
@@ -864,6 +1046,12 @@ def main():
                     print(json.dumps({'game': game, 'engineerInfo': info}, allow_nan=False), flush=True)
                 engineer_info[game] = info
             if game == 'lmu':
+                if read_closing.is_set() and state == 'driving' and data is not None:
+                    tick = closing.sample(data)
+                    if tick is not None:
+                        print(json.dumps({'game': 'lmu', 'closingTick': tick}), flush=True)
+                else:
+                    closing.__init__()
                 opponents.update(data)
                 snapshot = {'run': opponents.run, 'rivals': opponents.bests()}
                 if snapshot != lmu_rivals:
@@ -897,7 +1085,8 @@ def main():
         crossing_line = evo is not None and (0.90 <= evo['position'] <= 1 or
                                              0 <= evo['elapsed'] <= 2000)
         brake_sampling = read_brakes.is_set() and any(state == 'driving' for state in previous.values())
-        time.sleep(0.2 if crossing_line or brake_sampling else 1)
+        closing_sampling = read_closing.is_set() and previous.get('lmu') == 'driving'
+        time.sleep(0.15 if closing_sampling else 0.2 if crossing_line or brake_sampling else 1)
 
 
 if __name__ == '__main__':
