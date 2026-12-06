@@ -737,6 +737,7 @@ const liveSettingsDefaults = {
   liveEngineerNearFriend:true,
   liveEngineerOwnBest:true,
   liveEngineerFriendBeatsLap:true,
+  communityTrophyAnnouncements:true,
   liveEngineer:true,
   liveEngineerNearGapMs:1000,
   evoLiveLapSharing:true,
@@ -1806,6 +1807,11 @@ if (primaryInstance) app.whenReady().then(async () => {
         removedLapTimingAnnouncement = true;
       }
     }
+    if (Array.isArray(saved.liveEventCustomPresets)) {
+      const defaults = liveEventPresetSettings(liveEventMinimal);
+      saved.liveEventCustomPresets = saved.liveEventCustomPresets.map(preset =>
+        isSettingsObject(preset?.options) ? {...preset,options:{...defaults,...preset.options}} : preset);
+    }
     const previousMode = saved.backgroundActivityMode;
     const backgroundActivityMode = previousMode === 'off' ? 'off' :
       previousMode === 'always' || previousMode === 'driving-aware' ||
@@ -2363,10 +2369,14 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
   }
   const panelTitles = {track:'Track View', channels:'Telemetry Channels', bookmarks:'Notes', segments:'Segments',
-    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours', events:'Live Engineer Setup'};
+    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours', events:'Live Engineer Setup (Beta)', 'community-record-options':'Community Record Announcement Options'};
   const popoutMinWidth = 360, popoutMinHeight = 260;
   function popoutPlacement(key) {
     const bounds = win.getBounds();
+    if (key === 'community-record-options') {
+      const {workArea} = screen.getDisplayMatching(bounds);
+      return windowPlacement(key,Math.min(740,workArea.width),Math.min(675,workArea.height),popoutMinWidth,popoutMinHeight);
+    }
     if (key === 'events') {
       const {workArea} = screen.getDisplayMatching(bounds);
       return windowPlacement(key,Math.min(1400,workArea.width),Math.min(860,workArea.height),popoutMinWidth,popoutMinHeight);
@@ -3048,7 +3058,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
     const simPreferences = [...liveEngineerPreferences,'liveEngineerFullNames','evoLiveLapSharing',
-      'simTelemetryCloseToTray','simTelemetryAnnouncement','communityRecordAnnouncements','liveEngineerFeedbackEnabled',
+      'simTelemetryCloseToTray','simTelemetryAnnouncement','communityTrophyAnnouncements','communityRecordAnnouncements','liveEngineerFeedbackEnabled',
       'engineerDamageAnnouncements','engineerOverheatAnnouncements','engineerAdjustmentAnnouncements',
       'engineerPitExitGreeting','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel','engineerBlueFlag','engineerClosingCountdown',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];

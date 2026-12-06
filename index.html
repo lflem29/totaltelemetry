@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.035</title>
+<title>Total Telemetry · v1.5.036</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1134,44 +1134,48 @@
     <form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form>
   </div>
 </dialog>
-<section id="live-on-track-options" class="settings-section" hidden>
-  <h2>Live Engineer Options</h2>
-  <label class="check"><input id="engineer-pit-exit-greeting" type="checkbox"> Say “I’ve got you” When Leaving the Pits</label>
-  <label class="check"><input id="engineer-startup-time" type="checkbox"> Announce Time Left at Startup</label>
-  <label class="check"><input id="engineer-time-reminders" type="checkbox"> Announce Time Running Out</label>
-  <label class="check"><input id="engineer-final-lap" type="checkbox"> Announce the Final Lap</label>
-  <label class="check"><input id="engineer-pit-fuel" type="checkbox" aria-describedby="engineer-pit-fuel-help"> Warn When I Need to Pit for Fuel or VE</label>
-  <p id="engineer-pit-fuel-help">Uses virtual energy when available. Hear “Box, box, box” near pit entry or at 90% of the lap.</p>
-  <label class="check"><input id="engineer-blue-flag" type="checkbox"> Announce Blue Flags</label>
-  <label class="check"><input id="engineer-closing-countdown" type="checkbox" aria-describedby="engineer-closing-countdown-help"> Closing Car Countdown (LMU)</label>
-  <p id="engineer-closing-countdown-help">Hear a rising beep at each half-second threshold as the car behind gets closer to catching you.</p>
-  <label class="engineer-option-field" for="engineer-closing-countdown-start">Countdown Starts At
-    <select id="engineer-closing-countdown-start" aria-describedby="engineer-closing-countdown-help">
-      <option value="1">0.5 seconds</option>
-      <option value="2">1 second</option>
-      <option value="3">1.5 seconds</option>
-      <option value="4" selected>2 seconds</option>
-      <option value="5">2.5 seconds</option>
-      <option value="6">3 seconds</option>
-      <option value="7">3.5 seconds</option>
-      <option value="8">4 seconds</option>
-      <option value="9">4.5 seconds</option>
-      <option value="10">5 seconds</option>
-    </select>
-  </label>
-  <label class="check"><input id="engineer-damage-announcements" type="checkbox" aria-describedby="engineer-damage-help"> Announce New Damage</label>
-  <p id="engineer-damage-help">Reports new or worsening damage a few seconds after it happens.</p>
-  <label class="check"><input id="engineer-overheat-announcements" type="checkbox" aria-describedby="engineer-overheat-help"> Warn When the Engine Overheats</label>
-  <p id="engineer-overheat-help">Uses LMU’s engine overheating warning.</p>
-  <label class="check"><input id="engineer-adjustment-announcements" type="checkbox" aria-describedby="engineer-adjustment-help"> Announce In-Car Adjustments</label>
-  <p id="engineer-adjustment-help">Reads out changed settings such as traction control, ABS, and motor maps when the car and sim expose them.</p>
-  <label class="engineer-option-field" for="engineer-adjustment-mode">In-Car Adjustment Callout Style
-  <select id="engineer-adjustment-mode" aria-describedby="engineer-adjustment-mode-help">
-    <option value="actual">Actual Value</option>
-    <option value="relative" selected>Clicks From Starting Value</option>
-  </select>
-  </label>
-  <p id="engineer-adjustment-mode-help">Relative callouts use the first value seen for each setting in the session. Controls without a known click size announce their actual value.</p>
+<section id="live-lap-options" aria-labelledby="community-record-options-title" hidden>
+  <header class="actions engineer-controller-heading">
+    <h2 id="community-record-options-title">Community Record Announcement Options</h2>
+    <button id="close-community-record-options" type="button" class="button-secondary">Close</button>
+  </header>
+  <p id="community-record-options-disabled" role="status" hidden></p>
+  <fieldset id="live-engineer-options" aria-label="Community Record Options" disabled>
+    <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
+    <label class="check"><input id="live-engineer-near-friend" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to a Friend’s PB</label>
+    <div class="settings-option">
+      <div class="actions">
+        <label for="live-engineer-near-gap">Announce When Within</label>
+        <select id="live-engineer-near-gap" aria-describedby="live-engineer-gap-help">
+          <option value="500">0.5 seconds</option>
+          <option value="1000" selected>1 second</option>
+          <option value="1500">1.5 seconds</option>
+          <option value="2000">2 seconds</option>
+          <option value="2500">2.5 seconds</option>
+          <option value="3000">3 seconds</option>
+          <option value="3500">3.5 seconds</option>
+          <option value="4000">4 seconds</option>
+          <option value="4500">4.5 seconds</option>
+          <option value="5000">5 seconds</option>
+        </select>
+      </div>
+      <p id="live-engineer-gap-help">The gap applies to your PB and to your friends’ PBs.</p>
+    </div>
+    <label class="check"><input id="live-engineer-own-best" type="checkbox"> Announce When I Beat My PB</label>
+    <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
+    <label class="check"><input id="live-engineer-friend-beats" type="checkbox" aria-describedby="live-engineer-friend-beats-help"> Announce When a Friend Beats My PB</label>
+    <p id="live-engineer-friend-beats-help">Compares a friend’s live lap with your eligible personal best for that layout and class. In AC EVO, both drivers must enable live lap sharing through the Community Server.</p>
+    <label class="check"><input id="community-trophy-announcements" type="checkbox" aria-describedby="community-trophy-announcements-help"> Announce Changes to My Trophies</label>
+    <p id="community-trophy-announcements-help">Hear when you earn, lose or change a medal after official results sync.</p>
+    <p id="live-engineer-help">Announcements respect the Community Server’s set game version.<br>
+      In game announcements are unofficial until the game verifies your results at the end of the session.</p>
+    <div id="evo-live-timing-option" class="settings-option">
+      <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO Through the Community Server</label>
+      <p id="evo-live-timing-help">AC EVO shared memory does not provide other drivers’ live lap times. Total Telemetry sends your provisional lap times to the Community Server, which synchronises them with friends in the same session who have enabled sharing. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
+    </div>
+    <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
+
+  </fieldset>
 </section>
 <section id="engineer-controller-section" class="settings-section" aria-labelledby="engineer-controller-title" hidden>
   <div class="actions engineer-controller-heading">
@@ -1491,56 +1495,20 @@
       <section class="settings-section" aria-labelledby="live-controls-title">
         <h3 id="live-controls-title">What Do You Want to Hear?</h3>
         <div class="settings-option">
-          <div class="actions">
-            <label class="check"><input id="live-announcements-enabled" type="checkbox" aria-describedby="live-announcements-description"> Community Record Announcements</label>
-            <button id="live-lap-options-button" type="button" class="button-secondary" aria-controls="live-lap-options" aria-expanded="false">Community Record Announcements Options</button>
-          </div>
-          <p id="live-announcements-description">Personal bests and comparisons with friends’ laps.</p>
-          <div id="live-lap-options" hidden>
-            <fieldset id="live-engineer-options" aria-label="Community Record Options" disabled>
-              <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
-              <label class="check"><input id="live-engineer-near-friend" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to a Friend’s PB</label>
-              <div class="settings-option">
-                <div class="actions">
-                  <label for="live-engineer-near-gap">Announce When Within</label>
-                  <select id="live-engineer-near-gap" aria-describedby="live-engineer-gap-help">
-                    <option value="500">0.5 seconds</option>
-                    <option value="1000" selected>1 second</option>
-                    <option value="1500">1.5 seconds</option>
-                    <option value="2000">2 seconds</option>
-                    <option value="2500">2.5 seconds</option>
-                    <option value="3000">3 seconds</option>
-                    <option value="3500">3.5 seconds</option>
-                    <option value="4000">4 seconds</option>
-                    <option value="4500">4.5 seconds</option>
-                    <option value="5000">5 seconds</option>
-                  </select>
-                </div>
-                <p id="live-engineer-gap-help">The gap applies to your PB and to your friends’ PBs.</p>
-              </div>
-              <label class="check"><input id="live-engineer-own-best" type="checkbox"> Announce When I Beat My PB</label>
-              <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
-              <label class="check"><input id="live-engineer-friend-beats" type="checkbox" aria-describedby="live-engineer-friend-beats-help"> Announce When a Friend Beats My Session Best</label>
-              <p id="live-engineer-friend-beats-help">Hear when a friend in the same session and class goes faster than your best lap in that session. In AC EVO, both drivers must enable Share Live Lap Times.</p>
-              <p id="live-engineer-help">Announcements respect the Community Server’s set game version.<br>
-                In game announcements are unofficial until the game verifies your results at the end of the session.</p>
-              <div id="evo-live-timing-option" class="settings-option">
-                <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO</label>
-                <p id="evo-live-timing-help">Use provisional lap times for announcements about friends who enable this on the same Community Server and race in your EVO session. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
-              </div>
-              <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
-
-            </fieldset>
-          </div>
-        </div>
-        <div class="settings-option">
           <label class="check"><input id="sim-telemetry-announcement" type="checkbox" aria-describedby="live-telemetry-description"> New Telemetry Announcements</label>
           <p id="live-telemetry-description">Hear when a new recording is ready.</p>
         </div>
         <div class="settings-option">
           <div class="actions">
+            <label class="check"><input id="live-announcements-enabled" type="checkbox" aria-describedby="live-announcements-description"> Community Record Announcements</label>
+            <button id="live-lap-options-button" type="button" class="button-secondary" aria-controls="live-lap-options" aria-haspopup="dialog" data-ui-icon="pop">Community Record Announcement Options</button>
+          </div>
+          <p id="live-announcements-description">Personal bests, friends’ records and changes to your trophies.</p>
+        </div>
+        <div class="settings-option">
+          <div class="actions">
             <label class="check"><input id="live-engineer-feedback-enabled" type="checkbox" aria-describedby="live-engineer-description"> Live Engineer</label>
-            <button id="open-live-event-catalogue" type="button" class="button-secondary" data-ui-icon="pop">Live Engineer Setup</button>
+            <button id="open-live-event-catalogue" type="button" class="button-secondary" data-ui-icon="pop">Live Engineer Setup (Beta)</button>
           </div>
           <p id="live-engineer-description">Race flags, fuel or Virtual Energy, damage, in-car adjustments, and controller reports.</p>
         </div>
