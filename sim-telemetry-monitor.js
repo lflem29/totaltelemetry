@@ -344,6 +344,37 @@ function createStintAnnouncements(onAnnouncement) {
       }
       const previous = session.info;
       session.info = info;
+      const requested = id => preferences.liveEventOverrides?.[id]?.enabled === true;
+      if (info.race && requested('finish') && info.raceFinished && previous && !session.finished) {
+        session.finished = true;
+        onAnnouncement('finish',info);
+      }
+      if (info.race && info.raceStarting) session.sawStart = true;
+      if (info.race && info.raceGreen && session.sawStart && !session.green) {
+        session.green = true;
+        if (requested('start')) onAnnouncement('start',info);
+      }
+      if (info.state === 'driving' && previous?.state === 'driving') {
+        if (requested('invalid-lap') && info.lap === previous.lap && Number.isFinite(info.lap) &&
+            previous.lapValid === true && info.lapValid === false && session.invalidLap !== info.lap) {
+          session.invalidLap = info.lap;
+          onAnnouncement('invalid-lap',info);
+        }
+        const gapBehind = info.usageComparison?.behind?.gapSeconds;
+        const previousGap = previous.usageComparison?.behind?.gapSeconds;
+        if (!Number.isFinite(gapBehind) || gapBehind > 1.5) session.pressure = false;
+        if (requested('pressure-behind') && info.race && !session.pressure &&
+            previousGap > 1 && gapBehind > 0 && gapBehind <= 1) {
+          session.pressure = true;
+          onAnnouncement('pressure-behind',info);
+        }
+        if (info.rangeLaps > 1.2) session.low = false;
+        if (requested('fuel-threshold') && !session.low && info.rangeLaps >= 0 && info.rangeLaps < 1 &&
+            !info.finalLap) {
+          session.low = true;
+          onAnnouncement('fuel-threshold',info);
+        }
+      }
       if (preferences.engineerBlueFlag && info.state === 'driving' && info.blueFlag &&
           (!previous?.blueFlag || previous.state !== 'driving')) onAnnouncement('blue-flag',info);
       session.lastSampleAt = Date.now();

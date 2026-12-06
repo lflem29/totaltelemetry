@@ -1,3 +1,4 @@
+const {liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets} = require('./live-event-catalogue');
 const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
@@ -699,7 +700,7 @@ async function planRecordShare(server,driver) {
 }
 
 function validBackgroundActivityMode(mode) {
-  return mode === 'off' || mode === 'always' || (mode === 'driving-aware' && simTelemetryBetaAvailable);
+  return mode === 'off' || (mode === 'driving-aware' && simTelemetryBetaAvailable);
 }
 
 const controllerActions = new Set(['time-left','range','gaps','position','laps-left','saving-target','damage','engine-temperatures','braking-temperatures',
@@ -729,6 +730,7 @@ const liveSettingsDefaults = {
   engineerDamageAnnouncements:true,
   engineerOverheatAnnouncements:true,
   engineerAdjustmentAnnouncements:true,
+  engineerAdjustmentMode:'actual',
   liveEngineerLapTiming:true,
   liveEngineerNearOwn:true,
   liveEngineerNearFriend:true,
@@ -743,7 +745,7 @@ const liveSettingsDefaults = {
   simTelemetryVolume:100,
   simTelemetryAudioOutput:''
 };
-let config = {...liveSettingsDefaults};
+let config = {...liveSettingsDefaults,...liveEventPresetSettings(liveEventMinimal),liveEventCustomPresets:[]};
 let sessionIndex = [];
 let resultRecordIndex = [];
 let resultEventIndex = [];
@@ -1780,12 +1782,12 @@ if (primaryInstance) app.whenReady().then(async () => {
   let migratedBackgroundActivity = false;
   try {
     const {allowBackgroundActivity,simTelemetryBeta,...saved} = JSON.parse(fs.readFileSync(configPath,'utf8'));
-    migratedBackgroundActivity = !validBackgroundActivityMode(saved.backgroundActivityMode) ||
+    const previousMode = saved.backgroundActivityMode;
+    const backgroundActivityMode = previousMode === 'off' ? 'off' :
+      previousMode === 'always' || previousMode === 'driving-aware' ||
+      allowBackgroundActivity === true || simTelemetryBeta === true ? 'driving-aware' : 'off';
+    migratedBackgroundActivity = previousMode !== backgroundActivityMode ||
       allowBackgroundActivity !== undefined || simTelemetryBeta !== undefined;
-    const backgroundActivityMode = validBackgroundActivityMode(saved.backgroundActivityMode)
-      ? saved.backgroundActivityMode
-      : simTelemetryBetaAvailable && simTelemetryBeta === true ? 'driving-aware'
-        : allowBackgroundActivity === true ? 'always' : 'off';
     config = {...liveSettingsDefaults,...saved,backgroundActivityMode};
   } catch {}
   const resetSessionRowAction = config.sessionRowDefaultVersion !== 1;
@@ -2102,7 +2104,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   let activeUpdate;
   function automaticBackgroundWorkAllowed() {
     return !(config.backgroundActivityMode === 'driving-aware' && simMonitor?.driving()) &&
-      (windowFocus() !== 'background' || config.backgroundActivityMode !== 'off');
+      (windowFocus() !== 'background' || simTelemetryBetaAvailable && config.backgroundActivityMode === 'driving-aware');
   }
 
   function automaticUpdateDownloadAllowed() {
@@ -2169,16 +2171,26 @@ if (primaryInstance) app.whenReady().then(async () => {
         onEvoPresence:updateEvoLivePresence,
         onEngineerInfo:(game,info) => {
           if (simMonitor !== monitor) return;
-          const previous = engineerInfo.get(game)?.info;
-          if (info) engineerInfo.set(game,{info,at:Date.now()});
+          const previousReading = engineerInfo.get(game);
+          const previous = previousReading?.info;
+          const scope = JSON.stringify([info?.sessionScope,info?.adjustmentScope]);
+          const sameScope = previousReading?.scope === scope &&
+            !(Number.isFinite(info?.clock) && info.clock < previous.clock - 1) &&
+            !(Number.isFinite(info?.seconds) && info.seconds > previous.seconds + 10);
+          const startingValues = sameScope ? previousReading.startingValues : new Map();
+          for (const [control,value] of Object.entries(info?.adjustments ?? {})) {
+            if (!startingValues.has(control)) startingValues.set(control,value);
+          }
+          if (info) engineerInfo.set(game,{info,at:Date.now(),scope,startingValues});
           else engineerInfo.delete(game);
-          if (config.liveEngineerFeedbackEnabled !== false && config.engineerAdjustmentAnnouncements === true &&
-              info?.state === 'driving' && previous?.state === 'driving' && info.adjustments && previous.adjustments &&
-              JSON.stringify(info.adjustmentScope) === JSON.stringify(previous.adjustmentScope)) {
-            const changes = Object.entries(info.adjustments).flatMap(([control,value]) =>
-              Object.hasOwn(previous.adjustments,control) && previous.adjustments[control] !== value
-                ? [{control,value,previous:previous.adjustments[control]}] : []);
-            if (changes.length) sendSimTelemetry('engineer-adjustment-announcement',{game,changes});
+          if (config.liveEngineerFeedbackEnabled === true && config.engineerAdjustmentAnnouncements === true) {
+            const changes = sameScope && info?.state === 'driving' && previous?.state === 'driving' &&
+              info.adjustments && previous.adjustments ? Object.entries(info.adjustments).flatMap(([control,value]) =>
+                Object.hasOwn(previous.adjustments,control) && previous.adjustments[control] !== value
+                  ? [{control,value,previous:previous.adjustments[control],starting:startingValues.get(control)}] : []) : [];
+            if (changes.length || (!sameScope && previous)) {
+              sendSimTelemetry('engineer-adjustment-announcement',{game,changes,reset:!sameScope});
+            }
           }
           if (config.liveEngineerFeedbackEnabled === true) {
             stintAnnouncements.sample(game,info,config);
@@ -2201,13 +2213,17 @@ if (primaryInstance) app.whenReady().then(async () => {
         onLap:lap => {
           if (simMonitor !== monitor) return;
           if (lap.game !== 'evo') {
-            if (calloutsEnabled()) sendSimTelemetry('sim-telemetry-lap',lap);
+            if (calloutsEnabled() || config.liveEngineerFeedbackEnabled === true && config.liveEventOverrides?.['last-lap']?.enabled === true) sendSimTelemetry('sim-telemetry-lap',lap);
             return;
           }
-          if (!calloutsEnabled() && config.evoLiveLapSharing !== true) return;
+          const reportLap = config.liveEngineerFeedbackEnabled === true && config.liveEventOverrides?.['last-lap']?.enabled === true;
+          if (!calloutsEnabled() && config.evoLiveLapSharing !== true) {
+            if (reportLap) sendSimTelemetry('sim-telemetry-lap',lap);
+            return;
+          }
           lap.carClass = evoCompetitionClasses.get(evoCompetitionCarKey(String(lap.car ?? '').replace(/^ks[_ -]/i,'')));
           void withEvoLiveTimes(lap).then(lap => {
-            if (simMonitor === monitor && calloutsEnabled() && enabledGames().includes('evo')) {
+            if (simMonitor === monitor && (calloutsEnabled() || reportLap) && enabledGames().includes('evo')) {
               sendSimTelemetry('sim-telemetry-lap',lap);
             }
           });
@@ -2318,10 +2334,14 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
   }
   const panelTitles = {track:'Track View', channels:'Telemetry Channels', bookmarks:'Notes', segments:'Segments',
-    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours'};
+    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours', events:'Live Event Catalogue'};
   const popoutMinWidth = 360, popoutMinHeight = 260;
   function popoutPlacement(key) {
     const bounds = win.getBounds();
+    if (key === 'events') {
+      const {workArea} = screen.getDisplayMatching(bounds);
+      return windowPlacement(key,Math.min(1400,workArea.width),Math.min(860,workArea.height),popoutMinWidth,popoutMinHeight);
+    }
     if (key === 'colours') {
       const {workArea} = screen.getDisplayMatching(bounds);
       const width = Math.min(420,workArea.width);
@@ -3006,6 +3026,16 @@ if (primaryInstance) app.whenReady().then(async () => {
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
     }
+    if (['actual','relative'].includes(changes.engineerAdjustmentMode)) {
+      config.engineerAdjustmentMode = changes.engineerAdjustmentMode;
+    }
+    if (validLiveEventOverrides(changes.liveEventOverrides)) config.liveEventOverrides = changes.liveEventOverrides;
+    if (validLiveEventPresets(changes.liveEventCustomPresets)) {
+      config.liveEventCustomPresets = changes.liveEventCustomPresets.map(({name,options}) => ({
+        name,options:Object.fromEntries([...Object.keys(liveEventPresetSettings([])),'engineerAdjustmentMode','liveEngineerNearGapMs','liveEngineerFullNames']
+          .filter(key => Object.hasOwn(options,key)).map(key => [key,options[key]]))
+      }));
+    }
     const nearGap = changes.liveEngineerNearGapMs;
     if (Number.isInteger(nearGap) && nearGap >= 500 && nearGap <= 5000 && nearGap % 500 === 0) {
       config.liveEngineerNearGapMs = nearGap;
@@ -3511,7 +3541,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (windowsStartupAvailable) app.setLoginItemSettings({...windowsStartupOptions(),openAtLogin:false});
     const {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen} = config;
     const {trackRecordClientId,trackRecordSecretEncrypted,primaryDriver,previousRecordDriver,trackRecordDriverProfiles} = config;
-    const retained = {...liveSettingsDefaults, communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
+    const retained = {...liveSettingsDefaults,...liveEventPresetSettings(liveEventMinimal),liveEventCustomPresets:[], communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
       liveMonitoringIntroSeen:true,liveEngineerIntroSeen:true,requestedLapReadyResetAt:Date.now(),
       telemetryBookmarks:config.telemetryBookmarks,
       deletedTelemetryRecordings:config.deletedTelemetryRecordings,

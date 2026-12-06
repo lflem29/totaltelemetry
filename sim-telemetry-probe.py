@@ -858,7 +858,7 @@ def evo_adjustments(graphics):
 
 
 def lmu_engineer_info(data, state, stint, race_usage=None):
-    if data is None or state not in ('driving', 'pits', 'garage', 'waiting-location'):
+    if data is None or state not in ('driving', 'pits', 'garage', 'waiting-location', 'finished'):
         stint.update(None, 0, None, None, False, False)
         if race_usage is not None:
             race_usage.__init__()
@@ -890,6 +890,11 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
                         remaining / last if remaining is not None and last else None)
     info['race'] = session >= 10
     info['blueFlag'] = data[car + 504] == 6
+    phase = data[scoring + 108]
+    info['raceStarting'] = phase in (3, 4)
+    info['raceGreen'] = phase == 5
+    info['raceFinished'] = data[car + 103] == 1
+    info['lapValid'] = data[car + 506] == 2
     if race_usage is not None:
         info['usageComparison'] = race_usage.update(data, car, count, clock)
     info.update(lap=number, progress=progress, clock=clock if math.isfinite(clock) else None,
@@ -927,7 +932,7 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
 
 
 def evo_engineer_info(read, graphics, state):
-    if graphics is None or state not in ('driving', 'pits', 'garage', 'waiting-location'):
+    if graphics is None or state not in ('driving', 'pits', 'garage', 'waiting-location', 'finished'):
         return None
     full = read(EVO_GRAPHICS, 3864)
     if full is None or full[24:40] != graphics[24:40] or i32(full, 4) != 2:
@@ -949,6 +954,8 @@ def evo_engineer_info(read, graphics, state):
             'sessionScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), phase, total),
             'lap': number, 'progress': progress, 'ignition': bool(full[1872 + 37]) if any(player) else None,
             'finalLap': full[2421] == 1, 'blueFlag': i32(full, 2404) == 4,
+            'raceFinished': i32(full, 2404) == 8 or state == 'finished',
+            'lapValid': full[EVO_VALID_LAP] == 1 and full[EVO_TIMING_INVALID] == 0,
             'pitApproach': i32(full, EVO_CAR_LOCATION) == 2 and not full[EVO_PIT_LANE] and not full[EVO_PIT_BOX],
             'adjustments': evo_adjustments(full) if any(player) else {},
             'adjustmentScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), text(full, 2476, 33)),

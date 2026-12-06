@@ -1,6 +1,7 @@
-## Total Telemetry 1.5.033
+## Total Telemetry 1.5.034
 
-- Automatic downloads run while Total Telemetry is in focus. They pause when you switch away and continue when you return. The option is under Settings → System → Updates.
-- LMU Live Engineer can report gaps and fuel or Virtual Energy usage for the cars ahead and behind in class, and compare usage with the class leader.
-- Live Engineer adds blue-flag announcements, an optional LMU closing-car countdown, and single-press and double-tap bindings for POV hat directions.
-- LMU lap announcements use the stricter known minimum game version when Community Server responses disagree.
+- Live Information brings lap and recording announcements, Live Engineer, audio and controller bindings into one settings tab.
+- Background Activity now offers Off and Live Monitoring. Existing Off settings stay off, and Always settings move to Live Monitoring.
+- The Live Event Catalogue adds event switches, speech priorities, built-in and custom presets, and CSV export. Minimal is the starting preset for new profiles.
+- New optional cues include race start in LMU, race finish, last lap time, invalidated laps, close class traffic behind in LMU, and low fuel or Virtual Energy range.
+- In-car adjustment announcements can read the actual value or clicks from the starting value for supported controls.

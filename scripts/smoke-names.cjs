@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.033';
+  const version = '1.5.034';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -70,9 +70,9 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).evoTelemetryReminderSeen === true);
       const intro = page.getByRole('dialog',{name:'Meet Your Live Engineer'});
       await intro.waitFor();
-      await intro.getByRole('button',{name:'Open Live Announcements',exact:true}).click();
+      await intro.getByRole('button',{name:'Open Live Information',exact:true}).click();
       await page.waitForFunction(async () => (await lmu.settings()).liveEngineerIntroSeen === true);
-      await page.waitForFunction(() => document.activeElement?.id === 'announcements-background-activity');
+      await page.waitForFunction(() => document.activeElement?.id === 'live-monitoring-performance');
       await page.locator('#folders').getByRole('button',{name:'Close',exact:true}).click();
       assert.equal(await page.locator('#colour-scheme-prompt').count(),0);
     }
@@ -344,8 +344,7 @@ async function main() {
       await page.waitForFunction(async () => await lmu.windowsStartup() === false);
       const backgroundActivity = page.locator('#settings-panel-system').getByLabel('Background Activity',{exact:true});
       assert.equal(await backgroundActivity.inputValue(),'off');
-      await backgroundActivity.selectOption('always');
-      await page.waitForFunction(async () => (await lmu.settings()).backgroundActivityMode === 'always');
+      assert.deepEqual(await backgroundActivity.locator('option').evaluateAll(options => options.map(option => option.value)),['off','driving-aware']);
       await backgroundActivity.selectOption('off');
       const backgroundUpdates = page.getByRole('checkbox',{name:'Download Updates Automatically',exact:true});
       assert.equal(await backgroundUpdates.isChecked(),true);
@@ -355,9 +354,10 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === false);
       await page.locator('#settings-tab-live').click();
       const simStatus = page.locator('#sim-telemetry-status');
-      const liveEngineer = page.getByRole('region',{name:'What You’ll Hear',exact:true});
-      assert.equal(await liveEngineer.getByLabel('Announcement Voice').isVisible(),true);
-      assert.equal(await liveEngineer.getByRole('checkbox',{name:'Announce When New Telemetry Is Available',exact:true}).isDisabled(),true);
+      const live = page.getByRole('tabpanel',{name:'Live Information',exact:true});
+      assert.equal(await live.getByLabel('Announcement Voice').isVisible(),true);
+      await live.getByText('Lap and Recording Options',{exact:true}).click();
+      assert.equal(await live.getByRole('checkbox',{name:'Announce When New Telemetry Is Available',exact:true}).isDisabled(),true);
       await page.locator('#settings-tab-general').click();
       const newTelemetry = page.locator('#new-telemetry-action');
       const focusWindow = page.getByRole('checkbox',{name:'Take Focus (Not Recommended)',exact:true});
@@ -375,7 +375,7 @@ async function main() {
       assert.match(await page.locator('#sim-telemetry-tray-help').textContent(),/Background Activity/);
       await backgroundActivity.selectOption('driving-aware');
       const announcement = page.locator('#sim-telemetry-announcement');
-      assert.equal(await announcement.isChecked(),true);
+      assert.equal(await announcement.isChecked(),false);
       await page.locator('#settings-tab-general').click();
       await newTelemetry.selectOption('window');
       assert.equal(await focusWindow.isChecked(),false);
