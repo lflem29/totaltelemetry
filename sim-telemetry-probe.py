@@ -5,7 +5,9 @@ from ctypes import wintypes
 import json
 import math
 import struct
+from statistics import median
 import sys
+import threading
 import time
 from uuid import uuid4
 
@@ -38,7 +40,12 @@ LMU_TELEMETRY = 128464
 LMU_TELEMETRY_VEHICLES = LMU_TELEMETRY + 4
 LMU_TELEMETRY_VEHICLE_SIZE = 1888
 LMU_TELEMETRY_CLASS = 826
-LMU_READ_SIZE = LMU_TELEMETRY_VEHICLES + (LMU_MAX_VEHICLES - 1) * LMU_TELEMETRY_VEHICLE_SIZE + LMU_TELEMETRY_CLASS + 1
+LMU_WHEELS = 848
+LMU_WHEEL_SIZE = 260
+LMU_WHEEL_FLAT = 177
+LMU_WHEEL_DETACHED = 178
+LMU_READ_SIZE = (LMU_TELEMETRY_VEHICLES + (LMU_MAX_VEHICLES - 1) * LMU_TELEMETRY_VEHICLE_SIZE +
+                 LMU_WHEELS + 3 * LMU_WHEEL_SIZE + LMU_WHEEL_DETACHED + 1)
 LMU_GAME_VERSION = 64
 
 
@@ -459,6 +466,328 @@ def windows_game_processes():
     return running
 
 
+def controller_buttons():
+    """Read button edges from Windows joystick devices, including wheels and gamepads."""
+    class JoyInfo(ctypes.Structure):
+        _fields_ = [(field, wintypes.DWORD) for field in (
+            'size', 'flags', 'x', 'y', 'z', 'r', 'u', 'v', 'buttons', 'button',
+            'pov', 'reserved1', 'reserved2')]
+
+    class JoyCaps(ctypes.Structure):
+        _fields_ = [('manufacturer', wintypes.WORD), ('product', wintypes.WORD),
+                    ('name', wintypes.WCHAR * 32), ('capabilities', wintypes.UINT * 19),
+                    ('registry_key', wintypes.WCHAR * 32), ('driver', wintypes.WCHAR * 260)]
+
+    winmm = ctypes.WinDLL('winmm')
+    winmm.joyGetDevCapsW.argtypes = [ctypes.c_size_t, ctypes.POINTER(JoyCaps), wintypes.UINT]
+    winmm.joyGetPosEx.argtypes = [wintypes.UINT, ctypes.POINTER(JoyInfo)]
+    devices = {}
+    previous = {}
+    next_scan = 0
+    while True:
+        now = time.monotonic()
+        if now >= next_scan:
+            found = {}
+            for slot in range(winmm.joyGetNumDevs()):
+                caps = JoyCaps()
+                if winmm.joyGetDevCapsW(slot, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+                    name = caps.name.strip() or 'Controller'
+                    found[slot] = (f'{slot}:{caps.manufacturer}:{caps.product}:{name}', name)
+            devices = found
+            previous = {slot: value for slot, value in previous.items()
+                        if slot in devices and devices[slot][0] == value[0]}
+            next_scan = now + 1
+        for slot, (device, name) in devices.items():
+            info = JoyInfo(size=ctypes.sizeof(JoyInfo), flags=0x80)  # JOY_RETURNBUTTONS
+            if winmm.joyGetPosEx(slot, ctypes.byref(info)):
+                previous.pop(slot, None)
+                continue
+            prior = previous.get(slot)
+            previous[slot] = (device, info.buttons)
+            if prior is None:
+                continue  # A held button on connection is not a new press.
+            pressed = info.buttons & ~prior[1]
+            while pressed:
+                bit = pressed & -pressed
+                print(json.dumps({'device': device, 'name': name, 'button': bit.bit_length()}), flush=True)
+                pressed ^= bit
+        time.sleep(0.014)
+
+
+class LmuStintRange:
+    def __init__(self):
+        self.scope = self.number = self.start = None
+        self.used = []
+        self.ve = False
+
+    def update(self, scope, number, fuel, energy, driving, valid):
+        if self.scope != scope:
+            self.__init__()
+            self.scope = scope
+        if energy is not None and 0 < energy <= 1 and not self.ve:
+            self.ve = True
+            self.start = None
+            self.used.clear()
+        remaining = energy if self.ve else fuel
+        if not driving or remaining is None:
+            self.number = self.start = None
+        elif self.number is not None and number != self.number:
+            if number == self.number + 1:
+                if self.start is not None and self.start > remaining:
+                    self.used = (self.used + [self.start - remaining])[-3:]
+                self.start = remaining
+            else:
+                self.start = None
+            self.number = number
+        elif self.number is None:
+            self.number = number
+        if self.start is not None and (not valid or remaining is None or remaining > self.start):
+            self.start = None
+        return {'resource': 'virtual energy' if self.ve else 'fuel',
+                'remaining': remaining,
+                'rangeLaps': remaining / median(self.used) if remaining is not None and self.used else None}
+
+
+def measured(value, low, high):
+    return value if math.isfinite(value) and low <= value <= high else None
+
+
+WHEEL_CORNERS = ('front left', 'front right', 'rear left', 'rear right')
+
+
+def lmu_damage_report(data, telem):
+    # LMU stores the eight dent zones clockwise from front centre towards the left.
+    areas = (('front splitter', (7, 0, 1)), ('rear splitter', (3, 4, 5)),
+             ('left side', (2,)), ('right side', (6,)))
+    dents = data[telem + 544:telem + 552]
+    overheating, detached = data[telem + 541:telem + 543]
+    flat_tyres, detached_wheels = [], []
+    if len(dents) != 8 or any(level > 2 for level in dents) or max(overheating, detached) > 1:
+        return None
+    for index, corner in enumerate(WHEEL_CORNERS):
+        start = telem + LMU_WHEELS + index * LMU_WHEEL_SIZE
+        flags = data[start + LMU_WHEEL_FLAT:start + LMU_WHEEL_DETACHED + 1]
+        if len(flags) != 2 or any(flag > 1 for flag in flags):
+            return None
+        flat, wheel_detached = flags
+        if wheel_detached:
+            detached_wheels.append(corner)
+        elif flat:
+            flat_tyres.append(corner)
+    return {'zones': [{'location': area, 'level': level} for area, indices in areas
+                      if (level := max(dents[index] for index in indices))],
+            'overheating': bool(overheating), 'rearWingDetached': bool(detached),
+            'detachedWheels': detached_wheels, 'flatTyres': flat_tyres}
+
+
+def evo_damage_report(graphics):
+    # SMEvoDamageState contains five body zones followed by four suspension corners.
+    areas = ('front splitter', 'rear splitter', 'left side', 'right side', 'centre',
+             *(corner + ' suspension' for corner in WHEEL_CORNERS))
+    levels = struct.unpack_from('<9f', graphics, 1260)
+    if any(not 0 <= level <= 1 for level in levels):
+        return None
+    return {'zones': [{'location': area, 'percent': max(1, round(level * 100))}
+                      for area, level in zip(areas, levels) if level > 0]}
+
+
+class BrakingTemperatures:
+    """Retain peaks measured through the release of the most recent heavy braking event."""
+    def __init__(self):
+        self.peaks = self.last = self.release_at = self.previous = None
+
+    def sample(self, now, reading):
+        if reading is None:
+            self.__init__()
+            return
+        pedal, front, rear = reading
+        spike = self.previous is not None and pedal >= 0.15 and max(
+            front - self.previous[0], rear - self.previous[1]) >= 15
+        self.previous = (front, rear)
+        if self.peaks is None:
+            if pedal >= 0.5 or spike:
+                self.peaks = (front, rear)
+            return
+        self.peaks = (max(front, self.peaks[0]), max(rear, self.peaks[1]))
+        if pedal >= 0.1:
+            self.release_at = None
+        elif self.release_at is None:
+            self.release_at = now
+        elif now - self.release_at >= 0.5:
+            self.last = dict(zip(('front', 'rear'), self.peaks))
+            self.peaks = self.release_at = None
+
+
+def lmu_brake_sample(data):
+    if data is None:
+        return None
+    count, index, present = data[LMU_TELEMETRY:LMU_TELEMETRY + 3]
+    if not present or not index < count <= LMU_MAX_VEHICLES:
+        return None
+    row = LMU_TELEMETRY_VEHICLES + index * LMU_TELEMETRY_VEHICLE_SIZE
+    # The live wheel fields use Kelvin, unlike the recorded brake temperature channels.
+    values = [f64(data, row + LMU_WHEELS + i * LMU_WHEEL_SIZE + 24) - 273.15 for i in range(4)]
+    pedal = f64(data, row + 396)
+    if measured(pedal, 0, 1) is None or any(measured(t, -50, 1800) is None for t in values):
+        return None
+    return pedal, max(values[:2]), max(values[2:])
+
+
+def evo_brake_sample(graphics):
+    if graphics is None or not any(graphics[24:40]):
+        return None
+    # SPageFileGraphicEvo tyre blocks, each with brake_temperature_c at offset 16.
+    values = [struct.unpack_from('<f', graphics, 236 + i * 256)[0] for i in range(4)]
+    pedal = struct.unpack_from('<f', graphics, 80)[0]
+    if measured(pedal, 0, 1) is None or any(measured(t, -50, 1800) is None for t in values) or not any(values):
+        return None
+    return pedal, max(values[:2]), max(values[2:])
+
+
+def lmu_adjustments(data, telem):
+    # Each level byte is followed by its car-specific maximum.
+    names = ('T C one', 'T C three, slip', 'T C two, cut', 'A B S', 'Motor map',
+             'Brake migration', 'Front anti-roll bar', 'Rear anti-roll bar')
+    levels = data[telem + 750:telem + 766]
+    result = {name: str(level) for name, level, maximum in zip(names, levels[::2], levels[1::2])
+              if 0 < maximum < 255 and level <= maximum}
+    rear_bias = measured(f64(data, telem + 664), 0.01, 0.99)
+    if rear_bias is not None:
+        result['Front brake bias'] = f'{(1 - rear_bias) * 100:.1f} percent'
+    return result
+
+
+def evo_adjustments(graphics):
+    # Four adjacent SMEvoElectronics blocks carry current, minimum, maximum and modifiable values.
+    current, minimum, maximum, modifiable = 1872, 2000, 2128, 2256
+    controls = (
+        ('Traction control', 0, 'b'), ('Traction control cut', 1, 'b'), ('A B S', 2, 'b'),
+        ('Stability control', 3, 'b'), ('Electronic brake balance', 4, 'b'),
+        ('Front brake bias', 8, 'f'), ('Engine map', 12, 'b'), ('Turbo setting', 16, 'f'),
+        ('Energy deployment map', 20, 'b'), ('Energy recharge map', 24, 'f'),
+        ('Energy heat charging', 28, '?'), ('Energy overtake mode', 29, '?'),
+        ('Differential power', 31, 'b'), ('Differential coast', 32, 'b'),
+        ('Front bump damping', 33, 'b'), ('Front rebound damping', 34, 'b'),
+        ('Rear bump damping', 35, 'b'), ('Rear rebound damping', 36, 'b'),
+        ('Performance mode', 39, 'b'),
+    )
+    values = {}
+    for name, offset, kind in controls:
+        if not any(graphics[modifiable + offset:modifiable + offset + struct.calcsize(kind)]):
+            continue
+        value, low, high = (struct.unpack_from('<' + kind, graphics, base + offset)[0]
+                            for base in (current, minimum, maximum))
+        if kind == '?':
+            values[name] = 'on' if value else 'off'
+        elif low < high and low <= value <= high:
+            if offset == 8 and 0 < value < 1:
+                values[name] = f'{value * 100:.1f} percent'
+            elif offset != 8:
+                values[name] = f'{value:.2f}'.rstrip('0').rstrip('.') if kind == 'f' else str(value)
+    return values
+
+
+def lmu_engineer_info(data, state, stint):
+    if data is None or state not in ('driving', 'pits', 'garage', 'waiting-location'):
+        stint.update(None, 0, None, None, False, False)
+        return None
+    scoring = LMU_SCORING
+    count = i32(data, scoring + 104)
+    car = lmu_player(data, count) if 0 < count <= LMU_MAX_VEHICLES else None
+    clock, end = f64(data, scoring + 68), f64(data, scoring + 76)
+    remaining = measured(end - clock, 0, 86400) if end > 0 else None
+    session = i32(data, scoring + 64)
+    mode = 'Race' if session >= 10 else 'Qualifying' if 5 <= session <= 8 else 'Practice' if session < 5 else 'Warmup'
+    info = {'state': state, 'seconds': remaining, 'sessionType': mode,
+            'sessionScope': (text(data, scoring, 64), session, end if math.isfinite(end) else None)}
+    if car is None:
+        stint.update(None, 0, None, None, False, False)
+        return info
+    session = i32(data, scoring + 64)
+    layout = text(data, scoring, 64)
+    scope = (layout, session, i32(data, car), text(data, car + 4, 32))
+    if stint.scope == scope and getattr(stint, 'clock', clock) > clock + 1:
+        stint.update(None, 0, None, None, False, False)
+    number = struct.unpack_from('<h', data, car + 100)[0]
+    track_length = f64(data, scoring + 88)
+    distance = f64(data, car + 104)
+    progress = measured(distance / track_length, 0, 1) if track_length > 0 else None
+    max_laps = i32(data, scoring + 84)
+    last = measured(f64(data, car + 168), 10, 7200)
+    info['lapsLeft'] = (max(0, max_laps - number - (progress or 0)) if 0 < max_laps < 1000000 else
+                        remaining / last if remaining is not None and last else None)
+    info['race'] = session >= 10
+    info.update(lap=number, progress=progress, clock=clock if math.isfinite(clock) else None,
+                finalLap=session >= 10 and 0 < max_laps < 1000000 and number == max_laps - 1)
+    place = data[car + 199]
+    if 0 < place <= count:
+        info['position'] = place
+        category = text(data, car + 200, 32).casefold()
+        if category and category != 'lmp2':
+            others = (LMU_SCORING_VEHICLES + index * LMU_SCORING_VEHICLE_SIZE for index in range(count))
+            info['classPosition'] = 1 + sum(0 < data[row + 199] < place and
+                                            text(data, row + 200, 32).casefold() == category for row in others)
+    fuel = energy = None
+    telem_count, index, has_vehicle = data[LMU_TELEMETRY:LMU_TELEMETRY + 3]
+    if has_vehicle and index < telem_count <= LMU_MAX_VEHICLES:
+        telem = LMU_TELEMETRY_VEHICLES + index * LMU_TELEMETRY_VEHICLE_SIZE
+        if i32(data, telem) == i32(data, car):
+            fuel = measured(f64(data, telem + 524), 0, 1000)
+            energy = measured(struct.unpack_from('<f', data, telem + 776)[0], 0, 1)
+            ignition = data[telem + 619]
+            info['ignition'] = ignition in (1, 2) if ignition in (0, 1, 2) else None
+            info['damage'] = lmu_damage_report(data, telem)
+            info['adjustments'] = lmu_adjustments(data, telem)
+            info['adjustmentScope'] = scope
+            info['temperatures'] = {'coolant': measured(f64(data, telem + 364), -50, 300),
+                                    'oil': measured(f64(data, telem + 372), -50, 300),
+                                    'overheating': data[telem + 541] == 1}
+            if place > 1:
+                info['gapAhead'] = measured(struct.unpack_from('<f', data, telem + 788)[0], 0.01, 600)
+            if 0 < place < count:
+                info['gapBehind'] = measured(struct.unpack_from('<f', data, telem + 792)[0], 0.01, 600)
+    info.update(stint.update(scope, number, fuel, energy, state == 'driving', data[car + 506] == 2))
+    stint.clock = clock
+    return info
+
+
+def evo_engineer_info(read, graphics, state):
+    if graphics is None or state not in ('driving', 'pits', 'garage', 'waiting-location'):
+        return None
+    full = read(EVO_GRAPHICS, 3864)
+    if full is None or full[24:40] != graphics[24:40] or i32(full, 4) != 2:
+        return None
+    # Offsets from SPageFileGraphicEvo and SMEvoSessionState.
+    remaining = measured(i32(full, 2524) / 1000, 0, 86400)
+    number, position, count = struct.unpack_from('<iii', full, EVO_LAPS)
+    progress = measured(struct.unpack_from('<f', full, EVO_LAP_POSITION)[0], 0, 1)
+    total = i32(full, 2544)
+    last = measured(i32(full, EVO_LAST_LAP) / 1000, 10, 7200)
+    def reading(offset, low, high):
+        return measured(struct.unpack_from('<f', full, offset)[0], low, high)
+    temperatures = {'coolant': measured(struct.unpack_from('<b', full, 116)[0], 1, 127),
+                    'oil': reading(120, 1, 300)} if any(full[24:40]) else None
+    player = full[24:40]
+    phase = text(full, 2476, 33)
+    return {'state': state, 'seconds': remaining, 'temperatures': temperatures,
+            'sessionType': phase if phase.casefold() in ('race', 'practice', 'qualifying', 'qualify') else '',
+            'sessionScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), phase, total),
+            'lap': number, 'progress': progress, 'ignition': bool(full[1872 + 37]) if any(player) else None,
+            'finalLap': full[2421] == 1,
+            'pitApproach': i32(full, EVO_CAR_LOCATION) == 2 and not full[EVO_PIT_LANE] and not full[EVO_PIT_BOX],
+            'adjustments': evo_adjustments(full) if any(player) else {},
+            'adjustmentScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), text(full, 2476, 33)),
+            'damage': evo_damage_report(full) if any(full[24:40]) else None,
+            'lapsLeft': (max(0, total - number - (progress or 0)) if 0 < total < 1000000 else
+                         remaining / last if remaining is not None and last else None),
+            'race': 'race' in text(full, 2476, 33).casefold(),
+            'position': position if 0 < position <= count <= 60 else None,
+            'gapAhead': reading(3844, 0.01, 600) if position > 1 else None,
+            'gapBehind': reading(3848, 0.01, 600) if 0 < position < count else None,
+            'resource': 'fuel', 'remaining': reading(196, 0, 1000),
+            'rangeLaps': reading(3860, 0, 1000) if reading(3856, 0.01, 100) else None}
+
+
 def main():
     if sys.platform != 'win32':
         return
@@ -468,6 +797,20 @@ def main():
     published = {}
     laps = {game: LiveLapTracker(game) for game in ('lmu', 'evo')}
     opponents = LmuOpponentLaps()
+    stint = LmuStintRange()
+    engineer_info, next_info = {}, 0
+    brakes = {game: BrakingTemperatures() for game in ('lmu', 'evo')}
+    read_brakes = threading.Event()
+
+    def monitor_commands():
+        for command in sys.stdin:
+            if command.strip() == 'brakes-on':
+                read_brakes.set()
+            elif command.strip() == 'brakes-off':
+                read_brakes.clear()
+
+    if '--control' in sys.argv[1:]:
+        threading.Thread(target=monitor_commands, daemon=True).start()
     lmu_rivals = None
     evo_packet = None
     evo_presence, evo_scope, evo_run = None, None, None
@@ -482,7 +825,7 @@ def main():
             check_processes_at = now + 1
         for game in ('lmu', 'evo'):
             sample = None
-            data = None
+            data = graphics = None
             presence = None
             try:
                 if running is not None and game not in running:
@@ -506,6 +849,20 @@ def main():
                 print(json.dumps({'game': game, 'state': state}), flush=True)
                 published[game] = state
             previous[game] = state
+            if read_brakes.is_set() and state == 'driving':
+                brakes[game].sample(now, lmu_brake_sample(data) if game == 'lmu' else evo_brake_sample(graphics))
+            elif state != 'pits' or not read_brakes.is_set():
+                brakes[game].sample(now, None)
+            if now >= next_info:
+                try:
+                    info = lmu_engineer_info(data, state, stint) if game == 'lmu' else evo_engineer_info(read, graphics, state)
+                except OSError:
+                    info = None
+                if info is not None and brakes[game].last is not None:
+                    info['brakingTemperatures'] = brakes[game].last
+                if info is not None or engineer_info.get(game) is not None:
+                    print(json.dumps({'game': game, 'engineerInfo': info}, allow_nan=False), flush=True)
+                engineer_info[game] = info
             if game == 'lmu':
                 opponents.update(data)
                 snapshot = {'run': opponents.run, 'rivals': opponents.bests()}
@@ -534,11 +891,17 @@ def main():
                 if game == 'evo' and presence and (lap['driver'], lap['car']) == (presence['driver'], presence['car']):
                     lap['evoLiveRun'] = evo_run
                 print(json.dumps({'game': game, 'lap': lap}), flush=True)
+        if now >= next_info:
+            next_info = now + 0.95
         evo = laps['evo'].previous
         crossing_line = evo is not None and (0.90 <= evo['position'] <= 1 or
                                              0 <= evo['elapsed'] <= 2000)
-        time.sleep(0.2 if crossing_line else 1)
+        brake_sampling = read_brakes.is_set() and any(state == 'driving' for state in previous.values())
+        time.sleep(0.2 if crossing_line or brake_sampling else 1)
 
 
 if __name__ == '__main__':
-    main()
+    if sys.platform == 'win32' and '--controller-buttons' in sys.argv[1:]:
+        controller_buttons()
+    else:
+        main()

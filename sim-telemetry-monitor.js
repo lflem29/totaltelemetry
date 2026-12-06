@@ -159,26 +159,240 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
 
 function startSimTelemetryMonitor(options) {
   const monitor = createMonitor(options);
-  const child = spawn(options.python,['-u',path.join(__dirname,'sim-telemetry-probe.py')],{
-    windowsHide:true,stdio:['ignore','pipe','ignore']
+  const child = spawn(options.python,['-u',path.join(__dirname,'sim-telemetry-probe.py'),'--control'],{
+    windowsHide:true,stdio:['pipe','pipe','ignore']
   });
   const lines = createInterface({input:child.stdout});
   lines.on('line', line => {
     try {
-      const {game,state,lap,presence,rivalTiming} = JSON.parse(line);
+      const {game,state,lap,presence,rivalTiming,engineerInfo} = JSON.parse(line);
       if (lap && options.enabled(game)) options.onLap?.({game,...lap});
       else if (game === 'lmu' && rivalTiming && options.enabled(game)) options.onLmuRivalTiming?.(rivalTiming);
       else if (game === 'evo' && presence !== undefined) options.onEvoPresence?.(presence);
+      else if (engineerInfo !== undefined && options.enabled(game)) options.onEngineerInfo?.(game,engineerInfo);
       else if (typeof state === 'string') monitor.update(game,state);
     } catch (error) { console.warn('Sim telemetry probe:',error.message); }
   });
   child.on('error',error => options.onUnavailable(error.message));
   child.on('exit', () => options.onUnavailable('Sim telemetry probe stopped.'));
-  return {...monitor,stop() {
-    monitor.stop();
-    lines.close();
-    child.kill();
-  }};
+  child.stdin.on('error', () => {}); // The probe can exit while a preference changes.
+  let brakeSampling;
+  return {...monitor,
+    setBrakeSampling(enabled) {
+      if (brakeSampling === enabled || child.stdin.destroyed) return;
+      brakeSampling = enabled;
+      child.stdin.write(enabled ? 'brakes-on\n' : 'brakes-off\n');
+    },
+    stop() {
+      monitor.stop();
+      lines.close();
+      child.kill();
+    }
+  };
 }
 
-module.exports = {createMonitor,startSimTelemetryMonitor};
+function startControllerProbe(python,onPress,onUnavailable) {
+  const child = spawn(python,['-u',path.join(__dirname,'sim-telemetry-probe.py'),'--controller-buttons'],{
+    windowsHide:true,stdio:['ignore','pipe','ignore']
+  });
+  const lines = createInterface({input:child.stdout});
+  lines.on('line',line => {
+    let press;
+    try { press = JSON.parse(line); } catch { return; }
+    onPress(press);
+  });
+  child.on('error',onUnavailable);
+  child.on('exit',onUnavailable);
+  return () => {
+    lines.close();
+    child.kill();
+  };
+}
+
+const controllerDoubleTapMs = 300;
+function createControllerGestures(onAction) {
+  const pending = new Map();
+  return {
+    press(key,binding) {
+      if (!binding.double) {
+        onAction(binding.single);
+        return;
+      }
+      const first = pending.get(key);
+      if (first) {
+        clearTimeout(first.timer);
+        pending.delete(key);
+        if (performance.now() - first.time <= controllerDoubleTapMs) {
+          onAction(binding.double);
+          return;
+        }
+        onAction(first.single);
+      }
+      const timer = setTimeout(() => {
+        pending.delete(key);
+        onAction(binding.single);
+      },controllerDoubleTapMs);
+      pending.set(key,{timer,time:performance.now(),single:binding.single});
+    },
+    cancel() {
+      for (const {timer} of pending.values()) clearTimeout(timer);
+      pending.clear();
+    }
+  };
+}
+
+const damageFlags = ['overheating','rearWingDetached'];
+const damageWheels = ['detachedWheels','flatTyres'];
+const damageZoneLevel = zone => zone?.percent ?? zone?.level ?? 0;
+const damageChangeMinimum = zone => zone.percent === undefined ? 1 : 5;
+
+function worsenedDamage(before,after) {
+  const previousZones = new Map(before.zones.map(zone => [zone.location,zone]));
+  const zones = after.zones.filter(zone =>
+    damageZoneLevel(zone) - damageZoneLevel(previousZones.get(zone.location)) >= damageChangeMinimum(zone));
+  const flags = damageFlags.filter(flag => after[flag] && !before[flag]);
+  const wheels = damageWheels.map(key => [key,(after[key] ?? []).filter(corner => !before[key]?.includes(corner))]);
+  if (!zones.length && !flags.length && !wheels.some(([,corners]) => corners.length)) return null;
+  return {zones,...Object.fromEntries(flags.map(flag => [flag,true])),...Object.fromEntries(wheels)};
+}
+
+function removeRepairedDamage(before,after) {
+  const currentZones = new Map(after.zones.map(zone => [zone.location,zone]));
+  before.zones = before.zones.flatMap(zone => {
+    const current = currentZones.get(zone.location);
+    if (!current) return [];
+    return [damageZoneLevel(zone) - damageZoneLevel(current) >= damageChangeMinimum(zone) ? current : zone];
+  });
+  for (const flag of damageFlags) if (!after[flag]) before[flag] = false;
+  for (const key of damageWheels) before[key] = (before[key] ?? []).filter(corner => after[key]?.includes(corner));
+}
+
+function createDamageAnnouncements(onDamage,{delay = 3000, maxAge = 2500} = {}) {
+  const sessions = new Map();
+  function clear(game) {
+    clearTimeout(sessions.get(game)?.timer);
+    sessions.delete(game);
+  }
+  return {
+    sample(game,info) {
+      if (!info?.damage || !['driving','pits'].includes(info.state)) {
+        clear(game);
+        return;
+      }
+      const {damage} = info;
+      let session = sessions.get(game);
+      if (!session) {
+        session = {baseline:{...damage},latest:damage};
+        sessions.set(game,session);
+      }
+      session.latest = damage;
+      session.at = performance.now();
+      removeRepairedDamage(session.baseline,damage);
+      const changed = worsenedDamage(session.baseline,damage);
+      if (!changed) {
+        clearTimeout(session.timer);
+        session.timer = undefined;
+        return;
+      }
+      if (session.timer) return;
+      session.timer = setTimeout(() => {
+        session.timer = undefined;
+        if (performance.now() - session.at > maxAge) return;
+        const update = worsenedDamage(session.baseline,session.latest);
+        if (!update) return;
+        session.baseline = {...session.latest};
+        onDamage(game,update);
+      },delay);
+    },
+    clear,
+    reset() {
+      for (const game of sessions.keys()) clear(game);
+    }
+  };
+}
+
+function createStintAnnouncements(onAnnouncement) {
+  const sessions = new Map();
+  const settingsAvailable = info => Number.isFinite(info.seconds) && info.seconds > 0 && info.sessionType;
+
+  function clear(game) {
+    clearTimeout(sessions.get(game)?.startup);
+    sessions.delete(game);
+  }
+
+  return {
+    sample(game,info,preferences) {
+      if (!info?.sessionScope) {
+        clear(game);
+        return;
+      }
+      const scope = JSON.stringify(info.sessionScope);
+      let session = sessions.get(game);
+      const resetClock = session && ((Number.isFinite(info.clock) && Number.isFinite(session.info.clock) &&
+        info.clock < session.info.clock - 1) || (Number.isFinite(info.seconds) &&
+        Number.isFinite(session.info.seconds) && info.seconds > session.info.seconds + 10));
+      if (session?.scope !== scope || resetClock) {
+        clear(game);
+        session = {scope,reminders:new Set()};
+        sessions.set(game,session);
+      }
+      const previous = session.info;
+      session.info = info;
+      session.lastSampleAt = Date.now();
+      if (session.startup && (info.ignition === false || !preferences.engineerStartupTime)) {
+        clearTimeout(session.startup);
+        session.startup = undefined;
+      }
+      const timed = settingsAvailable(info);
+      const pitExit = info.state === 'driving' && ['garage','pits'].includes(previous?.state);
+      const ignitionStarted = info.ignition === true && (previous?.ignition === false ||
+        (!previous && ['garage','pits'].includes(info.state)));
+      if (preferences.engineerStartupTime && timed && !session.started) {
+        if (!session.startup && ignitionStarted) {
+          session.startup = setTimeout(() => {
+            session.startup = undefined;
+            if (!settingsAvailable(session.info) || Date.now() - session.lastSampleAt > 1500) return;
+            session.started = true;
+            session.lastStartupAt = Date.now();
+            onAnnouncement('startup',session.info);
+          },2000);
+        } else if (!session.startup && pitExit) {
+          session.started = true;
+          session.lastStartupAt = Date.now();
+          onAnnouncement('startup',info);
+        }
+      }
+      if (timed && /^(practice|qualif)/i.test(info.sessionType) && preferences.engineerTimeReminders) {
+        const threshold = [60,300].find(seconds => !session.reminders.has(seconds) &&
+          previous?.seconds > seconds && info.seconds <= seconds);
+        if (threshold) {
+          session.reminders.add(threshold);
+          if (!session.startup && Date.now() - (session.lastStartupAt || 0) > 3000) onAnnouncement('time',info);
+        }
+      }
+      if (info.state !== 'driving' && !info.pitApproach) return;
+      if (preferences.engineerFinalLap && info.race && info.finalLap && !session.final) {
+        session.final = true;
+        onAnnouncement('final',info);
+      }
+      if (!preferences.engineerPitFuel || info.finalLap || !Number.isFinite(info.lap) ||
+          !Number.isFinite(info.progress) || !Number.isFinite(info.rangeLaps)) return;
+      const needBox = info.rangeLaps < 2 - info.progress;
+      if (!needBox) return;
+      if (info.pitApproach || info.progress >= 0.9) {
+        if (session.boxLap !== info.lap) {
+          session.boxLap = session.fuelLap = info.lap;
+          onAnnouncement('box',info);
+        }
+      } else if (session.fuelLap !== info.lap) {
+        session.fuelLap = info.lap;
+        onAnnouncement('fuel',info);
+      }
+    },
+    reset() {
+      for (const game of sessions.keys()) clear(game);
+    }
+  };
+}
+
+module.exports = {createMonitor,startSimTelemetryMonitor,startControllerProbe,createControllerGestures,createDamageAnnouncements,createStintAnnouncements};

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const {defaultDiscordWebhook, communityDefaults, evoBetaBuild = false} = require('./package.json');
-const {startSimTelemetryMonitor} = require('./sim-telemetry-monitor');
+const {startSimTelemetryMonitor,startControllerProbe,createControllerGestures,createDamageAnnouncements,createStintAnnouncements} = require('./sim-telemetry-monitor');
 const {createLiveVoice,voiceSpecs} = require('./live-voice');
 const simTelemetryBetaAvailable = process.platform === 'win32';
 const windowsStartupAvailable = simTelemetryBetaAvailable && app.isPackaged;
@@ -702,8 +702,30 @@ function validBackgroundActivityMode(mode) {
   return mode === 'off' || mode === 'always' || (mode === 'driving-aware' && simTelemetryBetaAvailable);
 }
 
+const controllerActions = new Set(['time-left','range','gaps','position','laps-left','saving-target','damage','engine-temperatures','braking-temperatures']);
+const controllerButtonKey = binding => JSON.stringify([binding.device,binding.button]);
+
+function validControllerBindings(bindings) {
+  return Array.isArray(bindings) && bindings.length <= 64 && bindings.every(binding =>
+    isSettingsObject(binding) && typeof binding.device === 'string' && binding.device.length > 0 &&
+    binding.device.length <= 100 && typeof binding.name === 'string' && binding.name.length <= 32 &&
+    Number.isInteger(binding.button) && binding.button >= 1 && binding.button <= 32 &&
+    controllerActions.has(binding.single) && (binding.double === '' || controllerActions.has(binding.double))) &&
+    new Set(bindings.map(controllerButtonKey)).size === bindings.length;
+}
+
 const liveSettingsDefaults = {
   backgroundActivityMode:'off',
+  engineerControllerBindings:[],
+  liveAnnouncementsEnabled:true,
+  liveEngineerFeedbackEnabled:false,
+  engineerStartupTime:true,
+  engineerTimeReminders:true,
+  engineerFinalLap:true,
+  engineerPitFuel:true,
+  engineerDamageAnnouncements:true,
+  engineerOverheatAnnouncements:true,
+  engineerAdjustmentAnnouncements:true,
   liveEngineerLapTiming:true,
   liveEngineerNearOwn:true,
   liveEngineerNearFriend:true,
@@ -1012,7 +1034,9 @@ function publicSettings() {
     previousRecordDriver, trackRecordDriverProfiles, ...preferences} = config;
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
-  return {...preferences, simTelemetryBetaAvailable, windowsStartupAvailable, evoBetaBuild:evoBetaBuild === true, enabledGames:enabledGames(), communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
+  return {...preferences,
+    engineerControllerBindings:validControllerBindings(preferences.engineerControllerBindings) ? preferences.engineerControllerBindings : [],
+    simTelemetryBetaAvailable, windowsStartupAvailable, evoBetaBuild:evoBetaBuild === true, enabledGames:enabledGames(), communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
     notificationSound:config.notificationSound !== false,
     downloadDesktopUpdatesInBackground:config.downloadDesktopUpdatesInBackground !== false,
     discordWebhookConfigured:Boolean(discordWebhookEncrypted ?? defaultDiscordWebhook),
@@ -1812,7 +1836,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   app.on('second-instance',(_,argv) => {
     if (!argv?.includes(startMinimisedArg)) restoreFromTray();
   });
-  app.on('before-quit', () => { quitting = true; reconcileEvoLiveTiming(); liveVoice.stop(); });
+  app.on('before-quit', () => { quitting = true; endControllerCapture(); reconcileEvoLiveTiming(); liveVoice.stop(); });
 
   function windowsStartupOptions() {
     return {name:app.getName(),path:'"' + process.execPath + '"',args:[startMinimisedArg]};
@@ -1849,6 +1873,85 @@ if (primaryInstance) app.whenReady().then(async () => {
   function sendSimTelemetry(channel,value) {
     if (!win.isDestroyed() && !win.webContents.isLoadingMainFrame()) win.webContents.send(channel,value);
   }
+
+  let stopControllerProbe, controllerCaptureTimer;
+  const engineerInfo = new Map();
+  const damageAnnouncements = createDamageAnnouncements((game,damage) => {
+    if (!quitting && config.backgroundActivityMode === 'driving-aware' &&
+        config.liveEngineerFeedbackEnabled !== false && enabledGames().includes(game)) {
+      sendSimTelemetry('engineer-damage-announcement',{damage});
+    }
+  });
+  const stintAnnouncements = createStintAnnouncements((kind,info) => {
+    if (config.liveEngineerFeedbackEnabled === true && config.backgroundActivityMode === 'driving-aware') {
+      sendSimTelemetry('engineer-stint-announcement',{kind,info});
+    }
+  });
+  const controllerGestures = createControllerGestures(action => {
+    if (config.backgroundActivityMode !== 'driving-aware' || config.liveEngineerFeedbackEnabled === false || quitting) return;
+    const games = enabledGames().flatMap(game => {
+      const reading = engineerInfo.get(game);
+      return reading && Date.now() - reading.at < 3500 ? [{game,info:reading.info}] : [];
+    });
+    sendSimTelemetry('engineer-controller-action',{action,games});
+  });
+
+  function refreshControllerProbe() {
+    const bindings = validControllerBindings(config.engineerControllerBindings) ? config.engineerControllerBindings : [];
+    const needed = simTelemetryBetaAvailable && !quitting && !closingWindow &&
+      (controllerCaptureTimer || (config.backgroundActivityMode === 'driving-aware' &&
+        config.liveEngineerFeedbackEnabled !== false && bindings.length));
+    simMonitor?.setBrakeSampling?.(Boolean(needed && config.liveEngineerFeedbackEnabled !== false &&
+      config.backgroundActivityMode === 'driving-aware' &&
+      bindings.some(binding => [binding.single,binding.double].includes('braking-temperatures'))));
+    if (!needed) {
+      const stop = stopControllerProbe;
+      stopControllerProbe = undefined;
+      stop?.();
+      controllerGestures.cancel();
+    } else if (!stopControllerProbe) {
+      const stop = stopControllerProbe = startControllerProbe(path.join(__dirname,'runtime','python.exe'),press => {
+        if (stopControllerProbe !== stop) return;
+        const {device,name,button} = press;
+        if (!validControllerBindings([{device,name,button,single:'time-left',double:''}])) return;
+        if (controllerCaptureTimer) {
+          endControllerCapture({device,name,button});
+          return;
+        }
+        if (config.backgroundActivityMode !== 'driving-aware') return;
+        const binding = config.engineerControllerBindings.find(item => item.device === device && item.button === button);
+        if (binding) controllerGestures.press(controllerButtonKey(binding),binding);
+      },() => {
+        if (stopControllerProbe !== stop) return;
+        stopControllerProbe = undefined;
+        stop();
+        controllerGestures.cancel();
+        if (controllerCaptureTimer) {
+          clearTimeout(controllerCaptureTimer);
+          controllerCaptureTimer = undefined;
+        }
+        sendSimTelemetry('engineer-controller-capture',{error:'Could not read Windows controller buttons.'});
+      });
+    }
+  }
+
+  function endControllerCapture(result) {
+    clearTimeout(controllerCaptureTimer);
+    controllerCaptureTimer = undefined;
+    if (result) sendSimTelemetry('engineer-controller-capture',result);
+    refreshControllerProbe();
+  }
+
+  ipcMain.handle('engineer-controller-capture',({sender,senderFrame},armed) => {
+    if (!simTelemetryBetaAvailable || sender !== win.webContents || senderFrame !== sender.mainFrame) return false;
+    endControllerCapture();
+    if (armed === true) {
+      controllerGestures.cancel();
+      controllerCaptureTimer = setTimeout(() => endControllerCapture({error:'No controller button was detected.'}),20_000);
+      refreshControllerProbe();
+    }
+    return true;
+  });
 
   function queueEvoLiveTiming(task) {
     evoLiveQueue = evoLiveQueue.then(task).catch(() => undefined);
@@ -2001,6 +2104,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   function configureSimTelemetry() {
     if (!simTelemetryBetaAvailable) return;
     const watching = config.backgroundActivityMode === 'driving-aware';
+    refreshControllerProbe();
     const calloutsEnabled = () => liveEngineerPreferences.some(key => config[key] === true);
     if (watching && !tray) {
       tray = new Tray(trayAssets.normal);
@@ -2017,6 +2121,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       const previous = simMonitor;
       simMonitor = undefined;
       previous?.stop();
+      engineerInfo.clear();
+      damageAnnouncements.reset();
+      stintAnnouncements.reset();
       monitorUnavailable = undefined;
       updateEvoLivePresence(null);
     } else if (!simMonitor) {
@@ -2031,6 +2138,29 @@ if (primaryInstance) app.whenReady().then(async () => {
         onState:updateSimTelemetryStatus,
         onRecording:recording => sendSimTelemetry('sim-telemetry-recording',recording),
         onEvoPresence:updateEvoLivePresence,
+        onEngineerInfo:(game,info) => {
+          if (simMonitor !== monitor) return;
+          const previous = engineerInfo.get(game)?.info;
+          if (info) engineerInfo.set(game,{info,at:Date.now()});
+          else engineerInfo.delete(game);
+          if (config.liveEngineerFeedbackEnabled !== false && config.engineerAdjustmentAnnouncements === true &&
+              info?.state === 'driving' && previous?.state === 'driving' && info.adjustments && previous.adjustments &&
+              JSON.stringify(info.adjustmentScope) === JSON.stringify(previous.adjustmentScope)) {
+            const changes = Object.entries(info.adjustments).flatMap(([control,value]) =>
+              Object.hasOwn(previous.adjustments,control) && previous.adjustments[control] !== value
+                ? [{control,value,previous:previous.adjustments[control]}] : []);
+            if (changes.length) sendSimTelemetry('engineer-adjustment-announcement',{game,changes});
+          }
+          if (config.liveEngineerFeedbackEnabled === true) {
+            stintAnnouncements.sample(game,info,config);
+            const overheat = info?.temperatures?.overheating;
+            const damage = config.engineerDamageAnnouncements === true ? info?.damage : undefined;
+            const overheating = config.engineerOverheatAnnouncements === true ? overheat : undefined;
+            damageAnnouncements.sample(game,damage || overheating !== undefined
+              ? {...info,damage:{zones:[],...damage,overheating}}
+              : null);
+          }
+        },
         onLmuRivalTiming:timing => {
           if (simMonitor === monitor) sendSimTelemetry('sim-telemetry-rivals',{game:'lmu',...timing});
         },
@@ -2053,12 +2183,16 @@ if (primaryInstance) app.whenReady().then(async () => {
           simMonitor = undefined;
           monitor.stop();
           monitorUnavailable = true;
+          damageAnnouncements.reset();
+          stintAnnouncements.reset();
+          engineerInfo.clear();
           updateEvoLivePresence(null);
           logRenderIssue(error);
           updateSimTelemetryStatus();
         }
       });
     }
+    refreshControllerProbe();
     reconcileEvoLiveTiming();
     updateSimTelemetryStatus();
   }
@@ -2304,10 +2438,14 @@ if (primaryInstance) app.whenReady().then(async () => {
           child.hide();
         }
       }
+      endControllerCapture();
       win.hide();
       return;
     }
     closingWindow = true;
+    endControllerCapture();
+    damageAnnouncements.reset();
+    stintAnnouncements.reset();
     const previous = simMonitor;
     simMonitor = undefined;
     previous?.stop();
@@ -2815,12 +2953,16 @@ if (primaryInstance) app.whenReady().then(async () => {
     const backgroundActivityChanged = validBackgroundActivityMode(changes.backgroundActivityMode) &&
       config.backgroundActivityMode !== changes.backgroundActivityMode;
     if (backgroundActivityChanged) config.backgroundActivityMode = changes.backgroundActivityMode;
+    const controllerBindingsChanged = validControllerBindings(changes.engineerControllerBindings);
+    if (controllerBindingsChanged) config.engineerControllerBindings = changes.engineerControllerBindings;
     if (typeof changes.downloadDesktopUpdatesInBackground === 'boolean') {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
     const simPreferences = [...liveEngineerPreferences,'liveEngineerLapTiming','liveEngineerFullNames','evoLiveLapSharing',
-      'simTelemetryCloseToTray','simTelemetryAnnouncement',
+      'simTelemetryCloseToTray','simTelemetryAnnouncement','liveAnnouncementsEnabled','liveEngineerFeedbackEnabled',
+      'engineerDamageAnnouncements','engineerOverheatAnnouncements','engineerAdjustmentAnnouncements',
+      'engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
@@ -2867,6 +3009,14 @@ if (primaryInstance) app.whenReady().then(async () => {
       lastAutomaticRecordShareCheck = undefined;
       void checkAutomaticRecordShare();
     } else save();
+    if (['engineerDamageAnnouncements','engineerOverheatAnnouncements','liveEngineerFeedbackEnabled']
+        .some(key => Object.hasOwn(changes,key))) damageAnnouncements.reset();
+    if (['liveEngineerFeedbackEnabled','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel']
+        .some(key => Object.hasOwn(changes,key))) stintAnnouncements.reset();
+    if (controllerBindingsChanged || Object.hasOwn(changes,'liveEngineerFeedbackEnabled')) {
+      controllerGestures.cancel();
+      refreshControllerProbe();
+    }
     if (backgroundActivityChanged) pauseAutomaticUpdateIfNeeded();
     if (backgroundActivityChanged ||
         ['liveEngineerLapTiming','evoLiveLapSharing',...liveEngineerPreferences].some(key => Object.hasOwn(changes,key))) {

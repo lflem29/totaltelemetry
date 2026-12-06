@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.031';
+  const version = '1.5.032';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -70,7 +70,7 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).evoTelemetryReminderSeen === true);
       const intro = page.getByRole('dialog',{name:'Meet Your Live Engineer'});
       await intro.waitFor();
-      await intro.getByRole('button',{name:'Open Announcements',exact:true}).click();
+      await intro.getByRole('button',{name:'Open Live Announcements',exact:true}).click();
       await page.waitForFunction(async () => (await lmu.settings()).liveEngineerIntroSeen === true);
       await page.waitForFunction(() => document.activeElement?.id === 'announcements-background-activity');
       await page.locator('#folders').getByRole('button',{name:'Close',exact:true}).click();
@@ -355,7 +355,7 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === false);
       await page.locator('#settings-tab-live').click();
       const simStatus = page.locator('#sim-telemetry-status');
-      const liveEngineer = page.getByRole('region',{name:'Live Engineer Announcements',exact:true});
+      const liveEngineer = page.getByRole('region',{name:'What You’ll Hear',exact:true});
       assert.equal(await liveEngineer.getByLabel('Announcement Voice').isVisible(),true);
       assert.equal(await liveEngineer.getByRole('checkbox',{name:'Announce When New Telemetry Is Available',exact:true}).isDisabled(),true);
       await page.locator('#settings-tab-general').click();

@@ -302,6 +302,10 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #settings-panels .check input[type="checkbox"]{width:auto;flex:none;margin:0}
 .settings-option p{margin-top:3px}
 #background-activity,#welcome-background-activity,#announcements-background-activity{max-inline-size:100%}
+.engineer-controller-heading{width:100%;justify-content:space-between;flex-wrap:wrap}
+#engineer-controller-table{width:100%;max-width:100%}
+#engineer-controller-table select{max-inline-size:100%}
+#engineer-controller-table td:first-child{overflow-wrap:anywhere}
 #announcements-monitoring-status{display:flex;align-items:center;gap:8px}
 #announcements-monitoring-status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
 #announcements-monitoring-status[data-state="enabled"]::before{background:#62c582}

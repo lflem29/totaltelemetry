@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.031</title>
+<title>Total Telemetry · v1.5.032</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1088,11 +1088,11 @@
     <li>Hear when you beat your personal best or finish within the gap you choose. You can compare with friends’ best laps and hear when a friend beats your best lap in the current session.</li>
     <li>Hear when a new recording is ready. In General, use When a New Telemetry Session Is Ready to choose whether to load it in the Telemetry Viewer and whether to also bring up the Total Telemetry window.</li>
   </ul>
-  <p>Open Announcements and select Live Monitoring under Background Activity. Then choose your announcements and test the voice.</p>
+  <p>Open Live Announcements and select Live Monitoring under Background Activity. Then choose your announcements and test the voice.</p>
   <p id="live-engineer-intro-updates" hidden>Live Monitoring pauses sync and update checks while you drive. You can choose whether to download updates automatically in System.</p>
   <form method="dialog" class="actions">
     <button class="button-secondary" value="dismiss">Got It</button>
-    <button value="settings" autofocus>Open Announcements</button>
+    <button value="settings" autofocus>Open Live Announcements</button>
   </form>
 </dialog>
 <dialog id="automatic-record-share-prompt" aria-labelledby="automatic-record-share-title" aria-describedby="automatic-record-share-help">
@@ -1156,7 +1156,8 @@
       <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
       <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU</button>
       <button id="settings-tab-evo" type="button" role="tab" aria-controls="settings-panel-evo" aria-selected="false" tabindex="-1" hidden>AC EVO</button>
-      <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1" hidden>Announcements</button>
+      <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1" hidden>Live Announcements</button>
+      <button id="settings-tab-live-engineer" type="button" role="tab" aria-controls="settings-panel-live-engineer" aria-selected="false" tabindex="-1" hidden>Live Engineer</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
       <button id="settings-tab-about" type="button" role="tab" aria-controls="settings-panel-about" aria-selected="false" tabindex="-1">About</button>
@@ -1430,7 +1431,7 @@
       <div id="settings-panel-evo-thresholds" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-thresholds" tabindex="0" hidden></div>
     </div>
     <div id="settings-panel-live" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-live" tabindex="0" hidden>
-      <section class="settings-section" aria-labelledby="announcements-monitoring-title">
+      <section id="live-monitoring-settings" class="settings-section" aria-labelledby="announcements-monitoring-title">
         <h3 id="announcements-monitoring-title">Live Monitoring</h3>
         <p id="announcements-monitoring-status" role="status" data-state="off">Live Monitoring is off</p>
         <div id="live-engineer-disabled-help" class="settings-option">
@@ -1443,8 +1444,11 @@
           <p id="announcements-monitoring-help">Choose Live Monitoring to enable announcements.</p>
         </div>
       </section>
+      <section class="settings-section">
+        <label class="check"><input id="live-announcements-enabled" type="checkbox"> Enable Live Announcements</label>
+      </section>
       <section class="settings-section" aria-labelledby="live-engineer-title">
-        <h3 id="live-engineer-title">Live Engineer Announcements</h3>
+        <h3 id="live-engineer-title">What You’ll Hear</h3>
         <fieldset id="live-engineer-options" aria-labelledby="live-engineer-title" disabled>
           <label class="check"><input id="live-engineer-lap-timing" type="checkbox"> Announce When Lap Timing Starts</label>
           <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
@@ -1481,31 +1485,64 @@
           <div class="settings-option">
             <label class="check"><input id="sim-telemetry-announcement" type="checkbox"> Announce When New Telemetry Is Available</label>
           </div>
-          <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Live Announcement Audio">
-            <label>Announcement Voice
-              <select id="announcement-voice" aria-describedby="announcement-voice-status">
-                <option value="scottish">Scottish Female</option>
-                <option value="english">English Female</option>
-                <option value="american">American Male</option>
-                <option value="northern">Northern English Male</option>
-              </select>
-            </label>
-            <div class="appearance-range-setting">
-              <label for="sim-telemetry-volume">Announcement Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
-              <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
-            </div>
-            <label>Announcement Output
-              <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
-            </label>
-            <div class="actions live-audio-tests">
-              <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Telemetry Announcement</button>
-              <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Lap Announcement</button>
-            </div>
-          </fieldset>
-          <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>
-          <p id="sim-telemetry-test-status" role="status"></p>
-          <p id="live-engineer-test-status" role="status"></p>
         </fieldset>
+        <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Live Announcement Audio">
+          <label>Announcement Voice
+            <select id="announcement-voice" aria-describedby="announcement-voice-status">
+              <option value="scottish">Scottish Female</option>
+              <option value="english">English Female</option>
+              <option value="american">American Male</option>
+              <option value="northern">Northern English Male</option>
+            </select>
+          </label>
+          <div class="appearance-range-setting">
+            <label for="sim-telemetry-volume">Announcement Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
+            <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
+          </div>
+          <label>Announcement Output
+            <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
+          </label>
+          <div class="actions live-audio-tests">
+            <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Telemetry Announcement</button>
+            <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Lap Announcement</button>
+          </div>
+        </fieldset>
+        <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>
+        <p id="sim-telemetry-test-status" role="status"></p>
+        <p id="live-engineer-test-status" role="status"></p>
+      </section>
+    </div>
+    <div id="settings-panel-live-engineer" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-live-engineer" tabindex="0" hidden>
+      <section class="settings-section">
+        <label class="check"><input id="live-engineer-feedback-enabled" type="checkbox"> Enable Live Engineer</label>
+      </section>
+      <section class="settings-section" aria-labelledby="engineer-what-you-hear">
+        <h3 id="engineer-what-you-hear">What You’ll Hear</h3>
+        <label class="check"><input id="engineer-startup-time" type="checkbox"> Announce Time Left at Startup</label>
+        <label class="check"><input id="engineer-time-reminders" type="checkbox"> Announce Time Running Out</label>
+        <label class="check"><input id="engineer-final-lap" type="checkbox"> Announce the Final Lap</label>
+        <label class="check"><input id="engineer-pit-fuel" type="checkbox" aria-describedby="engineer-pit-fuel-help"> Warn When I Need to Pit for Fuel or VE</label>
+        <p id="engineer-pit-fuel-help">Uses virtual energy when available. Hear “Box, box, box” near pit entry or at 90% of the lap.</p>
+        <label class="check"><input id="engineer-damage-announcements" type="checkbox" aria-describedby="engineer-damage-help"> Announce New Damage</label>
+        <p id="engineer-damage-help">Reports new or worsening damage a few seconds after it happens.</p>
+        <label class="check"><input id="engineer-overheat-announcements" type="checkbox" aria-describedby="engineer-overheat-help"> Warn When the Engine Overheats</label>
+        <p id="engineer-overheat-help">Uses LMU’s engine overheating warning.</p>
+        <label class="check"><input id="engineer-adjustment-announcements" type="checkbox" aria-describedby="engineer-adjustment-help"> Announce In-Car Adjustments</label>
+        <p id="engineer-adjustment-help">Reads out changed settings such as traction control, ABS, and motor maps when the car and sim expose them.</p>
+      </section>
+      <section id="engineer-controller-section" class="settings-section" aria-labelledby="engineer-controller-title">
+        <div class="actions engineer-controller-heading">
+          <h3 id="engineer-controller-title">Controller Bindings</h3>
+          <button id="engineer-controller-add" type="button" class="button-secondary">Add Binding</button>
+        </div>
+        <p>Press a bound button to hear current information. Double tap within 300 ms to hear the optional second action.</p>
+        <p id="engineer-controller-status" role="status"></p>
+        <div id="engineer-controller-table" class="table-wrap" hidden>
+          <table aria-label="Controller Bindings">
+            <thead><tr><th scope="col">Controller Button</th><th scope="col">Single Press</th><th scope="col">Double Tap</th><th scope="col">Actions</th></tr></thead>
+            <tbody id="engineer-controller-rows"></tbody>
+          </table>
+        </div>
       </section>
     </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
