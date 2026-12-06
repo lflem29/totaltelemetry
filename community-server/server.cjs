@@ -798,7 +798,7 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged, minimumRe
       }
       if (changed) await persist({...store,requests});
       for (const id of expiredArchives) await files.rm(path.join(root,'.request-' + id + '.zip'),{force:true});
-      await task();
+      return task();
     });
     queue = current.catch(() => {});
     return current;
@@ -815,7 +815,7 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged, minimumRe
     store = next;
     if (previous && previous.records !== next.records) onRecordsChanged?.(previous.records,next.records,minimumGameVersion);
   };
-  return async (request,response,requestRoute) => {
+  const sync = async (request,response,requestRoute) => {
     if (requestRoute) {
       const client = request.headers['x-tt-record-client'];
       const [action,id] = requestRoute;
@@ -922,6 +922,97 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged, minimumRe
     });
 
   };
+  sync.liveDriver = (client,secret) => run(() => {
+    const identity = store.identities?.[client];
+    if (!identity) return null;
+    return ownsRecordIdentity(identity,secret) ? identity.driver : '';
+  });
+  return sync;
+}
+
+function evoLiveTiming(verifyDriver, minimumRecordedDate) {
+  const entries = new Map();
+  const ttl = 45_000;
+  const roomKey = presence => JSON.stringify(['track','layout','version','event','session','type','category']
+    .map(key => presence[key]));
+  const expire = () => {
+    const now = Date.now();
+    for (const [client,entry] of entries) {
+      if (entry.expires <= now) entries.delete(client);
+    }
+  };
+  const timer = setInterval(expire,15_000);
+  timer.unref();
+
+  async function exchange(request,response) {
+    const client = request.headers['x-tt-record-client'];
+    const secret = request.headers['x-tt-record-secret'];
+    if (typeof client !== 'string' || !recordClientId.test(client) || !clientSecretHash(secret)) {
+      return reply(response,400,{error:'Invalid EVO installation credentials.'});
+    }
+    let input;
+    try {
+      const chunks = [];
+      let bytes = 0;
+      for await (const chunk of request) {
+        bytes += chunk.length;
+        if (bytes > 8192) return reply(response,413,{error:'Live timing payload is too large.'});
+        chunks.push(chunk);
+      }
+      input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (!input || typeof input.run !== 'string' || !recordClientId.test(input.run)) throw new Error();
+    } catch {
+      return reply(response,400,{error:'Invalid EVO live timing request.'});
+    }
+    const driver = await verifyDriver(client,secret);
+    if (driver === null) return reply(response,428,{error:'Register the EVO installation first.'});
+    if (!driver) return reply(response,403,{error:'The EVO installation could not be verified.'});
+    expire();
+    const prior = entries.get(client);
+    if (input.end === true) {
+      if (prior?.run === input.run) entries.delete(client);
+      return reply(response,200,{provisional:[]});
+    }
+    const {presence,lap} = input;
+    const isText = (value,max) => typeof value === 'string' && value.length <= max && Boolean(value.trim());
+    const isInteger = (value,min,max) => Number.isInteger(value) && value >= min && value <= max;
+    if (!presence || !['track','layout','version','car','category'].every(key => isText(presence[key],160)) ||
+        !isInteger(presence.event,0,255) || !isInteger(presence.session,0,255) || !isInteger(presence.type,-1,255) ||
+        typeof presence.player !== 'string' || !validId.test(presence.player) ||
+        !Array.isArray(presence.roster) || presence.roster.length > 59 ||
+        presence.roster.some(id => typeof id !== 'string' || !validId.test(id) || id === presence.player) ||
+        typeof presence.recorded !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(presence.recorded) ||
+        !Number.isFinite(Date.parse(presence.recorded)) ||
+        new Date(presence.recorded).toISOString().slice(0,10) !== presence.recorded ||
+        (lap !== undefined && (!lap || !isInteger(lap.number,1,1000000) || !isInteger(lap.timeMs,1,86400000)))) {
+      return reply(response,400,{error:'Invalid EVO session or lap details.'});
+    }
+    if (minimumRecordedDate && presence.recorded < minimumRecordedDate) {
+      if (prior?.run === input.run) entries.delete(client);
+      return reply(response,200,{provisional:[]});
+    }
+    if (!prior && entries.size >= 512) return reply(response,503,{error:'The live timing relay is full.'});
+    const room = roomKey(presence);
+    const same = prior?.run === input.run && prior.room === room && prior.player === presence.player;
+    const entry = {
+      run:input.run,room,driver,player:presence.player,roster:new Set(presence.roster),car:presence.car,
+      recorded:presence.recorded,expires:Date.now() + ttl,number:same ? prior.number : 0,best:same ? prior.best : Infinity
+    };
+    if (lap && lap.number > entry.number) {
+      entry.number = lap.number;
+      entry.best = Math.min(entry.best,lap.timeMs);
+    }
+    entries.set(client,entry);
+    const provisional = [];
+    for (const [other,rival] of entries) {
+      if (other !== client && rival.room === room && rival.player !== entry.player &&
+          entry.roster.has(rival.player) && rival.roster.has(entry.player) && Number.isFinite(rival.best)) {
+        provisional.push({driver:rival.driver,car:rival.car,recorded:rival.recorded,timeMs:rival.best});
+      }
+    }
+    return reply(response,200,{provisional});
+  }
+  return {exchange,close:() => clearInterval(timer)};
 }
 
 const releaseVersionPattern = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
@@ -992,7 +1083,7 @@ function desktopUpdates(directory,serverVersion,publicEdition = false) {
   };
 }
 
-async function serve(request, response, {root, setupRoot, evoSetupRoot, evoLapRoot, expected, owner, replacingLaps, publish, minimumGameVersion, syncTrackRecords, syncEvoTrackRecords, serveUpdates, servePublicUpdates, serverVersion, onError}) {
+async function serve(request, response, {root, setupRoot, evoSetupRoot, evoLapRoot, expected, owner, replacingLaps, publish, minimumGameVersion, syncTrackRecords, syncEvoTrackRecords, liveEvo, serveUpdates, servePublicUpdates, serverVersion, onError}) {
   const supplied = Buffer.from(request.headers.authorization || '');
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
     reply(response, 401, {error:'Incorrect community access key.'});
@@ -1016,6 +1107,9 @@ async function serve(request, response, {root, setupRoot, evoSetupRoot, evoLapRo
   }
   if (url.pathname === '/v1/evo/track-records' && request.method === 'POST') {
     return syncEvoTrackRecords(request,response);
+  }
+  if (url.pathname === '/v1/evo/live-timing' && request.method === 'POST') {
+    return liveEvo.exchange(request,response);
   }
   if (url.pathname === '/v1/track-records' && request.method === 'GET') {
     return reply(response,200,{privateRecordProtocol:1,resultOnlyTrackRecords:true,lmp2Variants:true,telemetryAvailability:true,serverVersion});
@@ -1132,8 +1226,10 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
     publication = result.catch(() => {});
     return result;
   };
+  const syncEvoTrackRecords = trackRecordsStore(evoRecordRoot,'',undefined,minimumEvoRecordDate);
+  const liveEvo = evoLiveTiming(syncEvoTrackRecords.liveDriver,minimumEvoRecordDate);
   const options = {root,setupRoot,evoSetupRoot,evoLapRoot,serveUpdates,servePublicUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
-    syncEvoTrackRecords:trackRecordsStore(evoRecordRoot, '', undefined, minimumEvoRecordDate),
+    syncEvoTrackRecords,liveEvo,
     expected:Buffer.from('Bearer ' + key),owner:ownerPassword ? Buffer.from(ownerPassword) : null};
   return http.createServer({requestTimeout:120_000}, (request, response) => {
     serve(request, response, options).catch(error => {
@@ -1142,7 +1238,7 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
       if (response.headersSent) response.destroy();
       else reply(response, 500, {error:'Community server could not complete the request.'});
     });
-  });
+  }).once('close',liveEvo.close);
 }
 
 async function sharedLapSummary(directory,onError = console.error,game = 'lmu') {

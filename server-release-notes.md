@@ -1,2 +1,4 @@
-- Added an optional calendar cutoff for EVO Track Records. The selected date is inclusive. The old EVO minimum version is replaced by a blank date setting.
-- Added an LMU minimum-version dropdown based on versions present in the server's stored Track Records.
+## Total Telemetry Community Server 1.5.1
+
+- Relays provisional AC EVO lap times between opted-in Total Telemetry drivers whose cars appear in each other’s session. Total Telemetry Desktop 1.5.028 or later can use these times for live friend PB announcements.
+- Provisional lap times expire when clients leave or stop updating. Official PBs continue to come from synced results.
