@@ -12,11 +12,6 @@ https://www.openslr.org/109/
 American Male uses Piper Joe. Its voice dataset is released under CC0.
 https://github.com/OHF-Voice/voice-datasets
 
-Australian Female uses Kirra (speaker 3, narrator magdalena) from
-DataCraftsmanAustralia's Australian English LibriVox Piper model.
-The playback rate was adjusted. CC BY 4.0.
-https://huggingface.co/DataCraftsmanAustralia/piper-en_AU-librivox-medium
-
 https://creativecommons.org/licenses/by/4.0/
 https://creativecommons.org/publicdomain/zero/1.0/
 

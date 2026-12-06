@@ -398,7 +398,7 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).simTelemetryVolume === 35);
       const voices = page.locator('#announcement-voice');
       assert.equal(await voices.inputValue(),'scottish');
-      for (const voice of ['scottish','english','american','australian']) {
+      for (const voice of ['scottish','english','american']) {
         await voices.selectOption(voice);
         await page.waitForFunction(async voice => (await lmu.settings()).announcementVoice === voice,voice);
         await page.waitForFunction(() => $('announcement-voice-status').textContent === 'Voice ready for offline playback.',

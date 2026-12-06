@@ -17262,7 +17262,7 @@ const canSelectSimTelemetryOutput = Boolean(simTelemetryMediaDevices?.enumerateD
 let simTelemetryOutputRequest = 0;
 
 function announcementVoice() {
-  return ['english','american','australian'].includes(settings.announcementVoice) ? settings.announcementVoice : 'scottish';
+  return ['english','american'].includes(settings.announcementVoice) ? settings.announcementVoice : 'scottish';
 }
 
 function prepareAnnouncementVoice() {

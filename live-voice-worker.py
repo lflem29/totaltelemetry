@@ -36,7 +36,7 @@ def synthesize(voice, settings, text):
 
 
 def main():
-    model, config_file, speaker = sys.argv[1:]
+    model, config_file = sys.argv[1:]
     config = PiperConfig.from_dict(json.loads(Path(config_file).read_text(encoding='utf-8')))
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = 1
@@ -44,7 +44,7 @@ def main():
     options.add_session_config_entry('session.intra_op.allow_spinning', '0')
     session = onnxruntime.InferenceSession(model, sess_options=options, providers=['CPUExecutionProvider'])
     voice = PiperVoice(session=session, config=config)
-    settings = SynthesisConfig(speaker_id=int(speaker) if speaker else None, normalize_audio=False)
+    settings = SynthesisConfig(normalize_audio=False)
     print(json.dumps({'ready': True}), flush=True)
     for line in sys.stdin:
         try:

@@ -61,7 +61,7 @@ function createLiveVoice(cache) {
     const model = await verifiedModel(cache,id,controller.signal);
     controller.signal.throwIfAborted();
     const child = state.child = spawn(runtime,['-u',path.join(__dirname,'live-voice-worker.py'),
-      model,path.join(__dirname,'live-voice-models',id + '.json'),String(voiceSpecs[id].speaker ?? '')],
+      model,path.join(__dirname,'live-voice-models',id + '.json')],
     {windowsHide:true,stdio:['pipe','pipe','ignore']});
     const lines = createInterface({input:child.stdout});
     await new Promise((resolve,reject) => {
