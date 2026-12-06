@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.036';
+  const version = '1.5.037';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -338,11 +338,11 @@ async function main() {
       const live = page.getByRole('tabpanel',{name:'Live Information',exact:true});
       assert.equal(await live.getByLabel('Announcement Voice').isVisible(),true);
       const communityOptions = live.getByRole('button',{name:'Community Record Announcement Options',exact:true});
-      const openCommunityOptions = app.waitForEvent('window');
       await communityOptions.click();
-      const communityWindow = await openCommunityOptions;
-      await communityWindow.getByRole('heading',{name:'Community Record Announcement Options',exact:true}).waitFor();
-      await communityWindow.getByRole('button',{name:'Close',exact:true}).click();
+      const communityDialog = page.getByRole('dialog',{name:'Community Record Announcement Options',exact:true});
+      await communityDialog.waitFor();
+      await communityDialog.getByRole('button',{name:'Close',exact:true}).click();
+      await communityDialog.waitFor({state:'hidden'});
       assert.equal(await live.getByRole('checkbox',{name:'New Telemetry Announcements',exact:true}).isEnabled(),true);
       await page.locator('#settings-tab-general').click();
       const newTelemetry = page.locator('#new-telemetry-action');

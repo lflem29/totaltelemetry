@@ -22,11 +22,12 @@ gantry timing gates. Suzuka West uses the West Straight timing line.
 The rendering layer accepts geometry and a position-at-time function. The
 bundled centreline provider estimates that position from lap distance.
 
-Track-corner segments
+Track sections
+The catalogue includes named corners, straights and other mapped sections.
 track-corners.json is derived from OpenStreetMap raceway names and way
 geometry under the same ODbL 1.0 licence. AC EVO ranges use the matching
 bundled layout centreline. LMU ranges are matched to the loaded lap's GPS
-trace by circuit shape or location. Segment boundaries are approximate. The Le Mans names follow the ACO's
+trace by circuit shape or location. Segment boundaries are approximate. Sections spanning the timing line can appear in two parts. The Le Mans names follow the ACO's
 turn-by-turn guide where the mapped names differ:
 https://www.24h-lemans.com/en/news/explore-the-24-hours-of-le-mans-circuit-turn-by-turn-60679
 

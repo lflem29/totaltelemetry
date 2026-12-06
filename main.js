@@ -703,7 +703,7 @@ function validBackgroundActivityMode(mode) {
   return mode === 'off' || (mode === 'driving-aware' && simTelemetryBetaAvailable);
 }
 
-const controllerActions = new Set(['time-left','range','gaps','position','laps-left','saving-target','damage','engine-temperatures','braking-temperatures',
+const controllerActions = new Set(['range','gaps','position','laps-left','damage','engine-temperatures','braking-temperatures',
   'usage-leader','usage-ahead','usage-behind']);
 const controllerButtonKey = binding => JSON.stringify([binding.device,binding.button]);
 
@@ -712,7 +712,8 @@ function validControllerBindings(bindings) {
     isSettingsObject(binding) && typeof binding.device === 'string' && binding.device.length > 0 &&
     binding.device.length <= 100 && typeof binding.name === 'string' && binding.name.length <= 32 &&
     Number.isInteger(binding.button) && binding.button >= 1 && binding.button <= 40 &&
-    controllerActions.has(binding.single) && (binding.double === '' || controllerActions.has(binding.double))) &&
+    (controllerActions.has(binding.single) || binding.single === '' && controllerActions.has(binding.double)) &&
+    (binding.double === '' || controllerActions.has(binding.double))) &&
     new Set(bindings.map(controllerButtonKey)).size === bindings.length;
 }
 
@@ -737,7 +738,7 @@ const liveSettingsDefaults = {
   liveEngineerNearFriend:true,
   liveEngineerOwnBest:true,
   liveEngineerFriendBeatsLap:true,
-  communityTrophyAnnouncements:true,
+  muteCommunityRecordsDuringRaces:false,
   liveEngineer:true,
   liveEngineerNearGapMs:1000,
   evoLiveLapSharing:true,
@@ -1784,7 +1785,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   cleanUpTprUpdate();
   fs.mkdirSync(app.getPath('userData'), {recursive: true});
   configPath = path.join(app.getPath('userData'), 'settings.json');
-  let migratedBackgroundActivity = false, removedPausedGreyscale = false, removedLapTimingAnnouncement = false, splitLegacyAnnouncements = false;
+  let migratedBackgroundActivity = false, removedPausedGreyscale = false, removedLapTimingAnnouncement = false, removedLiveEvents = false, splitLegacyAnnouncements = false;
   try {
     const {allowBackgroundActivity,simTelemetryBeta,greyscaleWhenPaused,liveEngineerLapTiming,liveAnnouncementsEnabled,...saved} = JSON.parse(fs.readFileSync(configPath,'utf8'));
     removedPausedGreyscale = greyscaleWhenPaused !== undefined;
@@ -1796,8 +1797,29 @@ if (primaryInstance) app.whenReady().then(async () => {
         if (!liveAnnouncementsEnabled) saved.simTelemetryAnnouncement = false;
       }
     }
+    const removedActions = new Set(['saving-target','time-left']);
+    if (Array.isArray(saved.engineerControllerBindings)) {
+      saved.engineerControllerBindings = saved.engineerControllerBindings.flatMap(binding => {
+        if (!removedActions.has(binding?.single) && !removedActions.has(binding?.double)) return [binding];
+        removedLiveEvents = true;
+        const single = removedActions.has(binding.single) ? '' : binding.single;
+        const double = removedActions.has(binding.double) ? '' : binding.double;
+        return single || double ? [{...binding,single,double}] : [];
+      });
+    }
     for (const options of [saved,...(Array.isArray(saved.liveEventCustomPresets)
       ? saved.liveEventCustomPresets.map(preset => preset?.options).filter(isSettingsObject) : [])]) {
+      if (isSettingsObject(options.liveEventOverrides)) {
+        for (const id of ['saving-target','time-request','trophy-change']) {
+          if (!Object.hasOwn(options.liveEventOverrides,id)) continue;
+          delete options.liveEventOverrides[id];
+          removedLiveEvents = true;
+        }
+      }
+      if (Object.hasOwn(options,'communityTrophyAnnouncements')) {
+        delete options.communityTrophyAnnouncements;
+        removedLiveEvents = true;
+      }
       if (Object.hasOwn(options,'liveEngineerLapTiming')) {
         delete options.liveEngineerLapTiming;
         removedLapTimingAnnouncement = true;
@@ -1851,7 +1873,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     config.tprHttpsDefaultsApplied = true;
     save();
-  } else if (migratedBackgroundActivity || removedPausedGreyscale || removedLapTimingAnnouncement || splitLegacyAnnouncements || resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
+  } else if (migratedBackgroundActivity || removedPausedGreyscale || removedLapTimingAnnouncement || removedLiveEvents || splitLegacyAnnouncements || resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
     save();
   }
   const mainPlacement = () => windowPlacement('main', 1536, 980, 1024, 620);
@@ -1968,7 +1990,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       const stop = stopControllerProbe = startControllerProbe(path.join(__dirname,'runtime','python.exe'),press => {
         if (stopControllerProbe !== stop) return;
         const {device,name,button} = press;
-        if (!validControllerBindings([{device,name,button,single:'time-left',double:''}])) return;
+        if (!validControllerBindings([{device,name,button,single:'range',double:''}])) return;
         if (controllerCaptureTimer) {
           endControllerCapture({device,name,button});
           return;
@@ -2147,6 +2169,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
   }
 
+  const liveRaceGames = new Set();
+
   function updateSimTelemetryStatus() {
     if (win.isDestroyed() || !trayAssets) return;
     const driving = simMonitor?.driving() === true;
@@ -2159,7 +2183,12 @@ if (primaryInstance) app.whenReady().then(async () => {
     win.setOverlayIcon(driving ? trayAssets.overlay : null,driving ? 'Driving' : '');
     const [lmuState,evoState] = ['lmu','evo'].map(game =>
       enabledGames().includes(game) ? simMonitor?.state(game) : undefined);
-    sendSimTelemetry('sim-telemetry-state',{status,managedGames,lmuState,evoState});
+    for (const game of liveRaceGames) {
+      if (!simMonitor || monitorUnavailable || !enabledGames().includes(game) ||
+          ['closed','idle','disconnected','unreadable'].includes(simMonitor.state(game))) liveRaceGames.delete(game);
+    }
+    const raceInProgress = liveRaceGames.size > 0;
+    sendSimTelemetry('sim-telemetry-state',{status,managedGames,lmuState,evoState,raceInProgress});
   }
 
   function configureSimTelemetry() {
@@ -2216,6 +2245,14 @@ if (primaryInstance) app.whenReady().then(async () => {
           }
           if (info) engineerInfo.set(game,{info,at:Date.now(),scope,startingValues});
           else engineerInfo.delete(game);
+          if (info && (info.sessionType || typeof info.race === 'boolean')) {
+            const race = info.race === true || /^race$/i.test(info.sessionType);
+            if (race !== liveRaceGames.has(game)) {
+              if (race) liveRaceGames.add(game);
+              else liveRaceGames.delete(game);
+              updateSimTelemetryStatus();
+            }
+          }
           if (config.liveEngineerFeedbackEnabled === true && config.engineerAdjustmentAnnouncements === true) {
             const changes = sameScope && info?.state === 'driving' && previous?.state === 'driving' &&
               info.adjustments && previous.adjustments ? Object.entries(info.adjustments).flatMap(([control,value]) =>
@@ -2369,14 +2406,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
   }
   const panelTitles = {track:'Track View', channels:'Telemetry Channels', bookmarks:'Notes', segments:'Segments',
-    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours', events:'Live Engineer Setup (Beta)', 'community-record-options':'Community Record Announcement Options'};
+    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours', events:'Live Engineer Setup (Beta)'};
   const popoutMinWidth = 360, popoutMinHeight = 260;
   function popoutPlacement(key) {
     const bounds = win.getBounds();
-    if (key === 'community-record-options') {
-      const {workArea} = screen.getDisplayMatching(bounds);
-      return windowPlacement(key,Math.min(740,workArea.width),Math.min(675,workArea.height),popoutMinWidth,popoutMinHeight);
-    }
     if (key === 'events') {
       const {workArea} = screen.getDisplayMatching(bounds);
       return windowPlacement(key,Math.min(1400,workArea.width),Math.min(860,workArea.height),popoutMinWidth,popoutMinHeight);
@@ -3058,7 +3091,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
     const simPreferences = [...liveEngineerPreferences,'liveEngineerFullNames','evoLiveLapSharing',
-      'simTelemetryCloseToTray','simTelemetryAnnouncement','communityTrophyAnnouncements','communityRecordAnnouncements','liveEngineerFeedbackEnabled',
+      'simTelemetryCloseToTray','simTelemetryAnnouncement','communityRecordAnnouncements','muteCommunityRecordsDuringRaces','liveEngineerFeedbackEnabled',
       'engineerDamageAnnouncements','engineerOverheatAnnouncements','engineerAdjustmentAnnouncements',
       'engineerPitExitGreeting','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel','engineerBlueFlag','engineerClosingCountdown',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];

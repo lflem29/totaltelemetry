@@ -224,7 +224,7 @@ function createControllerGestures(onAction) {
   return {
     press(key,binding) {
       if (!binding.double) {
-        onAction(binding.single);
+        if (binding.single) onAction(binding.single);
         return;
       }
       const first = pending.get(key);
@@ -235,11 +235,11 @@ function createControllerGestures(onAction) {
           onAction(binding.double);
           return;
         }
-        onAction(first.single);
+        if (first.single) onAction(first.single);
       }
       const timer = setTimeout(() => {
         pending.delete(key);
-        onAction(binding.single);
+        if (binding.single) onAction(binding.single);
       },controllerDoubleTapMs);
       pending.set(key,{timer,time:performance.now(),single:binding.single});
     },

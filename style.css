@@ -2372,10 +2372,22 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .live-event-tabs button[aria-selected="true"]{background:var(--button-fill);color:var(--button-ink)}
 .live-event-scroll td > button{display:block;margin-block-start:6px}
 
-.panel-popout > #live-lap-options{min-height:0;overflow:auto;padding:18px 22px}
+#live-lap-options{width:min(740px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:18px 22px}
 #live-lap-options h2{font-size:1.1rem;margin:0}
 #live-lap-options fieldset{border:0;padding:0;margin:14px 0 0;min-width:0;display:grid;gap:8px}
 #live-lap-options p{color:var(--muted);margin:3px 0;font-size:.88rem}
+.community-record-option-group{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--rule);border-radius:var(--interface-radius)}
+.community-record-option-group h3{font-size:calc(16.8px * var(--text-scale));margin:0}
+.pb-proximity-gap{flex-wrap:wrap;margin-inline-start:22px}
+.pb-proximity-gap label,.pb-proximity-gap select{font-size:calc(16.8px * var(--text-scale))}
+.pb-proximity-gap label{color:var(--muted)}
+#live-lap-options #evo-live-timing-option[hidden]{display:none}
+.community-record-option-with-help{display:grid;gap:3px}
+#live-lap-options .community-record-option-with-help p{margin:0 0 0 22px;font-size:calc(15.4px * var(--text-scale))}
+#live-lap-options .community-record-note{margin-block-start:12px;font-style:italic}
+#live-lap-options .community-record-note + .community-record-note{margin-block-start:6px}
+
+
 
 .live-event-configure{margin-top:6px;font-weight:normal}
 .live-event-configure summary{cursor:pointer;width:fit-content}

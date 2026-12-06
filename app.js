@@ -442,6 +442,15 @@ function lapTime(seconds, decimals = 3) {
   const remainder = ((rounded % unitsPerMinute) / unitsPerSecond).toFixed(decimals);
   return Math.floor(rounded / unitsPerMinute) + ':' + remainder.padStart(3 + decimals, '0');
 }
+function spokenLapTime(milliseconds) {
+  const rounded = Math.round(milliseconds);
+  const minutes = Math.floor(rounded / 60000);
+  const seconds = Math.floor(rounded / 1000) % 60;
+  const digits = ['zero','one','two','three','four','five','six','seven','eight','nine'];
+  const fraction = String(rounded % 1000).padStart(3,'0').split('').map(digit => digits[Number(digit)]).join(' ');
+  const minuteSpeech = minutes ? minutes + (minutes === 1 ? ' minute, ' : ' minutes, ') : '';
+  return minuteSpeech + seconds + ' point ' + fraction + ' seconds';
+}
 const australianDateTime = new Intl.DateTimeFormat('en-AU', {
   day:'2-digit', month:'2-digit', year:'numeric',
   hour:'numeric', minute:'2-digit'
@@ -1033,7 +1042,7 @@ function settingsFields() {
   for (const [id,key] of Object.entries(liveEngineerOptions)) communityRecordOption(id).checked = settings[key] === true;
   communityRecordOption('live-engineer-near-gap').value = liveEngineerNearGapMs();
   communityRecordOption('evo-live-lap-sharing').checked = settings.evoLiveLapSharing === true;
-  communityRecordOption('community-trophy-announcements').checked = settings.communityTrophyAnnouncements === true;
+  communityRecordOption('mute-community-records-during-races').checked = settings.muteCommunityRecordsDuringRaces === true;
   communityRecordOption('live-engineer-full-names').checked = settings.liveEngineerFullNames === true;
   $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray === true;
   $('windows-startup-option').hidden = settings.windowsStartupAvailable !== true;
@@ -3797,7 +3806,7 @@ async function refreshFriendRecords(changed = false) {
       else refreshRecordsFromScan();
     }
     rememberFriendRecordTimes(records);
-    if (communityTrophyVoiceEnabled() || (view === 'records' || view === 'trophies') && windowFocus !== 'background') {
+    if (settings.backgroundActivityMode === 'driving-aware' || (view === 'records' || view === 'trophies') && windowFocus !== 'background') {
       void refreshTrophyStandings().catch(() => {});
     }
     let syncStatus = '';
@@ -3996,26 +4005,6 @@ function calculateTrophyStandings(records, ownKey) {
 }
 
 let trophyActivity;
-function communityTrophyVoiceEnabled() {
-  return settings.backgroundActivityMode === 'driving-aware' && settings.communityRecordAnnouncements !== false &&
-    settings.communityTrophyAnnouncements === true && liveEventPriority('trophy-change') !== 'Silent';
-}
-
-function announceCommunityTrophyChanges(events,game) {
-  if (!communityTrophyVoiceEnabled()) return;
-  const own = normaliseDriverName(game === 'evo' ? settings.evoDriver : settings.primaryDriver);
-  if (!own) return;
-  const changes = events.filter(event => event.kind === 'medal' && event.participants[0] === own);
-  if (!changes.length) return;
-  const {from,to,record} = changes[0];
-  const location = record.track;
-  const speech = changes.length > 1 ? 'Your trophies changed in ' + changes.length + ' contests.' :
-    from === undefined ? 'You earned ' + trophyMedals[to].name + ' at ' + location + '.' :
-    to === undefined ? 'You lost ' + trophyMedals[from].name + ' at ' + location + '.' :
-    'You moved from ' + trophyMedals[from].name + ' to ' + trophyMedals[to].name + ' at ' + location + '.';
-  playLiveEvent('trophy-change',null,speech,true,'communityRecordAnnouncements');
-}
-
 function updateTrophyActivity(contests, game = 'lmu', policy = communityMinimumGameVersion ?? '') {
   const {https,host,port} = settings.communityServer ?? {};
   const storageKey = 'trophy-activity-v1:' + JSON.stringify(game === 'evo' ? [game,https,host,port] : [https,host,port]);
@@ -4046,7 +4035,6 @@ function updateTrophyActivity(contests, game = 'lmu', policy = communityMinimumG
         time:(newMedal ?? oldMedal).time});
     }
   }
-  if (previous?.policy === policy) announceCommunityTrophyChanges(events,game);
   trophyActivity = {storageKey,observed,policy,contests:Object.fromEntries(contests),events:[...events,...(previous?.events ?? [])].slice(0,150)};
   try { localStorage.setItem(storageKey,JSON.stringify(trophyActivity)); } catch {}
   return trophyActivity.events;
@@ -12716,7 +12704,8 @@ function namedCircuitCorners(data, points, correction, track) {
   return best.circuit.corners.flatMap(({name,from,to}) => {
     const first = lapFraction(best.direction === 1 ? from : to);
     const last = first + to - from;
-    return last <= 1.000001 ? [{name,from:first,to:Math.min(last,1)}] : [];
+    if (last <= 1.000001) return [{name,from:first,to:Math.min(last,1)}];
+    return [{name,from:0,to:last - 1},{name,from:first,to:1}];
   });
 }
 function trackCornerSegments() {
@@ -12747,8 +12736,15 @@ function trackCornerSegments() {
     if (named.some(corner => corner.from <= centre && centre <= corner.to)) continue;
     corners.push({name:'Estimated Bend ' + (index + 1),from,to,source:'estimated'});
   }
-  primary.trackCornerSegments = corners.filter(({from,to}) => Number.isFinite(from) && Number.isFinite(to) && to > from)
-    .sort((a,b) => a.from - b.from).map((corner,index) => ({...track,...corner,id:'track-corner:' + index}));
+  const sections = corners.filter(({from,to}) => Number.isFinite(from) && Number.isFinite(to) && to > from)
+    .sort((a,b) => a.from - b.from);
+  const first = sections[0], last = sections.at(-1);
+  const crossesTimingLine = first !== last && first?.from === 0 && last?.to === 1 && first.name === last.name;
+  primary.trackCornerSegments = sections.map((section,index) => {
+    const suffix = crossesTimingLine && section === first ? ' (After Timing Line)' :
+      crossesTimingLine && section === last ? ' (Before Timing Line)' : '';
+    return {...track,...section,name:section.name + suffix,id:'track-corner:' + index};
+  });
   return primary.trackCornerSegments;
 }
 function segmentDistanceRange(segment,data) {
@@ -12785,8 +12781,8 @@ function renderSavedSegments() {
   $('track-corner-credit').hidden = !all.some(segment => segment.source === 'map');
   $('save-telemetry-segment').disabled = !ready || !primary?.useDistance || lap?.kind !== 'complete' || !segmentTrack(selected);
   exportSegmentsButton.disabled = exportingSegments || !all.length;
-  setStatus(segmentStatus, hasCorners ? 'Select a segment to zoom. Track-corner ranges are approximate.'
-    : showTrackCorners.checked ? 'Track corners require a complete lap with usable track geometry and distance.'
+  setStatus(segmentStatus, hasCorners ? 'Select a segment to zoom. Track-section ranges are approximate.'
+    : showTrackCorners.checked ? 'Track sections require a complete lap with usable track geometry and distance.'
     : all.length ? 'Select a saved segment to zoom to it.'
     : 'Select a range on a complete lap to save a segment for this layout.', {temporary:false});
   $('telemetry-segment-list').replaceChildren(...all.map(segment => {
@@ -15024,13 +15020,14 @@ const communityRecordOption = id => communityRecordOptionsPanel.querySelector('#
 for (const [id,key] of [
   ['sim-telemetry-close-to-tray','simTelemetryCloseToTray'],
   ['live-engineer-full-names','liveEngineerFullNames'],
-  ['community-trophy-announcements','communityTrophyAnnouncements'],
+  ['mute-community-records-during-races','muteCommunityRecordsDuringRaces'],
   ['evo-live-lap-sharing','evoLiveLapSharing'],
   ['sim-telemetry-focus-window','simTelemetryFocusWindow']
 ]) {
   const control = communityRecordOption(id) ?? $(id);
   control.onchange = event => {
     save({[key]:event.target.checked});
+    if (key === 'muteCommunityRecordsDuringRaces') applyCommunityRecordRaceMute();
     syncSimTelemetryOptions();
   };
 }
@@ -15046,24 +15043,10 @@ function updateLiveMonitoringStatus(watching = settings.backgroundActivityMode =
 }
 
 $('live-lap-options-button').onclick = () => {
-  const existing = popoutWindows.get('community-record-options');
-  if (existing && !existing.closed) {
-    focusPanelPopout('community-record-options',existing);
-    return;
-  }
-  const popup = openPanelWindow('community-record-options','Community Record Announcement Options');
-  if (!popup) return;
-  popoutWindows.set('community-record-options',popup);
-  popup.document.body.append(communityRecordOptionsPanel);
-  communityRecordOptionsPanel.hidden = false;
   syncSimTelemetryOptions();
-  popup.addEventListener('beforeunload',() => {
-    communityRecordOptionsPanel.hidden = true;
-    document.body.append(communityRecordOptionsPanel);
-    popoutWindows.delete('community-record-options');
-  },{once:true});
+  if (!communityRecordOptionsPanel.open) communityRecordOptionsPanel.showModal();
 };
-communityRecordOption('close-community-record-options').onclick = () => closePanelPopout('community-record-options');
+communityRecordOption('close-community-record-options').onclick = () => communityRecordOptionsPanel.close();
 
 function syncSimTelemetryOptions() {
   const watching = settings.backgroundActivityMode === 'driving-aware';
@@ -15074,7 +15057,7 @@ function syncSimTelemetryOptions() {
   $('sim-telemetry-announcement').checked = settings.simTelemetryAnnouncement === true;
   $('live-engineer-feedback-enabled').checked = engineerEnabled;
   communityRecordOption('live-engineer-options').disabled = !watching || !announcementsEnabled;
-  communityRecordOption('community-trophy-announcements').checked = settings.communityTrophyAnnouncements === true;
+  communityRecordOption('mute-community-records-during-races').checked = settings.muteCommunityRecordsDuringRaces === true;
   const disabledRecords = communityRecordOption('community-record-options-disabled');
   disabledRecords.hidden = watching && announcementsEnabled;
   disabledRecords.textContent = !watching ? 'Turn on Live Monitoring to use record announcements.' :
@@ -15091,12 +15074,10 @@ function syncSimTelemetryOptions() {
 }
 
 const engineerControllerActions = [
-  ['time-left','Time Left'],
   ['range','Fuel or VE Range'],
   ['position','Race Position'],
   ['gaps','Race Gaps'],
   ['laps-left','Estimated Laps Left'],
-  ['saving-target','Energy Saving Target'],
   ['usage-leader','Compare Usage to Class Leader (LMU)'],
   ['usage-ahead','Gap and Usage to Car Ahead in Class (LMU)'],
   ['usage-behind','Gap and Usage to Car Behind in Class (LMU)'],
@@ -15127,13 +15108,19 @@ function renderEngineerControllerBindings() {
       const cell = node('td');
       const select = node('select');
       select.setAttribute('aria-label',label + ' for ' + name);
-      if (field === 'double') option(select,'None','');
+      if (field === 'double' || !binding.single) {
+        option(select,'None','');
+        select.options[0].disabled = !binding.single;
+      }
       for (const [value,title] of engineerControllerActions) option(select,title,value);
       select.value = binding[field];
       select.onchange = () => {
         save({engineerControllerBindings:(settings.engineerControllerBindings ?? []).map(item =>
           item.device === binding.device && item.button === binding.button
             ? {...item,[field]:select.value} : item)});
+        if (field === 'single' && !binding.single) {
+          row.querySelector('select[aria-label^="Double Tap"]').options[0].disabled = false;
+        }
       };
       cell.append(select);
       row.append(cell);
@@ -15154,15 +15141,15 @@ function renderEngineerControllerBindings() {
   }));
 }
 
-let engineerControllerCaptureAction = 'time-left';
-async function setEngineerControllerCapture(armed, action = 'time-left') {
+let engineerControllerCaptureAction = 'range';
+async function setEngineerControllerCapture(armed, action = 'range') {
   const request = ++engineerControllerCaptureRequest;
   engineerControllerCapturing = armed;
   engineerControllerCaptureAction = action;
   controllerBindingElement('engineer-controller-add').textContent = armed ? 'Cancel Capture' : 'Add Binding';
   const title = engineerControllerActions.find(([value]) => value === action)?.[1];
   controllerBindingElement('engineer-controller-status').textContent = armed
-    ? (action === 'time-left' ? '' : 'Binding ' + title + '. ') + 'Press a button or move a POV hat on your wheel or controller.'
+    ? 'Binding ' + title + '. Press a button or move a POV hat on your wheel or controller.'
     : '';
   try {
     if (await lmu.captureEngineerController(armed) || request !== engineerControllerCaptureRequest) return;
@@ -15298,10 +15285,6 @@ function engineerInformationSpeech(action,info) {
       if (amount === '0') return spokenGap + 'You are using about the same ' + resource + ' per lap as ' + target + '.';
       return spokenGap + 'You are using ' + amount + unit + (delta > 0 ? ' more ' : ' less ') + resource + ' per lap than ' + target + '.';
     }
-    case 'saving-target':
-      if (!info.race || !Number.isFinite(range) || !(laps > 0)) return 'No saving target is available.';
-      return range >= laps ? 'At this pace, you have enough ' + info.resource + ' to finish.'
-        : 'To finish without stopping, save about ' + Math.ceil(100 * (1 - range / laps)) + ' percent per lap.';
     default:
       return unavailable;
   }
@@ -15382,19 +15365,18 @@ async function playEngineerClosingTone(tick) {
     }
   }
   if (settings.engineerClosingCountdown === true && settings.liveEngineerFeedbackEnabled === true &&
-      settings.backgroundActivityMode === 'driving-aware') await tone.play();
+      settings.backgroundActivityMode === 'driving-aware') {
+    stopEngineerExample?.();
+    communitySpeechAfter = Date.now() + 500;
+    deferPlayingCommunityRecord();
+    await tone.play();
+  }
 }
 
-lmu.onEngineerStintAnnouncement?.(({kind,info}) => {
-  if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
-  if (kind === 'closing-tick') {
-    if (liveEventEnabled('closing-car') && liveEventPriority('closing-car') !== 'Silent') void playEngineerClosingTone(info.tick).catch(() => {});
-    return;
-  }
-  if (kind === 'blue-flag' && settings.engineerBlueFlag !== true) return;
+function engineerStintSpeech(kind,info) {
   const remaining = engineerInformationSpeech('time-left',info);
   const session = /^qualif/i.test(info.sessionType) ? 'Qualifying' : info.sessionType;
-  const speech = {
+  return {
     'pit-exit-greeting':"I've got you.",
     'blue-flag':'Blue flag.',
     start:'Green, green, green.',
@@ -15409,6 +15391,16 @@ lmu.onEngineerStintAnnouncement?.(({kind,info}) => {
     fuel:'Box this lap. You do not have enough ' + info.resource + ' for another lap.',
     box:'Box, box, box.'
   }[kind];
+}
+
+lmu.onEngineerStintAnnouncement?.(({kind,info}) => {
+  if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
+  if (kind === 'closing-tick') {
+    if (liveEventEnabled('closing-car') && liveEventPriority('closing-car') !== 'Silent') void playEngineerClosingTone(info.tick).catch(() => {});
+    return;
+  }
+  if (kind === 'blue-flag' && settings.engineerBlueFlag !== true) return;
+  const speech = engineerStintSpeech(kind,info);
   const id = ({startup:'startup-time',time:'time-reminders',final:'final-lap',fuel:'fuel-pit',box:'box-box'})[kind] ?? kind;
   if (speech) playLiveEvent(id,null,speech,true,'liveEngineerFeedbackEnabled');
 });
@@ -17728,6 +17720,40 @@ function openPanelWindow(key,title) {
   }
   return popup;
 }
+function engineerEventExample(id) {
+  const request = Object.entries(liveEventRequests).find(([,event]) => event === id)?.[0];
+  const damage = {zones:[{location:'front splitter',level:1}]};
+  if (request) {
+    return engineerInformationSpeech(request,{
+      lapsLeft:8,rangeLaps:5.4,resource:'virtual energy',classPosition:3,position:7,gapAhead:1.2,gapBehind:2.4,
+      usageComparison:{
+        leader:{resource:'virtual energy',delta:0.01},
+        ahead:{resource:'virtual energy',delta:0.005,gapSeconds:1.2},
+        behind:{resource:'virtual energy',delta:-0.005,gapSeconds:2.4}
+      },
+      damage,temperatures:{coolant:95,oil:105},brakingTemperatures:{front:705,rear:610}
+    });
+  }
+  const adjustments = {
+    traction:['T C one','5','4'],abs:['A B S','4','3'],'brake-bias':['Brake bias','52 percent','51 percent'],
+    'engine-map':['Engine map','3','2'],'regen-map':['Energy deployment map','2','3'],
+    'chassis-adjustment':['Front anti-roll bar','3','2'],'electronics-toggle':['Energy overtake mode','on','off']
+  };
+  if (adjustments[id]) {
+    const [control,value,starting] = adjustments[id];
+    return engineerAdjustmentSpeech(control,{value,starting},settings.engineerAdjustmentMode);
+  }
+  if (id === 'last-lap') return 'Last lap, ' + spokenLapTime(102305) + '.';
+  if (id === 'damage-new') return engineerInformationSpeech('damage',{damage});
+  if (id === 'overheat') return engineerInformationSpeech('damage',{damage:{zones:[],overheating:true}});
+  const kind = ({'startup-time':'startup','time-reminders':'time','final-lap':'final','fuel-pit':'fuel','box-box':'box'})[id] ?? id;
+  return engineerStintSpeech(kind,{
+    sessionType:kind === 'startup' ? 'Qualifying' : 'Practice',
+    seconds:kind === 'startup' ? 900 : 300,classPosition:3,resource:'virtual energy'
+  });
+}
+
+let stopEngineerExample;
 $('open-live-event-catalogue').onclick = () => {
   const existing = popoutWindows.get('events');
   if (existing && !existing.closed) {
@@ -17738,6 +17764,7 @@ $('open-live-event-catalogue').onclick = () => {
   if (!popup) return;
   popoutWindows.set('events',popup);
   popup.addEventListener('beforeunload',() => {
+    stopEngineerExample?.();
     if (engineerControllerCapturing) void setEngineerControllerCapture(false);
     engineerControllerPanel.hidden = true;
     document.body.append(engineerControllerPanel);
@@ -17754,7 +17781,72 @@ $('open-live-event-catalogue').onclick = () => {
   const close = node('button','Close','button-secondary');
   close.onclick = () => closePanelPopout('events');
   heading.append(title,close);
-  const legend = node('p','Choose a preset and select Apply Preset, or customise individual events and their priorities. For announcements to play, turn on Live Monitoring and Live Engineer.');
+  const legend = node('p','Choose a preset to apply it, or customise individual events and their priorities. For announcements to play, turn on Live Monitoring and Live Engineer.');
+  const exampleStatus = node('p');
+  exampleStatus.setAttribute('role','status');
+  exampleStatus.hidden = true;
+  function showExampleStatus(message) {
+    exampleStatus.textContent = message;
+    exampleStatus.hidden = !message;
+  }
+  async function playExample(id,event) {
+    stopEngineerExample?.();
+    if (!liveEngineerAudioIdle() || simTelemetryDriving) {
+      showExampleStatus('Try the example when you’re parked and the audio is clear.');
+      return;
+    }
+    let cancelled = false, voice, url;
+    const stop = () => {
+      cancelled = true;
+      voice?.pause();
+      if (url) URL.revokeObjectURL(url);
+      if (stopEngineerExample === stop) stopEngineerExample = undefined;
+      showExampleStatus('');
+    };
+    stopEngineerExample = stop;
+    const play = async source => {
+      if (cancelled) return;
+      voice = new Audio(source);
+      voice.volume = simTelemetryAnnouncementVolume() / 100;
+      const output = settings.simTelemetryAudioOutput;
+      if (output && canSelectSimTelemetryOutput) {
+        try { await voice.setSinkId(output); }
+        catch (error) {
+          if (error.name === 'NotFoundError' && settings.simTelemetryAudioOutput === output) resetSimTelemetryOutput();
+        }
+      }
+      if (!cancelled) await voice.play();
+    };
+    try {
+      showExampleStatus('Preparing example…');
+      if (id === 'closing-car') {
+        showExampleStatus('Playing ' + event + '…');
+        for (let tick = engineerClosingCountdownTicks(); tick >= 1 && !cancelled; tick--) {
+          await play(engineerClosingTone(tick));
+          await new Promise(resolve => setTimeout(resolve,500));
+        }
+        if (!cancelled) stop();
+        return;
+      }
+      const voiceId = announcementVoice();
+      const audio = await lmu.speakLiveVoice?.(voiceId,engineerEventExample(id));
+      if (cancelled) return;
+      if (!audio) throw new Error('Voice unavailable');
+      url = URL.createObjectURL(new Blob([audio],{type:'audio/wav'}));
+      showExampleStatus('Playing ' + event + '…');
+      await play(url);
+      if (!cancelled) {
+        if (voice.ended) stop();
+        else voice.addEventListener('ended',stop,{once:true});
+      }
+    } catch {
+      if (!cancelled) {
+        stop();
+        showExampleStatus('Could not play the example. Check the announcement voice and audio output.');
+      }
+    }
+  }
+
   const filters = node('div',null,'live-event-filters');
   const search = node('input');
   search.type = 'search';
@@ -17777,17 +17869,13 @@ $('open-live-event-catalogue').onclick = () => {
   const group = selectFilter('Group',new Set(engineerEvents.map(row => row[1])));
   const game = selectFilter('Game',['LMU','EVO']);
   const priority = selectFilter('Suggested priority',['Urgent','High','Normal','On request']);
-  const actions = node('div',null,'live-event-actions');
   const count = node('p');
   count.setAttribute('role','status');
-  const exportButton = node('button','Export Visible Rows to CSV','button-secondary');
-  actions.append(exportButton,count);
   const presetBar = node('div',null,'live-event-actions live-event-preset-bar');
   const presetLabel = node('label','Preset');
   const preset = node('select');
   preset.setAttribute('aria-label','Preset');
   presetLabel.append(preset);
-  const apply = node('button','Apply Preset','button-secondary');
   const name = node('input');
   name.type = 'text';
   name.maxLength = 40;
@@ -17800,7 +17888,7 @@ $('open-live-event-catalogue').onclick = () => {
   confirmDelete.hidden = cancelDelete.hidden = true;
   const presetStatus = node('p');
   presetStatus.setAttribute('role','status');
-  presetBar.append(presetLabel,apply,name,store,remove,confirmDelete,cancelDelete,presetStatus);
+  presetBar.append(presetLabel,name,store,remove,confirmDelete,cancelDelete,presetStatus);
 
   function fillPresets(selection) {
     preset.replaceChildren();
@@ -17808,17 +17896,10 @@ $('open-live-event-catalogue').onclick = () => {
     for (const key of Object.keys(liveEventPresets)) option(preset,key,'built:' + key);
     for (const item of settings.liveEventCustomPresets ?? []) option(preset,item.name,'saved:' + item.name);
     if (selection && [...preset.options].some(item => item.value === selection)) preset.value = selection;
-    apply.disabled = !preset.value;
     remove.hidden = !preset.value.startsWith('saved:');
     confirmDelete.hidden = cancelDelete.hidden = true;
   }
   fillPresets();
-  preset.onchange = () => {
-    presetStatus.textContent = '';
-    apply.disabled = !preset.value;
-    remove.hidden = !preset.value.startsWith('saved:');
-    confirmDelete.hidden = cancelDelete.hidden = true;
-  };
   const captureOptions = () => ({
     ...Object.fromEntries(Object.values(liveEventPreferenceKeys).map(key => [key,settings[key] === true])),
     engineerPitFuel:settings.engineerPitFuel === true,
@@ -17841,14 +17922,89 @@ $('open-live-event-catalogue').onclick = () => {
     }
     presetStatus.textContent = message;
   };
-  apply.onclick = async () => {
+  let presetEdited = false, appliedSelection = '';
+  const markPresetEdited = () => {
+    presetEdited = true;
+    presetStatus.textContent = 'Event settings edited.';
+  };
+  function customPresetNameError(value) {
+    const presets = settings.liveEventCustomPresets ?? [];
+    if (!value || [...Object.keys(liveEventPresets),...presets.map(item => item.name)].some(key => key.toLowerCase() === value.toLowerCase())) {
+      return 'Enter a new preset name.';
+    }
+    return presets.length >= 30 ? 'Delete a custom preset to save another.' : '';
+  }
+  function saveCurrentPreset(value) {
+    const presets = settings.liveEventCustomPresets ?? [];
+    return persist({liveEventCustomPresets:[...presets,{name:value,options:captureOptions()}]},value + ' saved.');
+  }
+  function confirmPresetSwitch() {
+    return new Promise(resolve => {
+      const dialog = node('dialog');
+      dialog.setAttribute('aria-label','Save Changes to Preset?');
+      const title = node('h2','Save Changes to Preset?');
+      const description = node('p','Save your edited event settings as a custom preset before switching.');
+      const form = node('form');
+      const label = node('label','Custom preset name');
+      const input = node('input');
+      input.type = 'text';
+      input.maxLength = 40;
+      input.value = name.value.trim();
+      label.append(input);
+      const status = node('p');
+      status.setAttribute('role','status');
+      const buttons = node('div',null,'actions');
+      const saveChanges = node('button','Save and Switch');
+      const discard = node('button','Discard Changes','button-secondary');
+      discard.type = 'button';
+      discard.onclick = () => dialog.close('discard');
+      const cancel = node('button','Cancel','button-secondary');
+      cancel.type = 'button';
+      cancel.onclick = () => dialog.close();
+      buttons.append(saveChanges,discard,cancel);
+      form.append(label,status,buttons);
+      form.onsubmit = event => {
+        event.preventDefault();
+        status.textContent = customPresetNameError(input.value.trim());
+        if (!status.textContent) dialog.close('save');
+        else input.focus();
+      };
+      dialog.append(title,description,form);
+      doc.body.append(dialog);
+      dialog.addEventListener('close',() => {
+        const action = dialog.returnValue;
+        dialog.remove();
+        resolve({action,name:input.value.trim()});
+      },{once:true});
+      dialog.showModal();
+      input.focus();
+    });
+  }
+  preset.onchange = async () => {
     const selection = preset.value;
+    presetStatus.textContent = '';
+    remove.hidden = !selection.startsWith('saved:');
+    confirmDelete.hidden = cancelDelete.hidden = true;
     if (!selection) return;
-    apply.disabled = preset.disabled = true;
-    const name = selection.slice(selection.indexOf(':') + 1);
+    preset.disabled = store.disabled = remove.disabled = true;
+    const presetName = selection.slice(selection.indexOf(':') + 1);
     try {
-      const custom = selection.startsWith('saved:') && (settings.liveEventCustomPresets ?? []).find(item => item.name === name);
-      const ids = selection.startsWith('built:') && liveEventPresets[name];
+      if (presetEdited) {
+        const decision = await confirmPresetSwitch();
+        if (!decision.action) {
+          fillPresets(appliedSelection);
+          return;
+        }
+        if (decision.action === 'save') {
+          await saveCurrentPreset(decision.name);
+          appliedSelection = 'saved:' + decision.name;
+          presetEdited = false;
+          name.value = '';
+          fillPresets(selection);
+        }
+      }
+      const custom = selection.startsWith('saved:') && (settings.liveEventCustomPresets ?? []).find(item => item.name === presetName);
+      const ids = selection.startsWith('built:') && liveEventPresets[presetName];
       if (!custom && !ids) throw new Error('Choose an available preset.');
       const options = custom ? {engineerPitExitGreeting:true,...custom.options} : liveEventPresetSettings(ids);
       delete options.liveEngineerNearGapMs;
@@ -17860,34 +18016,36 @@ $('open-live-event-catalogue').onclick = () => {
         if (current) options.liveEventOverrides[id] = current;
         else delete options.liveEventOverrides[id];
       }
-      let message = name + ' applied.';
+      let message = presetName + ' applied.';
       if (settings.backgroundActivityMode !== 'driving-aware') message += ' Live Monitoring is off.';
       if (settings.liveEngineerFeedbackEnabled !== true) message += ' Live Engineer is off.';
       await persist(options,message);
+      appliedSelection = selection;
+      presetEdited = false;
       render();
     } catch (error) {
+      fillPresets(appliedSelection);
       presetStatus.textContent = error.message;
+      render();
     } finally {
-      apply.disabled = preset.disabled = false;
+      preset.disabled = store.disabled = remove.disabled = false;
     }
   };
   store.onclick = async () => {
     const value = name.value.trim();
-    const presets = settings.liveEventCustomPresets ?? [];
-    if (!value || [...Object.keys(liveEventPresets),...presets.map(item => item.name)].some(key => key.toLowerCase() === value.toLowerCase())) {
-      presetStatus.textContent = 'Enter a new preset name.';
+    const error = customPresetNameError(value);
+    if (error) {
+      presetStatus.textContent = error;
       name.focus();
-      return;
-    }
-    if (presets.length >= 30) {
-      presetStatus.textContent = 'Delete a custom preset to save another.';
       return;
     }
     store.disabled = true;
     try {
-      await persist({liveEventCustomPresets:[...presets,{name:value,options:captureOptions()}]},value + ' saved.');
+      await saveCurrentPreset(value);
       name.value = '';
-      fillPresets('saved:' + value);
+      appliedSelection = 'saved:' + value;
+      presetEdited = false;
+      fillPresets(appliedSelection);
     } catch (error) {
       presetStatus.textContent = error.message;
     } finally {
@@ -17905,6 +18063,7 @@ $('open-live-event-catalogue').onclick = () => {
     const selected = preset.value;
     try {
       await persist({liveEventCustomPresets:settings.liveEventCustomPresets.filter(item => selected !== 'saved:' + item.name)},'Custom preset deleted.');
+      if (appliedSelection === selected) appliedSelection = '';
       fillPresets();
     } catch (error) {
       presetStatus.textContent = error.message;
@@ -17937,7 +18096,7 @@ $('open-live-event-catalogue').onclick = () => {
   const events = node('section',null,'live-event-view');
   events.id = 'live-events-view';
   const eventControls = node('div',null,'live-event-toolbar');
-  eventControls.append(legend,presetBar,filters,actions);
+  eventControls.append(legend,presetBar,filters,count,exampleStatus);
   events.append(eventControls,scroller);
   const views = [
     ['Events',events],
@@ -17983,7 +18142,10 @@ $('open-live-event-catalogue').onclick = () => {
       select.setAttribute('aria-label',caption);
       for (const [text,value] of choices) option(select,text,value);
       select.value = selected;
-      select.onchange = () => onChange(select.value);
+      select.onchange = () => {
+        onChange(select.value);
+        markPresetEdited();
+      };
       label.append(select);
       details.append(node('summary',title),label);
       return details;
@@ -18026,6 +18188,7 @@ $('open-live-event-catalogue').onclick = () => {
         toggle.setAttribute('aria-label','Enable ' + event);
         controls.append(toggle);
         toggle.onchange = () => {
+          markPresetEdited();
           const key = liveEventPreferenceKeys[id];
           if (key) save({[key]:toggle.checked});
           else {
@@ -18055,6 +18218,7 @@ $('open-live-event-catalogue').onclick = () => {
         choice.value = settings.liveEventOverrides?.[id]?.priority ?? '';
         choice.title = 'Suggested priority: ' + rank;
         choice.onchange = () => {
+          markPresetEdited();
           const entry = {...settings.liveEventOverrides?.[id]};
           if (choice.value) entry.priority = choice.value;
           else delete entry.priority;
@@ -18083,6 +18247,11 @@ $('open-live-event-catalogue').onclick = () => {
         triggerCell.append(bind);
       }
       const variationsCell = node('td',variations);
+      const preview = node('button','Play Example','button-secondary');
+      preview.type = 'button';
+      preview.setAttribute('aria-label','Play example for ' + event);
+      preview.onclick = () => void playExample(id,event);
+      variationsCell.append(preview);
       if (id === 'closing-car') {
         const starts = Array.from({length:10},(_,index) => {
           const seconds = (index + 1) / 2;
@@ -18097,27 +18266,11 @@ $('open-live-event-catalogue').onclick = () => {
     count.textContent = visible.length
       ? 'Showing ' + visible.length + ' of ' + engineerEvents.length + ' events'
       : 'No matching events';
-    exportButton.disabled = !visible.length;
     scroller.scrollTop = 0;
   };
 
   search.addEventListener('input',render);
   for (const field of [group,game,priority]) field.addEventListener('change',render);
-  exportButton.onclick = () => {
-    const choices = id => [
-      liveEventReviewYes.has(id) ? 'Yes' : liveEventReviewNo.has(id) ? 'No' : '',
-      liveEventControls.has(id) ? (liveEventEnabled(id) ? 'Yes' : 'No') : '',
-      liveEventControls.has(id) ? liveEventPriority(id) : ''
-    ];
-    const url = popup.URL.createObjectURL(new Blob(['\uFEFF',liveEventCatalogueCsv(visible,choices)],{type:'text/csv;charset=utf-8'}));
-    const link = doc.createElement('a');
-    link.href = url;
-    link.download = 'total-telemetry-event-catalogue.csv';
-    doc.body.append(link);
-    link.click();
-    link.remove();
-    popup.setTimeout(() => popup.URL.revokeObjectURL(url),1000);
-  };
   render();
   search.focus();
 };
@@ -18383,13 +18536,50 @@ function liveEventPriority(id) {
 }
 
 const liveEventSpeechQueue = new Map();
-let liveEventSpeechTimer;
+const isCommunityRecordSpeech = event => event?.group === 'communityRecordAnnouncements';
+let liveRaceInProgress = false;
+const communityRecordsMuted = () => settings.muteCommunityRecordsDuringRaces === true && liveRaceInProgress;
+
+function applyCommunityRecordRaceMute() {
+  if (!communityRecordsMuted()) return;
+  for (const [id,event] of liveEventSpeechQueue) {
+    if (isCommunityRecordSpeech(event)) liveEventSpeechQueue.delete(id);
+  }
+  flushFriendBeatCallout();
+  if (isCommunityRecordSpeech(playingLiveEvent) && !liveEngineerAudioIdle()) {
+    simTelemetrySpeechRequest++;
+    simTelemetrySpeechPending = false;
+    simTelemetryVoice?.pause();
+    playingLiveEvent = undefined;
+  }
+  flushLiveEventSpeech();
+}
+
+let liveEventSpeechTimer, playingLiveEvent, communitySpeechAfter = 0;
 let currentLiveEventPriority = Infinity;
+
+function deferPlayingCommunityRecord() {
+  const event = playingLiveEvent;
+  if (!isCommunityRecordSpeech(event) || liveEngineerAudioIdle()) return;
+  if (!liveEventSpeechQueue.has(event.id)) liveEventSpeechQueue.set(event.id,event);
+  simTelemetrySpeechRequest++;
+  simTelemetrySpeechPending = false;
+  simTelemetryVoice?.pause();
+  playingLiveEvent = undefined;
+  clearTimeout(liveEventSpeechTimer);
+  liveEventSpeechTimer = setTimeout(flushLiveEventSpeech,125);
+}
 
 function playLiveEvent(id,filename,speech,named,group) {
   const rank = liveEventRanks.indexOf(liveEventPriority(id));
   if (!liveEventEnabled(id) || rank < 0 || rank === liveEventRanks.indexOf('Silent')) return;
-  liveEventSpeechQueue.set(id,{id,filename,speech,named,group,expires:Date.now() + (rank === 0 ? 2500 : rank === 1 ? 4000 : 6500)});
+  const now = Date.now();
+  const event = {id,filename,speech,named,group};
+  const record = isCommunityRecordSpeech(event);
+  event.expires = now + (record ? 20000 : rank === 0 ? 2500 : rank === 1 ? 4000 : 6500);
+  if (record && communityRecordsMuted()) return;
+  if (record) event.readyAt = now + 250;
+  liveEventSpeechQueue.set(id,event);
   flushLiveEventSpeech();
 }
 
@@ -18398,18 +18588,28 @@ function flushLiveEventSpeech() {
   const now = Date.now();
   for (const [id,event] of liveEventSpeechQueue) {
     if (event.expires <= now || !liveEventEnabled(id) || liveEventPriority(id) === 'Silent' ||
-        settings[event.group] === false || settings.backgroundActivityMode !== 'driving-aware') liveEventSpeechQueue.delete(id);
+        settings[event.group] === false || settings.backgroundActivityMode !== 'driving-aware' ||
+        (isCommunityRecordSpeech(event) && communityRecordsMuted())) liveEventSpeechQueue.delete(id);
   }
   const event = [...liveEventSpeechQueue.values()].sort((a,b) =>
+    Number(isCommunityRecordSpeech(a)) - Number(isCommunityRecordSpeech(b)) ||
     liveEventRanks.indexOf(liveEventPriority(a.id)) - liveEventRanks.indexOf(liveEventPriority(b.id)))[0];
   if (!event) return;
+  const record = isCommunityRecordSpeech(event);
   const priority = liveEventRanks.indexOf(liveEventPriority(event.id));
-  if (liveEngineerAudioIdle() || (priority === 0 && currentLiveEventPriority > 0)) {
+  if (!record) deferPlayingCommunityRecord();
+  const canPlay = record
+    ? now >= Math.max(event.readyAt,communitySpeechAfter) && liveEngineerAudioIdle()
+    : liveEngineerAudioIdle() || (priority === 0 && currentLiveEventPriority > 0);
+  if (canPlay) {
     liveEventSpeechQueue.delete(event.id);
     if (priority === 0) simTelemetryVoice?.pause();
     void playSimTelemetryAnnouncement(event.filename,event.speech,event.named,event.group,priority,event).catch(() => {});
   }
-  if (liveEventSpeechQueue.size) liveEventSpeechTimer = setTimeout(flushLiveEventSpeech,125);
+  if (liveEventSpeechQueue.size) {
+    clearTimeout(liveEventSpeechTimer);
+    liveEventSpeechTimer = setTimeout(flushLiveEventSpeech,125);
+  }
 }
 
 function liveAdjustmentEvent(control) {
@@ -18424,37 +18624,42 @@ function liveAdjustmentEvent(control) {
 
 let liveSpeechGroup;
 async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', text = 'New telemetry available.', named = false, group, priority = Infinity, event) {
-  const available = () => (!group || settings[group] !== false) && (!event ||
+  const available = () => (!group || settings[group] !== false) &&
+    (!isCommunityRecordSpeech(event) || !communityRecordsMuted()) && (!event ||
     Date.now() < event.expires && settings.backgroundActivityMode === 'driving-aware' &&
     liveEventEnabled(event.id) && liveEventPriority(event.id) !== 'Silent');
   if (!available()) return;
+  stopEngineerExample?.();
   liveSpeechGroup = group;
+  playingLiveEvent = event;
   currentLiveEventPriority = priority;
   const request = ++simTelemetrySpeechRequest;
-  const id = announcementVoice();
-  let audio;
-  if ((id !== 'scottish' || named) && lmu.speakLiveVoice) {
-    simTelemetrySpeechPending = true;
-    try { audio = await lmu.speakLiveVoice(id,text); } catch {}
-  }
-  if (request !== simTelemetrySpeechRequest) return;
-  simTelemetrySpeechPending = false;
-  if (!available()) return;
-  simTelemetryVoice?.pause();
-  if (simTelemetryVoiceUrl) URL.revokeObjectURL(simTelemetryVoiceUrl);
-  simTelemetryVoiceUrl = audio ? URL.createObjectURL(new Blob([audio],{type:'audio/wav'})) : undefined;
-  if (!audio && !filename) throw new Error('The announcement voice is unavailable.');
-  const voice = simTelemetryVoice = new Audio(simTelemetryVoiceUrl ?? filename);
-  voice.volume = simTelemetryAnnouncementVolume() / 100;
-  const output = settings.simTelemetryAudioOutput;
-  if (output && canSelectSimTelemetryOutput) {
-    try {
-      await voice.setSinkId(output);
-    } catch (error) {
-      if (error.name === 'NotFoundError' && settings.simTelemetryAudioOutput === output) resetSimTelemetryOutput();
+  simTelemetrySpeechPending = true;
+  try {
+    const id = announcementVoice();
+    let audio;
+    if ((id !== 'scottish' || named) && lmu.speakLiveVoice) {
+      try { audio = await lmu.speakLiveVoice(id,text); } catch {}
     }
+    if (request !== simTelemetrySpeechRequest || !available()) return;
+    simTelemetryVoice?.pause();
+    if (simTelemetryVoiceUrl) URL.revokeObjectURL(simTelemetryVoiceUrl);
+    simTelemetryVoiceUrl = audio ? URL.createObjectURL(new Blob([audio],{type:'audio/wav'})) : undefined;
+    if (!audio && !filename) throw new Error('The announcement voice is unavailable.');
+    const voice = simTelemetryVoice = new Audio(simTelemetryVoiceUrl ?? filename);
+    voice.volume = simTelemetryAnnouncementVolume() / 100;
+    const output = settings.simTelemetryAudioOutput;
+    if (output && canSelectSimTelemetryOutput) {
+      try {
+        await voice.setSinkId(output);
+      } catch (error) {
+        if (error.name === 'NotFoundError' && settings.simTelemetryAudioOutput === output) resetSimTelemetryOutput();
+      }
+    }
+    if (request === simTelemetrySpeechRequest && voice === simTelemetryVoice && available()) await voice.play();
+  } finally {
+    if (request === simTelemetrySpeechRequest) simTelemetrySpeechPending = false;
   }
-  if (request === simTelemetrySpeechRequest && voice === simTelemetryVoice && available()) await voice.play();
 }
 
 for (const [buttonId,filename,speech,named] of [
@@ -18822,7 +19027,7 @@ let friendBeatCallout, friendBeatTimer;
 function flushFriendBeatCallout() {
   clearTimeout(friendBeatTimer);
   const callout = friendBeatCallout;
-  if (!callout || Date.now() >= callout.expires ||
+  if (!callout || Date.now() >= callout.expires || communityRecordsMuted() ||
       settings.backgroundActivityMode !== 'driving-aware' || settings.communityRecordAnnouncements === false || settings.liveEngineerFriendBeatsLap !== true ||
       liveEngineerStates.get(callout.game) !== 'driving' || liveEngineerSessionTimes.get(callout.game) !== callout.session ||
       callout.time >= callout.session.pb) {
@@ -18895,7 +19100,7 @@ lmu.onSimTelemetryLap?.(lap => {
     const spokenLap = JSON.stringify([lap.session,lap.number,timeMs,lap.driver,lap.layout]);
     if (liveEngineerLastSpokenLaps.get(game) !== spokenLap) {
       liveEngineerLastSpokenLaps.set(game,spokenLap);
-      playLiveEvent('last-lap',null,'Last lap, ' + lapTime(timeMs / 1000) + '.',true,'liveEngineerFeedbackEnabled');
+      playLiveEvent('last-lap',null,'Last lap, ' + spokenLapTime(timeMs) + '.',true,'liveEngineerFeedbackEnabled');
     }
   }
   const driver = normaliseDriverName(lap.driver);
@@ -18985,7 +19190,11 @@ function updateSimTelemetryGameStatus(game,state) {
   if (status.textContent !== message) status.textContent = message;
 }
 
-lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState}) => {
+lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState,raceInProgress}) => {
+  if (liveRaceInProgress !== (raceInProgress === true)) {
+    liveRaceInProgress = raceInProgress === true;
+    applyCommunityRecordRaceMute();
+  }
   liveMonitoringUnavailable = status === 'unavailable';
   updateLiveMonitoringStatus();
   simTelemetryManagedGames = managedGames;

@@ -3,7 +3,6 @@ const liveEventCatalogue = [
   ["pit-exit-greeting", "Session and lap flow", "Pit exit greeting", "Live", "Both", "Normal", "Leave the pits or garage and start driving.", "The Live Engineer says “I’ve got you” once per departure."],
   ["startup-time", "Session and lap flow", "Time left at startup", "Live", "Both", "Normal", "Ignition on for two seconds, or first pit exit when ignition detection is unavailable.", "Says the session type and time remaining."],
   ["time-reminders", "Session and lap flow", "Time running out", "Live", "Both", "Normal", "Cross five minutes or one minute remaining in practice or qualifying.", "Says the time remaining at five minutes and one minute."],
-  ["time-request", "Session and lap flow", "Time remaining on request", "Live", "Both", "On request", "Bound single press or double tap.", "Hours and minutes. Say when less than one minute remains or session time is unavailable."],
   ["laps-request", "Session and lap flow", "Estimated laps left", "Live", "Both", "On request", "Bound input with race distance or enough timing data for an estimate.", "Reads the estimated laps remaining, rounded to one decimal place, when available."],
   ["final-lap", "Session and lap flow", "Final lap", "Live", "Both", "High", "LMU lap count reaches final scheduled lap, or EVO supplies its final-lap flag.", "Says “Final lap.”"],
   ["start", "Session and lap flow", "Race goes green", "Live", "LMU", "High", "Transition from start or formation phase to green.", "Says “Green, green, green.”"],
@@ -13,7 +12,6 @@ const liveEventCatalogue = [
   ["friend-pb", "Lap pace and records", "Beat a friend’s PB", "Live", "Both", "Normal", "Valid lap overtakes a friend’s eligible benchmark in the same contest.", "Says whose PB you beat and by how much. When you pass multiple friends, announces your standing or that you beat several records."],
   ["near-friend", "Lap pace and records", "Near a friend’s PB", "Live", "Both", "Normal", "Valid lap matches or falls within the configured gap to a friend’s benchmark.", "Says your friend’s name and how far off their PB you were, or confirms a match."],
   ["friend-beats", "Lap pace and records", "Friend beats my PB", "Live", "Both", "Normal", "A friend in the same session beats your eligible personal best for the layout and class.", "Name and margin. Provisional until synced results verify the lap."],
-  ["trophy-change", "Lap pace and records", "My trophy changes", "Live", "Both", "Normal", "Official Community Server results change one of your medals.", "Medal earned, changed or lost. Combine multiple changes from the same sync."],
   ["live-standings", "Lap pace and records", "Live friend benchmarks", "Live", "Both", "Silent / in-app", "LMU reads opponent scoring. EVO receives provisional laps via the Community Server.", "Updates the benchmarks used for live comparisons."],
   ["official-record", "Lap pace and records", "Shared record beaten", "Live", "Both", "Silent / in-app", "Community Server sync finds a faster official record.", "Notification and optional chime. Keep separate from live in-session announcements."],
   ["last-lap", "Lap pace and records", "Last lap time", "Live", "Both", "Normal", "Complete a valid lap.", "Reads your completed lap time."],
@@ -24,7 +22,6 @@ const liveEventCatalogue = [
   ["closing-car", "Position, traffic and flags", "Closing car countdown", "Live", "LMU", "High", "A car behind reaches the selected time to catch, from 0.5 to 5 seconds. Default is 2 seconds.", "Rising tones at half-second thresholds."],
   ["pressure-behind", "Position, traffic and flags", "Pressure from behind", "Live", "LMU", "Normal", "During a race, the car behind in your class closes to within one second.", "Says “Car behind in class, within one second.”"],
   ["fuel-range", "Fuel, Virtual Energy and pits", "Fuel or VE range on request", "Live", "Both", "On request", "Bound input with fuel or Virtual Energy data.", "Estimated laps remaining, otherwise litres or energy percentage remaining."],
-  ["saving-target", "Fuel, Virtual Energy and pits", "Energy saving target on request", "Live", "Both", "On request", "Bound input in a race with fuel/VE range and remaining distance available.", "Percent to save per lap to finish, or confirmation that range is sufficient."],
   ["fuel-pit", "Fuel, Virtual Energy and pits", "Pit this lap for fuel or VE", "Live", "Both", "High", "Estimated usable range cannot finish the current lap plus one more.", "“Box this lap.” Use VE when available. Avoid warning on a confirmed final lap."],
   ["box-box", "Fuel, Virtual Energy and pits", "Pit approach reminder", "Live", "Both", "High", "Pit approach detected while short on range, or 90% lap fallback.", "“Box, box, box.” At most once per lap."],
   ["usage-leader", "Fuel, Virtual Energy and pits", "Usage compared with class leader", "Live", "LMU", "On request", "Bound input with matching resource and recent clean laps for both cars.", "Average litres or VE percentage points more or less per lap, or unavailable."],
@@ -52,15 +49,6 @@ const liveEventCatalogue = [
   ["update-ready", "Telemetry, sharing and app events", "Update ready to install", "Live", "App", "Silent / in-app", "A focused automatic download completes and verifies the installer.", "Ready notification. Progress while downloading; automatic downloads pause out of focus."],
   ["sync-error", "Telemetry, sharing and app events", "Server sync or upload warning", "Live", "App", "Silent / in-app", "The app encounters an actionable sharing or sync problem.", "Shows an in-app warning."],
 ];
-const liveEventCsvColumns = ["Event ID", "Group", "Event", "Status", "Game", "Suggested Priority", "Trigger", "What You’ll Hear", "Priority Decision", "Review Notes"];
-
-function liveEventCatalogueCsv(rows,choices) {
-  const quote = value => '"' + value.replaceAll('"','""') + '"';
-  return [[...liveEventCsvColumns,'Review Selection','Enabled','Active Priority'],
-    ...rows.map(row => [...row,'','',...choices(row[0])])]
-    .map(row => row.map(quote).join(',')).join('\r\n') + '\r\n';
-}
-
 const liveEventReviewYes = new Set(['start', 'finish', 'last-lap', 'sector-splits', 'invalid-lap', 'qualifying-gap', 'stint-best', 'catching-ahead', 'pressure-behind', 'multiclass-traffic', 'yellow-flag', 'full-course-yellow', 'penalty', 'contact-candidate', 'fuel-used', 'fuel-threshold', 'pit-speed', 'pit-service', 'pit-exit', 'pit-rejoin', 'tyre-temps', 'tyre-pressure', 'tyre-wear', 'tyre-warmup', 'brake-warning', 'repair-estimate', 'hybrid-charge', 'adjustment-limit', 'rain', 'track-conditions', 'grip-transition']);
 const liveEventReviewNo = new Set(['session-expired', 'formation', 'segment-pace', 'pace-trend', 'position-change', 'pit-window', 'tyre-slip', 'current-settings', 'boost-ready', 'wind', 'reference-coaching', 'lift-coast', 'debrief']);
 
@@ -68,15 +56,15 @@ const liveEventPreferenceKeys = {
   'pit-exit-greeting':'engineerPitExitGreeting',
   'startup-time':'engineerStartupTime','time-reminders':'engineerTimeReminders',
   'final-lap':'engineerFinalLap','own-pb':'liveEngineerOwnBest','near-own':'liveEngineerNearOwn',
-  'friend-pb':'liveEngineer','near-friend':'liveEngineerNearFriend','friend-beats':'liveEngineerFriendBeatsLap','trophy-change':'communityTrophyAnnouncements',
+  'friend-pb':'liveEngineer','near-friend':'liveEngineerNearFriend','friend-beats':'liveEngineerFriendBeatsLap',
   'blue-flag':'engineerBlueFlag','closing-car':'engineerClosingCountdown','damage-new':'engineerDamageAnnouncements',
   'overheat':'engineerOverheatAnnouncements','new-telemetry':'simTelemetryAnnouncement'
 };
 const liveEventFuel = ['fuel-pit','box-box'];
 const liveEventAdjustments = ['traction','abs','brake-bias','engine-map','regen-map','chassis-adjustment','electronics-toggle'];
 const liveEventRequests = {
-  'time-left':'time-request','laps-left':'laps-request',position:'race-position',gaps:'race-gaps',range:'fuel-range',
-  'saving-target':'saving-target','usage-leader':'usage-leader','usage-ahead':'usage-ahead','usage-behind':'usage-behind',
+  'laps-left':'laps-request',position:'race-position',gaps:'race-gaps',range:'fuel-range',
+  'usage-leader':'usage-leader','usage-ahead':'usage-ahead','usage-behind':'usage-behind',
   damage:'damage-report','engine-temperatures':'engine-temps','braking-temperatures':'brake-peaks'
 };
 const liveEventNew = ['start','finish','last-lap','invalid-lap','pressure-behind','fuel-threshold'];
@@ -85,7 +73,7 @@ const liveEventControls = new Set([
   ...Object.keys(liveEventPreferenceKeys),...liveEventFuel,...liveEventAdjustments,...Object.values(liveEventRequests),...liveEventNew
 ]);
 const liveEventMinimal = ['pit-exit-greeting','final-lap','blue-flag','overheat','fuel-pit','box-box',...Object.values(liveEventRequests)];
-const liveEventIndependentAnnouncements = ['own-pb','near-own','friend-pb','near-friend','friend-beats','trophy-change','new-telemetry'];
+const liveEventIndependentAnnouncements = ['own-pb','near-own','friend-pb','near-friend','friend-beats','new-telemetry'];
 const liveEventPresets = {
   Minimal:liveEventMinimal,
   'Race Engineer':[...liveEventMinimal,'start','finish','closing-car','pressure-behind','damage-new'],
@@ -111,7 +99,7 @@ function validLiveEventPresets(value) {
   return Array.isArray(value) && value.length <= 30 && value.every(entry =>
     typeof entry?.name === 'string' && entry.name.trim() === entry.name && entry.name.length > 0 && entry.name.length <= 40 &&
     Object.values(liveEventPreferenceKeys).every(key => typeof entry.options?.[key] === 'boolean' ||
-      ['engineerPitExitGreeting','communityTrophyAnnouncements'].includes(key) && entry.options?.[key] === undefined) &&
+      key === 'engineerPitExitGreeting' && entry.options?.[key] === undefined) &&
     ['engineerPitFuel','engineerAdjustmentAnnouncements'].every(key => typeof entry.options?.[key] === 'boolean') &&
     validLiveEventOverrides(entry.options.liveEventOverrides) &&
     (!Object.hasOwn(entry.options,'engineerAdjustmentMode') || ['actual','relative'].includes(entry.options.engineerAdjustmentMode)) &&

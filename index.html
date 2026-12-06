@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.036</title>
+<title>Total Telemetry · v1.5.037</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -90,8 +90,8 @@
         <div>
           <dt>Loaded Session</dt>
           <dd class="loaded-session-actions">
-            <button id="evo-clear-loaded" type="button" data-ui-icon="close" class="button-secondary" hidden>Clear Loaded Session</button>
             <button id="evo-open-loaded" type="button" data-ui-icon="wave" hidden>Open Telemetry</button>
+            <button id="evo-clear-loaded" type="button" data-ui-icon="close" class="button-secondary" hidden>Clear Loaded Session</button>
           </dd>
           <dd id="evo-loaded-session">No session loaded</dd>
         </div>
@@ -384,8 +384,8 @@
           <div>
             <dt>Loaded Session</dt>
             <dd class="loaded-session-actions">
-              <button id="clear-loaded-session" data-ui-icon="close" type="button" class="button-secondary" hidden>Clear Loaded Session</button>
               <button id="open-loaded-telemetry" data-ui-icon="wave" type="button" hidden>Open Telemetry</button>
+              <button id="clear-loaded-session" data-ui-icon="close" type="button" class="button-secondary" hidden>Clear Loaded Session</button>
             </dd>
             <dd id="loaded-session">No session loaded</dd>
           </div>
@@ -896,7 +896,7 @@
           <section id="telemetry-segments" aria-label="Saved Segments" hidden>
             <div class="actions telemetry-panel-actions">
               <button id="save-telemetry-segment" type="button">Save as Segment</button>
-              <label class="check telemetry-corner-check"><input id="show-track-corners" type="checkbox"> Show Track Corners</label>
+              <label class="check telemetry-corner-check"><input id="show-track-corners" type="checkbox"> Show Track Sections</label>
               <div class="telemetry-segment-tools">
                 <button id="export-telemetry-segments" data-ui-icon="download" class="button-secondary" type="button" disabled>Export Segments</button>
                 <button id="pop-out-segments" data-ui-icon="pop" class="button-secondary telemetry-popout-button" type="button" aria-label="Pop Out Segments" data-tooltip="Pop Out Segments"></button>
@@ -1134,19 +1134,20 @@
     <form method="dialog"><button class="button-secondary" data-ui-icon="close">Close</button></form>
   </div>
 </dialog>
-<section id="live-lap-options" aria-labelledby="community-record-options-title" hidden>
+<dialog id="live-lap-options" aria-labelledby="community-record-options-title">
   <header class="actions engineer-controller-heading">
     <h2 id="community-record-options-title">Community Record Announcement Options</h2>
-    <button id="close-community-record-options" type="button" class="button-secondary">Close</button>
+    <button id="close-community-record-options" type="button" class="button-secondary" autofocus>Close</button>
   </header>
   <p id="community-record-options-disabled" role="status" hidden></p>
   <fieldset id="live-engineer-options" aria-label="Community Record Options" disabled>
-    <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
-    <label class="check"><input id="live-engineer-near-friend" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to a Friend’s PB</label>
-    <div class="settings-option">
-      <div class="actions">
-        <label for="live-engineer-near-gap">Announce When Within</label>
-        <select id="live-engineer-near-gap" aria-describedby="live-engineer-gap-help">
+    <div class="community-record-option-group" role="group" aria-labelledby="pb-proximity-title">
+      <h3 id="pb-proximity-title">Close to a Personal Best</h3>
+      <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
+      <label class="check"><input id="live-engineer-near-friend" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to a Friend’s PB</label>
+      <div class="actions pb-proximity-gap">
+        <label for="live-engineer-near-gap">Gap for both PB announcements</label>
+        <select id="live-engineer-near-gap">
           <option value="500">0.5 seconds</option>
           <option value="1000" selected>1 second</option>
           <option value="1500">1.5 seconds</option>
@@ -1159,24 +1160,25 @@
           <option value="5000">5 seconds</option>
         </select>
       </div>
-      <p id="live-engineer-gap-help">The gap applies to your PB and to your friends’ PBs.</p>
     </div>
     <label class="check"><input id="live-engineer-own-best" type="checkbox"> Announce When I Beat My PB</label>
     <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
     <label class="check"><input id="live-engineer-friend-beats" type="checkbox" aria-describedby="live-engineer-friend-beats-help"> Announce When a Friend Beats My PB</label>
-    <p id="live-engineer-friend-beats-help">Compares a friend’s live lap with your eligible personal best for that layout and class. In AC EVO, both drivers must enable live lap sharing through the Community Server.</p>
-    <label class="check"><input id="community-trophy-announcements" type="checkbox" aria-describedby="community-trophy-announcements-help"> Announce Changes to My Trophies</label>
-    <p id="community-trophy-announcements-help">Hear when you earn, lose or change a medal after official results sync.</p>
-    <p id="live-engineer-help">Announcements respect the Community Server’s set game version.<br>
-      In game announcements are unofficial until the game verifies your results at the end of the session.</p>
-    <div id="evo-live-timing-option" class="settings-option">
+    <div class="community-record-option-with-help">
+      <label class="check"><input id="mute-community-records-during-races" type="checkbox" aria-describedby="mute-community-records-during-races-help"> Mute Community Record Announcements During Races</label>
+      <p id="mute-community-records-during-races-help">Skip personal best and friends’ record announcements during a race, including pit stops.</p>
+    </div>
+    <div id="evo-live-timing-option" class="community-record-option-group community-record-option-with-help">
       <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO Through the Community Server</label>
       <p id="evo-live-timing-help">AC EVO shared memory does not provide other drivers’ live lap times. Total Telemetry sends your provisional lap times to the Community Server, which synchronises them with friends in the same session who have enabled sharing. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
     </div>
     <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
 
   </fieldset>
-</section>
+  <p id="live-engineer-help" class="community-record-note">Announcements follow the Community Server’s game version requirement. Live lap times are provisional until the game verifies the session results.</p>
+  <p id="live-engineer-friend-beats-help" class="community-record-note">When a friend beats your eligible PB on the same layout and in the same class, you can hear an announcement.<br>
+    In AC EVO, both drivers must enable live lap sharing through the Community Server.</p>
+</dialog>
 <section id="engineer-controller-section" class="settings-section" aria-labelledby="engineer-controller-title" hidden>
   <div class="actions engineer-controller-heading">
     <h3 id="engineer-controller-title">Controller Bindings</h3>
@@ -1501,9 +1503,9 @@
         <div class="settings-option">
           <div class="actions">
             <label class="check"><input id="live-announcements-enabled" type="checkbox" aria-describedby="live-announcements-description"> Community Record Announcements</label>
-            <button id="live-lap-options-button" type="button" class="button-secondary" aria-controls="live-lap-options" aria-haspopup="dialog" data-ui-icon="pop">Community Record Announcement Options</button>
+            <button id="live-lap-options-button" type="button" class="button-secondary" aria-controls="live-lap-options" aria-haspopup="dialog">Community Record Announcement Options</button>
           </div>
-          <p id="live-announcements-description">Personal bests, friends’ records and changes to your trophies.</p>
+          <p id="live-announcements-description">Personal bests and friends’ records.</p>
         </div>
         <div class="settings-option">
           <div class="actions">

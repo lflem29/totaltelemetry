@@ -1,4 +1,4 @@
-"""Build track-corners.json from ODbL-licensed OSM XML extracts by venue."""
+"""Build named track sections in track-corners.json from ODbL-licensed OSM XML extracts by venue."""
 
 from bisect import bisect_right
 from collections import defaultdict
@@ -36,6 +36,18 @@ EXCLUDED = {
     'bahrain': {'Grand Prix Circuit', 'Endurance Circuit', 'Inner Circuit', 'Outer Circuit', 'Paddock Layout', 'Flat Oval Layout'},
     'lusail': {'Lusail International Circuit'},
 }
+# Long sections with established circuit names that the corner-only filter excluded.
+NAMED_SECTIONS = {
+    'brands-hatch': {'Pilgrims Drop': "Pilgrims Drop", 'Hawthorn Hill': 'Hawthorn Hill',
+                    'Hailwoods Hill': 'Hailwood Hill'},
+    'interlagos': {'Reta Oposta': 'Reta Oposta', 'Subida dos Boxes': 'Subida dos Boxes'},
+    'monza': {'Rettifilo di partenza': 'Rettifilo di Partenza'},
+    'nurburgring': {'Döttinger Höhe': 'Döttinger Höhe', 'Antoniusbuche': 'Antoniusbuche'},
+    'oulton-park': {'Hilltop': 'Hilltop', 'Warwick Bridge': 'Warwick Bridge', 'Water Tower': 'Water Tower'},
+    'paul-ricard': {'Ligne droite du Mistral': 'Mistral Straight', 'Ligne droite des stands': 'Pit Straight'},
+    'spa': {'Kemmel': 'Kemmel Straight'},
+    'watkins-glen': {'The Boot': 'The Boot'},
+}
 LE_MANS = {
     'Courbe Dunlop': 'Dunlop Curve',
     'Chicane Dunlop': 'Dunlop Chicane',
@@ -66,8 +78,8 @@ SUZUKA = {
     '日立Astemoシケイン': 'Final Chicane',
     '1コーナー': 'Turn 1',
     '2コーナー': 'Turn 2',
-    'メインストレート': None,
-    '西ストレート': None,
+    'メインストレート': 'Main Straight',
+    '西ストレート': 'West Straight',
 }
 
 
@@ -191,6 +203,26 @@ def curated_circuit(slug, layout, nodes, ways):
         if not 0 <= start < end <= length[-1]:
             raise ValueError(f"{slug}: invalid corner range for {name}")
         corners.append({'name': name, 'from': round(start / length[-1], 7), 'to': round(end / length[-1], 7)})
+    route_edges = {edge for a, b in zip(route, route[1:]) for edge in ((a, b), (b, a))}
+    section_edges = {}
+    for refs, tags in ways.values():
+        name = route_name(slug, tags)
+        if name and (name.endswith(' Straight') or name in NAMED_SECTIONS.get(slug, {}).values()):
+            for a, b in zip(refs, refs[1:]):
+                if (a, b) in route_edges:
+                    section_edges[a, b] = section_edges[b, a] = name
+    edge_names = [section_edges.get(pair) for pair in zip(route, route[1:])]
+    rotated_names = [edge_names[edge - 1], *edge_names[edge:], *edge_names[:edge]]
+    corners.extend(corner_ranges(rotated_names, distances(points)))
+    first = min(corners, key=lambda corner: corner['from'])
+    last = max(corners, key=lambda corner: corner['to'])
+    # These curated layouts have a verified timing line on the start/finish
+    # straight. Approximate its ends from the nearest preceding/following turns.
+    if first['from'] * length[-1] >= 8 and (1 - last['to']) * length[-1] >= 8:
+        corners.extend([
+            {'name': 'Start/Finish Straight', 'from': 0, 'to': first['from']},
+            {'name': 'Start/Finish Straight', 'from': last['to'], 'to': 1},
+        ])
     circuit = simplified_circuit(points, sorted(corners, key=lambda corner: corner['from']))
     return {**circuit, 'venue': slug, 'layout': layout['layout'], 'source': layout['source']}
 
@@ -198,11 +230,13 @@ def curated_circuit(slug, layout, nodes, ways):
 def route_name(slug, tags):
     # The IMS extract also contains the oval, pit lane and older roval.
     # Use only the curated road-course loop and labels for Indianapolis.
-    if slug == 'indianapolis':
-        return None
     local = tags.get('name')
+    if slug == 'indianapolis':
+        return 'Hulman Straight' if local == 'IMS Road Course - Hulman Straight' and tags.get('highway') == 'raceway' else None
     if slug == 'le-mans':
         if tags.get('highway') == 'raceway' or local == "Virage d'Indianapolis":
+            if local and local.casefold() in {'mulsanne straight', 'ligne droite des hunaudières', 'hunaudières'}:
+                return 'Mulsanne Straight'
             return LE_MANS.get(local)
         return None
     if tags.get('highway') != 'raceway' and slug != 'bathurst':
@@ -211,10 +245,15 @@ def route_name(slug, tags):
     if slug == 'suzuka' and local in SUZUKA:
         return SUZUKA[local]
     if name:
-        excluded_words = ('straight', 'pit lane', 'pit exit', 'pit entry', 'kart', 'penalty',
+        section = NAMED_SECTIONS.get(slug, {}).get(name) or NAMED_SECTIONS.get(slug, {}).get(local)
+        if section:
+            return section
+        excluded_words = ('pit lane', 'pit exit', 'pit entry', 'kart', 'penalty',
                           'drag strip', 'anbindung', 'nürburgring sprintstrecke', 'nürburgring nordschleife')
         if name in EXCLUDED.get(slug, set()) or any(word in name.lower() for word in excluded_words):
             return None
+        if name.lower().endswith(' straight'):
+            return name[:-len(' straight')] + ' Straight'
         if slug == 'bathurst':
             return {'Griffins Bend':"Griffin's Bend", 'Murrays Corner':"Murray's Corner", 'Brocks Skyline':"Brock's Skyline"}.get(name,name)
         return name
@@ -310,6 +349,52 @@ def map_corners(geometry, nodes, ways, slug):
     return corner_ranges([edge_names.get(edge) for edge in zip(ids, ids[1:])], length)
 
 
+def align_curated_sections(geometry, circuit):
+    """Transfer reviewed ranges only when the two mapped routes agree."""
+    samples = simplified_circuit(geometry['points'], circuit['corners'])
+    if not samples or abs(samples['length'] - circuit['length']) > 10:
+        return []
+    def centre(points):
+        x, y = (sum(axis) / SHAPE_SAMPLES for axis in zip(*points))
+        return [(px - x, py - y) for px, py in points]
+
+    target = centre(samples['points'])
+    source = centre(circuit['points'])
+    def error(phase, direction):
+        shift = math.floor(phase)
+        fraction = phase - shift
+        distance = 0
+        for i, point in enumerate(target):
+            j = (shift + direction * i) % SHAPE_SAMPLES
+            a, b = source[j], source[(j + 1) % SHAPE_SAMPLES]
+            projected = [x + (y - x) * fraction for x, y in zip(a, b)]
+            distance += math.dist(point, projected) ** 2
+        return distance / SHAPE_SAMPLES
+
+    _, phase, direction = min((error(phase, direction), phase, direction)
+                              for direction in (1, -1) for phase in range(SHAPE_SAMPLES))
+    deviation, phase = min((error(phase + part / 16, direction), phase + part / 16)
+                           for part in range(-15, 16))
+    if deviation > 12 ** 2:
+        return []
+    results = []
+    for section in circuit['corners']:
+        start = section['from'] if direction == 1 else section['to']
+        first = ((start - phase / SHAPE_SAMPLES) * direction) % 1
+        last = first + section['to'] - section['from']
+        for a, b in [(first, min(last, 1)), (0, max(last - 1, 0))]:
+            if (b - a) * samples['length'] >= 8:
+                results.append({'name': section['name'], 'from': round(a, 7), 'to': round(b, 7)})
+    merged = []
+    for section in sorted(results, key=lambda section: section['from']):
+        if (merged and merged[-1]['name'] == section['name'] and
+                section['from'] <= merged[-1]['to'] + 1e-7):
+            merged[-1]['to'] = max(merged[-1]['to'], section['to'])
+        else:
+            merged.append(section)
+    return merged
+
+
 def build(extracts):
     catalogue = {'attribution':'© OpenStreetMap contributors', 'license':'ODbL-1.0',
                  'sourceUrl':'https://www.openstreetmap.org/copyright','places':[],'maps':{},'circuits':[]}
@@ -324,17 +409,21 @@ def build(extracts):
         nodes = {int(row.get('id')):(float(row.get('lat')),float(row.get('lon'))) for row in root.findall('node')}
         ways = {int(row.get('id')):([int(nd.get('ref')) for nd in row.findall('nd')],
                 {tag.get('k'):tag.get('v') for tag in row.findall('tag')}) for row in root.findall('way')}
+        curated = {layout['layout']: curated_circuit(slug, layout, nodes, ways)
+                   for layout in curated_layouts.get(slug, ())}
         allowed = set()
         for path in geometries:
             geometry = json.loads(path.read_text())
             allowed.update(item['id'] for item in geometry['source']['ways'])
             corners = map_corners(geometry,nodes,ways,slug)
+            fuji_variant = {'fuji-gp.json': 'WEC', 'fuji-gp-short.json': 'Classic'}.get(path.name)
+            if not corners and fuji_variant in curated:
+                corners = align_curated_sections(geometry, curated[fuji_variant])
             if corners:
                 catalogue['maps'][path.name] = corners
                 if circuit := simplified_circuit(geometry['points'], corners):
                     catalogue['circuits'].append(circuit)
-        for layout in curated_layouts.get(slug, ()):
-            catalogue['circuits'].append(curated_circuit(slug, layout, nodes, ways))
+        catalogue['circuits'].extend(curated.values())
         selected_relations = LMU_CIRCUITS.get(slug, ())
         for relation in root.findall('relation'):
             if int(relation.get('id')) in selected_relations:
