@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.028';
+  const version = '1.5.029';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -70,9 +70,9 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).evoTelemetryReminderSeen === true);
       const intro = page.getByRole('dialog',{name:'Meet Your Live Engineer'});
       await intro.waitFor();
-      await intro.getByRole('button',{name:'Open Live Settings',exact:true}).click();
+      await intro.getByRole('button',{name:'Open Settings',exact:true}).click();
       await page.waitForFunction(async () => (await lmu.settings()).liveEngineerIntroSeen === true);
-      await page.getByRole('tabpanel',{name:'Live',exact:true}).waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === 'background-activity');
       await page.locator('#folders').getByRole('button',{name:'Close',exact:true}).click();
       assert.equal(await page.locator('#colour-scheme-prompt').count(),0);
     }
@@ -222,11 +222,11 @@ async function main() {
         const main = document.querySelector('main');
         const filter = () => getComputedStyle(main).filter;
         const savedFocus = windowFocus;
-        const savedBackground = settings.allowBackgroundActivity;
+        const savedBackground = settings.backgroundActivityMode;
         const savedFade = settings.greyscaleWhenPaused;
         try {
           windowFocus = 'background';
-          settings.allowBackgroundActivity = false;
+          settings.backgroundActivityMode = 'off';
           renderServerStatus();
           const defaultState = [badge.dataset.state,filter(),$('greyscale-when-paused').checked];
           settings.greyscaleWhenPaused = true;
@@ -244,7 +244,7 @@ async function main() {
           return {defaultState,duration,midpoint,paused,resumed:filter()};
         } finally {
           windowFocus = savedFocus;
-          settings.allowBackgroundActivity = savedBackground;
+          settings.backgroundActivityMode = savedBackground;
           settings.greyscaleWhenPaused = savedFade;
           applyPausedAppearance();
           renderServerStatus();
@@ -262,7 +262,7 @@ async function main() {
       await page.locator('#session-row-action').waitFor();
       assert.equal(await page.locator('#session-row-action option').count(),3);
       assert.equal(await page.locator('#session-row-action').inputValue(),'load');
-      await page.locator('#auto-load-telemetry').waitFor();
+      await page.locator('#new-telemetry-action').waitFor();
       await page.locator('#settings-tabs').evaluate(el=>el.closest('dialog').close());
       await page.evaluate(() => {
         selected={path:'smoke-fixture',laps:[]};
@@ -342,7 +342,11 @@ async function main() {
         await startWithWindows.uncheck();
       }
       await page.waitForFunction(async () => await lmu.windowsStartup() === false);
-      assert.equal(await page.getByRole('checkbox',{name:'Sync and Check for Updates When Unfocused',exact:true}).isChecked(),false);
+      const backgroundActivity = page.locator('#settings-panel-system').getByLabel('Background Activity',{exact:true});
+      assert.equal(await backgroundActivity.inputValue(),'off');
+      await backgroundActivity.selectOption('always');
+      await page.waitForFunction(async () => (await lmu.settings()).backgroundActivityMode === 'always');
+      await backgroundActivity.selectOption('off');
       const backgroundUpdates = page.getByRole('checkbox',{name:'Download Updates in the Background',exact:true});
       assert.equal(await backgroundUpdates.isChecked(),true);
       assert.equal(await page.getByRole('checkbox',{name:'Play a Notification Chime',exact:true}).isChecked(),true);
@@ -350,66 +354,39 @@ async function main() {
       await backgroundUpdates.uncheck();
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === false);
       await page.locator('#settings-tab-live').click();
-      const simBeta = page.locator('#settings-panel-live #sim-telemetry-beta');
       const simStatus = page.locator('#sim-telemetry-status');
-      assert.equal(await simBeta.isChecked(),false);
       const liveEngineer = page.getByRole('region',{name:'Live Engineer Announcements',exact:true});
       assert.equal(await liveEngineer.getByLabel('Announcement Voice').isVisible(),true);
       assert.equal(await liveEngineer.getByRole('checkbox',{name:'Announce When New Telemetry Is Available',exact:true}).isDisabled(),true);
-      const autoLoadStatus = page.locator('#sim-telemetry-auto-load-value');
-      const autoLoadShortcut = page.getByRole('button',{name:'Change in General',exact:true});
-      const autoLoad = page.locator('#auto-load-telemetry');
-      assert.equal(await autoLoadStatus.textContent(),'Off');
-      await autoLoadShortcut.click();
-      assert(await autoLoad.evaluate(input => input === document.activeElement));
-      await autoLoad.check();
-      await page.locator('#settings-tab-live').click();
-      assert.equal(await autoLoadStatus.textContent(),'On');
-      await autoLoadShortcut.click();
-      await autoLoad.uncheck();
-      await page.locator('#settings-tab-live').click();
-      try {
-        await page.evaluate(() => {
-          window.smokeMediaPlay = HTMLMediaElement.prototype.play;
-          HTMLMediaElement.prototype.play = async function() {
-            window.smokePlayback = {source:this.src,volume:this.volume};
-          };
-        });
-        await page.getByRole('button',{name:'Test Announcement',exact:true}).click();
-        const playback = await page.evaluate(() => window.smokePlayback);
-        assert.ok(playback?.source.endsWith('/telemetry-ready.mp3'));
-        assert.equal(playback.volume,1);
-        assert.equal(await simBeta.isChecked(),false);
-      } finally {
-        await page.evaluate(() => {
-          HTMLMediaElement.prototype.play = window.smokeMediaPlay;
-          delete window.smokeMediaPlay;
-          delete window.smokePlayback;
-        });
-      }
-      await page.locator('#settings-tab-system').click();
+      await page.locator('#settings-tab-general').click();
+      const newTelemetry = page.locator('#new-telemetry-action');
+      const focusWindow = page.getByRole('checkbox',{name:'Take Focus (Not Recommended)',exact:true});
+      assert.equal(await newTelemetry.inputValue(),'off');
+      assert.equal(await newTelemetry.locator('[value="window"]').isDisabled(),true);
+      await newTelemetry.selectOption('viewer');
+      await page.waitForFunction(async () => (await lmu.settings()).autoLoadTelemetry === true);
+      await newTelemetry.selectOption('off');
+      assert.equal(await focusWindow.isVisible(),false);
+      await page.getByRole('button',{name:'Go to Performance',exact:true}).click();
+      assert(await backgroundActivity.evaluate(select => select === document.activeElement));
       const closeToTray = page.locator('#settings-panel-system #sim-telemetry-close-to-tray');
       assert.equal(await closeToTray.isChecked(),false);
       assert.equal(await closeToTray.isDisabled(),true);
-      assert.match(await page.locator('#sim-telemetry-tray-help').textContent(),/Watch for Events in Shared Memory/);
-      await page.locator('#settings-tab-live').click();
-      await simBeta.check();
+      assert.match(await page.locator('#sim-telemetry-tray-help').textContent(),/Background Activity/);
+      await backgroundActivity.selectOption('driving-aware');
       const announcement = page.locator('#sim-telemetry-announcement');
-      const openWindow = page.locator('#sim-telemetry-open-window');
-      const focusWindow = page.getByRole('checkbox',{name:'Give Total Telemetry Focus (Not Recommended)',exact:true});
-      assert.equal(await announcement.isChecked(),false);
-      await page.locator('#settings-tab-system').click();
-      assert.equal(await openWindow.isChecked(),false);
+      assert.equal(await announcement.isChecked(),true);
+      await page.locator('#settings-tab-general').click();
+      await newTelemetry.selectOption('window');
       assert.equal(await focusWindow.isChecked(),false);
-      assert.equal(await focusWindow.isDisabled(),true);
-      await openWindow.check();
       await focusWindow.check();
       await page.waitForFunction(async () => {
         const live = await lmu.settings();
-        return live.simTelemetryOpenWindow === true && live.simTelemetryFocusWindow === true;
+        return live.autoLoadTelemetry === true && live.simTelemetryOpenWindow === true && live.simTelemetryFocusWindow === true;
       });
       await focusWindow.uncheck();
-      await openWindow.uncheck();
+      await newTelemetry.selectOption('off');
+      assert.equal(await focusWindow.isVisible(),false);
       await page.locator('#settings-tab-live').click();
       await announcement.check();
       const volume = page.locator('#sim-telemetry-volume');
@@ -418,7 +395,7 @@ async function main() {
       await volume.fill('35');
       await page.waitForFunction(async () => (await lmu.settings()).simTelemetryVolume === 35);
       const voices = page.locator('#announcement-voice');
-      assert.equal(await voices.inputValue(),'scottish');
+      assert.equal(await voices.inputValue(),'english');
       for (const voice of ['scottish','english','american','northern']) {
         await voices.selectOption(voice);
         await page.waitForFunction(async voice => (await lmu.settings()).announcementVoice === voice,voice);
@@ -435,7 +412,6 @@ async function main() {
       await page.locator('#settings-tab-system').click();
       assert.equal(await closeToTray.isDisabled(),false);
       await closeToTray.check();
-      await page.locator('#settings-tab-live').click();
       await page.waitForFunction(() => document.getElementById('sim-telemetry-status').textContent === 'Watching for a driving session.');
       await page.getByRole('heading',{name:'Status',exact:true}).waitFor();
 
@@ -492,8 +468,8 @@ async function main() {
         mockEvo.kill();
       }
       await page.waitForFunction(() => $('sim-telemetry-evo-row').dataset.state === 'closed');
-      await simBeta.uncheck();
-      await page.waitForFunction(async () => (await lmu.settings()).simTelemetryBeta === false);
+      await backgroundActivity.selectOption('off');
+      await page.waitForFunction(async () => (await lmu.settings()).backgroundActivityMode === 'off');
       for (const filename of ['sim-telemetry-monitor.js','sim-telemetry-probe.py','telemetry-ready.mp3',
           'telemetry-tray.png','telemetry-tray-driving.png','telemetry-driving-overlay.png']) {
         await fs.access(path.join(resources,filename));

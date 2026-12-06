@@ -698,7 +698,26 @@ async function planRecordShare(server,driver) {
   return {server,driver,minimumGameVersion,versionExcluded:[...excluded].filter(group=>!groups.has(group)).length,rows};
 }
 
-let config = {};
+function validBackgroundActivityMode(mode) {
+  return mode === 'off' || mode === 'always' || (mode === 'driving-aware' && simTelemetryBetaAvailable);
+}
+
+const liveSettingsDefaults = {
+  backgroundActivityMode:'off',
+  liveEngineerLapTiming:true,
+  liveEngineerNearOwn:true,
+  liveEngineerNearFriend:true,
+  liveEngineerOwnBest:true,
+  liveEngineer:true,
+  liveEngineerNearGapMs:1000,
+  evoLiveLapSharing:true,
+  liveEngineerFullNames:false,
+  simTelemetryAnnouncement:true,
+  announcementVoice:'english',
+  simTelemetryVolume:100,
+  simTelemetryAudioOutput:''
+};
+let config = {...liveSettingsDefaults};
 let sessionIndex = [];
 let resultRecordIndex = [];
 let resultEventIndex = [];
@@ -1713,7 +1732,17 @@ if (primaryInstance) app.whenReady().then(async () => {
   cleanUpTprUpdate();
   fs.mkdirSync(app.getPath('userData'), {recursive: true});
   configPath = path.join(app.getPath('userData'), 'settings.json');
-  try { config = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch {}
+  let migratedBackgroundActivity = false;
+  try {
+    const {allowBackgroundActivity,simTelemetryBeta,...saved} = JSON.parse(fs.readFileSync(configPath,'utf8'));
+    migratedBackgroundActivity = !validBackgroundActivityMode(saved.backgroundActivityMode) ||
+      allowBackgroundActivity !== undefined || simTelemetryBeta !== undefined;
+    const backgroundActivityMode = validBackgroundActivityMode(saved.backgroundActivityMode)
+      ? saved.backgroundActivityMode
+      : simTelemetryBetaAvailable && simTelemetryBeta === true ? 'driving-aware'
+        : allowBackgroundActivity === true ? 'always' : 'off';
+    config = {...liveSettingsDefaults,...saved,backgroundActivityMode};
+  } catch {}
   const resetSessionRowAction = config.sessionRowDefaultVersion !== 1;
   if (resetSessionRowAction) {
     config.sessionRowAction = 'load';
@@ -1745,7 +1774,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     config.tprHttpsDefaultsApplied = true;
     save();
-  } else if (resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
+  } else if (migratedBackgroundActivity || resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
     save();
   }
   const mainPlacement = () => windowPlacement('main', 1536, 980, 1024, 620);
@@ -1876,7 +1905,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const presence = evoLivePresence;
     const driver = config.evoDriver;
     let server;
-    if (!quitting && config.evoLiveLapSharing === true && presence && driver &&
+    if (!quitting && config.backgroundActivityMode === 'driving-aware' && config.evoLiveLapSharing === true && presence && driver &&
         driverIdentity(presence.driver) === driverIdentity(driver) &&
         enabledGames().includes('evo') && publicSettings().communityConfigured) {
       try { server = configuredCommunity(); } catch {}
@@ -1938,9 +1967,20 @@ if (primaryInstance) app.whenReady().then(async () => {
     return lap;
   }
 
+  let activeUpdate;
+  function automaticBackgroundWorkAllowed() {
+    return !(config.backgroundActivityMode === 'driving-aware' && simMonitor?.driving()) &&
+      (windowFocus() !== 'background' || config.backgroundActivityMode !== 'off');
+  }
+
+  function pauseAutomaticUpdateIfNeeded() {
+    if (activeUpdate?.background && !automaticBackgroundWorkAllowed()) activeUpdate.controller?.abort();
+  }
+
   function updateSimTelemetryStatus() {
     if (win.isDestroyed() || !trayAssets) return;
     const driving = simMonitor?.driving() === true;
+    pauseAutomaticUpdateIfNeeded();
     const managedGames = simMonitor?.managing() ?? [];
     const status = monitorUnavailable ? 'unavailable' : driving ? 'driving' :
       managedGames.length ? 'checking' : simMonitor ? 'watching' : 'off';
@@ -1954,21 +1994,20 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   function configureSimTelemetry() {
     if (!simTelemetryBetaAvailable) return;
-    const watchRecordings = config.simTelemetryBeta === true;
+    const watching = config.backgroundActivityMode === 'driving-aware';
     const calloutsEnabled = () => liveEngineerPreferences.some(key => config[key] === true);
-    if (watchRecordings && !tray) {
+    if (watching && !tray) {
       tray = new Tray(trayAssets.normal);
       tray.setContextMenu(Menu.buildFromTemplate([
         {label:'Open ' + app.getName(),click:restoreFromTray},
         {label:'Quit',click:() => app.quit()}
       ]));
       tray.on('double-click',restoreFromTray);
-    } else if (!watchRecordings && tray) {
+    } else if (!watching && tray) {
       tray.destroy();
       tray = undefined;
     }
-    if (!watchRecordings && config.liveEngineerLapTiming !== true && !calloutsEnabled() &&
-        !(config.evoLiveLapSharing === true && enabledGames().includes('evo'))) {
+    if (!watching) {
       const previous = simMonitor;
       simMonitor = undefined;
       previous?.stop();
@@ -1980,13 +2019,14 @@ if (primaryInstance) app.whenReady().then(async () => {
       simMonitor = monitor = startSimTelemetryMonitor({
         python:path.join(__dirname,'runtime','python.exe'),
         enabled:game => enabledGames().includes(game),
-        autoLoad:() => config.simTelemetryBeta === true && config.autoLoadTelemetry !== false && !movingTelemetry,
+        autoLoad:() => config.backgroundActivityMode === 'driving-aware' && config.autoLoadTelemetry !== false && !movingTelemetry,
         folders:async game => game === 'evo'
           ? [(await resolveEvoFolders()).motec] : [config.telemetry,config.secondaryTelemetry],
         onState:updateSimTelemetryStatus,
         onRecording:recording => sendSimTelemetry('sim-telemetry-recording',recording),
         onEvoPresence:updateEvoLivePresence,
         onLap:lap => {
+          if (simMonitor !== monitor) return;
           if (lap.game !== 'evo') {
             if (calloutsEnabled()) sendSimTelemetry('sim-telemetry-lap',lap);
             return;
@@ -1994,7 +2034,9 @@ if (primaryInstance) app.whenReady().then(async () => {
           if (!calloutsEnabled() && config.evoLiveLapSharing !== true) return;
           lap.carClass = evoCompetitionClasses.get(evoCompetitionCarKey(String(lap.car ?? '').replace(/^ks[_ -]/i,'')));
           void withEvoLiveTimes(lap).then(lap => {
-            if (calloutsEnabled() && enabledGames().includes('evo')) sendSimTelemetry('sim-telemetry-lap',lap);
+            if (simMonitor === monitor && calloutsEnabled() && enabledGames().includes('evo')) {
+              sendSimTelemetry('sim-telemetry-lap',lap);
+            }
           });
         },
         onUnavailable:error => {
@@ -2015,7 +2057,8 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('sim-telemetry-offer', async ({sender,senderFrame},id,loaded) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame || typeof id !== 'string') return false;
     const accepted = await simMonitor?.eligible(id,loaded === true) === true;
-    if (accepted && loaded === true && config.simTelemetryOpenWindow === true && !quitting && !win.isDestroyed()) {
+    if (accepted && loaded === true && config.autoLoadTelemetry !== false && config.backgroundActivityMode === 'driving-aware' &&
+        config.simTelemetryOpenWindow === true && !quitting && !win.isDestroyed()) {
       if (config.simTelemetryFocusWindow === true) restoreFromTray();
       else {
         win.showInactive();
@@ -2036,6 +2079,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     focusTimer = setTimeout(() => {
       if (win.isDestroyed() || win.webContents.isLoadingMainFrame()) return;
       const focus = windowFocus();
+      pauseAutomaticUpdateIfNeeded();
       // Detached telemetry panels share a cursor even when only one window has focus.
       const keepFrames = focus !== 'background' && (popouts.has('aero') || popouts.has('suspension'));
       for (const panel of [win, popouts.get('graphs'), popouts.get('aero'), popouts.get('suspension')]) {
@@ -2537,7 +2581,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   const updateCache = path.join(app.getPath('userData'),'desktop-update-cache');
   const updateManifest = path.join(updateCache,'update.json');
   const stagedInstallerPath = update => path.join(updateCache,update.sha256 + '.exe');
-  let activeUpdate, stagedUpdate, desktopUpdateNotice;
+  let stagedUpdate, desktopUpdateNotice;
   if (desktopUpdatesSupported()) {
     try {
       const stored = JSON.parse(fs.readFileSync(updateManifest,'utf8'));
@@ -2604,7 +2648,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (expectedSource !== source) throw new Error('The update source changed. Check for updates again.');
     if (activeUpdate) throw new Error('An update is already in progress.');
     const background = action === 'download';
-    if (background && (config.downloadDesktopUpdatesInBackground === false || simMonitor?.driving())) return {cancelled:true};
+    if (background && (config.downloadDesktopUpdatesInBackground === false || !automaticBackgroundWorkAllowed())) return {cancelled:true};
     const controller = new AbortController();
     activeUpdate = {controller,background};
     let installDirectory;
@@ -2759,13 +2803,15 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (changes.liveMonitoringIntroSeen === true) config.liveMonitoringIntroSeen = true;
     if (changes.liveEngineerIntroSeen === true) config.liveEngineerIntroSeen = true;
     if (changes.evoTelemetryReminderSeen === true) config.evoTelemetryReminderSeen = true;
-    if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
+    const backgroundActivityChanged = validBackgroundActivityMode(changes.backgroundActivityMode) &&
+      config.backgroundActivityMode !== changes.backgroundActivityMode;
+    if (backgroundActivityChanged) config.backgroundActivityMode = changes.backgroundActivityMode;
     if (typeof changes.downloadDesktopUpdatesInBackground === 'boolean') {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
     const simPreferences = [...liveEngineerPreferences,'liveEngineerLapTiming','liveEngineerFullNames','evoLiveLapSharing',
-      'simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
+      'simTelemetryCloseToTray','simTelemetryAnnouncement',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
@@ -2812,7 +2858,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       lastAutomaticRecordShareCheck = undefined;
       void checkAutomaticRecordShare();
     } else save();
-    if (['simTelemetryBeta','liveEngineerLapTiming','evoLiveLapSharing',...liveEngineerPreferences].some(key => Object.hasOwn(changes,key))) {
+    if (backgroundActivityChanged) pauseAutomaticUpdateIfNeeded();
+    if (backgroundActivityChanged ||
+        ['liveEngineerLapTiming','evoLiveLapSharing',...liveEngineerPreferences].some(key => Object.hasOwn(changes,key))) {
       configureSimTelemetry();
     } else if (Object.hasOwn(changes,'evoDriver')) reconcileEvoLiveTiming();
     if (Object.hasOwn(changes,'autoLoadTelemetry')) updateSimTelemetryStatus();
@@ -3265,7 +3313,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (windowsStartupAvailable) app.setLoginItemSettings({...windowsStartupOptions(),openAtLogin:false});
     const {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen} = config;
     const {trackRecordClientId,trackRecordSecretEncrypted,primaryDriver,previousRecordDriver,trackRecordDriverProfiles} = config;
-    const retained = {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
+    const retained = {...liveSettingsDefaults, communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
       liveMonitoringIntroSeen:true,liveEngineerIntroSeen:true,requestedLapReadyResetAt:Date.now(),
       telemetryBookmarks:config.telemetryBookmarks,
       deletedTelemetryRecordings:config.deletedTelemetryRecordings,
@@ -4098,7 +4146,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   async function checkAutomaticRecordShare() {
-    if ((windowFocus() === 'background' && (config.allowBackgroundActivity !== true || simMonitor?.driving())) ||
+    if (!automaticBackgroundWorkAllowed() ||
         !enabledGames().includes('lmu') ||
         config.autoUploadFastestTelemetry !== true || automaticRecordShareRunning ||
         recordShare?.running || bestLapExportInProgress || reviewingRecordShare || movingTelemetry || !sessionIndex.length ||
@@ -4111,7 +4159,8 @@ if (primaryInstance) app.whenReady().then(async () => {
         driverIdentity(session.driver) === driver && officialTimedLaps(session).length)) return;
     lastAutomaticRecordShareCheck = {time:now,indexRevision};
     const preference = automaticRecordSharePreference;
-    const mayContinue = () => config.autoUploadFastestTelemetry === true && preference === automaticRecordSharePreference;
+    const mayContinue = () => automaticBackgroundWorkAllowed() &&
+      config.autoUploadFastestTelemetry === true && preference === automaticRecordSharePreference;
     automaticRecordShareRunning = true;
     try {
       const batch = await planRecordShare(configuredCommunity(),driver);

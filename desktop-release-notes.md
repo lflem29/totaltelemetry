@@ -1,5 +1,6 @@
-## Total Telemetry 1.5.028
+## Total Telemetry 1.5.029
 
-- **Settings → Live** adds **Northern English Male** to the announcement voices. The voice downloads on first use and then works offline.
-- Enable **Share Live Lap Times in AC EVO** to compare provisional PBs with friends who opt in on the same Community Server and appear in each other’s EVO session. This option requires Community Server 1.5.1 or later. Synced results determine official PBs.
-- Updated the PB gap layout and help text, AC EVO folder detection note, and previous driver guidance. Removed the Favourites Only sentence from General settings.
+- **System → Performance → Background Activity** combines the sync and game detection controls. Game detection pauses routine sync and update checks while you drive.
+- **General → When a New Telemetry Session Is Ready** lets you choose whether to load the session in the Telemetry Viewer and whether to bring up the window. With game detection on, Total Telemetry can restore its window without taking focus from the sim.
+- **Announcements** replaces the Live settings tab. When game detection is enabled, lap timing and PB callouts are selected by default, along with new telemetry announcements.
+- In LMU race results, open **Vehicle Contact** next to **Race Chat** to see car-to-car contact reports from the results file. The Results resize grip now matches Telemetry.

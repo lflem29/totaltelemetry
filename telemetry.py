@@ -777,20 +777,30 @@ def event_results_details(payload):
                 if len(child) == 0 and child.text and child.text.strip()]
 
     race = stage.tag.lower().startswith('race')
-    chat = []
+    chat, contacts = [], []
+
+    def elapsed_time(element):
+        try:
+            elapsed = float(element.get('et', ''))
+        except ValueError:
+            return None
+        return elapsed if math.isfinite(elapsed) and elapsed >= 0 else None
+
     if race:
         for element in stage.findall('Stream/ChatMessage'):
             text = (element.text or '').strip()
             if not text:
                 continue
             sender, separator, message = text.partition(': ')
-            try:
-                elapsed = float(element.get('et', ''))
-            except ValueError:
-                elapsed = None
             chat.append(dict(sender=sender if separator else '', message=message if separator else text,
-                             elapsed=elapsed if elapsed is not None and math.isfinite(elapsed) and elapsed >= 0 else None))
-    return dict(metadata=fields(root) + fields(stage), entries=entries, activity=bool(stage.find('Stream')), chat=chat,
+                             elapsed=elapsed_time(element)))
+        for element in stage.findall('Stream/Incident'):
+            match = re.fullmatch(r'(.+?) reported contact \([^)]+\) with another vehicle (.+)', (element.text or '').strip())
+            if match:
+                drivers = [re.sub(r'\s*\(\d+\)$', '', name) for name in match.groups()]
+                contacts.append(dict(message=' ↔ '.join(drivers), elapsed=elapsed_time(element)))
+    return dict(metadata=fields(root) + fields(stage), entries=entries, activity=bool(stage.find('Stream')),
+                chat=chat, contacts=contacts,
                 raceGaps=race_gaps(field, include_class_positions=True) if race else [])
 
 

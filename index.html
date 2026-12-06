@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.028</title>
+<title>Total Telemetry · v1.5.029</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -601,6 +601,7 @@
           </div>
           <div class="actions">
             <button id="event-show-race-chat" class="button-secondary" type="button" popovertarget="event-race-chat" hidden>Race Chat</button>
+            <button id="event-show-vehicle-contact" class="button-secondary" type="button" popovertarget="event-vehicle-contact" hidden>Vehicle Contact</button>
             <button id="event-open-telemetry" type="button" data-ui-icon="wave" hidden>Open Telemetry</button>
           </div>
         </header>
@@ -611,6 +612,15 @@
               popovertarget="event-race-chat" popovertargetaction="hide" aria-label="Close Race Chat"></button>
           </div>
           <ol id="event-race-chat-messages" aria-label="Race Chat Messages" tabindex="0"></ol>
+        </section>
+        <section id="event-vehicle-contact" popover aria-labelledby="event-vehicle-contact-title">
+          <div class="race-chat-heading">
+            <h3 id="event-vehicle-contact-title">Vehicle Contact</h3>
+            <button class="button-secondary" data-ui-icon="close" type="button"
+              popovertarget="event-vehicle-contact" popovertargetaction="hide" aria-label="Close Vehicle Contact"></button>
+          </div>
+          <p id="event-vehicle-contact-note">Game-reported contact between cars. A single collision can produce several reports.</p>
+          <ol id="event-vehicle-contact-messages" aria-label="Vehicle Contact Reports" tabindex="0"></ol>
         </section>
         <p id="event-classification-status" role="status" hidden></p>
         <div class="results-classification-layout">
@@ -1059,8 +1069,13 @@
       </div>
     </fieldset>
     <div class="welcome-background">
-      <label><input id="welcome-background-activity" type="checkbox" aria-describedby="welcome-background-help"> Sync and Check for Updates When Unfocused</label>
-      <p id="welcome-background-help">Allow Community Server sync and update checks while the app is unfocused. Live Sim Monitoring pauses these tasks while you drive.</p>
+      <label for="welcome-background-activity">Background Activity</label>
+      <select id="welcome-background-activity" aria-describedby="welcome-background-help">
+        <option value="off">No background activity</option>
+        <option value="always">Allow syncing and checking at any time</option>
+        <option value="driving-aware">Detect when games are running and sync only when you’re not driving</option>
+      </select>
+      <p id="welcome-background-help">Choose how Total Telemetry syncs Community Server laps and setups and checks for updates in the background.</p>
     </div>
     <div class="actions"><button value="save">Continue</button></div>
   </form>
@@ -1071,13 +1086,13 @@
   <ul>
     <li>Hear “I’m timing your laps” as you leave the pits.</li>
     <li>Hear when you beat your personal best or finish within the gap you choose. You can also compare with friends’ best laps from the Community Server.</li>
-    <li>Watch for finished telemetry and hear when it’s available. With automatic loading on, Total Telemetry opens recordings that contain a complete lap.</li>
+    <li>Hear when a new recording is ready. In General, use When a New Telemetry Session Is Ready to choose whether to load it in the Telemetry Viewer and whether to also bring up the Total Telemetry window.</li>
   </ul>
-  <p>Try enabling lap timing and personal best callouts in Live settings. You can test the voice and choose its volume and audio output there.</p>
-  <p id="live-engineer-intro-updates" hidden>Live monitoring reduces background work while you drive. In Settings → System, you can allow sync and update checks when unfocused and have updates download in the background.</p>
+  <p>Choose the game detection option under System → Performance → Background Activity. In Announcements, you can enable callouts, test the voice, and choose its volume and audio output.</p>
+  <p id="live-engineer-intro-updates" hidden>Game detection pauses routine background work while you drive. In Settings → System, you can also choose whether to download updates automatically.</p>
   <form method="dialog" class="actions">
     <button class="button-secondary" value="dismiss">Got It</button>
-    <button value="settings" autofocus>Open Live Settings</button>
+    <button value="settings" autofocus>Open Settings</button>
   </form>
 </dialog>
 <dialog id="automatic-record-share-prompt" aria-labelledby="automatic-record-share-title" aria-describedby="automatic-record-share-help">
@@ -1141,7 +1156,7 @@
       <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
       <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU</button>
       <button id="settings-tab-evo" type="button" role="tab" aria-controls="settings-panel-evo" aria-selected="false" tabindex="-1" hidden>AC EVO</button>
-      <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1" hidden>Live</button>
+      <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1" hidden>Announcements</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
       <button id="settings-tab-about" type="button" role="tab" aria-controls="settings-panel-about" aria-selected="false" tabindex="-1">About</button>
@@ -1174,8 +1189,20 @@
         </div>
         <label class="check"><input id="ignore-zero-lap-sessions" type="checkbox" aria-describedby="ignore-zero-lap-sessions-description" checked> Hide Sessions with No Timed Laps</label>
         <p id="ignore-zero-lap-sessions-description">Hides sessions with zero timed laps from My Recent Sessions.</p>
-        <label class="check"><input id="auto-load-telemetry" type="checkbox" aria-describedby="auto-load-telemetry-description" checked> Automatically Load New Telemetry</label>
-        <p id="auto-load-telemetry-description">Checks for new recordings while the app is in use and when you return to it. Loads the newest recording with available laps and switches to the Telemetry tab.</p>
+        <div id="new-telemetry-settings" class="settings-option">
+          <label for="new-telemetry-action">When a New Telemetry Session Is Ready</label>
+          <select id="new-telemetry-action" aria-describedby="new-telemetry-description">
+            <option value="off">Do nothing</option>
+            <option value="viewer" selected>Load the session and switch to the Telemetry Viewer</option>
+            <option value="window" disabled>Load the session, open the Telemetry Viewer, and bring up Total Telemetry</option>
+          </select>
+          <p id="new-telemetry-description">Applies to new sessions with recorded laps.</p>
+          <div id="new-telemetry-game-detection" class="actions" hidden>
+            <span>Bringing up the window requires game detection.</span>
+            <button id="new-telemetry-performance" class="button-secondary" type="button">Go to Performance</button>
+          </div>
+          <label class="check" id="sim-telemetry-focus-option" hidden><input id="sim-telemetry-focus-window" type="checkbox" disabled> Take Focus (Not Recommended)</label>
+        </div>
       </section>
       <section class="settings-section" aria-labelledby="settings-records-title">
         <h3 id="settings-records-title">Records</h3>
@@ -1403,89 +1430,68 @@
       <div id="settings-panel-evo-thresholds" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-thresholds" tabindex="0" hidden></div>
     </div>
     <div id="settings-panel-live" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-live" tabindex="0" hidden>
-      <section class="settings-section" aria-labelledby="settings-sim-telemetry-title" id="settings-sim-telemetry">
-        <h3 id="settings-sim-telemetry-title">Live Sim Monitoring</h3>
-        <label class="check"><input id="sim-telemetry-beta" type="checkbox" aria-describedby="sim-telemetry-help"> Watch for Events in Shared Memory</label>
-        <p id="sim-telemetry-help">Connects to the sim’s shared memory to detect when you enter the pits, return to the garage, or end a session. This works with background sync off. If automatic loading is on, Total Telemetry opens new recordings with a complete lap.</p>
-        <div id="sim-telemetry-auto-load" class="actions">
-          <span>Automatically Load New Telemetry <strong id="sim-telemetry-auto-load-value"></strong></span>
-          <button id="sim-telemetry-auto-load-settings" type="button" class="button-secondary">Change in General</button>
-        </div>
-      </section>
       <section class="settings-section" aria-labelledby="live-engineer-title">
         <h3 id="live-engineer-title">Live Engineer Announcements</h3>
-        <label class="check"><input id="live-engineer-lap-timing" type="checkbox"> Announce When Lap Timing Starts</label>
-        <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
-        <label class="check"><input id="live-engineer-near-friend" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to a Friend’s PB</label>
-        <div class="settings-option">
-          <div class="actions">
-            <label for="live-engineer-near-gap">Announce When Within</label>
-            <select id="live-engineer-near-gap" aria-describedby="live-engineer-gap-help">
-              <option value="500">0.5 seconds</option>
-              <option value="1000" selected>1 second</option>
-              <option value="1500">1.5 seconds</option>
-              <option value="2000">2 seconds</option>
-              <option value="2500">2.5 seconds</option>
-              <option value="3000">3 seconds</option>
-              <option value="3500">3.5 seconds</option>
-              <option value="4000">4 seconds</option>
-              <option value="4500">4.5 seconds</option>
-              <option value="5000">5 seconds</option>
-            </select>
+        <p id="live-engineer-disabled-help">Choose the game detection option under System → Performance → Background Activity to use Live Engineer.</p>
+        <fieldset id="live-engineer-options" aria-labelledby="live-engineer-title" disabled>
+          <label class="check"><input id="live-engineer-lap-timing" type="checkbox"> Announce When Lap Timing Starts</label>
+          <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
+          <label class="check"><input id="live-engineer-near-friend" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to a Friend’s PB</label>
+          <div class="settings-option">
+            <div class="actions">
+              <label for="live-engineer-near-gap">Announce When Within</label>
+              <select id="live-engineer-near-gap" aria-describedby="live-engineer-gap-help">
+                <option value="500">0.5 seconds</option>
+                <option value="1000" selected>1 second</option>
+                <option value="1500">1.5 seconds</option>
+                <option value="2000">2 seconds</option>
+                <option value="2500">2.5 seconds</option>
+                <option value="3000">3 seconds</option>
+                <option value="3500">3.5 seconds</option>
+                <option value="4000">4 seconds</option>
+                <option value="4500">4.5 seconds</option>
+                <option value="5000">5 seconds</option>
+              </select>
+            </div>
+            <p id="live-engineer-gap-help">The gap applies to your PB and to your friends’ PBs.</p>
           </div>
-          <p id="live-engineer-gap-help">The gap applies to your PB and to your friends’ PBs.</p>
-        </div>
-        <label class="check"><input id="live-engineer-own-best" type="checkbox"> Announce When I Beat My PB</label>
-        <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
-        <p id="live-engineer-help">Announcements respect the Community Server’s set game version.<br>
-          In game announcements are unofficial until the game verifies your results at the end of the session.</p>
-        <div id="evo-live-timing-option" class="settings-option">
-          <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO</label>
-          <p id="evo-live-timing-help">Use provisional lap times for callouts with friends who enable this on the same Community Server and race in your EVO session. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
-        </div>
-        <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
-        <div class="settings-option">
-          <label class="check"><input id="sim-telemetry-announcement" type="checkbox" aria-describedby="sim-telemetry-announcement-help"> Announce When New Telemetry Is Available</label>
-          <p id="sim-telemetry-announcement-help" hidden>Turn on Watch for Events in Shared Memory to announce new telemetry.</p>
-        </div>
-        <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Live Announcement Audio">
-          <label>Announcement Voice
-            <select id="announcement-voice" aria-describedby="announcement-voice-status">
-              <option value="scottish">Scottish Female</option>
-              <option value="english">English Female</option>
-              <option value="american">American Male</option>
-              <option value="northern">Northern English Male</option>
-            </select>
-          </label>
-          <div class="appearance-range-setting">
-            <label for="sim-telemetry-volume">Announcement Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
-            <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
+          <label class="check"><input id="live-engineer-own-best" type="checkbox"> Announce When I Beat My PB</label>
+          <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
+          <p id="live-engineer-help">Announcements respect the Community Server’s set game version.<br>
+            In game announcements are unofficial until the game verifies your results at the end of the session.</p>
+          <div id="evo-live-timing-option" class="settings-option">
+            <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO</label>
+            <p id="evo-live-timing-help">Use provisional lap times for callouts with friends who enable this on the same Community Server and race in your EVO session. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
           </div>
-          <label>Announcement Output
-            <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
-          </label>
-          <div class="actions live-audio-tests">
-            <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Announcement</button>
-            <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Callout</button>
+          <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
+          <div class="settings-option">
+            <label class="check"><input id="sim-telemetry-announcement" type="checkbox"> Announce When New Telemetry Is Available</label>
           </div>
+          <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Live Announcement Audio">
+            <label>Announcement Voice
+              <select id="announcement-voice" aria-describedby="announcement-voice-status">
+                <option value="scottish">Scottish Female</option>
+                <option value="english">English Female</option>
+                <option value="american">American Male</option>
+                <option value="northern">Northern English Male</option>
+              </select>
+            </label>
+            <div class="appearance-range-setting">
+              <label for="sim-telemetry-volume">Announcement Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
+              <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
+            </div>
+            <label>Announcement Output
+              <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
+            </label>
+            <div class="actions live-audio-tests">
+              <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Announcement</button>
+              <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Callout</button>
+            </div>
+          </fieldset>
+          <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>
+          <p id="sim-telemetry-test-status" role="status"></p>
+          <p id="live-engineer-test-status" role="status"></p>
         </fieldset>
-        <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>
-        <p id="sim-telemetry-test-status" role="status"></p>
-        <p id="live-engineer-test-status" role="status"></p>
-      </section>
-      <section id="sim-telemetry-status-panel" class="settings-section" aria-labelledby="sim-telemetry-status-title" hidden>
-        <h3 id="sim-telemetry-status-title">Status</h3>
-        <p id="sim-telemetry-status" role="status"></p>
-        <dl class="sim-telemetry-games">
-          <div id="sim-telemetry-lmu-row" hidden>
-            <dt>LMU</dt>
-            <dd id="sim-telemetry-lmu-status" role="status"></dd>
-          </div>
-          <div id="sim-telemetry-evo-row" hidden>
-            <dt>AC EVO</dt>
-            <dd id="sim-telemetry-evo-status" role="status"></dd>
-          </div>
-        </dl>
       </section>
     </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
@@ -1537,9 +1543,32 @@
       <section class="settings-section" aria-labelledby="settings-performance-title">
         <h3 id="settings-performance-title">Performance</h3>
         <div class="settings-option">
-          <label class="check"><input id="allow-background-activity" type="checkbox" aria-describedby="background-activity-help"> Sync and Check for Updates When Unfocused</label>
-          <p id="background-activity-help">Allow Community Server sync and update checks while Total Telemetry is unfocused. If automatic LMU fastest-lap uploads are on, they can also run while unfocused. Live Sim Monitoring pauses these tasks while you drive.</p>
+          <label for="background-activity">Background Activity</label>
+          <select id="background-activity" aria-describedby="background-activity-help">
+            <option value="off">No background activity</option>
+            <option value="always">Allow syncing and checking at any time</option>
+            <option value="driving-aware">Detect when games are running and sync only when you’re not driving</option>
+          </select>
+          <p id="background-activity-help">Controls Community Server lap and setup sync and update checks while Total Telemetry is in the background. Game detection also enables Live Engineer announcements.</p>
         </div>
+        <section class="settings-section" aria-labelledby="settings-sim-telemetry-title" id="settings-sim-telemetry" hidden>
+          <h4 id="settings-sim-telemetry-title">Live Sim Monitoring</h4>
+          <p id="sim-telemetry-help">Game detection uses shared memory for Live Engineer callouts and to detect when you enter the pits, return to the garage, or end a session. Choose what happens when a new telemetry session is ready under General.</p>
+          <section id="sim-telemetry-status-panel" class="settings-section" aria-labelledby="sim-telemetry-status-title" hidden>
+            <h5 id="sim-telemetry-status-title">Status</h5>
+            <p id="sim-telemetry-status" role="status"></p>
+            <dl class="sim-telemetry-games">
+              <div id="sim-telemetry-lmu-row" hidden>
+                <dt>LMU</dt>
+                <dd id="sim-telemetry-lmu-status" role="status"></dd>
+              </div>
+              <div id="sim-telemetry-evo-row" hidden>
+                <dt>AC EVO</dt>
+                <dd id="sim-telemetry-evo-status" role="status"></dd>
+              </div>
+            </dl>
+          </section>
+        </section>
       </section>
       <section id="settings-system-window" class="settings-section" aria-labelledby="settings-system-window-title" hidden>
         <h3 id="settings-system-window-title">Window Behaviour</h3>
@@ -1551,11 +1580,6 @@
         <div class="settings-option">
           <label class="check"><input id="sim-telemetry-close-to-tray" type="checkbox" aria-describedby="sim-telemetry-tray-help"> Close to System Tray</label>
           <p id="sim-telemetry-tray-help"></p>
-        </div>
-        <div id="sim-telemetry-options" class="settings-option">
-          <label class="check"><input id="sim-telemetry-open-window" type="checkbox" aria-describedby="sim-telemetry-open-help"> Open the Total Telemetry Window When New Telemetry Is Detected and Loaded</label>
-          <p id="sim-telemetry-open-help">Uses shared memory monitoring in Live and automatic telemetry loading in General.</p>
-          <label class="check" id="sim-telemetry-focus-option"><input id="sim-telemetry-focus-window" type="checkbox" disabled> Give Total Telemetry Focus (Not Recommended)</label>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="settings-system-appearance-title">

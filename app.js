@@ -746,6 +746,7 @@ function setView(name, recordScope) {
       closeDriverLapTimes();
       $('event-race-stints').hidePopover();
       $('event-race-chat').hidePopover();
+      $('event-vehicle-contact').hidePopover();
     }
     for (const id of listScrollContainers[view] ?? []) {
       const element = $(id);
@@ -1016,8 +1017,6 @@ function settingsFields() {
   $('remember-record-each-car').checked = settings.rememberRecordEachCar === true;
   $('remember-evo-record-each-car-row').hidden = settings.evoBetaBuild !== true;
   $('remember-evo-record-each-car').checked = settings.rememberEvoRecordEachCar === true;
-  $('auto-load-telemetry').checked = settings.autoLoadTelemetry !== false;
-  updateAutoLoadTelemetryStatus();
   const server = settings.communityServer;
   $('community-host').value = server?.host ?? '';
   $('community-port').value = server?.port ?? 8787;
@@ -1033,19 +1032,17 @@ function settingsFields() {
   $('text-scale').value = settings.textScalePercent ?? 100;
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
-  $('allow-background-activity').checked = settings.allowBackgroundActivity === true;
+  setBackgroundActivitySelect($('background-activity'));
   $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
   for (const [id,key] of Object.entries(liveEngineerOptions)) $(id).checked = settings[key] === true;
   $('live-engineer-lap-timing').checked = settings.liveEngineerLapTiming === true;
   $('live-engineer-near-gap').value = liveEngineerNearGapMs();
   $('evo-live-lap-sharing').checked = settings.evoLiveLapSharing === true;
   $('live-engineer-full-names').checked = settings.liveEngineerFullNames === true;
-  $('sim-telemetry-beta').checked = settings.simTelemetryBeta === true;
   $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray === true;
   $('windows-startup-option').hidden = settings.windowsStartupAvailable !== true;
   if (!$('settings-panel-system').hidden) void refreshWindowsStartup();
   $('sim-telemetry-announcement').checked = settings.simTelemetryAnnouncement === true;
-  $('sim-telemetry-open-window').checked = settings.simTelemetryOpenWindow === true;
   $('sim-telemetry-focus-window').checked = settings.simTelemetryFocusWindow === true;
   $('announcement-voice').value = announcementVoice();
   syncSimTelemetryOptions();
@@ -3188,7 +3185,9 @@ function renderServerStatus() {
     $('server-connection-label').textContent = 'Paused';
     connection.dataset.tooltipDefault = '';
     connection.dataset.tooltipHeading = 'Community Server';
-    connection.dataset.tooltip = 'Community server activity is paused while the app is in the background.';
+    connection.dataset.tooltip = simTelemetryDriving
+      ? 'Automatic Community Server sync is paused while you drive.'
+      : 'Automatic Community Server sync is paused while the app is in the background.';
     connection.setAttribute('aria-label','Community Server Paused. ' + connection.dataset.tooltip);
     tooltipRows.delete(connection);
     return;
@@ -3771,7 +3770,7 @@ let friendSyncAfter = 0;
 let friendConnectionGeneration = 0;
 
 async function refreshFriendRecords(changed = false) {
-  if (!gameEnabled('lmu') || !settings.communityConfigured || !lmu.syncTrackRecords) return;
+  if (!automaticBackgroundWorkAllowed() || !gameEnabled('lmu') || !settings.communityConfigured || !lmu.syncTrackRecords) return;
   if (friendSyncBusy) {
     friendSyncPending ||= changed;
     return;
@@ -5303,20 +5302,37 @@ function cancelPendingTelemetryRetries() {
   }
 }
 
-function updateAutoLoadTelemetryStatus() {
-  $('sim-telemetry-auto-load-value').textContent = settings.autoLoadTelemetry !== false ? 'On' : 'Off';
+function syncNewTelemetryOptions() {
+  const select = $('new-telemetry-action');
+  const windowOption = select.querySelector('[value="window"]');
+  const supported = settings.simTelemetryBetaAvailable === true;
+  const watching = settings.backgroundActivityMode === 'driving-aware';
+  const bringUpWindow = supported && settings.simTelemetryOpenWindow === true;
+  const action = settings.autoLoadTelemetry === false ? 'off' : bringUpWindow ? 'window' : 'viewer';
+  windowOption.hidden = !supported;
+  windowOption.disabled = !watching;
+  select.value = action;
+  $('new-telemetry-game-detection').hidden = !supported || watching;
+  $('sim-telemetry-focus-option').hidden = action !== 'window';
+  $('sim-telemetry-focus-window').disabled = !watching || action !== 'window';
+  $('new-telemetry-description').textContent = action === 'window' && watching
+    ? 'Restores a minimised window or opens it from the system tray. Taking focus is optional.'
+    : 'Applies to new sessions with recorded laps.';
 }
 
-$('sim-telemetry-auto-load-settings').onclick = () => {
-  $('settings-tab-general').click();
-  $('auto-load-telemetry').focus();
+$('new-telemetry-performance').onclick = () => {
+  $('settings-tab-system').click();
+  $('background-activity').focus();
 };
 
-$('auto-load-telemetry').onchange = event => {
-  save({autoLoadTelemetry:event.target.checked});
-  updateAutoLoadTelemetryStatus();
-  pendingTelemetry.clear();
-  pendingEvoTelemetry.clear();
+$('new-telemetry-action').onchange = ({target}) => {
+  const enabled = target.value !== 'off';
+  if (enabled !== (settings.autoLoadTelemetry !== false)) {
+    pendingTelemetry.clear();
+    pendingEvoTelemetry.clear();
+  }
+  save({autoLoadTelemetry:enabled,simTelemetryOpenWindow:target.value === 'window'});
+  syncNewTelemetryOptions();
 };
 
 async function autoLoadNewTelemetry(recordings, folder) {
@@ -7802,12 +7818,12 @@ function renderRaceLength(entries, raceGaps) {
   duration.dataset.tooltip = 'Race Length · ' + sessionLength(seconds);
 }
 
-function renderRaceChat(messages) {
-  const button = $('event-show-race-chat');
-  const list = $('event-race-chat-messages');
+function renderRaceLog(name,messages) {
+  const button = $('event-show-' + name);
+  const list = $('event-' + name + '-messages');
   const scroll = list.scrollTop;
   button.hidden = !messages.length;
-  if (button.hidden) $('event-race-chat').hidePopover();
+  if (button.hidden) $('event-' + name).hidePopover();
   list.replaceChildren(...messages.map(({elapsed,sender,message}) => {
     const row = node('li');
     const content = node('span');
@@ -7820,7 +7836,8 @@ function renderRaceChat(messages) {
 }
 
 function clearEventResults() {
-  renderRaceChat([]);
+  renderRaceLog('race-chat',[]);
+  renderRaceLog('vehicle-contact',[]);
   closeDriverLapTimes();
   lapTimesTrigger = undefined;
   $('driver-lap-picker').onchange = null;
@@ -7887,9 +7904,10 @@ async function loadEventResults(event,{refresh = false} = {}) {
   eventRace.request = request;
   const finishLoading = refresh ? undefined : beginLoad('event-results','Loading session results','event-results');
   try {
-    const {entries,raceGaps,chat = []} = await lmu.eventResultsDetails(event.path,event.session);
+    const {entries,raceGaps,chat = [],contacts = []} = await lmu.eventResultsDetails(event.path,event.session);
     if (eventRace.request !== request) return;
-    renderRaceChat(event.race ? chat : []);
+    renderRaceLog('race-chat',event.race ? chat : []);
+    renderRaceLog('vehicle-contact',event.race ? contacts : []);
     const table = $('event-classification');
     const selectedClass = refresh ? $('event-class-filter').value : undefined;
     const scrollTop = table.scrollTop;
@@ -14387,7 +14405,7 @@ async function promptForWelcomeV13() {
   const sessionView = dialog.querySelector('form').elements.namedItem('sessionView');
   const background = $('welcome-background-activity');
   sessionView.value = settings.sessionRowAction ?? 'load';
-  background.checked = settings.allowBackgroundActivity === true;
+  setBackgroundActivitySelect(background);
   dialog.returnValue = '';
   await new Promise(resolve => {
     dialog.addEventListener('close',resolve,{once:true});
@@ -14396,7 +14414,7 @@ async function promptForWelcomeV13() {
   const patch = {welcomeV13Seen:true};
   if (dialog.returnValue === 'save') {
     patch.sessionRowAction = sessionView.value;
-    patch.allowBackgroundActivity = background.checked;
+    patch.backgroundActivityMode = background.value;
   }
   try {
     await lmu.save(patch);
@@ -14429,8 +14447,13 @@ async function promptForLiveEngineerIntro() {
   if (intro.returnValue === 'settings') {
     $('settings-button').click();
     if ($('folders').open) {
-      $('settings-tab-live').click();
-      $('settings-tab-live').focus();
+      if (settings.backgroundActivityMode === 'driving-aware') {
+        $('settings-tab-live').click();
+        $('settings-tab-live').focus();
+      } else {
+        $('settings-tab-system').click();
+        $('background-activity').focus();
+      }
     }
   }
 }
@@ -14935,19 +14958,35 @@ $('session-row-action').onchange = event => {
   if (view === 'library') renderLibrary();
   if (document.documentElement.hasAttribute('data-active-evo')) renderEvoLibrary();
 };
-$('allow-background-activity').onchange = event => {
-  save({allowBackgroundActivity:event.target.checked});
+function setBackgroundActivitySelect(select) {
+  select.querySelector('[value="driving-aware"]').hidden = settings.simTelemetryBetaAvailable !== true;
+  select.value = settings.backgroundActivityMode ?? 'off';
+}
+
+$('background-activity').onchange = ({target}) => {
+  save({backgroundActivityMode:target.value});
+  syncSimTelemetryOptions();
+  if (target.value === 'driving-aware') {
+    void refreshSimTelemetryOutputs();
+    if (liveEngineerEnabled() || announcementVoice() !== 'scottish') void prepareAnnouncementVoice();
+  } else {
+    liveEngineerSnapshots.clear();
+    liveEngineerPitDepartures.clear();
+    liveEngineerLastLaps.clear();
+    simTelemetrySpeechRequest++;
+    simTelemetrySpeechPending = false;
+    simTelemetryVoice?.pause();
+    simTelemetryVoice = undefined;
+  }
   renderServerStatus();
   if (workTimersStarted) scheduleWorkTimers();
 };
 for (const [id,key] of [
-  ['sim-telemetry-beta','simTelemetryBeta'],
   ['sim-telemetry-close-to-tray','simTelemetryCloseToTray'],
   ['sim-telemetry-announcement','simTelemetryAnnouncement'],
   ['live-engineer-lap-timing','liveEngineerLapTiming'],
   ['live-engineer-full-names','liveEngineerFullNames'],
   ['evo-live-lap-sharing','evoLiveLapSharing'],
-  ['sim-telemetry-open-window','simTelemetryOpenWindow'],
   ['sim-telemetry-focus-window','simTelemetryFocusWindow']
 ]) {
   $(id).onchange = event => {
@@ -14955,24 +14994,23 @@ for (const [id,key] of [
     syncSimTelemetryOptions();
     if (['simTelemetryAnnouncement','liveEngineerLapTiming'].includes(key) && event.target.checked) {
       void refreshSimTelemetryOutputs();
-      if (announcementVoice() !== 'scottish') void prepareAnnouncementVoice();
+      if (liveEngineerEnabled() || announcementVoice() !== 'scottish') void prepareAnnouncementVoice();
     }
   };
 }
 function syncSimTelemetryOptions() {
-  const watching = settings.simTelemetryBeta === true;
-  $('sim-telemetry-open-window').disabled = !watching;
-  $('sim-telemetry-announcement').disabled = !watching;
-  $('sim-telemetry-announcement-help').hidden = watching;
-  const evoSharing = settings.evoLiveLapSharing === true && gameEnabled('evo');
+  const watching = settings.backgroundActivityMode === 'driving-aware';
+  syncNewTelemetryOptions();
+  $('live-engineer-options').disabled = !watching;
+  $('live-engineer-disabled-help').hidden = watching;
   $('evo-live-timing-option').hidden = !gameEnabled('evo');
-  $('sim-telemetry-status-panel').hidden = !watching && settings.liveEngineerLapTiming !== true && !liveEngineerEnabled() && !evoSharing;
+  $('settings-sim-telemetry').hidden = settings.simTelemetryBetaAvailable !== true;
+  $('sim-telemetry-status-panel').hidden = !watching;
   $('settings-system-window').hidden = settings.simTelemetryBetaAvailable !== true;
   $('sim-telemetry-close-to-tray').disabled = !watching;
   $('sim-telemetry-tray-help').textContent = watching
     ? 'Close the window and keep Total Telemetry running in the system tray.'
-    : 'Turn on Watch for Events in Shared Memory in Live to use this setting.';
-  $('sim-telemetry-focus-window').disabled = !watching || settings.simTelemetryOpenWindow !== true;
+    : 'Choose the game detection option under System → Performance → Background Activity to use this setting.';
 }
 
 async function refreshWindowsStartup(enabled) {
@@ -15079,6 +15117,7 @@ async function refreshEvoRecords(force = false) {
         if (isEvoWorkspace() && view === 'trophies') showTrophyStandings(evoTrophySnapshot);
         return;
       }
+      if (!automaticBackgroundWorkAllowed()) return;
       const {records,minimumRecordedDate} = await lmu.syncEvoTrackRecords();
       const eligibleLocal = await lmu.evoLocalTrackRecords(minimumRecordedDate);
       if (!gameEnabled('evo') || connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
@@ -16449,7 +16488,7 @@ const updateAvailableButton = $('tpr-update-available');
 const downloadUpdatesOption = $('download-desktop-updates');
 
 function canDownloadUpdatesInBackground() {
-  return settings.downloadDesktopUpdatesInBackground === true && !simTelemetryDriving;
+  return settings.downloadDesktopUpdatesInBackground === true && automaticBackgroundWorkAllowed();
 }
 
 function renderDesktopUpdateButton(progress, compact = progress) {
@@ -16513,7 +16552,7 @@ async function downloadBackgroundDesktopUpdate(update) {
 
 async function checkTprUpdate(interactive = false) {
   if (!settings.desktopUpdatesSupported || updateInProgress || (!interactive &&
-      (updateDialog.open || (!automaticBackgroundWorkAllowed() && !canDownloadUpdatesInBackground())))) return;
+      (updateDialog.open || !automaticBackgroundWorkAllowed()))) return;
   const source = settings.desktopUpdateSource ?? 'community';
   updateInProgress = true;
   $('desktop-update-source').disabled = true;
@@ -17530,7 +17569,7 @@ function liveEngineerDriver(game) {
 }
 
 function liveEngineerEnabled() {
-  return Object.values(liveEngineerOptions).some(key => settings[key] === true);
+  return settings.backgroundActivityMode === 'driving-aware' && Object.values(liveEngineerOptions).some(key => settings[key] === true);
 }
 
 function liveEngineerFriendsEnabled() {
@@ -17821,6 +17860,7 @@ function liveEngineerAudioIdle() {
 }
 
 function announceLiveEngineerPitDeparture(game,state) {
+  if (settings.backgroundActivityMode !== 'driving-aware') return;
   if (state === 'garage' || state === 'pits') liveEngineerPitDepartures.add(game);
   else if (state === 'driving') {
     if (liveEngineerPitDepartures.delete(game) && gameEnabled(game) &&
@@ -17876,7 +17916,8 @@ lmu.onSimTelemetryLap?.(lap => {
 });
 
 function automaticBackgroundWorkAllowed() {
-  return windowFocus !== 'background' || (settings.allowBackgroundActivity === true && !simTelemetryDriving);
+  return !(settings.backgroundActivityMode === 'driving-aware' && simTelemetryDriving) &&
+    (windowFocus !== 'background' || ['always','driving-aware'].includes(settings.backgroundActivityMode));
 }
 
 function updateSimTelemetryGameStatus(game,state) {
@@ -17922,7 +17963,7 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState}) => {
   renderServerStatus();
   if (workTimersStarted) {
     scheduleWorkTimers();
-    if (canDownloadUpdatesInBackground()) void checkTprUpdate();
+    if (automaticBackgroundWorkAllowed()) void checkTprUpdate();
   }
 });
 
@@ -17932,7 +17973,7 @@ function betaTelemetryLap(session) {
 }
 
 lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
-  if (!workTimersStarted || simTelemetryLoading || settings.simTelemetryBeta !== true ||
+  if (!workTimersStarted || simTelemetryLoading || settings.backgroundActivityMode !== 'driving-aware' ||
       settings.autoLoadTelemetry === false || !gameEnabled(game) || movingTelemetry) return;
   simTelemetryLoading = true;
   const generation = loadGeneration;
@@ -17965,7 +18006,8 @@ lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
       selectSummaryCategory('vehicle');
       loaded = await openSession(recording,complete,undefined,undefined,{automatic:true});
     }
-    if (loaded && await lmu.simTelemetryOffer(id,true) && settings.simTelemetryAnnouncement === true) {
+    if (loaded && await lmu.simTelemetryOffer(id,true) && settings.backgroundActivityMode === 'driving-aware' &&
+        settings.simTelemetryAnnouncement === true) {
       await playSimTelemetryAnnouncement();
     }
   } catch (error) {
@@ -17986,7 +18028,7 @@ function scheduleWorkTimers() {
   clearInterval(friendSyncTimer);
   clearInterval(sharedRecordsTimer);
   clearInterval(desktopUpdateTimer);
-  if (settings.desktopUpdatesSupported && canDownloadUpdatesInBackground()) {
+  if (settings.desktopUpdatesSupported && automaticBackgroundWorkAllowed()) {
     desktopUpdateTimer = setInterval(checkTprUpdate,120_000);
   }
   const inBackground = windowFocus === 'background';
@@ -17995,7 +18037,6 @@ function scheduleWorkTimers() {
       const evo = isEvoWorkspace();
       if (evo || settings.shareTrackRecords === true) void refreshEvoRecords();
       if (!evo) void refreshFriendRecords();
-      if (!gameEnabled('lmu') && settings.downloadDesktopUpdatesInBackground !== true) void checkTprUpdate();
     },inBackground ? 120_000 : 30_000);
   }
   if (inBackground || simTelemetryDriving) return;
@@ -18040,7 +18081,8 @@ document.addEventListener('visibilitychange', scheduleRender);
   try {
     settings=await lmu.settings();
     updateGameSelector({startup:true});
-    if (settings.simTelemetryBetaAvailable && (liveEngineerEnabled() || announcementVoice() !== 'scottish')) {
+    if (settings.simTelemetryBetaAvailable && settings.backgroundActivityMode === 'driving-aware' &&
+        (liveEngineerEnabled() || announcementVoice() !== 'scottish')) {
       void prepareAnnouncementVoice();
     }
     for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
@@ -18086,7 +18128,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   renderLibrary({resetRecentSessions:true});
   headerCarAnimation.start();
   scanLocalGames();
-  if (windowFocus !== 'background' || canDownloadUpdatesInBackground()) void checkTprUpdate();
+  void checkTprUpdate();
   workTimersStarted = true;
   scheduleWorkTimers();
   window.addEventListener('online',() => {

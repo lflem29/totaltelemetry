@@ -301,9 +301,14 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #settings-panels .check{display:flex;align-items:center;gap:8px}
 #settings-panels .check input[type="checkbox"]{width:auto;flex:none;margin:0}
 .settings-option p{margin-top:3px}
-#sim-telemetry-auto-load{flex-wrap:wrap}
-#sim-telemetry-options{display:grid;gap:8px;min-width:0;width:100%;justify-items:start}
-#sim-telemetry-focus-option{margin-inline-start:20px}
+#background-activity,#welcome-background-activity{max-inline-size:100%}
+#settings-sim-telemetry h4,#sim-telemetry-status-title{margin:0}
+#new-telemetry-settings{display:grid;justify-items:start;gap:8px;min-width:0;max-width:100%}
+#new-telemetry-action{max-inline-size:100%;text-overflow:ellipsis}
+#new-telemetry-settings p{margin:0}
+#new-telemetry-game-detection{flex-wrap:wrap}
+#live-engineer-options{display:grid;justify-items:start;gap:8px;min-width:0;max-width:100%;border:0;margin:0;padding:0}
+#live-engineer-options:disabled{opacity:.55}
 #sim-telemetry-audio{border:0;min-width:0;max-width:100%;margin:4px 0 6px;padding:0}
 #sim-telemetry-audio>label{min-width:0;max-width:100%}
 #sim-telemetry-output{max-width:min(100%,26em);text-overflow:ellipsis}
@@ -1988,8 +1993,8 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 #telemetry-workbench .plot-column .chart {margin-top:12px}
 #telemetry-workbench .session-details-pinned > #telemetry-graphs-panel > #charts > .chart:first-child {margin-top:0}
 #telemetry-workbench .session-details-pinned > .map-card > .card-head {background:var(--telemetry-card)}
-#telemetry-workbench :is(#viewer-divider,button.resize) {background:transparent}
-#telemetry-workbench :is(#viewer-divider,button.resize)::before {
+#telemetry-workbench :is(#viewer-divider,button.resize),#event-results-resize {background:transparent}
+#telemetry-workbench :is(#viewer-divider,button.resize)::before,#event-results-resize::before {
   width:18px;
   height:3px;
   border-radius:999px;
@@ -2214,8 +2219,8 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .results-overview{display:flex;flex-direction:column;overflow:hidden;padding-block:4px 10px}
 .results-session-header{display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:8px 14px;margin-bottom:10px}
 .results-session-header .actions{flex-wrap:wrap;gap:6px}
-.results-session-header .actions:has(#event-show-race-chat:not([hidden])){margin-inline-start:auto}
-#event-race-chat{
+.results-session-header .actions:has(:is(#event-show-race-chat,#event-show-vehicle-contact):not([hidden])){margin-inline-start:auto}
+:is(#event-race-chat,#event-vehicle-contact){
   position:fixed;inset:82px 16px auto auto;margin:0;width:min(560px,calc(100vw - 32px));
   max-height:calc(100dvh - 98px);padding:12px;background:var(--panel);color:var(--fg);
   border:1px solid var(--rule);border-radius:var(--interface-radius);box-shadow:0 10px 32px #0006;overflow:auto
@@ -2223,9 +2228,10 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .race-chat-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
 .race-chat-heading h3{margin:0}
 .race-chat-heading button{padding:4px 6px}
-#event-race-chat-messages{list-style:none;margin:0;padding:0;max-height:min(55dvh,520px);overflow:auto;scrollbar-width:thin}
-#event-race-chat-messages li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;padding:6px 3px;
+:is(#event-race-chat-messages,#event-vehicle-contact-messages){list-style:none;margin:0;padding:0;max-height:min(55dvh,520px);overflow:auto;scrollbar-width:thin}
+:is(#event-race-chat-messages,#event-vehicle-contact-messages) li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;padding:6px 3px;
   border-block-start:1px solid var(--rule);font-size:.85em;overflow-wrap:anywhere}
+#event-vehicle-contact-note{margin:0 0 8px;color:var(--muted);font-size:.85em}
 .race-chat-time{color:var(--muted);font-variant-numeric:tabular-nums}
 
 .results-session-identity{min-width:0}
