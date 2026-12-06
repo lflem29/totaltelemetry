@@ -1000,6 +1000,7 @@ function settingsFields() {
   $('desktop-update-source-row').hidden = !settings.publicDesktopEdition;
   $('desktop-update-source').value = settings.desktopUpdateSource ?? 'community';
   $('settings-updates').hidden = !settings.desktopUpdatesSupported;
+  $('download-desktop-updates').checked = settings.downloadDesktopUpdatesInBackground === true;
   $('settings-primary-driver').textContent = settings.primaryDriver || 'Awaiting Confirmation';
   $('settings-confirm-driver').hidden = !lmu.confirmPrimaryDriver || (!settings.primaryDriver && !primaryDriverChoices.length);
   $('settings-confirm-driver').textContent = settings.primaryDriver ? 'Change Primary Driver' : 'Confirm Your Driver';
@@ -3431,6 +3432,7 @@ function renderRecordNotifications() {
   const entries = Object.entries(recordNotifications).reverse();
   const pending = entries.filter(([,entry]) =>
     !entry.dismissed && (!entry.requestId || incoming.has(entry.requestId)) &&
+    (!entry.desktopUpdateVersion || (availableUpdate?.ready && availableUpdate.version === entry.desktopUpdateVersion)) &&
     (!entry.readyRequestId || importedRequestedLap({id:entry.readyRequestId})));
   const history = entries.filter(([,entry]) => entry.dismissed);
   const count = pending.length;
@@ -3518,6 +3520,14 @@ function renderRecordNotifications() {
           renderRecords({...entry.record,trackName:entry.record.track,trackLayout:entry.record.layout});
         };
         actions.append(viewRecord);
+      }
+      if (entry.desktopUpdateVersion) {
+        const review = node('button','View Update');
+        review.onclick = () => {
+          $('notifications-dialog').close();
+          openDesktopUpdateDialog();
+        };
+        actions.append(review);
       }
       const dismiss = node('button','Dismiss','button-secondary');
       dismiss.onclick = () => resolveRecordNotification(key);
@@ -14324,41 +14334,21 @@ async function promptForWelcomeV13() {
   }
 }
 
-async function promptForColourScheme() {
-  const version = settings.appVersion;
-  if (!version || settings.colourSchemePromptVersion) return;
-  const dialog = $('colour-scheme-prompt');
-  const select = $('launch-colour-preset');
-  const apply = $('apply-launch-colour');
-  const original = Object.fromEntries([
-    'interfaceColourMode','interfaceColour','interfaceBackgroundColour','graphBackgroundColour','linkBorderColours','elementColours'
-  ].map(key => [key,settings[key]]));
-  select.replaceChildren(...[...$('colour-preset').options].map(entry => entry.cloneNode(true)));
-  select.value = '';
-  apply.disabled = true;
-  select.onchange = () => {
-    const preview = colourPresetPatch(select.value);
-    apply.disabled = !preview;
-    Object.assign(settings,preview ?? original);
-    applyAppearance();
-  };
-  dialog.returnValue = 'keep';
+async function promptForLiveMonitoringIntro() {
+  if (!settings.desktopUpdatesSupported || settings.liveMonitoringIntroSeen === true) return;
+  const intro = $('live-monitoring-intro');
   await new Promise(resolve => {
-    dialog.addEventListener('close',resolve,{once:true});
-    dialog.showModal();
+    intro.addEventListener('close',resolve,{once:true});
+    intro.showModal();
   });
-  const colours = dialog.returnValue === 'apply' ? colourPresetPatch(select.value) : null;
-  const patch = colours ? {...colours,activeColourProfile:select.value} : null;
-  Object.assign(settings,patch ?? original);
-  if (patch) populatePresets('colourPresets',select.value);
-  applyAppearance();
   try {
-    await lmu.save({colourSchemePromptVersion:version,...patch});
-    settings.colourSchemePromptVersion = version;
+    await lmu.save({liveMonitoringIntroSeen:true});
+    settings.liveMonitoringIntroSeen = true;
   } catch (error) {
     notifySystem(error.message,{error:true});
   }
 }
+
 for(const [target, controls] of Object.entries(presetControls)){
   controls.save.onclick=()=>{
     const dialog = $('preset-dialog');
@@ -16307,18 +16297,74 @@ $('reset-settings').onclick = async () => {
 let availableUpdate;
 let lastAnnouncedUpdateVersion;
 let updateInProgress = false;
+let downloadingInBackground = false;
+let cancelledBackgroundUpdate;
 const updateStatus = $('tpr-update-status');
 const updateDialog = $('tpr-update-dialog');
 const installUpdateButton = $('install-tpr-update');
 const cancelUpdateButton = $('cancel-tpr-update');
+const updateAvailableButton = $('tpr-update-available');
+const downloadUpdatesOption = $('download-desktop-updates');
+
+function canDownloadUpdatesInBackground() {
+  return settings.downloadDesktopUpdatesInBackground === true && !simTelemetryDriving;
+}
+
+function renderDesktopUpdate(source = settings.desktopUpdateSource ?? 'community') {
+  const ready = availableUpdate?.ready;
+  updateAvailableButton.hidden = !availableUpdate;
+  updateAvailableButton.querySelector('.icon-button-label').textContent = ready ? 'Update Ready' : 'Update';
+  updateAvailableButton.setAttribute('aria-label',ready ? 'Update Ready to Install' : 'Update Available');
+  installUpdateButton.hidden = !availableUpdate;
+  installUpdateButton.textContent = 'Install and Restart';
+  const edition = settings.publicDesktopEdition ? 'Total Telemetry' : 'TPR Edition';
+  updateStatus.textContent = availableUpdate
+    ? edition + ' ' + availableUpdate.version + (ready ? ' is ready to install.' : ' is ready to download.')
+    : source === 'github' ? 'No newer installer is available on GitHub.'
+      : settings.communityConfigured ? 'No newer installer is available from the configured Community Server.'
+        : 'Connect a Community Server to check for updates.';
+  renderRecordNotifications();
+  if (ready) {
+    const version = availableUpdate.version;
+    addRecordNotification('desktop-update-ready-' + version,edition + ' ' + version + ' is ready to install.',
+      {desktopUpdateVersion:version});
+  }
+}
+
+async function downloadBackgroundDesktopUpdate(update) {
+  downloadingInBackground = true;
+  installUpdateButton.disabled = true;
+  cancelUpdateButton.textContent = 'Cancel Download';
+  cancelUpdateButton.hidden = false;
+  cancelUpdateButton.disabled = false;
+  updateStatus.textContent = 'Downloading update…';
+  try {
+    const result = await lmu.downloadTprUpdate(update.version,update.source);
+    if (result?.ready) {
+      update.ready = true;
+      renderDesktopUpdate();
+    } else if (result?.cancelled && cancelledBackgroundUpdate === update.version) {
+      updateStatus.textContent = 'Download cancelled.';
+    } else {
+      renderDesktopUpdate();
+    }
+  } catch (error) {
+    updateStatus.textContent = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
+  } finally {
+    cancelUpdateButton.hidden = true;
+    installUpdateButton.disabled = false;
+    downloadingInBackground = false;
+  }
+}
 
 async function checkTprUpdate(interactive = false) {
-  if (!settings.desktopUpdatesSupported || updateInProgress || (!interactive && (updateDialog.open || !automaticBackgroundWorkAllowed()))) return;
+  if (!settings.desktopUpdatesSupported || updateInProgress || (!interactive &&
+      (updateDialog.open || (!automaticBackgroundWorkAllowed() && !canDownloadUpdatesInBackground())))) return;
   const source = settings.desktopUpdateSource ?? 'community';
   updateInProgress = true;
   $('desktop-update-source').disabled = true;
   installUpdateButton.hidden = true;
-  const finishLoading = interactive ? beginLoad('check-update','Checking for updates') : undefined;
+  let finishLoading = interactive ? beginLoad('check-update','Checking for updates') : undefined;
   if (interactive) {
     updateStatus.textContent = '';
     if (!updateDialog.open) updateDialog.showModal();
@@ -16326,21 +16372,21 @@ async function checkTprUpdate(interactive = false) {
   try {
     const update = await lmu.checkTprUpdate();
     availableUpdate = update ? {...update,source} : undefined;
-    if (availableUpdate && lastAnnouncedUpdateVersion !== availableUpdate.version) {
-      lastAnnouncedUpdateVersion = availableUpdate.version;
-      if (settings.notificationSound === true) playNotificationChime();
+    renderDesktopUpdate(source);
+    if (availableUpdate && !availableUpdate.ready) {
+      if (canDownloadUpdatesInBackground() && cancelledBackgroundUpdate !== availableUpdate.version) {
+        finishLoading?.();
+        finishLoading = undefined;
+        await downloadBackgroundDesktopUpdate(availableUpdate);
+      } else if (settings.downloadDesktopUpdatesInBackground !== true &&
+          lastAnnouncedUpdateVersion !== availableUpdate.version) {
+        lastAnnouncedUpdateVersion = availableUpdate.version;
+        if (settings.notificationSound === true) playNotificationChime();
+      }
     }
-    $('tpr-update-available').hidden = !availableUpdate;
-    installUpdateButton.hidden = !availableUpdate;
-    installUpdateButton.textContent = 'Install and Restart';
-    const edition = settings.publicDesktopEdition ? 'Total Telemetry' : 'TPR Edition';
-    updateStatus.textContent = availableUpdate ? edition + ' ' + availableUpdate.version + ' is ready to download.' :
-      source === 'github' ? 'No newer installer is available on GitHub.' :
-        settings.communityConfigured ? 'No newer installer is available from the configured Community Server.' :
-        'Connect a Community Server to check for updates.';
   } catch (error) {
-    availableUpdate = undefined;
-    $('tpr-update-available').hidden = true;
+    if (!availableUpdate?.ready) availableUpdate = undefined;
+    renderDesktopUpdate(source);
     if (interactive) updateStatus.textContent = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
   } finally {
     updateInProgress = false;
@@ -16348,6 +16394,24 @@ async function checkTprUpdate(interactive = false) {
     finishLoading?.();
   }
 }
+
+downloadUpdatesOption.onchange = async () => {
+  const enabled = downloadUpdatesOption.checked;
+  downloadUpdatesOption.disabled = true;
+  try {
+    const updated = await lmu.save({downloadDesktopUpdatesInBackground:enabled});
+    settings.downloadDesktopUpdatesInBackground = updated.downloadDesktopUpdatesInBackground;
+    if (enabled) cancelledBackgroundUpdate = undefined;
+    if (workTimersStarted) scheduleWorkTimers();
+    if (enabled) void checkTprUpdate();
+  } catch (error) {
+    notifySystem(error.message,{error:true});
+  } finally {
+    downloadUpdatesOption.checked = settings.downloadDesktopUpdatesInBackground === true;
+    downloadUpdatesOption.disabled = false;
+  }
+};
+
 $('desktop-update-source').onchange = async ({target}) => {
   const source = target.value;
   target.disabled = true;
@@ -16356,8 +16420,8 @@ $('desktop-update-source').onchange = async ({target}) => {
     const updated = await lmu.save({desktopUpdateSource:source});
     settings.desktopUpdateSource = updated.desktopUpdateSource;
     availableUpdate = undefined;
-    lastAnnouncedUpdateVersion = undefined;
-    $('tpr-update-available').hidden = installUpdateButton.hidden = true;
+    lastAnnouncedUpdateVersion = cancelledBackgroundUpdate = undefined;
+    renderDesktopUpdate();
   } catch (error) {
     notifySystem(error.message,{error:true});
   } finally {
@@ -16367,29 +16431,38 @@ $('desktop-update-source').onchange = async ({target}) => {
   }
   void checkTprUpdate();
 };
+
+function openDesktopUpdateDialog() {
+  if (availableUpdate) {
+    if (!updateDialog.open) updateDialog.showModal();
+  } else void checkTprUpdate(true);
+}
+
 $('check-tpr-update').onclick = () => void checkTprUpdate(true);
-$('tpr-update-available').onclick = () => { if (!updateDialog.open) updateDialog.showModal(); };
+updateAvailableButton.onclick = openDesktopUpdateDialog;
+lmu.onTprUpdateNotice?.(openDesktopUpdateDialog);
 installUpdateButton.onclick = async () => {
   if (!availableUpdate || updateInProgress) return;
   updateInProgress = true;
   $('desktop-update-source').disabled = true;
   installUpdateButton.disabled = true;
+  cancelUpdateButton.textContent = availableUpdate.ready ? 'Cancel' : 'Cancel Download';
   cancelUpdateButton.hidden = false;
   cancelUpdateButton.disabled = false;
-  updateStatus.textContent = 'Downloading update…';
+  updateStatus.textContent = availableUpdate.ready ? 'Verifying the installer…' : 'Downloading update…';
   try {
     const result = await lmu.installTprUpdate(availableUpdate.version,availableUpdate.source);
     if (result?.cancelled) {
-      updateStatus.textContent = 'Download cancelled.';
-      installUpdateButton.textContent = 'Retry Download';
+      updateStatus.textContent = availableUpdate.ready ? 'Installation cancelled.' : 'Download cancelled.';
+      installUpdateButton.textContent = availableUpdate.ready ? 'Install and Restart' : 'Retry Download';
     }
   } catch (error) {
     const message = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
-    updateStatus.textContent = message;
     if (message.startsWith('Update the Community Server')) {
       availableUpdate = undefined;
-      $('tpr-update-available').hidden = installUpdateButton.hidden = true;
-    } else installUpdateButton.textContent = 'Retry Download';
+      renderDesktopUpdate();
+    } else installUpdateButton.textContent = availableUpdate.ready ? 'Retry Installation' : 'Retry Download';
+    updateStatus.textContent = message;
   } finally {
     updateInProgress = false;
     $('desktop-update-source').disabled = false;
@@ -16398,8 +16471,9 @@ installUpdateButton.onclick = async () => {
   }
 };
 cancelUpdateButton.onclick = async () => {
+  if (downloadingInBackground) cancelledBackgroundUpdate = availableUpdate?.version;
   cancelUpdateButton.disabled = true;
-  updateStatus.textContent = 'Cancelling download…';
+  updateStatus.textContent = 'Cancelling…';
   try {
     if (!await lmu.cancelTprUpdate() && !cancelUpdateButton.hidden) {
       updateStatus.textContent = 'Starting the installer…';
@@ -17129,7 +17203,7 @@ window.addEventListener('resize', () => {
   if (summaryPanel.ownerDocument === document) redrawSummaryPlots();
   scheduleRender();
 });
-let localScanTimer, friendSyncTimer, sharedRecordsTimer;
+let localScanTimer, friendSyncTimer, sharedRecordsTimer, desktopUpdateTimer;
 let workTimersStarted = false;
 let simTelemetryDriving = false;
 let simTelemetryManagedGames = [];
@@ -17251,7 +17325,10 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState}) => {
   if (simTelemetryDriving === driving) return;
   simTelemetryDriving = driving;
   renderServerStatus();
-  if (workTimersStarted) scheduleWorkTimers();
+  if (workTimersStarted) {
+    scheduleWorkTimers();
+    if (canDownloadUpdatesInBackground()) void checkTprUpdate();
+  }
 });
 
 function betaTelemetryLap(session) {
@@ -17313,13 +17390,17 @@ function scheduleWorkTimers() {
   clearInterval(localScanTimer);
   clearInterval(friendSyncTimer);
   clearInterval(sharedRecordsTimer);
+  clearInterval(desktopUpdateTimer);
+  if (settings.desktopUpdatesSupported && canDownloadUpdatesInBackground()) {
+    desktopUpdateTimer = setInterval(checkTprUpdate,120_000);
+  }
   const inBackground = windowFocus === 'background';
   if (automaticBackgroundWorkAllowed()) {
     friendSyncTimer = setInterval(() => {
       const evo = isEvoWorkspace();
       if (evo || settings.shareTrackRecords === true) void refreshEvoRecords();
       if (!evo) void refreshFriendRecords();
-      if (!gameEnabled('lmu')) void checkTprUpdate();
+      if (!gameEnabled('lmu') && settings.downloadDesktopUpdatesInBackground !== true) void checkTprUpdate();
     },inBackground ? 120_000 : 30_000);
   }
   if (inBackground || simTelemetryDriving) return;
@@ -17383,6 +17464,7 @@ document.addEventListener('visibilitychange', scheduleRender);
   showTelemetrySidebar('track');
   renderLibrary();
   await promptForWelcomeV13();
+  await promptForLiveMonitoringIntro();
   lmu.onFolderChange(() => { if (!simTelemetryDriving) void scan(); });
   if (gameEnabled('lmu') && !telemetryFolderKey() && !settings.results) {
     try {
@@ -17405,17 +17487,15 @@ document.addEventListener('visibilitychange', scheduleRender);
       notifySystem(error.message, {error:true});
     }
   }
-  await promptForColourScheme();
   if (gameEnabled('lmu')) await promptForAutomaticRecordShare();
   renderLibrary({resetRecentSessions:true});
   headerCarAnimation.start();
   scanLocalGames();
-  if (windowFocus !== 'background') void checkTprUpdate();
+  if (windowFocus !== 'background' || canDownloadUpdatesInBackground()) void checkTprUpdate();
   workTimersStarted = true;
   scheduleWorkTimers();
   window.addEventListener('online',() => {
-    if (!automaticBackgroundWorkAllowed()) return;
-    void refreshFriendRecords(true);
+    if (automaticBackgroundWorkAllowed()) void refreshFriendRecords(true);
     void checkTprUpdate();
   });
 })().catch(error=>{notifySystem(error.message, {error:true});});

@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.021';
+  const version = '1.5.022';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -43,7 +43,7 @@ async function main() {
       await Promise.all([fs.mkdir(telemetry), fs.mkdir(results)]);
       await fs.writeFile(path.join(profile, 'settings.json'), JSON.stringify({
         telemetry, results, sessionRowAction: 'results', telemetryReminderSeen: true, welcomeV13Seen: true,
-        colourSchemePromptVersion: '1.5.021', autoUploadFastestTelemetryPromptSeen: true,
+        autoUploadFastestTelemetryPromptSeen: true,
         activeColourProfile:'builtin:TRD IMSA', interfaceColourMode:'custom',
         interfaceColour:'#9c1c20', interfaceBackgroundColour:'#13171d', graphBackgroundColour:'#0b0b0b',
         shareTrackRecords: false, autoLoadTelemetry: false, autoUploadFastestTelemetry: false,
@@ -60,6 +60,13 @@ async function main() {
     page.setDefaultTimeout(20_000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    if (!server) {
+      const intro = page.getByRole('dialog',{name:'Live Monitoring and Updates'});
+      await intro.waitFor();
+      await intro.getByRole('button',{name:'Got It',exact:true}).click();
+      await page.waitForFunction(async () => (await lmu.settings()).liveMonitoringIntroSeen === true);
+      assert.equal(await page.locator('#colour-scheme-prompt').count(),0);
+    }
     if (server) {
       await page.locator('#start:enabled').waitFor();
       assert.equal(await page.locator('#server-version').textContent(), 'v' + version);
@@ -312,6 +319,13 @@ async function main() {
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-system').click();
       await page.locator('section[aria-labelledby="settings-system-appearance-title"] #greyscale-when-paused').waitFor();
+      assert.equal(await page.getByRole('checkbox',{name:'Sync and Check for Updates When Unfocused',exact:true}).isChecked(),false);
+      const backgroundUpdates = page.getByRole('checkbox',{name:'Download Updates in the Background',exact:true});
+      assert.equal(await backgroundUpdates.isChecked(),false);
+      await backgroundUpdates.check();
+      await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === true);
+      await backgroundUpdates.uncheck();
+      await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === false);
       await page.locator('#settings-tab-live').click();
       const simBeta = page.locator('#settings-panel-live #sim-telemetry-beta');
       const simStatus = page.locator('#sim-telemetry-status');

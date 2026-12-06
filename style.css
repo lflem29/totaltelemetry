@@ -1255,8 +1255,8 @@ button{text-transform:capitalize}
 
 :focus-visible{outline-color:var(--focus,revert)}
 
-#colour-scheme-prompt form{display:grid;gap:8px}
-#colour-scheme-prompt .actions,#automatic-record-share-prompt .actions{justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
+#live-monitoring-intro li+li{margin-top:8px}
+#live-monitoring-intro .actions,#automatic-record-share-prompt .actions{justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
 #welcome-v13 form{display:grid;gap:16px}
 #welcome-v13 fieldset{min-width:0;margin:0;padding:0;border:0}
 #welcome-v13 legend{padding:0;font-weight:650}

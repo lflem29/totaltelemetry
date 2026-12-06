@@ -1,4 +1,4 @@
-const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage} = require('electron');
+const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {randomUUID, randomBytes, createHash, createHmac} = require('node:crypto');
@@ -1569,9 +1569,7 @@ async function availableCommunityUpdate(server,signal) {
   return update;
 }
 
-async function installDesktopUpdate(server,update,progress,signal) {
-  const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(),'tt-tpr-update-'));
-  const installer = path.join(directory,update.filename);
+async function downloadDesktopUpdate(server,update,installer,progress,signal) {
   const inactivity = new AbortController();
   const timeout = AbortSignal.timeout(20 * 60_000);
   const downloadSignal = AbortSignal.any([inactivity.signal,timeout,...(signal ? [signal] : [])]);
@@ -1626,42 +1624,65 @@ async function installDesktopUpdate(server,update,progress,signal) {
     if (downloaded !== update.size || hash.digest('hex') !== update.sha256) {
       throw new Error('The installer failed verification. Check for updates and try again.');
     }
-
-    const log = path.join(app.getPath('userData'),'last-update.log');
-    const ready = path.join(directory,'ready');
-    await fs.promises.writeFile(log,new Date().toISOString() + ' Starting Windows update to ' + update.version + '\n');
-    signal?.throwIfAborted();
-    progress(100,'installing');
-    const child = spawn(installer,['/S'],{
-      detached:true,windowsHide:true,stdio:'ignore',env:{...process.env,
-        TT_UPDATE_PID:String(process.pid),TT_UPDATE_READY:ready,TT_UPDATE_LOG:log,
-        TT_UPDATE_INSTALL_DIR:path.dirname(process.execPath)}
-    });
-    try {
-      await once(child,'spawn');
-    } catch (error) {
-      await fs.promises.appendFile(log,'Could not launch the installer: ' + error.message + '\n');
-      throw new Error('Could not launch the Windows installer. See ' + log + ' for details.');
-    }
-    const deadline = Date.now() + 45_000;
-    while (true) {
-      if (child.exitCode !== null || child.signalCode || Date.now() >= deadline) {
-        const result = child.exitCode !== null ? 'Installer exited with code ' + child.exitCode :
-          child.signalCode ? 'Installer exited with signal ' + child.signalCode : 'Timed out waiting for the installer';
-        if (child.exitCode === null && !child.signalCode) child.kill();
-        await fs.promises.appendFile(log,result + ' before signalling readiness.\n');
-        throw new Error('The Windows installer did not start. See ' + log + ' for details.');
-      }
-      if (await fs.promises.readFile(ready,'utf8').catch(() => '') === 'ready') break;
-      await new Promise(resolve => setTimeout(resolve,100));
-    }
-    child.unref();
   } catch (error) {
-    clearTimeout(inactivityTimer);
-    await fs.promises.rm(directory,{recursive:true,force:true}).catch(() => {});
+    await fs.promises.rm(installer,{force:true}).catch(() => {});
     if (timeout.aborted && error === timeout.reason) throw new Error('The download exceeded the 20-minute time limit.');
     throw inactivity.signal.reason ?? error;
+  } finally {
+    clearTimeout(inactivityTimer);
   }
+}
+
+async function launchDesktopUpdate(installer,directory,update,progress,signal) {
+  const log = path.join(app.getPath('userData'),'last-update.log');
+  const ready = path.join(directory,'ready');
+  await fs.promises.writeFile(log,new Date().toISOString() + ' Starting Windows update to ' + update.version + '\n');
+  signal?.throwIfAborted();
+  progress(100,'installing');
+  const child = spawn(installer,['/S'],{
+    detached:true,windowsHide:true,stdio:'ignore',env:{...process.env,
+      TT_UPDATE_PID:String(process.pid),TT_UPDATE_READY:ready,TT_UPDATE_LOG:log,
+      TT_UPDATE_INSTALL_DIR:path.dirname(process.execPath)}
+  });
+  try {
+    await once(child,'spawn');
+  } catch (error) {
+    await fs.promises.appendFile(log,'Could not launch the installer: ' + error.message + '\n');
+    throw new Error('Could not launch the Windows installer. See ' + log + ' for details.');
+  }
+  const deadline = Date.now() + 45_000;
+  while (true) {
+    if (child.exitCode !== null || child.signalCode || Date.now() >= deadline) {
+      const result = child.exitCode !== null ? 'Installer exited with code ' + child.exitCode :
+        child.signalCode ? 'Installer exited with signal ' + child.signalCode : 'Timed out waiting for the installer';
+      if (child.exitCode === null && !child.signalCode) child.kill();
+      await fs.promises.appendFile(log,result + ' before signalling readiness.\n');
+      throw new Error('The Windows installer did not start. See ' + log + ' for details.');
+    }
+    if (await fs.promises.readFile(ready,'utf8').catch(() => '') === 'ready') break;
+    await new Promise(resolve => setTimeout(resolve,100));
+  }
+  child.unref();
+}
+
+function validStagedDesktopUpdate(entry) {
+  const update = entry?.update;
+  const product = app.getName() === publicProduct ? 'Total-Telemetry-' : 'Total-Telemetry-TPR-Edition-';
+  return ['community','github'].includes(entry?.source) && typeof entry.origin === 'string' &&
+    updateVersionPattern.test(update?.version ?? '') && !meetsMinimumGameVersion(app.getVersion(),update.version) &&
+    update.filename === product + update.version + '-Setup.exe' &&
+    /^[a-f0-9]{64}$/.test(update.sha256 ?? '') &&
+    Number.isSafeInteger(update.size) && update.size > 0 && update.size <= maxUpdateSize;
+}
+
+async function verifyStagedDesktopInstaller(installer,update,signal) {
+  const stat = await fs.promises.lstat(installer).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!stat?.isFile() || stat.size !== update.size) return false;
+  const hash = createHash('sha256');
+  for await (const chunk of fs.createReadStream(installer,{signal})) hash.update(chunk);
+  return hash.digest('hex') === update.sha256;
 }
 
 function cleanUpTprUpdate() {
@@ -2329,7 +2350,52 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     return {error:'LMU telemetry configuration was not found in UserData/Telemetry/config.json.'};
   });
-  let activeUpdate;
+  const updateCache = path.join(app.getPath('userData'),'desktop-update-cache');
+  const updateManifest = path.join(updateCache,'update.json');
+  const stagedInstallerPath = update => path.join(updateCache,update.sha256 + '.exe');
+  let activeUpdate, stagedUpdate, desktopUpdateNotice;
+  if (desktopUpdatesSupported()) {
+    try {
+      const stored = JSON.parse(fs.readFileSync(updateManifest,'utf8'));
+      if (validStagedDesktopUpdate(stored)) {
+        const file = fs.lstatSync(stagedInstallerPath(stored.update));
+        if (file.isFile() && file.size === stored.update.size) stagedUpdate = stored;
+      }
+    } catch { /* The app can check for an update without a staged installer. */ }
+  }
+  const updateCacheReady = desktopUpdatesSupported()
+    ? pruneStagedDesktopUpdates(stagedUpdate?.update.sha256) : Promise.resolve();
+
+  async function pruneStagedDesktopUpdates(keep) {
+    const entries = await fs.promises.readdir(updateCache).catch(() => []);
+    await Promise.all(entries.filter(name =>
+      (/^[a-f0-9]{64}\.(exe|part)$/.test(name) && name !== keep + '.exe') ||
+      name === 'update.json.tmp' || (!keep && name === 'update.json')
+    ).map(name => fs.promises.rm(path.join(updateCache,name),{force:true}).catch(() => {})));
+  }
+
+  function stagedMatches(source,origin,update) {
+    return stagedUpdate?.source === source && stagedUpdate.origin === origin &&
+      stagedUpdate.update.version === update.version && stagedUpdate.update.sha256 === update.sha256 &&
+      stagedUpdate.update.size === update.size;
+  }
+
+  function showDesktopUpdateNotice(version) {
+    if (!Notification.isSupported()) return;
+    desktopUpdateNotice?.close();
+    desktopUpdateNotice = new Notification({
+      title:app.getName(),
+      body:'Version ' + version + ' is ready to install.',
+      icon:windowIcon,silent:true
+    });
+    desktopUpdateNotice.on('click', () => {
+      if (win.isDestroyed()) return;
+      restoreFromTray();
+      win.webContents.send('tpr-update-notice');
+    });
+    desktopUpdateNotice.show();
+  }
+
   win.once('closed',() => activeUpdate?.controller?.abort());
   ipcMain.handle('tpr-update',async ({sender,senderFrame}, action, expectedVersion, expectedSource) => {
     if (sender !== win.webContents || senderFrame !== sender.mainFrame || !desktopUpdatesSupported()) return null;
@@ -2340,25 +2406,72 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     const source = desktopUpdateSource();
     const github = source === 'github';
-    if (action === 'install' && expectedSource !== source) throw new Error('The update source changed. Check for updates again.');
     if (!github && !publicSettings().communityConfigured) {
-      if (action === 'install') throw new Error('Connect a Community Server to download updates.');
-      return null;
+      if (action === 'check') return null;
+      throw new Error('Connect a Community Server to download updates.');
     }
-    if (action === 'check') return github ? checkGithubDesktopUpdate() : availableCommunityUpdate(configuredCommunity());
-    if (action !== 'install' || activeUpdate) throw new Error('An update is already in progress or unavailable.');
+    const server = github ? null : configuredCommunity();
+    const origin = server?.origin ?? 'https://github.com';
+    if (action === 'check') {
+      const update = await (github ? checkGithubDesktopUpdate() : availableCommunityUpdate(server));
+      return update && {...update,ready:stagedMatches(source,origin,update)};
+    }
+    if (action !== 'install' && action !== 'download') return null;
+    if (expectedSource !== source) throw new Error('The update source changed. Check for updates again.');
+    if (activeUpdate) throw new Error('An update is already in progress.');
+    const background = action === 'download';
+    if (background && (config.downloadDesktopUpdatesInBackground !== true || simMonitor?.driving())) return {cancelled:true};
     const controller = new AbortController();
-    activeUpdate = {controller};
+    activeUpdate = {controller,background};
+    let installDirectory;
+    const progress = (percent,stage) => {
+      if (!sender.isDestroyed()) sender.send('tpr-update-progress',percent,stage);
+    };
     try {
-      const server = github ? null : configuredCommunity();
+      await updateCacheReady;
       const update = await (github ? availableGithubUpdate(controller.signal) : availableCommunityUpdate(server,controller.signal));
       if (!update || update.version !== expectedVersion) throw new Error('The available update changed. Check for updates again.');
-      await installDesktopUpdate(server,update,(percent,stage) => {
-        if (stage === 'installing') activeUpdate.controller = undefined;
-        if (!sender.isDestroyed()) sender.send('tpr-update-progress',percent,stage);
+      const cached = stagedMatches(source,origin,update) && stagedInstallerPath(update);
+      if (background) {
+        if (cached && await verifyStagedDesktopInstaller(cached,update,controller.signal)) return {ready:true};
+        await fs.promises.mkdir(updateCache,{recursive:true});
+        const partial = path.join(updateCache,update.sha256 + '.part');
+        try {
+          if (simMonitor?.driving()) return {deferred:true};
+          await downloadDesktopUpdate(server,update,partial,progress,controller.signal);
+          if (desktopUpdateSource() !== source || (server &&
+              (!publicSettings().communityConfigured || configuredCommunity().origin !== origin))) controller.abort();
+          controller.signal.throwIfAborted();
+          await fs.promises.rename(partial,stagedInstallerPath(update));
+          const entry = {source,origin,update};
+          await fs.promises.writeFile(updateManifest + '.tmp',JSON.stringify(entry));
+          controller.signal.throwIfAborted();
+          await fs.promises.rename(updateManifest + '.tmp',updateManifest);
+          stagedUpdate = entry;
+        } catch (error) {
+          await fs.promises.rm(partial,{force:true}).catch(() => {});
+          await pruneStagedDesktopUpdates(stagedUpdate?.update.sha256);
+          throw error;
+        }
+        await pruneStagedDesktopUpdates(update.sha256);
+        if (!controller.signal.aborted) {
+          try { showDesktopUpdateNotice(update.version); } catch { /* Keep the verified installer available in the app. */ }
+        }
+        return {ready:true};
+      }
+      installDirectory = await fs.promises.mkdtemp(path.join(os.tmpdir(),'tt-tpr-update-'));
+      let installer = cached;
+      if (!cached || !await verifyStagedDesktopInstaller(cached,update,controller.signal)) {
+        installer = path.join(installDirectory,update.filename);
+        await downloadDesktopUpdate(server,update,installer,progress,controller.signal);
+      }
+      await launchDesktopUpdate(installer,installDirectory,update,(percent,stage) => {
+        activeUpdate.controller = undefined;
+        progress(percent,stage);
       },controller.signal);
       app.quit();
     } catch (error) {
+      if (installDirectory) await fs.promises.rm(installDirectory,{recursive:true,force:true}).catch(() => {});
       if (controller.signal.aborted) return {cancelled:true};
       throw error;
     } finally {
@@ -2458,9 +2571,13 @@ if (primaryInstance) app.whenReady().then(async () => {
       const previous = changes.previousStatsDriver.trim().slice(0, 160);
       config.previousStatsDriver = driverIdentity(previous) === driverIdentity(config.primaryDriver) ? '' : previous;
     }
-    if (changes.colourSchemePromptVersion === app.getVersion()) config.colourSchemePromptVersion = app.getVersion();
     if (changes.welcomeV13Seen === true) config.welcomeV13Seen = true;
+    if (changes.liveMonitoringIntroSeen === true) config.liveMonitoringIntroSeen = true;
     if (typeof changes.allowBackgroundActivity === 'boolean') config.allowBackgroundActivity = changes.allowBackgroundActivity;
+    if (typeof changes.downloadDesktopUpdatesInBackground === 'boolean') {
+      config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
+      if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
+    }
     const simPreferences = ['simTelemetryBeta','simTelemetryCloseToTray','simTelemetryAnnouncement',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
@@ -2950,6 +3067,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen} = config;
     const {trackRecordClientId,trackRecordSecretEncrypted,primaryDriver,previousRecordDriver,trackRecordDriverProfiles} = config;
     const retained = {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
+      liveMonitoringIntroSeen:true,
       telemetryBookmarks:config.telemetryBookmarks,
       deletedTelemetryRecordings:config.deletedTelemetryRecordings,
       trackRecordClientId,trackRecordSecretEncrypted,trackRecordDriverProfiles,previousRecordDriver:primaryDriver || previousRecordDriver};
@@ -2958,6 +3076,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (wasLocked1080p) restoreWindowLayouts();
     save(retained);
     config = retained;
+    if (activeUpdate?.background) activeUpdate.controller?.abort();
     configureSimTelemetry();
     closeSchedule();
     trackRecordSyncState = undefined;

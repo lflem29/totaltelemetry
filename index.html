@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
-<title>Total Telemetry · v1.5.021</title>
+<title>Total Telemetry · v1.5.022</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -1057,22 +1057,21 @@
       </div>
     </fieldset>
     <div class="welcome-background">
-      <label><input id="welcome-background-activity" type="checkbox" aria-describedby="welcome-background-help"> Allow Background Activity</label>
-      <p id="welcome-background-help">Allow Community Server sync and update checks while the app is unfocused. For less background work while sim racing, leave this off.</p>
+      <label><input id="welcome-background-activity" type="checkbox" aria-describedby="welcome-background-help"> Sync and Check for Updates When Unfocused</label>
+      <p id="welcome-background-help">Allow Community Server sync and update checks while the app is unfocused. Live Sim Monitoring pauses these tasks while you drive.</p>
     </div>
     <div class="actions"><button value="save">Continue</button></div>
   </form>
 </dialog>
-<dialog id="colour-scheme-prompt" aria-labelledby="colour-scheme-title" aria-describedby="colour-scheme-note">
-  <h2 id="colour-scheme-title">Try a Colour Scheme</h2>
-  <p id="colour-scheme-note">Choose a preset to preview it. You can change your theme anytime in Display Settings.</p>
-  <form method="dialog">
-    <label for="launch-colour-preset">Colour Preset</label>
-    <select id="launch-colour-preset" autofocus></select>
-    <div class="actions">
-      <button class="button-secondary" value="keep">Keep Current Scheme</button>
-      <button id="apply-launch-colour" value="apply" disabled>Use This Scheme</button>
-    </div>
+<dialog id="live-monitoring-intro" aria-labelledby="live-monitoring-intro-title">
+  <h2 id="live-monitoring-intro-title">Live Monitoring and Updates</h2>
+  <ul>
+    <li><strong>Settings → Live.</strong> Watch for finished LMU and AC EVO recordings. With automatic telemetry loading on in General, Total Telemetry opens a recording once it contains a complete lap. You can test the announcement and choose its volume and output here.</li>
+    <li><strong>Settings → System → Performance.</strong> Sync and Check for Updates When Unfocused lets routine work run between stints. Live monitoring pauses that work while you drive with Total Telemetry unfocused.</li>
+    <li><strong>Settings → System → Updates.</strong> Download Updates in the Background prepares the installer and tells you when it’s ready. Choose Install and Restart when it suits you.</li>
+  </ul>
+  <form method="dialog" class="actions">
+    <button autofocus>Got It</button>
   </form>
 </dialog>
 <dialog id="automatic-record-share-prompt" aria-labelledby="automatic-record-share-title" aria-describedby="automatic-record-share-help">
@@ -1392,9 +1391,9 @@
     </div>
     <div id="settings-panel-live" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-live" tabindex="0" hidden>
       <section class="settings-section" aria-labelledby="settings-sim-telemetry-title" id="settings-sim-telemetry">
-        <h3 id="settings-sim-telemetry-title">Live Sim Monitoring (Beta)</h3>
+        <h3 id="settings-sim-telemetry-title">Live Sim Monitoring</h3>
         <label class="check"><input id="sim-telemetry-beta" type="checkbox" aria-describedby="sim-telemetry-help"> Watch for Finished Telemetry</label>
-        <p id="sim-telemetry-help">Checks for new recordings when you enter the pits, return to the garage, or end a session, even when Allow Background Activity is off. With automatic loading enabled, Total Telemetry opens recordings that contain a complete lap.</p>
+        <p id="sim-telemetry-help">Checks for new recordings when you enter the pits, return to the garage, or end a session, even when background sync is off. With automatic loading enabled, Total Telemetry opens recordings that contain a complete lap.</p>
         <div id="sim-telemetry-auto-load" class="actions">
           <span>Automatically Load New Telemetry <strong id="sim-telemetry-auto-load-value"></strong></span>
           <button id="sim-telemetry-auto-load-settings" type="button" class="button-secondary">Change in General</button>
@@ -1481,8 +1480,8 @@
       <section class="settings-section" aria-labelledby="settings-performance-title">
         <h3 id="settings-performance-title">Performance</h3>
         <div class="settings-option">
-          <label class="check"><input id="allow-background-activity" type="checkbox" aria-describedby="background-activity-help"> Allow Background Activity</label>
-          <p id="background-activity-help">Allow automatic Community Server sync and update checks while the app is unfocused. Turn this off to resume those checks when you return. Manual actions still work.</p>
+          <label class="check"><input id="allow-background-activity" type="checkbox" aria-describedby="background-activity-help"> Sync and Check for Updates When Unfocused</label>
+          <p id="background-activity-help">Allow Community Server sync and update checks while Total Telemetry is unfocused. If automatic LMU fastest-lap uploads are on, they can also run while unfocused. Live Sim Monitoring pauses these tasks while you drive.</p>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="settings-system-appearance-title">
@@ -1502,6 +1501,10 @@
         <label id="desktop-update-source-row" hidden>Update Source
           <select id="desktop-update-source"><option value="community">Community Server</option><option value="github">GitHub</option></select>
         </label>
+        <div class="settings-option">
+          <label class="check"><input id="download-desktop-updates" type="checkbox" aria-describedby="download-desktop-updates-help"> Download Updates in the Background</label>
+          <p id="download-desktop-updates-help">Download updates from your selected source while Total Telemetry is running. You’ll get a notification when an update is ready to install.</p>
+        </div>
         <button id="check-tpr-update" data-ui-icon="update" type="button">Check for Total Telemetry Updates</button>
       </section>
       <section class="settings-section" aria-labelledby="settings-reset-title">
