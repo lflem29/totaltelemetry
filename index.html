@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.048</title>
+<title>Total Telemetry · v1.5.049</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -273,12 +273,13 @@
   <section id="aero" class="visualiser-window" hidden aria-labelledby="aero-title">
     <div class="visualiser-window-header">
       <h1 id="aero-title">Aero Platform</h1>
+      <div class="visualiser-laps"><p id="aero-loaded" class="selected-color"></p><p id="aero-reference" class="reference-color"></p></div>
       <button id="dock-aero" class="button-secondary" type="button" data-ui-icon="dock"
         data-tooltip="Dock Aero Platform" aria-label="Dock Aero Platform"></button>
     </div>
-    <div class="visualiser-laps"><p id="aero-loaded" class="selected-color"></p><p id="aero-reference" class="reference-color"></p></div>
     <div class="suspension-controls">
       <label><input id="aero-show-reference" type="checkbox" checked> Show Reference in Aero Platform</label>
+      <label data-tooltip="Smooths the ride height and rake traces."><input id="aero-smooth-traces" type="checkbox" checked> Smooth Traces</label>
       <span class="explanatory-text">Solid · Loaded / Dashed or hollow · Reference</span>
     </div>
     <div class="aero-controls">
@@ -337,12 +338,13 @@
   <section id="suspension" class="visualiser-window" hidden aria-labelledby="suspension-title">
     <div class="visualiser-window-header">
       <h1 id="suspension-title">Suspension Visualiser</h1>
+      <div class="visualiser-laps"><p id="suspension-loaded" class="selected-color"></p><p id="suspension-reference" class="reference-color"></p></div>
       <button id="dock-suspension" class="button-secondary" type="button" data-ui-icon="dock"
         data-tooltip="Dock Suspension Visualiser" aria-label="Dock Suspension Visualiser"></button>
     </div>
-    <div class="visualiser-laps"><p id="suspension-loaded" class="selected-color"></p><p id="suspension-reference" class="reference-color"></p></div>
     <div class="suspension-controls">
       <label><input id="suspension-show-reference" type="checkbox" checked> Show Reference in Suspension</label>
+      <label data-tooltip="Smooths the suspension travel and ride height traces."><input id="suspension-smooth-traces" type="checkbox" checked> Smooth Traces</label>
       <div class="suspension-controls suspension-zero-controls">
         <label>Travel Display
           <select id="suspension-travel-display">
@@ -363,7 +365,7 @@
       <span class="explanatory-text">Solid · Loaded / Dashed · Reference</span>
     </div>
     <div class="suspension-key">
-      <span class="selected-color">Front Left / Front</span><span>Front Right</span>
+      <span>Front Left / Front</span><span>Front Right</span>
       <span>Rear Left / Rear</span><span>Rear Right</span>
       <span>■ Travel Limit / Possible Bottoming</span><span data-tooltip-default data-tooltip="Ride height reached the configured clearance limit.">■ Possible Floor Contact</span>
     </div>
@@ -1175,7 +1177,7 @@
   </fieldset>
   <div id="community-record-sharing-link" class="community-record-option-with-help" hidden>
     <p class="explanatory-text">Live lap announcements about friends in AC EVO require both drivers to share their live lap times.</p>
-    <button id="record-options-live-lap-sharing" type="button" class="button-secondary" aria-controls="evo-live-timing-option">Go to AC EVO Live Lap Sharing</button>
+    <button id="record-options-community-sharing" type="button" class="button-secondary" aria-controls="share-track-records">Go to Community Sharing</button>
   </div>
 </dialog>
 <section id="engineer-controller-section" class="settings-section" aria-labelledby="engineer-controller-title" hidden>
@@ -1609,12 +1611,9 @@
         </details>
         <p id="community-settings-status" role="status"></p>
         <div class="settings-option">
-          <label class="check"><input id="share-track-records" type="checkbox" aria-describedby="share-records-note"> Share Track Records With Community Server</label>
-          <p id="share-records-note" class="explanatory-text">Shares your driver name, best lap and sector timings, date, game version, track/layout and car/class details for each enabled game. Turning sharing off stops new uploads. Existing records stay on the server until removed.</p>
-        </div>
-        <div id="evo-live-timing-option" class="settings-option" hidden>
-          <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO</label>
-          <p id="evo-live-timing-help" class="explanatory-text">Shares your provisional lap times through the Community Server with friends in the same session who also enable sharing. Requires Live Monitoring and Community Server 1.5.1 or later. Official PBs use synced session results.</p>
+          <label class="check"><input id="share-track-records" type="checkbox" aria-describedby="share-records-note share-records-live-note"> Share Track Records With Community Server</label>
+          <p id="share-records-note" class="explanatory-text">Shares your driver name, best lap and sector timings, date, game version, and track and car details for each enabled game. Turning sharing off stops new record and live lap uploads. Existing records stay on the server until removed.</p>
+          <p id="share-records-live-note" class="explanatory-text">In AC EVO, also shares provisional lap times with friends in the same session who enable sharing. Live lap sharing requires Live Monitoring and Community Server 1.5.1 or later. Official PBs use synced session results.</p>
         </div>
         <div class="settings-option">
           <label class="check"><input id="auto-upload-fastest-telemetry" type="checkbox" aria-describedby="auto-upload-fastest-telemetry-note"> Automatically Upload Telemetry for My Fastest LMU Laps</label>

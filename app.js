@@ -1039,7 +1039,6 @@ function settingsFields() {
   $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
   for (const [id,key] of Object.entries(liveEngineerOptions)) communityRecordOption(id).checked = settings[key] === true;
   communityRecordOption('live-engineer-near-gap').value = liveEngineerNearGapMs();
-  $('evo-live-lap-sharing').checked = settings.evoLiveLapSharing === true;
   communityRecordOption('mute-community-records-during-races').checked = settings.muteCommunityRecordsDuringRaces === true;
   communityRecordOption('live-engineer-full-names').checked = settings.liveEngineerFullNames === true;
   $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray === true;
@@ -10430,9 +10429,8 @@ function viewerSessionDetails(label, session) {
     .filter(Boolean).join(' · ');
 }
 function viewerLapDetails(labels, session, currentLap) {
-  const driverAndCar = [...labels, viewerCarDetails(session)].filter(Boolean).join(' · ');
-  const dateAndLap = [dateLabel(session.recorded), lapLabel(currentLap)].filter(Boolean).join(' · ');
-  return driverAndCar + '\n' + dateAndLap;
+  return [...labels, viewerCarDetails(session), dateLabel(session.recorded), lapLabel(currentLap)]
+    .filter(Boolean).join(' · ');
 }
 function renderReferenceLoading() {
   referenceTraceStatus.hidden = !referenceLoading;
@@ -10491,7 +10489,9 @@ function updateActiveLapComparison() {
 }
 
 const suspensionCorners = ['Front Left', 'Front Right', 'Rear Left', 'Rear Right'];
-const suspensionColours = ['var(--accent)', '#75dfc2', '#7baeff', '#eaa8ed'];
+const suspensionColours = [
+  'var(--suspension-front-left)', 'var(--suspension-front-right)', 'var(--suspension-rear-left)', 'var(--suspension-rear-right)'
+];
 
 // Atlas order follows the 2026, 2023 and 2024 Le Mans and 2025 Road to Le Mans profiles in style.css.
 const carProfileModels = [
@@ -10749,27 +10749,84 @@ function suspensionSvg(parent, tag, attrs = {}, text) {
   parent.append(element);
   return element;
 }
-function suspensionPlot(parent, title, width, height, axis, domain, bounds, {formatTick = Math.round, centerAxis = false} = {}) {
+const visualiserPlotObservers = new WeakMap();
+const visualiserPlotDrawers = new WeakMap();
+function visualiserPlotObserver(owner) {
+  let observer = visualiserPlotObservers.get(owner);
+  if (!observer) {
+    observer = new owner.ResizeObserver(entries => {
+      for (const {target,contentRect} of entries) {
+        if (contentRect.width > 0 && contentRect.height > 0) {
+          visualiserPlotDrawers.get(target)(contentRect.width,contentRect.height);
+        }
+      }
+    });
+    visualiserPlotObservers.set(owner,observer);
+  }
+  return observer;
+}
+function clearVisualiserPlots(container) {
+  const observer = visualiserPlotObservers.get(container.ownerDocument.defaultView);
+  if (observer) for (const svg of container.querySelectorAll('svg')) observer.unobserve(svg);
+  container.replaceChildren();
+}
+function suspensionPlot(parent, title, defaultWidth, defaultHeight, axis, domain, bounds, draw,
+    {formatTick = Math.round, centerAxis = false} = {}) {
   const graph = node('section', undefined, 'suspension-plot');
   graph.append(node('h3',title));
   parent.append(graph);
-  const svg = suspensionSvg(graph,'svg',{viewBox:`0 0 ${width} ${height}`,role:'img','aria-label':title});
-  const left = 49, right = width - 13, top = 12, bottom = height - 29;
-  const x = value => left + (right-left)*(value-domain[0])/(domain[1]-domain[0]);
-  const y = value => bottom - (bottom-top)*(value-bounds[0])/(bounds[1]-bounds[0]);
-  for (let i=0;i<=4;i++) {
-    const value = bounds[0] + (bounds[1]-bounds[0])*i/4;
-    const px = left + (right-left)*i/4;
-    suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(value),y2:y(value),class:'suspension-grid'});
-    suspensionSvg(svg,'line',{x1:px,x2:px,y1:top,y2:bottom,class:'suspension-grid'});
-    suspensionSvg(svg,'text',{x:left-6,y:y(value)+4,'text-anchor':'end'},Number(value.toFixed(1)));
-    suspensionSvg(svg,'text',{x:px,y:bottom+15,'text-anchor':'middle'},formatTick(domain[0]+(domain[1]-domain[0])*i/4));
+  const svg = suspensionSvg(graph,'svg',{role:'img','aria-label':title});
+  svg.style.setProperty('--visualiser-plot-ratio',defaultWidth+' / '+defaultHeight);
+  let lastWidth, lastHeight;
+  function redraw(width,height) {
+    if (width === lastWidth && height === lastHeight) return;
+    lastWidth = width;
+    lastHeight = height;
+    svg.setAttribute('viewBox',`0 0 ${width} ${height}`);
+    svg.replaceChildren();
+    const left = 56, right = width - 28, top = 23, bottom = height - 38;
+    const x = value => left + (right-left)*(value-domain[0])/(domain[1]-domain[0]);
+    const y = value => bottom - (bottom-top)*(value-bounds[0])/(bounds[1]-bounds[0]);
+    const yIntervals = bottom - top >= 72 ? 4 : 2;
+    for (let i=0;i<=yIntervals;i++) {
+      const value = bounds[0] + (bounds[1]-bounds[0])*i/yIntervals;
+      const py = y(value);
+      suspensionSvg(svg,'line',{x1:left,x2:right,y1:py,y2:py,class:'suspension-grid'});
+      suspensionSvg(svg,'text',{x:left-6,y:py+4,'text-anchor':'end'},Number(value.toFixed(1)));
+    }
+    for (let i=0;i<=4;i++) {
+      const px = left + (right-left)*i/4;
+      suspensionSvg(svg,'line',{x1:px,x2:px,y1:top,y2:bottom,class:'suspension-grid'});
+      suspensionSvg(svg,'text',{x:px,y:bottom+16,'text-anchor':'middle'},formatTick(domain[0]+(domain[1]-domain[0])*i/4));
+    }
+    suspensionSvg(svg,'text',{x:centerAxis ? (left+right)/2 : right,y:height-4,
+      'text-anchor':centerAxis ? 'middle' : 'end'},axis);
+    draw({svg,x,y,left,right,top,bottom});
   }
-  suspensionSvg(svg,'text',{x:centerAxis ? (left+right)/2 : right,y:height-1,
-    'text-anchor':centerAxis ? 'middle' : 'end'},axis);
-  return {svg,x,y,left,right,top,bottom};
+  visualiserPlotDrawers.set(svg,redraw);
+  visualiserPlotObserver(svg.ownerDocument.defaultView).observe(svg);
+  redraw(defaultWidth,defaultHeight);
+  return svg;
 }
-function suspensionAlignedPlot(parent, title, sources, events, domain, showZero = false) {
+function smoothSuspensionTrace(points) {
+  const halfWindow = .05 + 1e-6; // Include samples on the 50 ms boundary despite rounding.
+  let first = 0, next = 0, total = 0;
+  return points.map(([position,value,time], index) => {
+    if (!Number.isFinite(value) || !Number.isFinite(time)) {
+      first = next = index + 1;
+      total = 0;
+      return points[index];
+    }
+    while (next < points.length && points[next][2] <= time + halfWindow && Number.isFinite(points[next][1])) {
+      total += points[next++][1];
+    }
+    while (first < index && points[first][2] < time - halfWindow) {
+      total -= points[first++][1];
+    }
+    return [position,total/(next-first),time];
+  });
+}
+function suspensionAlignedPlot(parent, title, sources, events, domain, {showZero = false, smooth = false} = {}) {
   const bounds = sources.reduce(([min,max], source) => source.points.reduce(([low,high],[position,value]) =>
     position >= domain[0] && position <= domain[1] && Number.isFinite(value)
       ? [Math.min(low,value),Math.max(high,value)] : [low,high], [min,max]), [Infinity,-Infinity]);
@@ -10784,9 +10841,12 @@ function suspensionAlignedPlot(parent, title, sources, events, domain, showZero 
   const pad = Math.max(1,(bounds[1]-bounds[0])*.08);
   const distanceAxis = usesDistanceAxis();
   const formatTick = distanceAxis ? Math.round : value => lapTime(Math.max(0,value),domain[1]-domain[0] < 4 ? 2 : 1);
-  const plot = suspensionPlot(parent,title,560,155,distanceAxis ? 'Distance (m)' : 'Elapsed Time',
-    domain,[bounds[0]-pad,bounds[1]+pad],{formatTick});
-  const {svg,x,y,left,right,top,bottom} = plot;
+  const traces = smooth ? sources.map(source => ({...source,points:smoothSuspensionTrace(source.points)})) : sources;
+  suspensionPlot(parent,title,560,155,distanceAxis ? 'Distance (m)' : 'Elapsed Time',
+    domain,[bounds[0]-pad,bounds[1]+pad],
+    plot => drawSuspensionAlignedPlot(plot,traces,events,domain,showZero),{formatTick});
+}
+function drawSuspensionAlignedPlot({svg,x,y,left,right,top,bottom}, sources, events, domain, showZero) {
   if (showZero) suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(0),y2:y(0),class:'suspension-zero-line'});
   for (const event of events) {
     if (event.last[0] < domain[0] || event.first[0] > domain[1]) continue;
@@ -10838,17 +10898,17 @@ function suspensionAlignedPlot(parent, title, sources, events, domain, showZero 
     suspensionSvg(svg,'path',{d:path,stroke:colour,'stroke-dasharray':reference ? '5 4' : 'none',class:'suspension-trace'});
   }
   suspensionSvg(svg,'line',{y1:top,y2:bottom,class:'suspension-cursor','data-left':left,'data-right':right});
-  svg.addEventListener('pointermove',event => {
+  paintVisualiserCursor(svg);
+  svg.onpointermove = event => {
     if (pinned) return;
     const transform = svg.getScreenCTM();
     if (!transform) return;
-    // The viewBox may be letterboxed inside the SVG after resizing.
     const point = new DOMPoint(event.clientX,event.clientY).matrixTransform(transform.inverse());
     const fraction = (point.x-left)/(right-left);
     if (fraction >= 0 && fraction <= 1) {
       seek(domain[0]+fraction*(domain[1]-domain[0]),false,svg.ownerDocument.defaultView);
     }
-  });
+  };
 }
 const suspensionHistogramLimits = [50,100,200,400,800,1600];
 let suspensionHistogramRange = 'auto';
@@ -10884,7 +10944,7 @@ function suspensionHistograms(parent, sources, domain) {
   const roundedLimit = extent => 16*Math.max(10,Math.ceil(extent/160)*10);
   let autoLimit;
   const draw = () => {
-    grid.replaceChildren();
+    clearVisualiserPlots(grid);
     let limit = Number(suspensionHistogramRange);
     if (suspensionHistogramRange === 'auto') {
       autoLimit ??= suspensionHistogramAutoLimit(visible,roundedLimit);
@@ -10904,15 +10964,17 @@ function suspensionHistograms(parent, sources, domain) {
     });
     const peak = Math.max(4,...series.flatMap(source => source.bins));
     for (const [corner,name] of suspensionCorners.entries()) {
-      const {svg,x,y} = suspensionPlot(grid,name,220,130,'Rebound ← mm/s → Bump',
-        [-limit,limit],[0,Math.ceil(peak/4)*4],{centerAxis:true});
-      for (const {bins,colour,reference} of series.filter(source => source.index === corner)) {
-        bins.forEach((value,index) => {
-          if (!value) return;
-          suspensionSvg(svg,'rect',{x:x(index*step-limit),y:y(value),width:x(step)-x(0),height:y(0)-y(value),
-            fill:reference ? 'none' : colour,stroke:colour,'stroke-dasharray':reference ? '3 2' : 'none',opacity:reference ? 1 : .55});
-        });
-      }
+      const cornerSeries = series.filter(source => source.index === corner);
+      suspensionPlot(grid,name,220,130,'Rebound ← mm/s → Bump',[-limit,limit],[0,Math.ceil(peak/4)*4],
+        ({svg,x,y}) => {
+          for (const {bins,colour,reference} of cornerSeries) {
+            bins.forEach((value,index) => {
+              if (!value) return;
+              suspensionSvg(svg,'rect',{x:x(index*step-limit),y:y(value),width:x(step)-x(0),height:y(0)-y(value),
+                fill:reference ? 'none' : colour,stroke:colour,'stroke-dasharray':reference ? '3 2' : 'none',opacity:reference ? 1 : .55});
+            });
+          }
+        },{centerAxis:true});
     }
   };
   rangeSelect.onchange = () => {
@@ -10961,16 +11023,28 @@ function aeroData(data) {
   const heights = suspensionData(data).heights;
   const speed = trace(data,'Ground Speed',!distanceAxis).map(([position,[value]]) => [position,value]);
   const rake = heights[0].map(([position,front,time]) => [
-    position,aeroRideHeight(data,'RearRideHeight',time)-front
+    position,aeroRideHeight(data,'RearRideHeight',time)-front,time
   ]);
   const result = {distanceAxis,heights,speed,rake,units:settings.measurementUnits};
   aeroCache.set(data,result);
   return result;
 }
 
+function aeroRakeTrendExplanation(trend, comparing) {
+  if (!trend.length) return 'The loaded lap needs samples at more speeds to estimate a balance change.';
+  const [[lowSpeed,lowRake],[highSpeed,highRake]] = trend;
+  const changePer100Kmh = 100 * (highRake-lowRake) / (highSpeed-lowSpeed);
+  const magnitude = Math.abs(changePer100Kmh);
+  const balance = comparing ? 'The loaded lap’s aero balance' : 'Aero balance';
+  if (magnitude < 1) return balance + ' may stay roughly the same as speed increases.';
+  const axle = changePer100Kmh < 0 ? 'rear' : 'front';
+  const shift = magnitude >= 5 ? 'noticeably' : 'slightly';
+  return `${balance} may shift ${shift} toward the ${axle} as speed increases.`;
+}
+
 function renderAeroRakeSpeed(laps, speedUnit) {
   const host = $('aero-rake-speed');
-  host.replaceChildren();
+  clearVisualiserPlots(host);
   const evo = isEvoWorkspace();
   const title = evo ? 'Front Downforce Share vs Speed' : 'Dynamic Rake vs Speed';
   const series = laps.map(data => {
@@ -11028,46 +11102,51 @@ function renderAeroRakeSpeed(laps, speedUnit) {
   values.push(...trends.flatMap(line => line.map(([,rake]) => rake)));
   const speedAt = kmh => convert('Ground Speed',kmh,'km/h');
   const bounds = evo ? [Math.min(...values)-1,Math.max(...values)+1] : [Math.min(0,...values)-1,Math.max(0,...values)+1];
-  const {svg,x,y,left,right,top,bottom} = suspensionPlot(host,title,480,185,'Ground speed ('+speedUnit+')',
-    [speedAt(first*20),speedAt((last+1)*20)],evo ? [bounds[1],bounds[0]] : bounds);
-  if (!evo) suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(0),y2:y(0),class:'suspension-grid'});
-  suspensionSvg(svg,'text',{x:left,y:9},evo ? 'Front axle (% of total downforce)' : 'Rear − front (mm)');
-  series.forEach((points,index) => {
-    const colour = index ? 'var(--reference)' : 'var(--accent)';
-    let segment = [];
-    const draw = () => {
-      if (!segment.length) return;
-      const coords = (point, percentile) => point[0]+','+y(point[1][percentile]);
-      if (segment.length > 1) {
-        const band = segment.map(point => coords(point,0)).concat([...segment].reverse().map(point => coords(point,2)));
-        suspensionSvg(svg,'polygon',{points:band.join(' '),fill:colour,opacity:.18});
-      }
-      for (const [px, [,median]] of segment) suspensionSvg(svg,'circle',{cx:px,cy:y(median),r:2.5,fill:colour});
-      segment = [];
-    };
-    for (let band = first; band <= last; band++) {
-      if (points.has(band)) segment.push([x(speedAt(band*20+10)),points.get(band)]);
-      else draw();
-    }
-    draw();
-  });
-  trends.forEach((line,index) => {
-    if (!line.length) return;
-    const [[lowSpeed,lowRake],[highSpeed,highRake]] = line;
-    suspensionSvg(svg,'line',{class:'aero-rake-trend',x1:x(speedAt(lowSpeed)),x2:x(speedAt(highSpeed)),
-      y1:y(lowRake),y2:y(highRake),stroke:index ? 'var(--reference)' : 'var(--accent)',
-      'stroke-width':2,'stroke-dasharray':index ? '5 4' : 'none'});
-  });
+  const svg = suspensionPlot(host,title,480,185,'Ground speed ('+speedUnit+')',
+    [speedAt(first*20),speedAt((last+1)*20)],evo ? [bounds[1],bounds[0]] : bounds,draw);
   if (evo) {
-    const labelStyle = {x:right-8,'text-anchor':'end',stroke:'var(--graph-bg,var(--raised))',
-      'stroke-width':3,'paint-order':'stroke'};
-    suspensionSvg(svg,'text',{...labelStyle,y:top+12},'↑ More rear share');
-    suspensionSvg(svg,'text',{...labelStyle,y:bottom-7},'↓ More front share');
+    svg.after(node('small','Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral ≤ 0.20 g',
+      'aero-balance-note explanatory-text'));
+  } else {
+    svg.before(node('small',aeroRakeTrendExplanation(trends[0],laps.length > 1),'explanatory-text'));
   }
-  svg.parentElement.append(node('small',evo
-    ? 'Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral ≤ 0.20 g'
-    : 'Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral acceleration ≤ 0.20 g',
-  evo ? 'aero-balance-note explanatory-text' : 'explanatory-text'));
+
+  function draw({svg,x,y,left,right,top,bottom}) {
+    if (!evo) suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(0),y2:y(0),class:'suspension-grid'});
+    suspensionSvg(svg,'text',{x:left,y:top-5},evo ? 'Front axle (% of total downforce)' : 'Rear − front (mm)');
+    series.forEach((points,index) => {
+      const colour = index ? 'var(--reference)' : 'var(--accent)';
+      let segment = [];
+      const draw = () => {
+        if (!segment.length) return;
+        const coords = (point, percentile) => point[0]+','+y(point[1][percentile]);
+        if (segment.length > 1) {
+          const band = segment.map(point => coords(point,0)).concat([...segment].reverse().map(point => coords(point,2)));
+          suspensionSvg(svg,'polygon',{points:band.join(' '),fill:colour,opacity:.18});
+        }
+        for (const [px, [,median]] of segment) suspensionSvg(svg,'circle',{cx:px,cy:y(median),r:2.5,fill:colour});
+        segment = [];
+      };
+      for (let band = first; band <= last; band++) {
+        if (points.has(band)) segment.push([x(speedAt(band*20+10)),points.get(band)]);
+        else draw();
+      }
+      draw();
+    });
+    trends.forEach((line,index) => {
+      if (!line.length) return;
+      const [[lowSpeed,lowRake],[highSpeed,highRake]] = line;
+      suspensionSvg(svg,'line',{class:'aero-rake-trend',x1:x(speedAt(lowSpeed)),x2:x(speedAt(highSpeed)),
+        y1:y(lowRake),y2:y(highRake),stroke:index ? 'var(--reference)' : 'var(--accent)',
+        'stroke-width':2,'stroke-dasharray':index ? '5 4' : 'none'});
+    });
+    if (evo) {
+      const labelStyle = {x:right-8,'text-anchor':'end',stroke:'var(--graph-bg,var(--raised))',
+        'stroke-width':3,'paint-order':'stroke'};
+      suspensionSvg(svg,'text',{...labelStyle,y:top+12},'↑ More rear share');
+      suspensionSvg(svg,'text',{...labelStyle,y:bottom-7},'↓ More front share');
+    }
+  }
 }
 
 function renderAeroVisualiser() {
@@ -11075,17 +11154,19 @@ function renderAeroVisualiser() {
   const checkbox = $('aero-show-reference');
   checkbox.disabled = !visibleReferenceLap();
   const comparison = checkbox.checked ? visibleReferenceLap() : null;
+  const smooth = $('aero-smooth-traces').checked;
   const limits = isEvoWorkspace() ? settings.evoSuspensionLimits : settings.suspensionLimits;
   const phase = $('aero-phase').value;
   const distanceAxis = usesDistanceAxis();
   const drivers = chartDriverLabels();
-  const key = [primary,comparison,range[0],range[1],distanceAxis,limits,settings.measurementUnits,phase,...drivers];
+  const key = [isEvoWorkspace(),primary,comparison,range[0],range[1],distanceAxis,limits,settings.measurementUnits,phase,smooth,...drivers];
   if (key.some((value,index) => value !== aeroRenderKey[index])) {
     aeroRenderKey = key;
-    charts.replaceChildren();
-    $('aero-rake-speed').replaceChildren();
-    if (!primary) charts.append(node('p','Load a lap in Telemetry Viewer to show aero data.','explanatory-text'));
-    else {
+    clearVisualiserPlots(charts);
+    if (!primary) {
+      clearVisualiserPlots($('aero-rake-speed'));
+      charts.append(node('p','Load a lap in Telemetry Viewer to show aero data.','explanatory-text'));
+    } else {
       const laps = [primary,...(comparison ? [comparison] : [])];
       const heights = laps.flatMap((data,index) => aeroData(data).heights.map((points,axle) =>
         ({points,reference:index===1,colour:suspensionColours[axle*2],axle,index})));
@@ -11099,11 +11180,11 @@ function renderAeroVisualiser() {
       });
       const speedUnit = displayUnit('Ground Speed', 'km/h');
       renderAeroRakeSpeed(laps,speedUnit);
-      suspensionAlignedPlot(charts,'Front and Rear Ride Height (mm)',heights,events,range);
+      suspensionAlignedPlot(charts,'Front and Rear Ride Height (mm)',heights,events,range,{smooth});
       suspensionAlignedPlot(charts,'Ground Speed ('+speedUnit+')',laps.map((data,index) =>
         ({points:aeroData(data).speed,reference:index===1,colour:index ? 'var(--reference)' : 'var(--accent)'})),[],range);
       suspensionAlignedPlot(charts,'Dynamic Rake · Rear − Front (mm)',laps.map((data,index) =>
-        ({points:aeroData(data).rake,reference:index===1,colour:index ? 'var(--reference)' : 'var(--accent)'})),[],range);
+        ({points:aeroData(data).rake,reference:index===1,colour:index ? 'var(--reference)' : 'var(--accent)'})),[],range,{smooth});
       const scatter = heights.map(source => {
         const speeds = aeroData(laps[source.index]).speed;
         const points = speeds.length ? source.points.flatMap(([position,height,time]) => {
@@ -11119,16 +11200,18 @@ function renderAeroVisualiser() {
       if (points.length) {
         const [minSpeed,maxSpeed,minHeight,maxHeight] = points.reduce(([lo,hi,low,high],[speed,height]) =>
           [Math.min(lo,speed),Math.max(hi,speed),Math.min(low,height),Math.max(high,height)], [Infinity,-Infinity,Infinity,-Infinity]);
-        const {svg,x,y} = suspensionPlot(charts,'Ride Height (mm) vs Ground Speed',480,185,'Ground speed ('+speedUnit+')',
-          [Math.floor(minSpeed),Math.max(Math.floor(minSpeed)+1,Math.ceil(maxSpeed))],[minHeight-1,maxHeight+1]);
-        for (const {points,colour,reference} of scatter) {
-          const stride = Math.max(1,Math.ceil(points.length/650));
-          for (let i=0;i<points.length;i+=stride) {
-            const [speed,height] = points[i];
-            suspensionSvg(svg,'circle',{cx:x(speed),cy:y(height),r:1.8,fill:reference ? 'none' : colour,
-              stroke:colour,opacity:reference ? .65 : .45});
-          }
-        }
+        suspensionPlot(charts,'Ride Height (mm) vs Ground Speed',480,185,'Ground speed ('+speedUnit+')',
+          [Math.floor(minSpeed),Math.max(Math.floor(minSpeed)+1,Math.ceil(maxSpeed))],[minHeight-1,maxHeight+1],
+          ({svg,x,y}) => {
+            for (const {points,colour,reference} of scatter) {
+              const stride = Math.max(1,Math.ceil(points.length/650));
+              for (let i=0;i<points.length;i+=stride) {
+                const [speed,height] = points[i];
+                suspensionSvg(svg,'circle',{cx:x(speed),cy:y(height),r:1.8,fill:reference ? 'none' : colour,
+                  stroke:colour,opacity:reference ? .65 : .45});
+              }
+            }
+          });
       } else charts.append(node('p','No ride height and speed samples match this driving phase and zoom range.'));
     }
   }
@@ -11185,7 +11268,7 @@ function updateAeroPlatform(comparison) {
   }
 }
 
-$('aero-show-reference').onchange = $('aero-phase').onchange = renderAeroVisualiser;
+$('aero-show-reference').onchange = $('aero-phase').onchange = $('aero-smooth-traces').onchange = renderAeroVisualiser;
 
 function renderVisualiserLaps() {
   if (!popoutWindows.has('aero') && !popoutWindows.has('suspension')) return;
@@ -11212,6 +11295,7 @@ function renderVisualiserLaps() {
     $('suspension-limits').querySelectorAll('input').forEach((input,index) => { input.value = carLimits?.[index] ?? ''; });
   }
   const useReference = checkbox.checked ? visibleReferenceLap() : null;
+  const smooth = $('suspension-smooth-traces').checked;
   const relative = $('suspension-travel-display').value === 'relative';
   const separate = $('suspension-reference-zero').value === 'separate';
   const loadedZero = relative ? suspensionBaseline(primary) : undefined;
@@ -11222,11 +11306,11 @@ function renderVisualiserLaps() {
   const distanceAxis = usesDistanceAxis();
   const referenceCar = reference?.session.model || reference?.session.car;
   const referenceLimits = Object.hasOwn(limits,referenceCar) ? limits[referenceCar] : undefined;
-  const key = [primary,useReference,range[0],range[1],distanceAxis,car,carLimits,referenceLimits,relative,loadedZero,referenceZero,...drivers];
+  const key = [primary,useReference,range[0],range[1],distanceAxis,car,carLimits,referenceLimits,smooth,relative,loadedZero,referenceZero,...drivers];
   if (key.some((value,index) => value !== suspensionRenderKey[index])) {
     suspensionRenderKey = key;
     const content = $('suspension-plots');
-    content.replaceChildren();
+    clearVisualiserPlots(content);
     if (!primary) {
       content.append(node('p','Load a lap in Telemetry Viewer to show suspension data.','explanatory-text'));
       return;
@@ -11254,15 +11338,15 @@ function renderVisualiserLaps() {
       }
     }
     suspensionAlignedPlot(content,relative ? 'Relative Suspension Travel (mm)' : 'Suspension Travel (mm)',
-      travel,events(false),range,relative);
+      travel,events(false),range,{showZero:relative,smooth});
     const velocity = sources('velocity');
     if (velocity.some(source => source.points.some(([,value]) => Number.isFinite(value)))) suspensionHistograms(content,velocity,range);
     suspensionAlignedPlot(content,'Calculated Suspension Velocity (mm/s)',velocity,[],range);
-    suspensionAlignedPlot(content,'Front and Rear Ride Height (mm)',sources('heights'),events(true),range);
+    suspensionAlignedPlot(content,'Front and Rear Ride Height (mm)',sources('heights'),events(true),range,{smooth});
     if (isEvoWorkspace()) {
       const bumpStops = sources('bumpStops');
       if (bumpStops.some(({points}) => points.some(([,value]) => Number.isFinite(value)))) {
-        suspensionAlignedPlot(content,'Upper Bump Stop Travel (mm)',bumpStops,[],range,true);
+        suspensionAlignedPlot(content,'Upper Bump Stop Travel (mm)',bumpStops,[],range,{showZero:true});
         content.lastElementChild.classList.add('suspension-bump-stop-plot');
       }
     }
@@ -11298,8 +11382,8 @@ suspensionLimits.forEach((label,index) => {
   field.append(input);
   suspensionLimitPanel.append(field);
 });
-$('suspension-show-reference').onchange = $('suspension-travel-display').onchange =
-  $('suspension-reference-zero').onchange = renderVisualiserLaps;
+$('suspension-show-reference').onchange = $('suspension-smooth-traces').onchange =
+  $('suspension-travel-display').onchange = $('suspension-reference-zero').onchange = renderVisualiserLaps;
 $('suspension-set-zero').onclick = () => {
   const comparison = $('suspension-show-reference').checked && $('suspension-reference-zero').value === 'separate'
     ? visibleReferenceLap() : null;
@@ -15017,7 +15101,6 @@ for (const [id,key] of [
   ['sim-telemetry-close-to-tray','simTelemetryCloseToTray'],
   ['live-engineer-full-names','liveEngineerFullNames'],
   ['mute-community-records-during-races','muteCommunityRecordsDuringRaces'],
-  ['evo-live-lap-sharing','evoLiveLapSharing'],
   ['sim-telemetry-focus-window','simTelemetryFocusWindow']
 ]) {
   const control = communityRecordOption(id) ?? $(id);
@@ -15056,10 +15139,10 @@ $('live-lap-options-button').onclick = () => {
   if (!communityRecordOptionsPanel.open) communityRecordOptionsPanel.showModal();
 };
 communityRecordOption('close-community-record-options').onclick = () => communityRecordOptionsPanel.close();
-communityRecordOption('record-options-live-lap-sharing').onclick = () => {
+communityRecordOption('record-options-community-sharing').onclick = () => {
   communityRecordOptionsPanel.close();
   $('settings-tab-sharing').click();
-  $('evo-live-lap-sharing').focus();
+  $('share-track-records').focus();
 };
 
 function syncSimTelemetryOptions() {
@@ -15079,7 +15162,6 @@ function syncSimTelemetryOptions() {
   $('sim-telemetry-audio').disabled = !watching || (!announcementsEnabled && !engineerEnabled && settings.simTelemetryAnnouncement !== true);
   updateLiveMonitoringStatus(watching);
   const evoLiveSharingAvailable = gameEnabled('evo') && settings.simTelemetryBetaAvailable === true;
-  $('evo-live-timing-option').hidden = !evoLiveSharingAvailable;
   communityRecordOption('community-record-sharing-link').hidden = !evoLiveSharingAvailable;
   $('sim-telemetry-status-panel').hidden = !watching;
   $('settings-system-window').hidden = settings.simTelemetryBetaAvailable !== true;
@@ -18576,7 +18658,10 @@ function toggleVisualiser(name,button,indicator) {
   popup.document.body.append(panel);
   panel.hidden = false;
   setWindowButton(button,'dock','Dock ' + title,indicator);
+  const plotObserver = visualiserPlotObserver(popup);
+  for (const svg of panel.querySelectorAll('.suspension-plot svg')) plotObserver.observe(svg);
   popup.addEventListener('beforeunload',() => {
+    plotObserver.disconnect();
     panel.hidden = true;
     home.append(panel);
     popoutWindows.delete(name);
@@ -19232,7 +19317,7 @@ function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords
       }
     }
   }
-  if (game === 'evo' && settings.evoLiveLapSharing === true) {
+  if (game === 'evo' && settings.shareTrackRecords === true) {
     for (const rival of lap.evoLiveBests ?? []) {
       const name = normaliseDriverName(rival.driver);
       const time = liveEngineerLapMs(rival.timeMs);
@@ -19353,7 +19438,7 @@ lmu.onSimTelemetryRivals?.(({game,run,rivals}) => {
     if (!eligible || name === ownLap.driver || time >= session.pb || previous < session.pb) continue;
     if (game === 'lmu') {
       if (!knownLmuDrivers.has(name) || category !== ownLap.category) continue;
-    } else if (settings.evoLiveLapSharing !== true ||
+    } else if (settings.shareTrackRecords !== true ||
         !liveEngineerMeetsCutoff(game,liveEngineerRecordStamp(game,rival),cutoff)) continue;
     if (!beatenBy || time < beatenBy.time) beatenBy = {driver:rival.driver,time};
   }

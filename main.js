@@ -739,7 +739,6 @@ const liveSettingsDefaults = {
   muteCommunityRecordsDuringRaces:false,
   liveEngineer:true,
   liveEngineerNearGapMs:1000,
-  evoLiveLapSharing:true,
   liveEngineerFullNames:false,
   simTelemetryAnnouncement:true,
   announcementVoice:'english',
@@ -2096,7 +2095,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   function sendEvoLiveTiming(connection,lap) {
     if (Date.now() < (connection.retryAfter ?? 0)) return;
     return queueEvoLiveTiming(async () => {
-      if (connection !== evoLiveConnection || !config.evoLiveLapSharing ||
+      if (connection !== evoLiveConnection || shareTrackRecords() !== true ||
           Date.now() < (connection.retryAfter ?? 0)) return;
       const body = {presence:connection.presence,...(lap && {lap:{number:lap.number,timeMs:lap.timeMs}})};
       try {
@@ -2109,7 +2108,7 @@ if (primaryInstance) app.whenReady().then(async () => {
             body:JSON.stringify({...identity,driver,epoch:null,cursor:0,records:[]})
           },'/v1/evo/track-records');
           await discardCommunityBody(registration);
-          if (connection !== evoLiveConnection || !config.evoLiveLapSharing) return;
+          if (connection !== evoLiveConnection || shareTrackRecords() !== true) return;
           response = await requestEvoLiveTiming(connection,body);
         }
         if (!response.ok) {
@@ -2136,7 +2135,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const presence = evoLivePresence;
     const driver = config.evoDriver;
     let server;
-    if (!quitting && config.backgroundActivityMode === 'driving-aware' && config.evoLiveLapSharing === true && presence && driver &&
+    if (!quitting && config.backgroundActivityMode === 'driving-aware' && shareTrackRecords() === true && presence && driver &&
         driverIdentity(presence.driver) === driverIdentity(driver) &&
         enabledGames().includes('evo') && publicSettings().communityConfigured) {
       try { server = configuredCommunity(); } catch {}
@@ -2339,7 +2338,7 @@ if (primaryInstance) app.whenReady().then(async () => {
             if (calloutsEnabled() || reportLap) sendSimTelemetry('sim-telemetry-lap',lap);
             return;
           }
-          if (!calloutsEnabled() && config.evoLiveLapSharing !== true) {
+          if (!calloutsEnabled() && shareTrackRecords() !== true) {
             if (reportLap) sendSimTelemetry('sim-telemetry-lap',lap);
             return;
           }
@@ -3143,7 +3142,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
     }
-    const simPreferences = [...liveEngineerPreferences,'liveEngineerFullNames','evoLiveLapSharing',
+    const simPreferences = [...liveEngineerPreferences,'liveEngineerFullNames',
       'simTelemetryCloseToTray','simTelemetryAnnouncement','communityRecordAnnouncements','muteCommunityRecordsDuringRaces','liveEngineerFeedbackEnabled',
       'engineerDamageAnnouncements','engineerOverheatAnnouncements','engineerAdjustmentAnnouncements',
       'engineerPitExitGreeting','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel',
@@ -3237,9 +3236,11 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (backgroundActivityChanged) pauseAutomaticUpdateIfNeeded();
     if (backgroundActivityChanged ||
-        ['evoLiveLapSharing',...liveEngineerPreferences].some(key => Object.hasOwn(changes,key))) {
+        liveEngineerPreferences.some(key => Object.hasOwn(changes,key))) {
       configureSimTelemetry();
-    } else if (Object.hasOwn(changes,'evoDriver')) reconcileEvoLiveTiming();
+    } else if (Object.hasOwn(changes,'evoDriver') || Object.hasOwn(changes,'shareTrackRecords')) {
+      reconcileEvoLiveTiming();
+    }
     if (Object.hasOwn(changes,'autoLoadTelemetry')) updateSimTelemetryStatus();
     if (popoutPreferenceChanged) {
       for (const [key,child] of popouts) {
