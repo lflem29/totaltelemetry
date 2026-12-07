@@ -14,6 +14,7 @@
 }
 :root { --telemetry-blue:#21588a; --interface-colour:#2a6204; --button-fill:#2a6204; --button-ink:#fff; --button-shade:#000; --text-scale:.9; color-scheme: dark; --bg:#101513; --panel:#171e1a; --raised:#1d2721; --rule:var(--raised); --fg:#ecf2e9; --muted:#a4b3a7; --accent:#c6f36c; --reference:#f0a479; font:calc(19.6px * var(--text-scale))/1.45 "Manrope",Geist,"Segoe UI",system-ui,sans-serif }
 *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);display:grid;grid-template-rows:auto minmax(0,1fr);height:calc(100dvh - var(--taskbar-overlap,0px))} [hidden]{display:none!important}
+.explanatory-text,.table-load-guide,#announcements-monitoring-status[data-state="off"]{font-style:italic}
 @media (forced-colors:none) {
   *{scrollbar-width:none}
   .scroll-thumb{position:fixed;z-index:6;border-radius:4px;background:var(--muted);

@@ -1,4 +1,4 @@
-## Total Telemetry 1.5.046
+## Total Telemetry 1.5.047
 
-- Find Notification Sound and Test Chime under System → Sounds, with the voice controls in Live Information.
-- Remove the Display Settings File buttons from Display. Temperature Highlights still supports importing and exporting thresholds.
+- Italicise explanatory text across the app, including the Records upload note, Settings, and Live Engineer Setup.
+- Remove the two Records preferences from Settings. Show Each Car Once for a Driver remains available on the Records page and resets when the app restarts.

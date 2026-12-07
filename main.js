@@ -3088,16 +3088,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (['load', 'telemetry', 'results'].includes(changes.sessionRowAction)) config.sessionRowAction = changes.sessionRowAction;
     if (typeof changes.ignoreZeroLapSessions === 'boolean') config.ignoreZeroLapSessions = changes.ignoreZeroLapSessions;
-    for (const key of ['rememberRecordEachCar','recordEachCar']) {
-      if (typeof changes[key] === 'boolean') config[key] = changes[key];
-    }
     if (Array.isArray(changes.favouriteSessions)) {
       config.favouriteSessions = [...new Set(changes.favouriteSessions.filter(key => typeof key === 'string' && key))];
     }
     if (evoBetaBuild === true) {
-      for (const key of ['rememberEvoRecordEachCar','evoRecordEachCar']) {
-        if (typeof changes[key] === 'boolean') config[key] = changes[key];
-      }
       if (isSettingsObject(changes.evoChannelView)) {
         const keys = [
           'enabled','presets','tyres','heights','hiddenGraphs','extraGraphChannels','graphOrder','graphPresets',

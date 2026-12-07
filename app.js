@@ -1021,9 +1021,6 @@ function settingsFields() {
   $('manage-track-records').disabled = !settings.communityOwnerConfigured;
   if (!$('settings-panel-telemetry-data').hidden || $('telemetry-name-fields').childElementCount) renderTelemetryData();
   $('ignore-zero-lap-sessions').checked = settings.ignoreZeroLapSessions !== false;
-  $('remember-record-each-car').checked = settings.rememberRecordEachCar === true;
-  $('remember-evo-record-each-car-row').hidden = settings.evoBetaBuild !== true;
-  $('remember-evo-record-each-car').checked = settings.rememberEvoRecordEachCar === true;
   const server = settings.communityServer;
   $('community-host').value = server?.host ?? '';
   $('community-port').value = server?.port ?? 8787;
@@ -1203,16 +1200,19 @@ function renderResultsDistance() {
   $('favourite-tracks').hidden = !tracks.length;
   $('favourite-track-list').replaceChildren(...tracks.map(({track,km}) => favouriteDistanceRow(trackLabel('span',track),km)));
   $('distance-confirm-driver').hidden = Boolean(settings.primaryDriver || !primaryDriverChoices.length);
+  const status = $('distance-status');
   if (evo) {
     $('distance-confirm-driver').hidden = Boolean(settings.evoDriver) || $('results-distance').hidden;
-    $('distance-status').textContent = (!settings.evoDriver ? 'Choose your EVO driver to see their distance.'
+    status.classList.toggle('explanatory-text', !settings.evoDriver || Boolean(preferred));
+    status.textContent = (!settings.evoDriver ? 'Choose your EVO driver to see their distance.'
       : preferred ? 'Estimated from ' + preferred.laps.toLocaleString() + ' laps in EVO results.'
       : 'No distance available for ' + settings.evoDriver + '.') +
       (evoReport.uncounted ? ' Layout distance unavailable for ' + evoReport.uncounted.toLocaleString() + ' laps.' : '');
     return;
   }
   const problem = report?.data?.errors;
-  $('distance-status').textContent = report?.error
+  status.classList.toggle('explanatory-text', Boolean(report && !report.error && totals.length && (preferred || !driver)));
+  status.textContent = report?.error
     ?? (!report ? ''
       : !totals.length ? 'No driver distance available in the results files.'
       : preferred ? 'Estimated from ' + preferred.laps.toLocaleString() + ' laps in the results folder.'
@@ -2302,7 +2302,7 @@ function confirmInApp(owner, {title,detail,action}) {
   dialog.setAttribute('aria-describedby','app-confirmation-detail');
   const heading = node('h2',title);
   heading.id = 'app-confirmation-title';
-  const message = node('p',detail);
+  const message = node('p',detail,'explanatory-text');
   message.id = 'app-confirmation-detail';
   const form = node('form',undefined,'actions');
   form.method = 'dialog';
@@ -2346,7 +2346,10 @@ function fillTooltip(tooltip, detail, heading, checks) {
     tooltip.append(title);
   }
   if (!checks) {
-    tooltip.append(detail);
+    const description = tooltip.ownerDocument.createElement('span');
+    description.className = 'explanatory-text';
+    description.textContent = detail;
+    tooltip.append(description);
     return;
   }
   const rows = tooltip.ownerDocument.createElement('dl');
@@ -3753,21 +3756,6 @@ let friendRecords = [];
 let communityMinimumGameVersion = null;
 const unlockedRecordVersions = {lmu:'',evo:''};
 const gameRecordFilters = {lmu:{},evo:{}};
-const recordEachCarPreferences = {
-  lmu:{remember:'rememberRecordEachCar',value:'recordEachCar',checkbox:'remember-record-each-car'},
-  evo:{remember:'rememberEvoRecordEachCar',value:'evoRecordEachCar',checkbox:'remember-evo-record-each-car'}
-};
-
-function recordEachCarForGame(game) {
-  const {remember,value} = recordEachCarPreferences[game];
-  return gameRecordFilters[game].eachCar ?? (settings[remember] === true && settings[value] === true);
-}
-
-function setRecordEachCar(game,checked) {
-  const {remember,value} = recordEachCarPreferences[game];
-  gameRecordFilters[game].eachCar = checked;
-  if (settings[remember] === true) save({[value]:checked});
-}
 let notifiedRecord;
 function friendRecordBaselineKey() {
   const server = settings.communityServer;
@@ -4881,13 +4869,8 @@ function renderRecords(lastSession) {
 }
 
 recordsFilters.addEventListener('change', () => { notifiedRecord = undefined; }, true);
-for (const [game,{remember,value,checkbox}] of Object.entries(recordEachCarPreferences)) {
-  $(checkbox).onchange = ({target}) => {
-    save({[remember]:target.checked,[value]:target.checked && recordEachCarForGame(game)});
-  };
-}
 $('record-each-car').onchange = ({target}) => {
-  setRecordEachCar(isEvoWorkspace() ? 'evo' : 'lmu',target.checked);
+  gameRecordFilters[isEvoWorkspace() ? 'evo' : 'lmu'].eachCar = target.checked;
   renderRecords();
 };
 $('record-driver').onchange = () => renderRecords();
@@ -4912,7 +4895,7 @@ $('record-clear').onclick = () => {
   setCompatibleReferencesOnly(false);
   $('hide-friend-records').checked = false;
   $('record-each-car').checked = false;
-  setRecordEachCar(isEvoWorkspace() ? 'evo' : 'lmu',false);
+  gameRecordFilters[isEvoWorkspace() ? 'evo' : 'lmu'].eachCar = false;
   for (const [key] of recordFields) $('record-' + key).value = '';
   $('record-driver').value = '';
   unlockedRecordVersions[isEvoWorkspace() ? 'evo' : 'lmu'] = '';
@@ -4986,7 +4969,9 @@ function renderLibrary({resetRecentSessions = false} = {}) {
     : 'Click a session to open its telemetry when available.';
   $('recent-load-guide').hidden = !matches.length;
   $('empty-title').textContent = telemetryPaths.length ? 'Waiting for telemetry recordings' : 'Choose your telemetry folder';
-  $('empty-text').textContent = telemetryPaths.length ? telemetryPaths.join(' · ')
+  const emptyText = $('empty-text');
+  emptyText.classList.toggle('explanatory-text', !telemetryPaths.length);
+  emptyText.textContent = telemetryPaths.length ? telemetryPaths.join(' · ')
     : 'Choose the LMU installation or set the telemetry and results folders separately.';
   const restoreFocus = restoreTableFocusAfterUpdate(recentSessionRows,$('library-tab'));
   recentSessionRows.replaceChildren();
@@ -5088,7 +5073,7 @@ function renderSessionData() {
     const badge = node('strong',status,'session-data-badge');
     badge.dataset.available = String(available);
     const explanation = node('dd');
-    explanation.append(badge,node('p',detail));
+    explanation.append(badge,node('p',detail,'explanatory-text'));
     section.append(node('dt',title),explanation);
     return section;
   }));
@@ -8045,7 +8030,7 @@ function renderRaceStints(container,player) {
   close.setAttribute('popovertargetaction','hide');
   addButtonIcon(close,'close');
   header.append(node('h3','Stint Summary'),close);
-  container.append(header,table,node('p','Pace excludes recorded pit laps and the lap immediately after.'));
+  container.append(header,table,node('p','Pace excludes recorded pit laps and the lap immediately after.','explanatory-text'));
 }
 
 
@@ -8148,7 +8133,7 @@ function renderRaceGaps(session) {
     return label;
   }));
   if (!field.length || field.length < 2 && !positions) {
-    container.replaceChildren(node('p', 'Race gaps require lap timing for at least two cars in the selected field.'));
+    container.replaceChildren(node('p', 'Race gaps require lap timing for at least two cars in the selected field.', 'explanatory-text'));
     return;
   }
   const chart = container.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -8364,7 +8349,7 @@ function renderLapConsistency(laps, measured, stats, slowLaps) {
   const section = node('section', undefined, 'practice-lap-consistency');
   section.append(node('h4', 'Lap Consistency'));
   const deviations = new Map(measured.map(({lap}) => [lap.id,lap.time - stats.median]));
-  if (stats.count < 2) section.append(node('p', 'Two laps are needed to compare lap times.'));
+  if (stats.count < 2) section.append(node('p', 'Two laps are needed to compare lap times.', 'explanatory-text'));
   else {
     const tolerance = stats.median * .005;
     const close = [...deviations.values()].filter(delta => Math.abs(delta) <= tolerance).length;
@@ -8426,7 +8411,7 @@ function renderLapConsistency(laps, measured, stats, slowLaps) {
   practiceLapLabels.observe(plot);
   section.append(plot);
   if (laps.length > deviations.size) {
-    section.append(node('p', '× Excluded lap. Hover for the reason.', 'muted'));
+    section.append(node('p', '× Excluded lap. Hover for the reason.', 'muted explanatory-text'));
   }
   return section;
 }
@@ -8450,7 +8435,8 @@ function renderConsistencySpreads(measured) {
     const card = node('div', undefined, 'practice-spread-card');
     card.append(node('h4', label));
     if (count < 2) {
-      card.append(node('p', count ? 'Only one recorded time (' + format(median) + '). Two are needed to show a spread.' : 'No times available.'));
+      card.append(node('p', count ? 'Only one recorded time (' + format(median) + '). Two are needed to show a spread.' : 'No times available.',
+        count ? 'explanatory-text' : undefined));
     } else {
       const track = node('div', undefined, 'practice-spread-track');
       track.setAttribute('aria-hidden', 'true');
@@ -8553,7 +8539,7 @@ function renderPracticeReview(request) {
   }
   overview.append(heading,lapConsistency);
   if (session.evoId && request.evoMap) {
-    overview.append(node('p','Corner boundaries are estimated from the track map and lap distance.', 'muted'));
+    overview.append(node('p','Corner boundaries are estimated from the track map and lap distance.', 'muted explanatory-text'));
   }
   const evoCornerUnavailable = laps.length > 1 && !request.evoTimingLine
     ? 'This EVO layout needs a mapped start/finish line.'
@@ -8581,7 +8567,7 @@ function renderPracticeReview(request) {
     overview.append(list, practiceInterfaceTips('Select a corner to zoom in on the current lap.'));
   } else {
     overview.append(node('p',session.evoId ? evoCornerUnavailable :
-      'Corner comparisons need at least two laps with recorded corner times.'));
+      'Corner comparisons need at least two laps with recorded corner times.', 'explanatory-text'));
   }
 
   const speedHeading = node('h4', 'Largest Post-Corner Top Speed Spread');
@@ -8616,7 +8602,7 @@ function renderPracticeReview(request) {
     overview.append(list);
   } else {
     overview.append(node('p',session.evoId && (!request.evoTimingLine || !request.evoMap) ? evoCornerUnavailable :
-      'Speed spreads need at least two laps with recorded speeds through the next braking point.'));
+      'Speed spreads need at least two laps with recorded speeds through the next braking point.', 'explanatory-text'));
   }
 
   const consistency = renderConsistencySpreads(measured);
@@ -9403,7 +9389,7 @@ function buildChannels(updateSelector = true) {
     return row;
   });
   $('channel-list').replaceChildren(...rows);
-  if (!rows.length) $('channel-list').append(node('p', 'Use Select Telemetry Channels to show their values here.'));
+  if (!rows.length) $('channel-list').append(node('p', 'Use Select Telemetry Channels to show their values here.', 'explanatory-text'));
   if (updateSelector && channelDialog.open && channelPicker.evo === isEvoWorkspace()) {
     channelPicker.channels = availableChannels();
     channelPicker.selection = new Set(enabled);
@@ -10109,13 +10095,13 @@ function expandedCorner(from, apex, to, approach, selectedDriver, referenceDrive
         timeDeltaClass(gap)));
       metrics.append(cell);
     }
-    straightSection.append(metrics, node('p', 'Both laps are compared at the same point, where the first driver starts braking for Corner ' + (nextCorner.index + 1) + '.'));
+    straightSection.append(metrics, node('p', 'Both laps are compared at the same point, where the first driver starts braking for Corner ' + (nextCorner.index + 1) + '.', 'explanatory-text'));
   } else {
     straightSection.append(node('p', 'No comparable next braking point in the recorded section.'));
   }
   detail.append(straightSection);
-  if (trace) detail.append(node('p', largestLoss[0] + ' has the largest time loss. Compare ' + trace + '.'));
-  detail.append(node('p', 'Estimated apex · Brake 5% · Throttle 20% · Full throttle 95%'));
+  if (trace) detail.append(node('p', largestLoss[0] + ' has the largest time loss. Compare ' + trace + '.', 'explanatory-text'));
+  detail.append(node('p', 'Estimated apex · Brake 5% · Throttle 20% · Full throttle 95%', 'explanatory-text'));
   return {detail, markers:events.flatMap(({pedals}, index) => pedals.filter(Boolean).map(event => ({...event, reference:index === 1})))};
 }
 
@@ -10217,7 +10203,7 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
   };
 
   const speedDigits = telemetryDecimalPlaces('Ground Speed');
-  const note = node('p');
+  const note = node('p',undefined,'explanatory-text');
   panel.append(note);
   const speedText = value => Number.isFinite(value) ? number(value, speedDigits) + ' ' + displayUnit('','km/h') : '—';
   const cornerRows = corners.map(({index, from, apex, to, change, minimums}) => {
@@ -10574,7 +10560,7 @@ const suspensionProfileCards = ['Loaded','Reference'].map((label,index) => {
   const front = axle(0);
   const rear = axle(2);
   const art = node('div',undefined,'suspension-profile-art');
-  const placeholderNote = node('small','Placeholder artwork');
+  const placeholderNote = node('small','Placeholder artwork','explanatory-text');
   placeholderNote.hidden = true;
   caption.append(' ',placeholderNote);
   art.append(profile,caption);
@@ -11081,7 +11067,7 @@ function renderAeroRakeSpeed(laps, speedUnit) {
   svg.parentElement.append(node('small',evo
     ? 'Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral ≤ 0.20 g'
     : 'Band medians · Middle 80% · Linear fits · Brake ≤ 5% · Lateral acceleration ≤ 0.20 g',
-  evo ? 'aero-balance-note' : undefined));
+  evo ? 'aero-balance-note explanatory-text' : 'explanatory-text'));
 }
 
 function renderAeroVisualiser() {
@@ -11098,7 +11084,7 @@ function renderAeroVisualiser() {
     aeroRenderKey = key;
     charts.replaceChildren();
     $('aero-rake-speed').replaceChildren();
-    if (!primary) charts.append(node('p','Load a lap in Telemetry Viewer to show aero data.'));
+    if (!primary) charts.append(node('p','Load a lap in Telemetry Viewer to show aero data.','explanatory-text'));
     else {
       const laps = [primary,...(comparison ? [comparison] : [])];
       const heights = laps.flatMap((data,index) => aeroData(data).heights.map((points,axle) =>
@@ -11152,7 +11138,7 @@ function renderAeroVisualiser() {
 
 const aeroPlatformLaps = [...$('aero-platform').children].map((lane,index) => {
   const output = $(index ? 'aero-reference-reading' : 'aero-loaded-reading');
-  const placeholderNote = node('small','Placeholder artwork');
+  const placeholderNote = node('small','Placeholder artwork','explanatory-text');
   placeholderNote.hidden = true;
   lane.firstElementChild.append(' ',placeholderNote);
   return {
@@ -11242,7 +11228,7 @@ function renderVisualiserLaps() {
     const content = $('suspension-plots');
     content.replaceChildren();
     if (!primary) {
-      content.append(node('p','Load a lap in Telemetry Viewer to show suspension data.'));
+      content.append(node('p','Load a lap in Telemetry Viewer to show suspension data.','explanatory-text'));
       return;
     }
     const laps = [primary,...(useReference ? [secondary] : [])];
@@ -11776,7 +11762,7 @@ function buildCharts() {
   $('charts').replaceChildren(...fragments);
   if (!fragments.length) $('charts').append(node('p', evo
     ? 'No active graphs for this lap. Use Active Graphs to choose a recorded channel.'
-    : 'Use Active Graphs to show a chart.'));
+    : 'Use Active Graphs to show a chart.', 'explanatory-text'));
   scheduleRender();
 }
 function canvasContext(canvas) {
@@ -14569,7 +14555,9 @@ let recordingRatesRequest = 0;
 let recordingRatesConfig;
 function renderRecordingRates(rates, description, emptyMessage) {
   const rows = [...rates].sort(([a],[b]) => a.localeCompare(b));
-  $('recording-rates-status').textContent = rows.length ? description : emptyMessage;
+  const status = $('recording-rates-status');
+  status.classList.toggle('explanatory-text', rows.length > 0);
+  status.textContent = rows.length ? description : emptyMessage;
   const table = $('recording-rates-table');
   table.hidden = !rows.length;
   $('recording-rates-rows').replaceChildren(...rows.map(([name,rate]) => {
@@ -15774,7 +15762,7 @@ function selectGame(evo, {restore = true} = {}) {
     const from = evo ? 'lmu' : 'evo';
     const to = evo ? 'evo' : 'lmu';
     notifiedRecord = undefined;
-    $('record-each-car').checked = recordEachCarForGame(to);
+    $('record-each-car').checked = gameRecordFilters[to].eachCar === true;
     for (const field of [...recordFields.map(([key]) => key),'driver']) {
       const picker = $('record-'+field);
       const value = gameRecordFilters[to][field] ?? '';
@@ -17879,6 +17867,7 @@ $('open-live-event-catalogue').onclick = () => {
     testButton.setAttribute('aria-pressed',String(enabled));
     testButton.textContent = enabled ? 'Stop Button Test' : 'Test Buttons';
     testStatus.hidden = !enabled;
+    testStatus.classList.toggle('explanatory-text', enabled);
     testStatus.textContent = enabled ? 'Press a button or move a POV hat to see its assignments.' : '';
     testStatus.title = testStatus.textContent;
     clearTimeout(controllerFlashTimer);
@@ -17896,6 +17885,7 @@ $('open-live-event-catalogue').onclick = () => {
       return title ? [label + ' · ' + title] : [];
     }) : [];
     if (testing) {
+      testStatus.classList.remove('explanatory-text');
       testStatus.textContent = engineerControllerInputName(binding ?? press) + ' · ' + (assignments.join(', ') || 'Unassigned');
       testStatus.title = testStatus.textContent;
     }
@@ -17932,11 +17922,14 @@ $('open-live-event-catalogue').onclick = () => {
   panel.refreshSetupStatus = () => {
     const watching = settings.backgroundActivityMode === 'driving-aware';
     const engineer = settings.liveEngineerFeedbackEnabled === true;
+    const available = liveMonitoringState !== 'unavailable';
+    const readingGame = ['lmu','evo'].some(game =>
+      gameEnabled(game) && ['driving','garage','pits'].includes($('sim-telemetry-'+game+'-row').dataset.state));
     const status = !watching ? 'Turn on Live Monitoring to hear announcements.' :
       !engineer ? 'Turn on Live Engineer to hear these events.' :
-      liveMonitoringState === 'unavailable' ? 'Live Monitoring is unavailable.' :
-      !['lmu','evo'].some(game => gameEnabled(game) && ['driving','garage','pits'].includes($('sim-telemetry-'+game+'-row').dataset.state))
+      !available ? 'Live Monitoring is unavailable.' : !readingGame
         ? 'Waiting for live game data. You can still play examples.' : 'Live Engineer is ready.';
+    setupStatus.classList.toggle('explanatory-text', !watching || !engineer || (available && !readingGame));
     if (setupStatus.textContent !== status) setupStatus.textContent = status;
     openLive.hidden = watching && engineer;
     openLive.textContent = watching ? 'Go to Live Engineer' : 'Go to Live Monitoring';
@@ -18135,7 +18128,7 @@ $('open-live-event-catalogue').onclick = () => {
       const dialog = node('dialog');
       dialog.setAttribute('aria-label','Save Changes to Preset?');
       const title = node('h2','Save Changes to Preset?');
-      const description = node('p','Save your edited event settings as a custom preset before switching.');
+      const description = node('p','Save your edited event settings as a custom preset before switching.','explanatory-text');
       const form = node('form');
       const label = node('label','Custom preset name');
       const input = node('input');
@@ -18436,7 +18429,7 @@ $('open-live-event-catalogue').onclick = () => {
       const requestAction = Object.keys(liveEventRequests).find(action => liveEventRequests[action] === id);
       const triggerCell = node('td');
       if (reporting) {
-        triggerCell.append(node('div',lap ? 'Reports each valid lap when on.' : 'Reports each timed sector when on.'));
+        triggerCell.append(node('div',lap ? 'Reports each valid lap when on.' : 'Reports each timed sector when on.','explanatory-text'));
         const key = lap ? 'last-lap' : id;
         const flag = lap ? 'enabled' : 'startEnabled';
         triggerCell.append(settingChoice('Starts', [['Off','off'],['On','on']],
@@ -18449,7 +18442,7 @@ $('open-live-event-catalogue').onclick = () => {
               enabledEvents.focus({preventScroll:true});
             }
           }));
-      } else triggerCell.append(node('strong',requestAction ? 'Button' : 'Automatic'),node('div',trigger));
+      } else triggerCell.append(node('strong',requestAction ? 'Button' : 'Automatic'),node('div',trigger,'explanatory-text'));
       if (requestAction) {
         const bindings = (settings.engineerControllerBindings ?? []).flatMap(binding =>
           [['single','Single press'],['double','Double tap']].filter(([field]) => binding[field] === requestAction)
@@ -18472,7 +18465,9 @@ $('open-live-event-catalogue').onclick = () => {
         };
         triggerCell.append(bind);
       }
-      const variationsCell = node('td',lap ? 'Reads the time of each completed valid lap.' : sector ? 'Reads each timed sector.' : variations);
+      const variationsCell = node('td');
+      variationsCell.append(node('span',lap ? 'Reads the time of each completed valid lap.' :
+        sector ? 'Reads each timed sector.' : variations,'explanatory-text'));
       const preview = node('button','Play Example','button-secondary');
       preview.type = 'button';
       preview.setAttribute('aria-label','Play example for ' + eventName);
@@ -18524,6 +18519,7 @@ $('open-live-event-catalogue').onclick = () => {
       row.append(label,controls,triggerCell,variationsCell);
       body.append(row);
     }
+    count.classList.toggle('explanatory-text', !visible.length && enabledOnly);
     count.textContent = visible.length
       ? 'Showing ' + visible.length + ' of ' + engineerEvents.length + ' events'
       : enabledOnly ? 'No matching enabled events. Choose All Events to see more.' : 'No matching events';
@@ -18728,6 +18724,7 @@ function prepareAnnouncementVoice() {
   if (announcementVoiceSetup?.id === id) return announcementVoiceSetup.promise;
   const status = $('announcement-voice-status');
   const setup = announcementVoiceSetup = {id};
+  status.classList.remove('explanatory-text');
   setStatus(status,'Preparing announcement voice…',{temporary:false});
   setup.promise = lmu.prepareLiveVoice(id).catch(() => false).then(ready => {
     if (announcementVoiceSetup === setup) {
@@ -19617,7 +19614,6 @@ document.addEventListener('visibilitychange', scheduleRender);
       void prepareAnnouncementVoice();
     }
     for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
-    $('record-each-car').checked = recordEachCarForGame(isEvoWorkspace() ? 'evo' : 'lmu');
     showRecordShareMode();
   } finally {
     finishStartup();
