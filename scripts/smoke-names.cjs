@@ -129,6 +129,7 @@ async function main() {
       assert.deepEqual(fontFaces,['loaded']);
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-display').click();
+      await page.getByText('Advanced Appearance',{exact:true}).click();
       const radius = page.getByRole('slider',{name:'Interface Corner Radius',exact:true});
       const buttonRadius = page.getByRole('slider',{name:'Button Corner Radius',exact:true});
       assert.equal(await radius.inputValue(),'14');
