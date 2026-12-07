@@ -1039,11 +1039,7 @@ function settingsFields() {
   $('text-scale').value = settings.textScalePercent ?? 100;
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
-  const liveMonitoringSupported = settings.simTelemetryBetaAvailable === true;
-  $('settings-tab-live').textContent = liveMonitoringSupported ? 'Live Information' : 'Audio';
-  $('live-monitoring-settings').hidden = !liveMonitoringSupported;
-  $('live-announcements-settings').hidden = !liveMonitoringSupported;
-  $('sim-telemetry-audio').hidden = !liveMonitoringSupported;
+  $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
   for (const [id,key] of Object.entries(liveEngineerOptions)) communityRecordOption(id).checked = settings[key] === true;
   communityRecordOption('live-engineer-near-gap').value = liveEngineerNearGapMs();
   $('evo-live-lap-sharing').checked = settings.evoLiveLapSharing === true;

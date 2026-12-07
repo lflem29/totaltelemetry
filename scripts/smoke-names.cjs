@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.045';
+  const version = '1.5.046';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -331,12 +331,8 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === true);
       await backgroundUpdates.uncheck();
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === false);
-      await page.locator('#settings-tab-live').click();
-      const simStatus = page.locator('#announcements-monitoring-status');
-      const backgroundActivity = page.locator('#live-monitoring-enabled');
-      assert.equal(await backgroundActivity.isChecked(),false);
-      const live = page.getByRole('tabpanel',{name:'Live Information',exact:true});
-      assert.equal(await live.getByRole('checkbox',{name:'Notification Sound',exact:true}).isChecked(),true);
+      const sounds = page.getByRole('region',{name:'Sounds',exact:true});
+      assert.equal(await sounds.getByRole('checkbox',{name:'Notification Sound',exact:true}).isChecked(),true);
       await page.evaluate(() => {
         const play = HTMLMediaElement.prototype.play;
         HTMLMediaElement.prototype.play = function() {
@@ -349,10 +345,15 @@ async function main() {
           return playback;
         };
       });
-      await live.getByRole('button',{name:'Test Chime',exact:true}).click();
+      await sounds.getByRole('button',{name:'Test Chime',exact:true}).click();
       await page.waitForFunction(() => window.testChimeDuration || window.testChimeError);
       assert.equal(await page.evaluate(() => window.testChimeError),undefined);
       assert.ok(await page.evaluate(() => Math.abs(window.testChimeDuration - 0.328) < 0.01));
+      await page.locator('#settings-tab-live').click();
+      const simStatus = page.locator('#announcements-monitoring-status');
+      const backgroundActivity = page.locator('#live-monitoring-enabled');
+      assert.equal(await backgroundActivity.isChecked(),false);
+      const live = page.getByRole('tabpanel',{name:'Live Information',exact:true});
       assert.equal(await live.getByLabel('Voice',{exact:true}).isVisible(),true);
       const communityOptions = live.getByRole('button',{name:'Record Options',exact:true});
       await communityOptions.click();

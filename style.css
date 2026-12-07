@@ -347,7 +347,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #sim-telemetry-focus-option:has(input:disabled){opacity:.55}
 #sim-telemetry-audio .live-audio-tests{flex:0 0 100%;min-width:0;flex-wrap:wrap;gap:8px}
 .live-audio-tests button{max-inline-size:100%;white-space:normal;text-align:start}
-.live-chime-controls .actions{flex-wrap:wrap;gap:8px 16px}
+#settings-sounds .actions{flex-wrap:wrap;gap:8px 16px}
 #live-engineer-test-status.status-error,#notification-chime-test-status.status-error{color:var(--warning,#ff8787)}
 .sim-telemetry-games{display:grid;gap:5px;margin:0;font-size:.86rem}
 .sim-telemetry-games>div{display:grid;grid-template-columns:5.5em minmax(0,1fr);column-gap:8px}

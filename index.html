@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.045</title>
+<title>Total Telemetry · v1.5.046</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1214,7 +1214,7 @@
       <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
       <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU</button>
       <button id="settings-tab-evo" type="button" role="tab" aria-controls="settings-panel-evo" aria-selected="false" tabindex="-1" hidden>AC EVO</button>
-      <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1">Live Information</button>
+      <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1" hidden>Live Information</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
       <button id="settings-tab-about" type="button" role="tab" aria-controls="settings-panel-about" aria-selected="false" tabindex="-1">About</button>
@@ -1351,12 +1351,6 @@
         </div>
         <p id="racing-line-spread-note">Use 2× or 3× to exaggerate side-to-side differences and make racing lines easier to compare. 1× shows the recorded lines.</p>
       </section>
-      <div class="settings-file-actions actions" role="group" aria-labelledby="display-settings-file-title">
-        <strong id="display-settings-file-title">Display Settings File</strong>
-        <button type="button" class="button-secondary" data-settings-file="import" data-settings-category="display">Import Display Settings</button>
-        <button type="button" class="button-secondary" data-settings-file="export" data-settings-category="display">Export Display Settings</button>
-      </div>
-      <p id="display-settings-file-status" role="status"></p>
     </div>
     <div id="settings-panel-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-folders" tabindex="0" hidden>
       <div id="settings-telemetry-tabs" class="settings-game-tabs segmented-control" role="tablist" aria-label="LMU Settings">
@@ -1552,7 +1546,7 @@
           </dl>
         </section>
       </section>
-      <section id="live-announcements-settings" class="settings-section" aria-labelledby="live-controls-title">
+      <section class="settings-section" aria-labelledby="live-controls-title">
         <h3 id="live-controls-title">What Do You Want to Hear?</h3>
         <div class="settings-option">
           <label class="check"><input id="sim-telemetry-announcement" type="checkbox" aria-describedby="live-telemetry-description"> New Telemetry Announcements</label>
@@ -1599,14 +1593,6 @@
           </div>
         </fieldset>
         <p id="live-engineer-test-status" role="status"></p>
-        <div class="settings-option live-chime-controls">
-          <div class="actions">
-            <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help" checked> Notification Sound</label>
-            <button id="notification-chime-test" type="button" class="button-secondary" data-ui-icon="play">Test Chime</button>
-          </div>
-          <p id="notification-sound-help">Plays a chime for lap requests, record alerts, and system notices using your default audio device.</p>
-          <p id="notification-chime-test-status" role="status"></p>
-        </div>
       </section>
     </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
@@ -1664,6 +1650,15 @@
         <h3 id="settings-performance-title">Performance</h3>
         <p id="background-activity-help"></p>
         <button id="performance-live-monitoring" class="button-secondary" type="button">Go to Live Monitoring</button>
+      </section>
+      <section id="settings-sounds" class="settings-section" aria-labelledby="settings-sounds-title">
+        <h3 id="settings-sounds-title">Sounds</h3>
+        <div class="actions">
+          <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help" checked> Notification Sound</label>
+          <button id="notification-chime-test" type="button" class="button-secondary" data-ui-icon="play">Test Chime</button>
+        </div>
+        <p id="notification-sound-help">Plays a chime for lap requests, record alerts, and system notices using your default audio device.</p>
+        <p id="notification-chime-test-status" role="status"></p>
       </section>
       <section class="settings-section" aria-labelledby="settings-updates-title" id="settings-updates" hidden>
         <h3 id="settings-updates-title">Updates</h3>
