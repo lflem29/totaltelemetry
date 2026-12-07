@@ -563,60 +563,6 @@ class LmuStintRange:
                 'rangeLaps': remaining / median(self.used) if remaining is not None and self.used else None}
 
 
-class LmuClosingCars:
-    def __init__(self):
-        self.previous = {}
-        self.announced = set()
-        self.clock = None
-
-    def sample(self, data, start_ticks=4):
-        count = i32(data, LMU_SCORING + 104)
-        player = lmu_player(data, count)
-        length = f64(data, LMU_SCORING + 88)
-        clock = f64(data, LMU_SCORING + 68)
-        if player is None or not math.isfinite(clock) or not 0 < length < 100000:
-            self.__init__()
-            return None
-        if self.clock is not None and clock == self.clock:
-            return None
-        elapsed = clock - self.clock if self.clock is not None else 0
-        if not 0 < elapsed <= 0.8:
-            self.previous.clear()
-            self.announced.clear()
-        self.clock = clock
-        start_seconds = start_ticks / 2
-        max_distance = min(length / 2, max(120, 85 * start_seconds))
-        here = f64(data, player + 104)  # metres along the racing lap
-        distances = {}
-        estimates = []
-        for index in range(count):
-            car = LMU_SCORING_VEHICLES + index * LMU_SCORING_VEHICLE_SIZE
-            if car == player or data[car + 197] > 2 or data[car + 198] or data[car + 457] in (2, 3, 4):
-                continue
-            there = f64(data, car + 104)
-            if not (0 <= here <= length and 0 <= there <= length):
-                continue
-            distance = (here - there) % length
-            if not 0 < distance <= max_distance:
-                continue
-            slot = i32(data, car)
-            distances[slot] = distance
-            if slot in self.previous and elapsed > 0:
-                rate = (self.previous[slot] - distance) / elapsed
-                if 2 <= rate <= 85:
-                    estimates.append((distance / rate, slot))
-        self.previous = distances
-        self.announced.intersection_update(distances)
-        estimates = [(eta, slot) for eta, slot in estimates if slot not in self.announced]
-        if not estimates:
-            return None
-        eta, slot = min(estimates)
-        if eta > start_seconds:
-            return None
-        self.announced.add(slot)
-        return round(eta, 1)
-
-
 class LmuRaceUsage:
     """Compare completed laps using fresh, per-car telemetry from LMU."""
     def __init__(self):
@@ -1018,24 +964,13 @@ def main():
     engineer_info, next_info = {}, 0
     brakes = {game: BrakingTemperatures() for game in ('lmu', 'evo')}
     read_brakes = threading.Event()
-    read_closing = threading.Event()
-    closing_start_ticks = 4
-    closing = LmuClosingCars()
 
     def monitor_commands():
-        nonlocal closing_start_ticks
         for command in sys.stdin:
             if command.strip() == 'brakes-on':
                 read_brakes.set()
             elif command.strip() == 'brakes-off':
                 read_brakes.clear()
-            elif command.strip().startswith('closing-on'):
-                _, _, threshold = command.strip().partition(' ')
-                closing_start_ticks = int(threshold) if threshold in tuple(map(str, range(1, 11))) else 4
-                read_closing.set()
-            elif command.strip() == 'closing-off':
-                read_closing.clear()
-
     if '--control' in sys.argv[1:]:
         threading.Thread(target=monitor_commands, daemon=True).start()
     lmu_rivals = None
@@ -1076,27 +1011,24 @@ def main():
                 print(json.dumps({'game': game, 'state': state}), flush=True)
                 published[game] = state
             previous[game] = state
-            if read_brakes.is_set() and state == 'driving':
-                brakes[game].sample(now, lmu_brake_sample(data) if game == 'lmu' else evo_brake_sample(graphics))
-            elif state != 'pits' or not read_brakes.is_set():
-                brakes[game].sample(now, None)
+            brake_reading = None
+            if read_brakes.is_set() and state in ('driving', 'pits'):
+                brake_reading = lmu_brake_sample(data) if game == 'lmu' else evo_brake_sample(graphics)
+            if state != 'pits' or not read_brakes.is_set():
+                brakes[game].sample(now, brake_reading)
             if now >= next_info:
                 try:
                     info = lmu_engineer_info(data, state, stint, race_usage) if game == 'lmu' else evo_engineer_info(read, graphics, state, evo_stint)
                 except OSError:
                     info = None
+                if info is not None and brake_reading is not None:
+                    info['brakeTemperatures'] = brake_reading[1:]
                 if info is not None and brakes[game].last is not None:
                     info['brakingTemperatures'] = brakes[game].last
                 if info is not None or engineer_info.get(game) is not None:
                     print(json.dumps({'game': game, 'engineerInfo': info}, allow_nan=False), flush=True)
                 engineer_info[game] = info
             if game == 'lmu':
-                if read_closing.is_set() and state == 'driving' and data is not None:
-                    tick = closing.sample(data, closing_start_ticks)
-                    if tick is not None:
-                        print(json.dumps({'game': 'lmu', 'closingTick': tick}), flush=True)
-                else:
-                    closing.__init__()
                 opponents.update(data)
                 snapshot = {'run': opponents.run, 'rivals': opponents.bests()}
                 if snapshot != lmu_rivals:
@@ -1130,8 +1062,7 @@ def main():
         crossing_line = evo is not None and (0.90 <= evo['position'] <= 1 or
                                              0 <= evo['elapsed'] <= 2000)
         brake_sampling = read_brakes.is_set() and any(state == 'driving' for state in previous.values())
-        closing_sampling = read_closing.is_set() and previous.get('lmu') == 'driving'
-        time.sleep(0.15 if closing_sampling else 0.2 if crossing_line or brake_sampling else 1)
+        time.sleep(0.2 if crossing_line or brake_sampling else 1)
 
 
 if __name__ == '__main__':

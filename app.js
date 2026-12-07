@@ -15084,7 +15084,7 @@ const engineerControllerActions = [
   ['engine-temperatures','Engine Temperatures'],
   ['braking-temperatures','Last Heavy Braking Temperatures'],
   ['session-clock','Session Time and Local Clock'],['last-usage','Last-Lap Usage'],
-  ['sector-toggle','Toggle Sector Reporting'],['tyre-wear','Tyre Wear'],['tyre-temperatures','Tyre Temperatures']
+  ['sector-toggle','Toggle Sector Reporting'],['lap-toggle','Toggle Lap Reporting'],['tyre-wear','Tyre Wear'],['tyre-temperatures','Tyre Temperatures']
 ];
 const engineerControllerPanel = $('engineer-controller-section');
 const controllerBindingElement = id => engineerControllerPanel.querySelector('#' + id);
@@ -15238,8 +15238,10 @@ function engineerInformationSpeech(action,info) {
       const local = clock.format().replace(':',' ') + (city ? ' in ' + city : '') + '.';
       return (Number.isFinite(info.seconds) ? engineerInformationSpeech('time-left',info) + ' ' : '') + local;
     }
+    case 'lap-toggle':
+      return info.lapReporting ? "I'll report your lap times." : 'No more lap times.';
     case 'sector-toggle':
-      return info.sectorReporting ? 'Sector times on.' : 'Sector times off.';
+      return info.sectorReporting ? "I'll report your sector times." : 'No more sector times.';
     case 'laps-left': {
       const whole = Math.ceil(laps);
       return Number.isFinite(whole) ? whole + (whole === 1 ? ' lap remaining.' : ' laps remaining.') : unavailable;
@@ -15340,10 +15342,6 @@ for (const [id,key] of [
   };
 }
 
-function engineerClosingCountdownTicks() {
-  const value = settings.engineerClosingCountdownTicks;
-  return Number.isInteger(value) && value >= 1 && value <= 10 ? value : 4;
-}
 const engineerTyreCorners = ['Left front','Right front','Left rear','Right rear'];
 function engineerUsageSpeech(value,resource) {
   if (!Number.isFinite(value)) return '';
@@ -15365,7 +15363,6 @@ function engineerStintSpeech(kind,info) {
     'pit-exit-greeting':"Radio check. I've got you.",
     'invalid-lap':"Lap invalidated.",
     'fuel-threshold':(info.resource === 'virtual energy' ? 'Virtual Energy' : 'Fuel') + ' critical. You might not reach the pits.',
-    'closing-car':Number.isFinite(info.seconds) && 'Car behind. ' + new Intl.NumberFormat('en',{maximumFractionDigits:1}).format(info.seconds) + (info.seconds === 1 ? ' second' : ' seconds') + ' to catch.',
     'race-laps':engineerInformationSpeech('laps-left',info),
     'race-range':engineerInformationSpeech('range',info),
     'overheat':'Engine overheating.',
@@ -15373,6 +15370,7 @@ function engineerStintSpeech(kind,info) {
     'battery-low':'State of charge below ten percent.',
     'engine-temp-warning':(info.key === 'oil' ? 'Oil' : 'Coolant') + ' temperature high, ' + engineerTemperatureSpeech(info.value) + '.',
     'brake-temp-warning':info.hot?.map(axle => (axle === 'front' ? 'Front' : 'Rear') + ' brake temperatures high.').join(' '),
+    'brake-warmup':'Brakes up to temperature.',
     'tyre-warmup':'Tyres up to temperature.',
     'tyre-temp-warning':engineerWorstTyre(info.tyreTemperatures,true),
     'sector-time':'Sector ' + info.sector + ', ' + spokenLapTime(info.seconds * 1000) + '.',
@@ -15467,11 +15465,18 @@ lmu.onEngineerReading?.(({game,info}) => {
   if (info) engineerReadings.set(game,{info,at:Date.now()});
   else engineerReadings.delete(game);
 });
-lmu.onEngineerControllerAction?.(({action,games,sectorReporting}) => {
+let lapReportingOverride;
+lmu.onEngineerControllerAction?.(({action,games,sectorReporting,lapReportingOverride:override}) => {
+  lapReportingOverride = override;
+  if (!action) return;
+  if (action === 'lap-toggle' && override === false) liveEventSpeechQueue.delete('last-lap');
+  if (action === 'sector-toggle' && !sectorReporting) liveEventSpeechQueue.delete('sector-time');
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
   const requested = Date.now();
   playLiveEvent(liveEventRequests[action],null,() => {
-    if (action === 'sector-toggle') return engineerInformationSpeech(action,{sectorReporting});
+    if (action === 'sector-toggle' || action === 'lap-toggle') {
+      return engineerInformationSpeech(action,{sectorReporting,lapReporting:override});
+    }
     const available = new Map(Date.now() - requested < 3500 ? games.map(({game,info}) => [game,info]) : []);
     for (const [game,reading] of engineerReadings) {
       if (Date.now() - reading.at < 3500 && liveEngineerStates.get(game) !== 'closed') available.set(game,reading.info);
@@ -17735,7 +17740,7 @@ function engineerEventExample(id) {
         ahead:{ownUsage:0.073,rivalUsage:0.068,resource:'virtual energy',delta:0.005,gapSeconds:1.2},
         behind:{ownUsage:0.073,rivalUsage:0.068,resource:'virtual energy',delta:-0.005,gapSeconds:2.4}
       },
-      damage,seconds:900,lastUsage:0.073,sectorReporting:true,tyreLife:[.81,.76,.87,.91],
+      damage,seconds:900,lastUsage:0.073,sectorReporting:true,lapReporting:true,tyreLife:[.81,.76,.87,.91],
       tyreTemperatures:[80,92,83,85],temperatures:{coolant:95,oil:105},brakingTemperatures:{front:705,rear:610}
     });
   }
@@ -17754,7 +17759,7 @@ function engineerEventExample(id) {
   const kind = ({'startup-time':'startup','time-reminders':'time','final-lap':'final','fuel-pit':'fuel','box-box':'box'})[id] ?? id;
   return engineerStintSpeech(kind,{
     sessionType:kind === 'startup' ? 'Qualifying' : 'Practice',
-    seconds:kind === 'closing-car' ? engineerClosingCountdownTicks() / 2 : kind === 'startup' ? 900 : 300,
+    seconds:kind === 'startup' ? 900 : 300,
     classPosition:3,position:7,resource:'virtual energy',lapsLeft:7.2,rangeLaps:5.4,key:'oil',value:116,hot:['front'],
     tyreLife:[.81,.70,.87,.91],tyreTemperatures:[91,115,97,91],damage:{zones:[],flatTyres:['Right rear']}
   });
@@ -17938,8 +17943,7 @@ $('open-live-event-catalogue').onclick = () => {
     engineerAdjustmentAnnouncements:settings.engineerAdjustmentAnnouncements === true,
     liveEventOverrides:{...settings.liveEventOverrides},
     engineerAdjustmentMode:settings.engineerAdjustmentMode === 'actual' ? 'actual' : 'relative',
-    engineerClosingCountdownTicks:engineerClosingCountdownTicks(),
-    ...Object.fromEntries(Object.entries(engineerTemperatureLimits).map(([key,{defaultValue}]) => [key,settings[key] ?? defaultValue])),
+    ...Object.fromEntries(Object.entries(engineerEventLimits).map(([key,{defaultValue}]) => [key,settings[key] ?? defaultValue])),
     liveEngineerNearGapMs:liveEngineerNearGapMs(),
     liveEngineerFullNames:settings.liveEngineerFullNames === true
   });
@@ -18219,8 +18223,9 @@ $('open-live-event-catalogue').onclick = () => {
       if (liveEventControls.has(id)) {
         const toggle = node('input');
         toggle.type = 'checkbox';
-        toggle.checked = liveEventEnabled(id);
-        toggle.setAttribute('aria-label','Enable ' + event);
+        toggle.checked = id === 'last-lap' ? settings.liveEventOverrides?.[id]?.enabled === true : liveEventEnabled(id);
+        toggle.setAttribute('aria-label',id === 'last-lap' ? 'Enable last-lap reporting by default' : 'Enable ' + event);
+        if (id === 'last-lap') controls.append(node('span','By default','live-event-game'));
         controls.append(toggle);
         toggle.onchange = () => {
           markPresetEdited();
@@ -18290,28 +18295,32 @@ $('open-live-event-catalogue').onclick = () => {
       preview.setAttribute('aria-label','Play example for ' + event);
       preview.onclick = () => void playExample(id,event);
       variationsCell.append(preview);
-      const temperatureOptions = {
+      if (id === 'sector-toggle') {
+        triggerCell.append(configure('Set default state','Sector reporting by default',[
+          ['Off','off'],['On','on']
+        ],settings.liveEventOverrides?.[id]?.startEnabled === true ? 'on' : 'off',value => {
+          save({liveEventOverrides:{...settings.liveEventOverrides,[id]:{
+            ...settings.liveEventOverrides?.[id],startEnabled:value === 'on'
+          }}});
+        }));
+      }
+      const eventLimits = {
         'engine-temp-warning':['engineerCoolantLimit','engineerOilLimit'],
         'brake-temp-warning':['engineerBrakeLimit'],
+        'brake-warmup':['engineerBrakeWarmLimit','engineerBrakeWarmSeconds'],
         'tyre-warmup':['engineerTyreWarmLimit'],
         'tyre-temp-warning':['engineerTyreHotLimit']
       };
-      for (const key of temperatureOptions[id] ?? []) {
-        const {label,min,max,defaultValue,step} = engineerTemperatureLimits[key];
+      for (const key of eventLimits[id] ?? []) {
+        const {label,min,max,defaultValue,step,unit} = engineerEventLimits[key];
         const limits = Array.from({length:(max - min) / step + 1},(_,index) => {
           const value = min + index * step;
-          return [value + ' °C',String(value)];
+          return [value + (unit === 'seconds' ? (value === 1 ? ' second' : ' seconds') : ' °C'),String(value)];
         });
-        triggerCell.append(configure('Set ' + label.toLowerCase() + ' limit',label + ' temperature limit',limits,
+        const caption = id === 'brake-warmup' ? label : label + ' temperature limit';
+        const summary = 'Set ' + (id === 'brake-warmup' ? caption.toLowerCase() : label.toLowerCase() + ' limit');
+        triggerCell.append(configure(summary,caption,limits,
           String(settings[key] ?? defaultValue),value => save({[key]:Number(value)})));
-      }
-      if (id === 'closing-car') {
-        const starts = Array.from({length:10},(_,index) => {
-          const seconds = (index + 1) / 2;
-          return [seconds + (seconds === 1 ? ' second' : ' seconds'),String(index + 1)];
-        });
-        triggerCell.append(configure('Set catch threshold','Estimated Time to Catch',starts,String(engineerClosingCountdownTicks()),
-          value => save({engineerClosingCountdownTicks:Number(value)})));
       }
       row.append(label,availability,controls,priorityCell,triggerCell,variationsCell);
       body.append(row);
@@ -18579,6 +18588,7 @@ announcementVoiceSelect.onchange = () => {
 };
 
 function liveEventEnabled(id) {
+  if (id === 'last-lap' && lapReportingOverride !== undefined && settings.liveEventOverrides?.['lap-toggle']?.enabled !== false) return lapReportingOverride;
   const key = liveEventPreferenceKeys[id];
   if (key) return settings[key] === true;
   if (liveEventFuel.includes(id) && settings.engineerPitFuel !== true) return false;

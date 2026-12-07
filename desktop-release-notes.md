@@ -1,6 +1,6 @@
-## Total Telemetry 1.5.039
+## Total Telemetry 1.5.040
 
-- Manual setup checks for locked application files before replacing them.
-- Community Record options align labels beside their toggles. Audio test buttons stay on a dedicated row.
-- Live Engineer examples keep the table in place. Removed race finish, race position, and automatic tyre wear milestone calls.
-- Shortened lap invalidation, pit, critical range, and battery charge calls. Tyre overheating defaults to 90°C when no custom limit is set.
+- Bind controller inputs to toggle lap and sector time reporting. Set each reporting mode’s default separately.
+- Add a brake warm-up call with adjustable temperature and duration. Defaults to 300°C for three seconds.
+- Improve speech for contractions such as “can’t”. Group friend PB options and the full-name setting together.
+- Remove the LMU closing car alert.

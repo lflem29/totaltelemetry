@@ -7,7 +7,8 @@ const liveEventCatalogue = [
   ["time-reminders", "Session and lap flow", "Time running out", "Live", "Both", "Normal", "Halfway through timed practice or qualifying, and at ten and five minutes remaining.", "Reads the time remaining when the call plays."],
   ["laps-request", "Session and lap flow", "Estimated laps left", "Live", "Both", "On request", "Bound input with race distance or enough timing data for an estimate.", "Reads the estimated laps remaining, rounded up to whole laps, when available."],
   ["final-lap", "Session and lap flow", "Final lap", "Live", "Both", "Normal", "LMU lap count reaches final scheduled lap, or EVO supplies its final-lap flag.", "Says “This is your final lap.”"],
-  ["sector-toggle", "Lap pace and records", "Sector reporting toggle", "Live", "LMU", "On request", "Press the bound input to turn sector calls on or off.", "Confirms the setting. When on, reads each timed sector."],
+  ["lap-toggle", "Lap pace and records", "Lap reporting toggle", "Live", "Both", "On request", "Press the bound input to turn last-lap calls on or off.", "Says “I’ll report your lap times” when on and “No more lap times” when off."],
+  ["sector-toggle", "Lap pace and records", "Sector reporting toggle", "Live", "LMU", "On request", "Press the bound input to turn sector calls on or off.", "Says “I’ll report your sector times” when on and “No more sector times” when off. Reads each timed sector when enabled."],
   ["own-pb", "Lap pace and records", "New personal best", "Live", "Both", "Normal", "Valid completed lap beats an eligible personal best.", "Says how much faster you were than your previous eligible PB."],
   ["near-own", "Lap pace and records", "Near personal best", "Live", "Both", "Normal", "Valid lap matches or falls within the configured gap to your PB.", "Match or time off. Shared threshold of 0.5 to 5 seconds."],
   ["friend-pb", "Lap pace and records", "Beat a friend’s PB", "Live", "Both", "Normal", "Valid lap overtakes a friend’s eligible benchmark in the same contest.", "Says whose PB you beat and by how much. When you pass multiple friends, announces your standing or that you beat several records."],
@@ -15,10 +16,9 @@ const liveEventCatalogue = [
   ["friend-beats", "Lap pace and records", "Friend beats my PB", "Live", "Both", "Normal", "A friend in the same session beats your eligible personal best for the layout and class.", "Name and margin. Provisional until synced results verify the lap."],
   ["live-standings", "Lap pace and records", "Live friend benchmarks", "Live", "Both", "Silent / in-app", "LMU reads opponent scoring. EVO receives provisional laps via the Community Server.", "Updates the benchmarks used for live comparisons."],
   ["official-record", "Lap pace and records", "Shared record beaten", "Live", "Both", "Silent / in-app", "Community Server sync finds a faster official record.", "Notification and optional chime. Keep separate from live in-session announcements."],
-  ["last-lap", "Lap pace and records", "Last lap time", "Live", "Both", "Normal", "Complete a valid lap.", "Reads your completed lap time."],
+  ["last-lap", "Lap pace and records", "Last lap time", "Live", "Both", "Normal", "Complete a valid lap while lap reporting is on.", "Reads your completed lap time. Choose whether reporting starts on or off."],
   ["invalid-lap", "Lap pace and records", "Lap invalidated", "Live", "Both", "Normal", "Game marks a lap invalid before the timing line.", "Says “Lap invalidated.”"],
   ["race-gaps", "Position, traffic and flags", "Race gaps on request", "Live", "Both", "On request", "Bound input with available timing ahead or behind.", "Read gaps ahead and behind. Separate from class-specific comparison buttons."],
-  ["closing-car", "Position, traffic and flags", "Closing car alert", "Live", "LMU", "Urgent", "A car behind reaches the selected time to catch, from 0.5 to 5 seconds. Default is 2 seconds.", "Names the car behind and reads the estimated time to catch."],
   ["race-range", "Fuel, Virtual Energy and pits", "Fuel or Virtual Energy range", "Live", "Both", "Normal", "At 25%, 50% and 75% of the race.", "Estimated laps of fuel or Virtual Energy remaining."],
   ["last-usage", "Fuel, Virtual Energy and pits", "Last-lap usage", "Live", "Both", "On request", "Press the bound input after completing a clean lap.", "Your fuel or Virtual Energy use on the last measured lap."],
   ["battery-low", "Fuel, Virtual Energy and pits", "Hypercar battery low", "Live", "LMU", "Normal", "Hybrid battery state of charge falls below 10%.", "Says “State of charge below 10%.”"],
@@ -33,6 +33,7 @@ const liveEventCatalogue = [
   ["brake-temp-warning", "Damage, tyres and temperatures", "Brake temperature warning", "Live", "Both", "High", "An axle exceeds the limit in two consecutive heavy braking zones.", "Names the hot axle or axles."],
   ["tyre-temperatures", "Damage, tyres and temperatures", "Tyre temperatures on request", "Live", "Both", "On request", "Press the bound input.", "Names the hottest tyre and reads its temperature."],
   ["tyre-temp-warning", "Damage, tyres and temperatures", "Tyre overheating", "Live", "Both", "High", "A tyre reaches the configured temperature.", "Names the hottest tyre and reads its temperature."],
+  ["brake-warmup", "Damage, tyres and temperatures", "Brakes up to temperature", "Live", "Both", "Normal", "Both axles stay at or above the configured temperature for the configured duration.", "Says “Brakes up to temperature.” Can repeat after the brakes cool in the pits."],
   ["tyre-warmup", "Damage, tyres and temperatures", "Tyres up to temperature", "Live", "Both", "Normal", "All four tyres exceed the configured temperature.", "Confirms that the tyres are up to temperature."],
   ["tyre-wear", "Damage, tyres and temperatures", "Tyre wear on request", "Live", "LMU", "On request", "Press the bound input.", "Names the most worn tyre and reads its remaining life."],
   ["damage-report", "Damage, tyres and temperatures", "Damage report on request", "Live", "Both", "On request", "Bound input with available damage readings.", "Affected zones and severity. LMU splitter, sides, rear wing, detached wheels and flats when identified."],
@@ -56,9 +57,11 @@ const liveEventCatalogue = [
   ["update-ready", "Telemetry, sharing and app events", "Update ready to install", "Live", "App", "Silent / in-app", "A focused automatic download completes and verifies the installer.", "Ready notification. Progress while downloading; automatic downloads pause out of focus."],
   ["sync-error", "Telemetry, sharing and app events", "Server sync or upload warning", "Live", "App", "Silent / in-app", "The app encounters an actionable sharing or sync problem.", "Shows an in-app warning."],
 ];
-const engineerTemperatureLimits = {
+const engineerEventLimits = {
   engineerCoolantLimit:{label:'Coolant',min:110,max:120,defaultValue:115,step:1},
   engineerOilLimit:{label:'Oil',min:110,max:120,defaultValue:115,step:1},
+  engineerBrakeWarmLimit:{label:'Brake warm-up temperature',min:100,max:600,defaultValue:300,step:10},
+  engineerBrakeWarmSeconds:{label:'Brake warm-up duration',min:1,max:15,defaultValue:3,step:1,unit:'seconds'},
   engineerBrakeLimit:{label:'Brakes',min:300,max:1200,defaultValue:850,step:25},
   engineerTyreWarmLimit:{label:'Warm tyres',min:30,max:100,defaultValue:60,step:1},
   engineerTyreHotLimit:{label:'Hot tyres',min:75,max:150,defaultValue:90,step:1}
@@ -71,7 +74,7 @@ const liveEventPreferenceKeys = {
   'startup-time':'engineerStartupTime','time-reminders':'engineerTimeReminders',
   'final-lap':'engineerFinalLap','own-pb':'liveEngineerOwnBest','near-own':'liveEngineerNearOwn',
   'friend-pb':'liveEngineer','near-friend':'liveEngineerNearFriend','friend-beats':'liveEngineerFriendBeatsLap',
-  'closing-car':'engineerClosingCountdown','damage-new':'engineerDamageAnnouncements',
+  'damage-new':'engineerDamageAnnouncements',
   'overheat':'engineerOverheatAnnouncements','new-telemetry':'simTelemetryAnnouncement'
 };
 const liveEventFuel = ['fuel-pit','box-box'];
@@ -79,11 +82,11 @@ const liveEventAdjustments = ['traction','abs','brake-bias','engine-map','regen-
 const liveEventRequests = {
   'laps-left':'laps-request',gaps:'race-gaps',range:'fuel-range',
   'usage-leader':'usage-leader','usage-ahead':'usage-ahead','usage-behind':'usage-behind',
-  'session-clock':'session-clock','last-usage':'last-usage','sector-toggle':'sector-toggle',
+  'session-clock':'session-clock','last-usage':'last-usage','sector-toggle':'sector-toggle','lap-toggle':'lap-toggle',
   'tyre-wear':'tyre-wear','tyre-temperatures':'tyre-temperatures',damage:'damage-report','engine-temperatures':'engine-temps','braking-temperatures':'brake-peaks'
 };
 const liveEventNew = ['last-lap','invalid-lap','fuel-threshold','race-laps','race-range',
-  'battery-low','engine-temp-warning','brake-temp-warning','tyre-temp-warning','tyre-warmup','tyre-flat'];
+  'battery-low','engine-temp-warning','brake-temp-warning','brake-warmup','tyre-temp-warning','tyre-warmup','tyre-flat'];
 const liveEventRanks = ['Urgent','High','On request','Normal','Silent'];
 const liveEventControls = new Set([
   ...Object.keys(liveEventPreferenceKeys),...liveEventFuel,...liveEventAdjustments,...Object.values(liveEventRequests),...liveEventNew
@@ -92,7 +95,7 @@ const liveEventMinimal = ['pit-exit-greeting','final-lap','overheat','fuel-pit',
 const liveEventIndependentAnnouncements = ['own-pb','near-own','friend-pb','near-friend','friend-beats','new-telemetry'];
 const liveEventPresets = {
   Minimal:liveEventMinimal,
-  'Race Engineer':[...liveEventMinimal,'closing-car','damage-new'],
+  'Race Engineer':[...liveEventMinimal,'damage-new'],
   'Lap Practice':[...liveEventMinimal,'startup-time','time-reminders','last-lap','invalid-lap',...liveEventAdjustments],
   'All Available':[...liveEventControls].filter(id => !liveEventIndependentAnnouncements.includes(id))
 };
@@ -109,7 +112,8 @@ function liveEventPresetSettings(ids) {
 function validLiveEventOverrides(value) {
   return value && typeof value === 'object' && !Array.isArray(value) &&
     Object.entries(value).every(([id,entry]) => liveEventControls.has(id) && entry && typeof entry === 'object' &&
-      Object.keys(entry).every(key => key === 'enabled' && typeof entry.enabled === 'boolean' || key === 'priority' && liveEventRanks.includes(entry.priority)));
+      Object.keys(entry).every(key => key === 'enabled' && typeof entry.enabled === 'boolean' || key === 'priority' && liveEventRanks.includes(entry.priority) ||
+        key === 'startEnabled' && id === 'sector-toggle' && typeof entry.startEnabled === 'boolean'));
 }
 function validLiveEventPresets(value) {
   return Array.isArray(value) && value.length <= 30 && value.every(entry =>
@@ -119,10 +123,7 @@ function validLiveEventPresets(value) {
     ['engineerPitFuel','engineerAdjustmentAnnouncements'].every(key => typeof entry.options?.[key] === 'boolean') &&
     validLiveEventOverrides(entry.options.liveEventOverrides) &&
     (!Object.hasOwn(entry.options,'engineerAdjustmentMode') || ['actual','relative'].includes(entry.options.engineerAdjustmentMode)) &&
-    (!Object.hasOwn(entry.options,'engineerClosingCountdownTicks') ||
-      Number.isInteger(entry.options.engineerClosingCountdownTicks) && entry.options.engineerClosingCountdownTicks >= 1 &&
-      entry.options.engineerClosingCountdownTicks <= 10) &&
-    Object.entries(engineerTemperatureLimits).every(([key,{min,max,step}]) =>
+    Object.entries(engineerEventLimits).every(([key,{min,max,step}]) =>
       !Object.hasOwn(entry.options,key) || Number.isInteger(entry.options[key]) &&
         entry.options[key] >= min && entry.options[key] <= max && (entry.options[key] - min) % step === 0) &&
     (!Object.hasOwn(entry.options,'liveEngineerFullNames') || typeof entry.options.liveEngineerFullNames === 'boolean') &&
@@ -131,4 +132,4 @@ function validLiveEventPresets(value) {
       entry.options.liveEngineerNearGapMs <= 5000 && entry.options.liveEngineerNearGapMs % 500 === 0)) &&
     new Set(value.map(entry => entry.name.toLowerCase())).size === value.length;
 }
-if (typeof module !== 'undefined') module.exports = {engineerTemperatureLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};
+if (typeof module !== 'undefined') module.exports = {engineerEventLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};

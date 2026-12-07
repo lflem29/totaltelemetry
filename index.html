@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.039</title>
+<title>Total Telemetry · v1.5.040</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1162,8 +1162,12 @@
       </div>
     </div>
     <label class="check"><input id="live-engineer-own-best" type="checkbox"> Announce When I Beat My PB</label>
-    <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
-    <label class="check"><input id="live-engineer-friend-beats" type="checkbox"> Announce When a Friend Beats My PB</label>
+    <div class="community-record-option-group" role="group" aria-labelledby="friend-pb-title">
+      <h3 id="friend-pb-title">Friends’ Personal Bests</h3>
+      <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
+      <label class="check"><input id="live-engineer-friend-beats" type="checkbox"> Announce When a Friend Beats My PB</label>
+      <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
+    </div>
     <div class="community-record-option-with-help">
       <label class="check"><input id="mute-community-records-during-races" type="checkbox" aria-describedby="mute-community-records-during-races-help"> Mute Community Record Announcements During Races</label>
       <p id="mute-community-records-during-races-help">Skip personal best and friends’ record announcements during a race, including pit stops.</p>
@@ -1172,7 +1176,6 @@
       <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO Through the Community Server</label>
       <p id="evo-live-timing-help">AC EVO shared memory does not provide other drivers’ live lap times. Total Telemetry sends your provisional lap times to the Community Server, which synchronises them with friends in the same session who have enabled sharing. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
     </div>
-    <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
 
   </fieldset>
 </dialog>

@@ -1,4 +1,4 @@
-const {engineerTemperatureLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets} = require('./live-event-catalogue');
+const {engineerEventLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets} = require('./live-event-catalogue');
 const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
@@ -704,7 +704,7 @@ function validBackgroundActivityMode(mode) {
 }
 
 const controllerActions = new Set(['range','gaps','laps-left','damage','engine-temperatures','braking-temperatures',
-  'usage-leader','usage-ahead','usage-behind','session-clock','last-usage','sector-toggle','tyre-wear','tyre-temperatures']);
+  'usage-leader','usage-ahead','usage-behind','session-clock','last-usage','sector-toggle','lap-toggle','tyre-wear','tyre-temperatures']);
 const controllerButtonKey = binding => JSON.stringify([binding.device,binding.button]);
 
 function validControllerBindings(bindings) {
@@ -728,8 +728,6 @@ const liveSettingsDefaults = {
   engineerTimeReminders:true,
   engineerFinalLap:true,
   engineerPitFuel:true,
-  engineerClosingCountdown:false,
-  engineerClosingCountdownTicks:4,
   engineerDamageAnnouncements:true,
   engineerOverheatAnnouncements:true,
   engineerAdjustmentAnnouncements:true,
@@ -1810,13 +1808,13 @@ if (primaryInstance) app.whenReady().then(async () => {
     for (const options of [saved,...(Array.isArray(saved.liveEventCustomPresets)
       ? saved.liveEventCustomPresets.map(preset => preset?.options).filter(isSettingsObject) : [])]) {
       if (isSettingsObject(options.liveEventOverrides)) {
-        for (const id of ['saving-target','time-request','trophy-change','start','blue-flag','pressure-behind','finish','position-change','race-position','tyre-wear-milestone']) {
+        for (const id of ['saving-target','time-request','trophy-change','start','blue-flag','pressure-behind','finish','position-change','race-position','tyre-wear-milestone','closing-car']) {
           if (!Object.hasOwn(options.liveEventOverrides,id)) continue;
           delete options.liveEventOverrides[id];
           removedLiveEvents = true;
         }
       }
-      for (const key of ['communityTrophyAnnouncements','engineerBlueFlag']) {
+      for (const key of ['communityTrophyAnnouncements','engineerBlueFlag','engineerClosingCountdown','engineerClosingCountdownTicks']) {
         if (!Object.hasOwn(options,key)) continue;
         delete options[key];
         removedLiveEvents = true;
@@ -1962,7 +1960,10 @@ if (primaryInstance) app.whenReady().then(async () => {
       sendSimTelemetry('engineer-stint-announcement',{kind,info});
     }
   });
-  let sectorReporting = false;
+  let sectorReportingOverride, lapReportingOverride;
+  const sectorReporting = () => config.liveEventOverrides?.['sector-toggle']?.enabled !== false &&
+    (sectorReportingOverride ?? config.liveEventOverrides?.['sector-toggle']?.startEnabled === true);
+  const lapReporting = () => lapReportingOverride ?? config.liveEventOverrides?.['last-lap']?.enabled === true;
   const controllerGestures = createControllerGestures(action => {
     if (config.backgroundActivityMode !== 'driving-aware' || config.liveEngineerFeedbackEnabled === false || quitting) return;
     const games = enabledGames().flatMap(game => {
@@ -1971,15 +1972,16 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
     if (action === 'sector-toggle') {
       if (config.liveEventOverrides?.['sector-toggle']?.enabled === false) return;
-      sectorReporting = !sectorReporting;
+      sectorReportingOverride = !sectorReporting();
     }
-    sendSimTelemetry('engineer-controller-action',{action,games,sectorReporting});
+    if (action === 'lap-toggle') {
+      if (config.liveEventOverrides?.['lap-toggle']?.enabled === false) return;
+      lapReportingOverride = !lapReporting();
+    }
+    sendSimTelemetry('engineer-controller-action',{action,games,sectorReporting:sectorReporting(),lapReportingOverride});
   });
 
   function refreshControllerProbe() {
-    simMonitor?.setClosingSampling?.(config.liveEngineerFeedbackEnabled === true &&
-      config.engineerClosingCountdown === true && config.backgroundActivityMode === 'driving-aware' &&
-      enabledGames().includes('lmu'),config.engineerClosingCountdownTicks);
     const bindings = validControllerBindings(config.engineerControllerBindings) ? config.engineerControllerBindings : [];
     const needed = simTelemetryBetaAvailable && !quitting && !closingWindow &&
       (controllerCaptureTimer || testingControllerInputs || (config.backgroundActivityMode === 'driving-aware' &&
@@ -1987,6 +1989,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     simMonitor?.setBrakeSampling?.(config.liveEngineerFeedbackEnabled === true &&
       config.backgroundActivityMode === 'driving-aware' &&
       (config.liveEventOverrides?.['brake-temp-warning']?.enabled === true ||
+        config.liveEventOverrides?.['brake-warmup']?.enabled === true ||
         bindings.some(binding => [binding.single,binding.double].includes('braking-temperatures'))));
     if (!needed) {
       const stop = stopControllerProbe;
@@ -2284,7 +2287,7 @@ if (primaryInstance) app.whenReady().then(async () => {
                 config.liveEventOverrides?.['race-laps']?.enabled) {
               sendSimTelemetry('engineer-reading',{game,info});
             }
-            stintAnnouncements.sample(game,info,{...config,engineerSectorReporting:sectorReporting && config.liveEventOverrides?.['sector-toggle']?.enabled !== false});
+            stintAnnouncements.sample(game,info,{...config,engineerSectorReporting:sectorReporting()});
             const overheat = info?.temperatures?.overheating;
             const damage = info?.damage;
             if (overheat && !previous?.temperatures?.overheating && config.engineerOverheatAnnouncements) {
@@ -2300,21 +2303,16 @@ if (primaryInstance) app.whenReady().then(async () => {
             damageAnnouncements.sample(game,config.engineerDamageAnnouncements && damage ? info : null);
           }
         },
-        onClosingCar:seconds => {
-          if (simMonitor === monitor && config.liveEngineerFeedbackEnabled === true && config.engineerClosingCountdown === true) {
-            sendSimTelemetry('engineer-stint-announcement',{kind:'closing-car',info:{seconds}});
-          }
-        },
         onLmuRivalTiming:timing => {
           if (simMonitor === monitor) sendSimTelemetry('sim-telemetry-rivals',{game:'lmu',...timing});
         },
         onLap:lap => {
           if (simMonitor !== monitor) return;
+          const reportLap = config.liveEngineerFeedbackEnabled === true && lapReporting();
           if (lap.game !== 'evo') {
-            if (calloutsEnabled() || config.liveEngineerFeedbackEnabled === true && config.liveEventOverrides?.['last-lap']?.enabled === true) sendSimTelemetry('sim-telemetry-lap',lap);
+            if (calloutsEnabled() || reportLap) sendSimTelemetry('sim-telemetry-lap',lap);
             return;
           }
-          const reportLap = config.liveEngineerFeedbackEnabled === true && config.liveEventOverrides?.['last-lap']?.enabled === true;
           if (!calloutsEnabled() && config.evoLiveLapSharing !== true) {
             if (reportLap) sendSimTelemetry('sim-telemetry-lap',lap);
             return;
@@ -3121,7 +3119,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const simPreferences = [...liveEngineerPreferences,'liveEngineerFullNames','evoLiveLapSharing',
       'simTelemetryCloseToTray','simTelemetryAnnouncement','communityRecordAnnouncements','muteCommunityRecordsDuringRaces','liveEngineerFeedbackEnabled',
       'engineerDamageAnnouncements','engineerOverheatAnnouncements','engineerAdjustmentAnnouncements',
-      'engineerPitExitGreeting','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel','engineerClosingCountdown',
+      'engineerPitExitGreeting','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
@@ -3129,21 +3127,30 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (['actual','relative'].includes(changes.engineerAdjustmentMode)) {
       config.engineerAdjustmentMode = changes.engineerAdjustmentMode;
     }
+    const beforeSectorDefault = config.liveEventOverrides?.['sector-toggle']?.startEnabled === true;
+    const beforeLapDefault = config.liveEventOverrides?.['last-lap']?.enabled === true;
     if (validLiveEventOverrides(changes.liveEventOverrides)) config.liveEventOverrides = changes.liveEventOverrides;
     if (validLiveEventPresets(changes.liveEventCustomPresets)) {
       config.liveEventCustomPresets = changes.liveEventCustomPresets.map(({name,options}) => ({
-        name,options:Object.fromEntries([...Object.keys(liveEventPresetSettings([])),'engineerAdjustmentMode','engineerClosingCountdownTicks','liveEngineerNearGapMs','liveEngineerFullNames',...Object.keys(engineerTemperatureLimits)]
+        name,options:Object.fromEntries([...Object.keys(liveEventPresetSettings([])),'engineerAdjustmentMode','liveEngineerNearGapMs','liveEngineerFullNames',...Object.keys(engineerEventLimits)]
           .filter(key => Object.hasOwn(options,key)).map(key => [key,options[key]]))
       }));
     }
-    for (const [key,{min,max,step}] of Object.entries(engineerTemperatureLimits)) {
+    for (const [key,{min,max,step}] of Object.entries(engineerEventLimits)) {
       const value = changes[key];
       if (Number.isInteger(value) && value >= min && value <= max && (value - min) % step === 0) config[key] = value;
     }
-    if (changes.liveEngineerFeedbackEnabled === false || changes.backgroundActivityMode === 'off') sectorReporting = false;
-    if (Number.isInteger(changes.engineerClosingCountdownTicks) &&
-        changes.engineerClosingCountdownTicks >= 1 && changes.engineerClosingCountdownTicks <= 10) {
-      config.engineerClosingCountdownTicks = changes.engineerClosingCountdownTicks;
+    const reportingOff = changes.liveEngineerFeedbackEnabled === false || changes.backgroundActivityMode === 'off';
+    const sectorDefaultChanged = beforeSectorDefault !== (config.liveEventOverrides?.['sector-toggle']?.startEnabled === true);
+    const lapDefaultChanged = beforeLapDefault !== (config.liveEventOverrides?.['last-lap']?.enabled === true);
+    if (reportingOff || sectorDefaultChanged || config.liveEventOverrides?.['sector-toggle']?.enabled === false) {
+      sectorReportingOverride = undefined;
+    }
+    if (reportingOff || lapDefaultChanged || config.liveEventOverrides?.['lap-toggle']?.enabled === false) {
+      if (lapReportingOverride !== undefined) {
+        lapReportingOverride = undefined;
+        sendSimTelemetry('engineer-controller-action',{lapReportingOverride});
+      }
     }
     const nearGap = changes.liveEngineerNearGapMs;
     if (Number.isInteger(nearGap) && nearGap >= 500 && nearGap <= 5000 && nearGap % 500 === 0) {
@@ -3190,7 +3197,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         .some(key => Object.hasOwn(changes,key))) damageAnnouncements.reset();
     if (['liveEngineerFeedbackEnabled','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel']
         .some(key => Object.hasOwn(changes,key))) stintAnnouncements.reset();
-    if (controllerBindingsChanged || Object.hasOwn(changes,'liveEventOverrides') || ['liveEngineerFeedbackEnabled','engineerClosingCountdown','engineerClosingCountdownTicks'].some(key => Object.hasOwn(changes,key))) {
+    if (controllerBindingsChanged || Object.hasOwn(changes,'liveEventOverrides') || ['liveEngineerFeedbackEnabled'].some(key => Object.hasOwn(changes,key))) {
       controllerGestures.cancel();
       refreshControllerProbe();
     }

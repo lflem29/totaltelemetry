@@ -3,6 +3,7 @@ import base64
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import sys
 import wave
 
@@ -14,9 +15,34 @@ from piper.config import PiperConfig, SynthesisConfig
 from piper.voice import PiperVoice
 
 
+CONTRACTIONS = {
+    "can't": "cannot", "won't": "will not", "shan't": "shall not", "don't": "do not",
+    "doesn't": "does not", "didn't": "did not", "isn't": "is not", "aren't": "are not",
+    "wasn't": "was not", "weren't": "were not", "haven't": "have not", "hasn't": "has not",
+    "hadn't": "had not", "couldn't": "could not", "wouldn't": "would not",
+    "shouldn't": "should not", "mustn't": "must not",
+    "i'm": "I am", "you're": "you are", "we're": "we are", "they're": "they are",
+    "i'll": "I will", "you'll": "you will", "we'll": "we will", "they'll": "they will",
+    "he'll": "he will", "she'll": "she will", "it'll": "it will",
+    "i've": "I have", "you've": "you have", "we've": "we have", "they've": "they have",
+    "it's": "it is", "that's": "that is", "there's": "there is", "here's": "here is",
+    "what's": "what is", "who's": "who is", "let's": "let us",
+}
+CONTRACTION_PATTERN = re.compile(r"\b(?:" + "|".join(map(re.escape, CONTRACTIONS)) + r")\b", re.IGNORECASE)
+
+
+def speech_text(text):
+    def expand(match):
+        original = match.group()
+        expanded = CONTRACTIONS[original.lower()]
+        return expanded[0].upper() + expanded[1:] if original[0].isupper() else expanded
+
+    return CONTRACTION_PATTERN.sub(expand, text.replace("’", "'").replace("‘", "'"))
+
+
 def synthesize(voice, settings, text):
     samples = []
-    for chunk in voice.synthesize(text, syn_config=settings):
+    for chunk in voice.synthesize(speech_text(text), syn_config=settings):
         samples.append(chunk.audio_float_array)
     if not samples:
         return None
