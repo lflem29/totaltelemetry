@@ -6,3 +6,4 @@
 - Make suspension corner colours distinct and keep the travel-at-cursor title aligned at the top left.
 - Use the Share Track Records setting for AC EVO live lap sharing on Community Server 1.5.1 or later.
 - Align the spacing below the Track, Telemetry, Notes, and Segments tabs and make section headings easier to scan.
+- Show the 2023 Garage 56 Chevrolet Camaro ZL1 profile in LMU’s visualisers.

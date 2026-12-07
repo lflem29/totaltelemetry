@@ -1566,7 +1566,7 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 .suspension-profile-axle dd{margin:0;text-align:right}
 .visualiser-car-profile{
   aspect-ratio:116 / 42;min-width:0;
-  background-repeat:no-repeat;background-size:300% 3600%;background-position-y:var(--car-profile-row,0%)
+  background-repeat:no-repeat;background-size:300% 3700%;background-position-y:var(--car-profile-row,0%)
 }
 .suspension-profile-art .visualiser-car-profile{
   width:min(100%,clamp(140px,24vh,232px));border-bottom:1px solid var(--rule)

@@ -10506,7 +10506,8 @@ const carProfileModels = [
   /^(astonmartin)?vantage.*gt3/, /^(bmw)?m4/, /^(mercedes(benz)?)?amg.*gt3/,
   /^(ford)?mustang/, /^(lexus)?rcf/, /^(porsche)?911.*gt3/,
   /^(lamborghini)?hurac[a]?n/, /^(astonmartin)?(v8)?vantage.*gte/,
-  /^(chevrolet)?(corvette)?c8r/, /^(ferrari)?488/, /^(porsche)?911.*rsr/
+  /^(chevrolet)?(corvette)?c8r/, /^(ferrari)?488/, /^(porsche)?911.*rsr/,
+  /garage(?:no)?56|camarozl1|nascar.*camaro|camaro.*nascar/
 ];
 function carProfileRow(session, allowPlaceholder = true) {
   const names = [session?.model,session?.car].map(carNameKey);
