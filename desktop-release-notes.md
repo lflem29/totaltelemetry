@@ -1,5 +1,5 @@
-## Total Telemetry 1.5.042
+## Total Telemetry 1.5.043
 
-- Custom controller button and POV names are restored when the same input is assigned to a new action.
-- Press a bound input with Live Engineer Setup open to briefly highlight its assignments.
-- Test Buttons still checks assignments silently.
+- Keep the Live Engineer table in place when starting Button Test, pressing an input, or stopping the test.
+- Update the Live Engineer and Community Record Announcements descriptions, and remove the “By default” text beside the last-lap toggle.
+- Restore the contracted sound of “I’ve got you” in the pit-exit greeting.

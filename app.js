@@ -15367,7 +15367,7 @@ function engineerStintSpeech(kind,info) {
   const remaining = engineerInformationSpeech('time-left',info);
   const session = /^qualif/i.test(info.sessionType) ? 'Qualifying' : info.sessionType;
   return {
-    'pit-exit-greeting':"Radio check. I have got you.",
+    'pit-exit-greeting':"Radio check. Ive got you.",
     'invalid-lap':"Lap invalidated.",
     'fuel-threshold':(info.resource === 'virtual energy' ? 'Virtual Energy' : 'Fuel') + ' critical. You might not reach the pits.',
     'race-laps':engineerInformationSpeech('laps-left',info),
@@ -17796,7 +17796,7 @@ $('open-live-event-catalogue').onclick = () => {
   const testButton = node('button','Test Buttons','button-secondary');
   testButton.type = 'button';
   testButton.setAttribute('aria-pressed','false');
-  const testStatus = node('p',null,'live-event-game');
+  const testStatus = node('p',null,'live-event-test-status');
   testStatus.setAttribute('role','status');
   testStatus.hidden = true;
   let controllerFlashTimer;
@@ -17806,6 +17806,7 @@ $('open-live-event-catalogue').onclick = () => {
     testButton.textContent = enabled ? 'Stop Button Test' : 'Test Buttons';
     testStatus.hidden = !enabled;
     testStatus.textContent = enabled ? 'Press a button or move a POV hat to see its assignments.' : '';
+    testStatus.title = testStatus.textContent;
     clearTimeout(controllerFlashTimer);
     clearControllerHighlight();
     void lmu.testEngineerController?.(enabled,observe).catch(() => {});
@@ -17820,16 +17821,16 @@ $('open-live-event-catalogue').onclick = () => {
       const title = engineerControllerActions.find(([id]) => id === binding[field])?.[1];
       return title ? [label + ' · ' + title] : [];
     }) : [];
-    if (testing) testStatus.textContent = engineerControllerInputName(binding ?? press) + ' · ' + (assignments.join(', ') || 'Unassigned');
+    if (testing) {
+      testStatus.textContent = engineerControllerInputName(binding ?? press) + ' · ' + (assignments.join(', ') || 'Unassigned');
+      testStatus.title = testStatus.textContent;
+    }
     const key = controllerButtonKey(press);
     for (const row of panel.querySelectorAll('tr[data-input], tr[data-event]')) {
       row.classList.toggle('controller-pressed',row.dataset.input === key ||
         Boolean(binding && row.dataset.event && [liveEventRequests[binding.single],liveEventRequests[binding.double]].includes(row.dataset.event)));
     }
-    if (testing) {
-      const highlight = [...panel.querySelectorAll('tr.controller-pressed')].find(row => !row.closest('[hidden]'));
-      highlight?.scrollIntoView({block:'nearest',inline:'nearest'});
-    } else {
+    if (!testing) {
       clearTimeout(controllerFlashTimer);
       controllerFlashTimer = setTimeout(clearControllerHighlight,650);
     }
@@ -18152,7 +18153,9 @@ $('open-live-event-catalogue').onclick = () => {
   const eventStatus = node('div',null,'live-event-status-line');
   eventStatus.append(count,exampleStatus);
   eventControls.append(legend,presetBar,filters,eventStatus);
-  toolbar.append(testButton,testStatus);
+  const testControls = node('div',null,'live-event-status-line');
+  testControls.append(testButton,testStatus);
+  toolbar.append(testControls);
   events.append(eventControls,scroller);
   const views = [
     ['Events',events],

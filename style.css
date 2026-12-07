@@ -2342,7 +2342,7 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .live-event-heading h1{font-size:1.3rem;margin:0}
 .live-event-toolbar p{margin:0;color:var(--muted);font-size:.87rem}
 .live-event-status-line{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;column-gap:12px}
-.live-event-toolbar .live-event-example-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-event-toolbar :is(.live-event-example-status,.live-event-test-status){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .live-event-filters label{display:grid;gap:4px;color:var(--muted);font-size:.85rem;min-width:0;max-width:100%}
 .live-event-search{flex:1 1 15rem}
 .live-event-filters input,.live-event-filters select{width:100%;max-width:100%;min-width:0}

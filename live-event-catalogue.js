@@ -2,7 +2,7 @@
 const liveEventCatalogue = [
   ["session-clock", "Session and lap flow", "Session time and local clock", "Live", "Both", "On request", "Press the bound input.", "Remaining session time and local clock, with location when available."],
   ["race-laps", "Session and lap flow", "Estimated race laps remaining", "Live", "Both", "Normal", "At 25%, 50% and 75%, and when the estimated race distance changes.", "Remaining laps, rounded up."],
-  ["pit-exit-greeting", "Session and lap flow", "Pit exit greeting", "Live", "Both", "Normal", "Leave the pits or garage and start driving.", "The Live Engineer says “Radio check. I have got you” once per departure, unless a driving report is due."],
+  ["pit-exit-greeting", "Session and lap flow", "Pit exit greeting", "Live", "Both", "Normal", "Leave the pits or garage and start driving.", "The Live Engineer says “Radio check. I’ve got you” once per departure, unless a driving report is due."],
   ["startup-time", "Session and lap flow", "Time left at startup", "Live", "Both", "Normal", "At 25% of the first driven lap in a timed session.", "Says the session type and time remaining."],
   ["time-reminders", "Session and lap flow", "Time running out", "Live", "Both", "Normal", "Halfway through timed practice or qualifying, and at ten and five minutes remaining.", "Reads the time remaining when the call plays."],
   ["laps-request", "Session and lap flow", "Estimated laps left", "Live", "Both", "On request", "Bound input with race distance or enough timing data for an estimate.", "Reads the estimated laps remaining, rounded up to whole laps, when available."],
