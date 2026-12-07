@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.043</title>
+<title>Total Telemetry · v1.5.044</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1086,7 +1086,7 @@
   <ul>
     <li>Use Live Engineer for flags, race information, and reports on a bound controller button.</li>
     <li>Hear when you beat your personal best or finish within the gap you choose. You can compare with friends’ best laps and hear when a friend beats your best lap in the current session.</li>
-    <li>Hear when a new recording is ready. In General, use When a New Telemetry Session Is Ready to choose whether to load it in the Telemetry Viewer and whether to also bring up the Total Telemetry window.</li>
+    <li>Hear when a new recording is ready. In General, use When a Recording Is Ready to choose whether to load it in the Telemetry Viewer and whether to also bring up the Total Telemetry window.</li>
   </ul>
   <p>In System → Performance, set Background Activity to Live Monitoring. Open Live Engineer Setup to choose events or bind controller buttons, then test the voice.</p>
   <p id="live-engineer-intro-updates" hidden>Live Monitoring pauses sync and update checks while you drive. You can choose whether to download updates automatically in System.</p>
@@ -1136,7 +1136,7 @@
 </dialog>
 <dialog id="live-lap-options" aria-labelledby="community-record-options-title">
   <header class="actions engineer-controller-heading">
-    <h2 id="community-record-options-title">Community Record Announcement Options</h2>
+    <h2 id="community-record-options-title">Live Community Record Announcement Options</h2>
     <button id="close-community-record-options" type="button" class="button-secondary" autofocus>Close</button>
   </header>
   <p id="community-record-options-disabled" role="status" hidden></p>
@@ -1172,7 +1172,7 @@
       <label class="check"><input id="mute-community-records-during-races" type="checkbox" aria-describedby="mute-community-records-during-races-help"> Mute Community Record Announcements During Races</label>
       <p id="mute-community-records-during-races-help">Skip personal best and friends’ record announcements during a race, including pit stops.</p>
     </div>
-    <div id="evo-live-timing-option" class="community-record-option-group community-record-option-with-help">
+    <div id="evo-live-timing-option" tabindex="-1" class="community-record-option-group community-record-option-with-help">
       <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO Through the Community Server</label>
       <p id="evo-live-timing-help">AC EVO shared memory does not provide other drivers’ live lap times. Total Telemetry sends your provisional lap times to the Community Server, which synchronises them with friends in the same session who have enabled sharing. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
     </div>
@@ -1234,6 +1234,11 @@
             <option value="last-used:sessions">My Sessions – Last Used Game</option>
           </select>
         </label>
+        <div id="windows-startup-option" class="settings-option" hidden>
+          <label class="check"><input id="start-with-windows" type="checkbox" aria-describedby="windows-startup-help"> Start Minimised with Windows</label>
+          <p id="windows-startup-help">Starts Total Telemetry minimised to the taskbar when you sign in.</p>
+          <p id="windows-startup-status" role="status"></p>
+        </div>
       </section>
       <section class="settings-section" aria-labelledby="settings-session-behaviour-title">
         <h3 id="settings-session-behaviour-title">Session Behaviour</h3>
@@ -1249,16 +1254,16 @@
         <label class="check"><input id="ignore-zero-lap-sessions" type="checkbox" aria-describedby="ignore-zero-lap-sessions-description" checked> Hide Sessions with No Timed Laps</label>
         <p id="ignore-zero-lap-sessions-description">Hides sessions with zero timed laps from My Recent Sessions.</p>
         <div id="new-telemetry-settings" class="settings-option">
-          <label for="new-telemetry-action">When a New Telemetry Session Is Ready</label>
+          <label for="new-telemetry-action">When a Recording Is Ready</label>
           <select id="new-telemetry-action" aria-describedby="new-telemetry-description">
             <option value="off">Do nothing</option>
-            <option value="viewer" selected>Load the session and switch to the Telemetry Viewer</option>
-            <option value="window" disabled>Load the session, open the Telemetry Viewer, and bring up Total Telemetry</option>
+            <option value="viewer" selected>Open in Telemetry Viewer</option>
+            <option value="window" disabled>Open in Viewer and Restore App</option>
           </select>
           <p id="new-telemetry-description">Applies to new sessions with recorded laps.</p>
           <div id="new-telemetry-game-detection" class="actions" hidden>
             <span>Bringing up the window requires Live Monitoring.</span>
-            <button id="new-telemetry-performance" class="button-secondary" type="button">Go to Performance</button>
+            <button id="new-telemetry-performance" class="button-secondary" type="button">Go to Live Monitoring</button>
           </div>
           <label class="check" id="sim-telemetry-focus-option" hidden><input id="sim-telemetry-focus-window" type="checkbox" disabled> Take Focus (Not Recommended)</label>
         </div>
@@ -1291,22 +1296,27 @@
           <button id="save-colour-preset" data-ui-icon="save" type="button" aria-label="Save Preset for Interface Colours">Save Preset</button>
           <button id="remove-colour-preset" class="button-secondary" type="button" disabled>Remove Preset</button>
         </div>
-        <button id="open-custom-colours" data-ui-icon="pop" class="button-secondary" type="button">Custom Colours</button>
         <div class="appearance-settings">
           <label class="check"><input id="show-all-tooltips" type="checkbox"> Show All Tooltips</label>
           <div class="appearance-range-setting">
             <label for="text-scale">Text scale</label><output id="text-scale-value" for="text-scale">100%</output>
             <input type="range" id="text-scale" min="75" max="150" step="5" value="100">
           </div>
-          <div class="appearance-range-setting">
-            <label for="interface-corner-radius">Interface Corner Radius</label><output id="interface-corner-radius-value" for="interface-corner-radius">14 px</output>
-            <input type="range" id="interface-corner-radius" min="0" max="28" value="14">
-          </div>
-          <div class="appearance-range-setting">
-            <label for="button-corner-radius">Button Corner Radius</label><output id="button-corner-radius-value" for="button-corner-radius">14 px</output>
-            <input type="range" id="button-corner-radius" min="0" max="28" value="14">
-          </div>
         </div>
+        <details class="settings-advanced">
+          <summary>Advanced Appearance</summary>
+          <button id="open-custom-colours" data-ui-icon="pop" class="button-secondary" type="button">Custom Colours</button>
+          <div class="appearance-settings">
+            <div class="appearance-range-setting">
+              <label for="interface-corner-radius">Interface Corner Radius</label><output id="interface-corner-radius-value" for="interface-corner-radius">14 px</output>
+              <input type="range" id="interface-corner-radius" min="0" max="28" value="14">
+            </div>
+            <div class="appearance-range-setting">
+              <label for="button-corner-radius">Button Corner Radius</label><output id="button-corner-radius-value" for="button-corner-radius">14 px</output>
+              <input type="range" id="button-corner-radius" min="0" max="28" value="14">
+            </div>
+          </div>
+        </details>
       </section>
       <section class="settings-section" aria-labelledby="settings-windows-title">
         <h3 id="settings-windows-title">Windows</h3>
@@ -1315,6 +1325,10 @@
         <p id="remember-popout-placement-help" class="muted">Restores the last position and size when you open a pop-out again, including after restarting the app.</p>
         <label class="check"><input id="lock-window-1080p" type="checkbox" aria-describedby="lock-window-1080p-help"><span>Lock Windows to 1920 × 1080 Layout</span></label>
         <p id="lock-window-1080p-help" class="muted">Fits the main window and limits pop-out sizes to 1920 × 1080 or the available desktop space. Turn off to restore previous window sizes.</p>
+        <div id="settings-system-window" class="settings-option" hidden>
+          <label class="check"><input id="sim-telemetry-close-to-tray" type="checkbox" aria-describedby="sim-telemetry-tray-help"> Close to System Tray</label>
+          <p id="sim-telemetry-tray-help"></p>
+        </div>
       </section>
       <section class="settings-section" aria-labelledby="viewer-display-title">
         <h3 id="viewer-display-title">Telemetry Viewer</h3>
@@ -1338,7 +1352,8 @@
         </div>
         <p id="racing-line-spread-note">Use 2× or 3× to exaggerate side-to-side differences and make racing lines easier to compare. 1× shows the recorded lines.</p>
       </section>
-      <div class="settings-file-actions actions">
+      <div class="settings-file-actions actions" role="group" aria-labelledby="display-settings-file-title">
+        <strong id="display-settings-file-title">Display Settings File</strong>
         <button type="button" class="button-secondary" data-settings-file="import" data-settings-category="display">Import Display Settings</button>
         <button type="button" class="button-secondary" data-settings-file="export" data-settings-category="display">Export Display Settings</button>
       </div>
@@ -1348,7 +1363,7 @@
       <div id="settings-telemetry-tabs" class="settings-game-tabs segmented-control" role="tablist" aria-label="LMU Settings">
         <button id="settings-tab-lmu-folders" type="button" role="tab" aria-controls="settings-panel-lmu-folders" aria-selected="true">Driver &amp; Folders</button>
         <button id="settings-tab-telemetry-data" type="button" role="tab" aria-controls="settings-panel-telemetry-data" aria-selected="false" tabindex="-1">Channels</button>
-        <button id="settings-tab-temperatures" type="button" role="tab" aria-controls="settings-panel-temperatures" aria-selected="false" tabindex="-1">Temperature Warning Thresholds</button>
+        <button id="settings-tab-temperatures" type="button" role="tab" aria-controls="settings-panel-temperatures" aria-selected="false" tabindex="-1">Temperature Highlights</button>
       </div>
       <div id="settings-panel-lmu-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-lmu-folders" tabindex="0">
         <section class="settings-section" aria-labelledby="settings-driver-title">
@@ -1366,7 +1381,7 @@
           <p>Choose the game installation to fill both paths, or select each folder separately.</p>
           <button type="button" data-folder="installation">Choose LMU Installation</button>
           <div class="folder-item">
-            <div><strong>Telemetry</strong><p id="telemetry-path"></p></div>
+            <div><strong>Telemetry</strong><p id="telemetry-path"></p><small id="lmu-telemetry-folder-state" class="muted"></small></div>
             <div class="actions">
               <button type="button" data-folder="telemetry" aria-label="Choose Telemetry Folder">Choose Folder</button>
               <button type="button" class="button-secondary" data-open-lmu-folder="telemetry" aria-label="Open Telemetry Folder">Open Folder</button>
@@ -1374,14 +1389,14 @@
             </div>
           </div>
           <div class="folder-item">
-            <div><strong>Secondary Telemetry (Optional)</strong><p id="secondaryTelemetry-path"></p>
+            <div><strong>Secondary Telemetry (Optional)</strong><p id="secondaryTelemetry-path"></p><small id="lmu-secondaryTelemetry-folder-state" class="muted"></small>
               <p>Store additional recordings on another drive and see them in My Recent Sessions.</p></div>
             <div class="actions"><button type="button" data-folder="secondaryTelemetry" aria-label="Choose Secondary Telemetry Folder">Choose Folder</button>
               <button type="button" id="open-secondary-telemetry" class="button-secondary" data-open-lmu-folder="secondaryTelemetry" aria-label="Open Secondary Telemetry Folder" disabled>Open Folder</button>
               <button type="button" id="remove-secondary-telemetry" class="button-secondary" data-folder="remove-secondary-telemetry" hidden>Remove</button></div>
           </div>
           <div class="folder-item">
-            <div><strong>Session Results</strong><p id="results-path"></p></div>
+            <div><strong>Session Results</strong><p id="results-path"></p><small id="lmu-results-folder-state" class="muted"></small></div>
             <div class="actions">
               <button type="button" data-folder="results" aria-label="Choose Session Results Folder">Choose Folder</button>
               <button type="button" class="button-secondary" data-open-lmu-folder="results" aria-label="Open Results Folder">Open Folder</button>
@@ -1389,8 +1404,9 @@
             </div>
           </div>
           <div class="folder-item">
-            <div><strong>Setups</strong></div>
+            <div><strong>Setups</strong><p id="setups-path"></p><small id="lmu-setups-folder-state" class="muted"></small></div>
             <div class="actions">
+              <button type="button" data-folder="setups" aria-label="Choose Setups Folder">Choose Folder</button>
               <button type="button" class="button-secondary" data-open-lmu-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
               <button type="button" class="button-secondary" data-folder="detect-setups" aria-label="Detect Setups Folder">Auto Detect</button>
             </div>
@@ -1398,7 +1414,7 @@
           <p id="folder-selection-status" role="status"></p>
         </section>
         <section class="settings-section" aria-labelledby="telemetry-maintenance-title">
-          <h3 id="telemetry-maintenance-title">Maintenance</h3>
+          <h3 id="telemetry-maintenance-title">Recording Maintenance</h3>
           <p>Move recordings from the main telemetry folder to the secondary folder. Close Le Mans Ultimate before moving files.</p>
           <button type="button" class="button-secondary" id="move-telemetry">Move All Telemetry to Secondary Folder</button>
           <progress id="telemetry-move-progress" aria-label="Telemetry move progress" hidden></progress>
@@ -1425,8 +1441,8 @@
       </div>
       <div id="settings-panel-temperatures" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-temperatures" tabindex="0" hidden>
         <section class="settings-section" aria-labelledby="hot-temperatures-title">
-          <h3 id="hot-temperatures-title">Warning Thresholds by Car Class</h3>
-          <p>Leave a threshold blank to turn off that highlight.</p>
+          <h3 id="hot-temperatures-title">Temperature Highlights by Car Class</h3>
+          <p>Colours hot readings in the Telemetry Viewer. Leave a threshold blank to turn off its highlight.</p>
           <div class="temperature-table-scroll">
             <table class="temperature-inputs" aria-labelledby="hot-temperatures-title">
               <thead><tr><th scope="col">Car class</th><th scope="col">Tyres (<span data-temperature-unit>°C</span>)</th><th scope="col">Brakes (<span data-temperature-unit>°C</span>)</th><th scope="col">Engine oil (<span data-temperature-unit>°C</span>)</th><th scope="col">Engine water (<span data-temperature-unit>°C</span>)</th></tr></thead>
@@ -1445,7 +1461,7 @@
       <div id="settings-evo-tabs" class="settings-game-tabs segmented-control" role="tablist" aria-label="AC EVO Settings">
         <button id="settings-tab-evo-folders" type="button" role="tab" aria-controls="settings-panel-evo-folders" aria-selected="true">Driver &amp; Folders</button>
         <button id="settings-tab-evo-channels" type="button" role="tab" aria-controls="settings-panel-evo-channels" aria-selected="false" tabindex="-1">Channels</button>
-        <button id="settings-tab-evo-thresholds" type="button" role="tab" aria-controls="settings-panel-evo-thresholds" aria-selected="false" tabindex="-1">Temperature Warning Thresholds</button>
+        <button id="settings-tab-evo-thresholds" type="button" role="tab" aria-controls="settings-panel-evo-thresholds" aria-selected="false" tabindex="-1">Temperature Highlights</button>
       </div>
       <div id="settings-panel-evo-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-folders" tabindex="0">
       <section class="settings-section" aria-labelledby="settings-evo-driver-title">
@@ -1457,7 +1473,7 @@
         <p>AC EVO folder is detected automatically.</p>
         <button id="evo-choose-folder" type="button">Choose AC EVO Folder</button>
         <div class="folder-item">
-          <div><strong>Telemetry</strong><p id="evo-folder-motec">Folder not set</p></div>
+          <div><strong>Telemetry</strong><p id="evo-folder-motec">Folder not set</p><small id="evo-motec-folder-state" class="muted"></small></div>
           <div class="actions">
             <button type="button" data-evo-folder="motec" aria-label="Choose Telemetry Folder">Choose Folder</button>
             <button type="button" class="button-secondary" data-open-evo-folder="motec" aria-label="Open Telemetry Folder">Open Folder</button>
@@ -1465,7 +1481,7 @@
           </div>
         </div>
         <div class="folder-item">
-          <div><strong>Session Results</strong><p id="evo-folder-results">Folder not set</p></div>
+          <div><strong>Session Results</strong><p id="evo-folder-results">Folder not set</p><small id="evo-results-folder-state" class="muted"></small></div>
           <div class="actions">
             <button type="button" data-evo-folder="results" aria-label="Choose Session Results Folder">Choose Folder</button>
             <button type="button" class="button-secondary" data-open-evo-folder="results" aria-label="Open Results Folder">Open Folder</button>
@@ -1473,7 +1489,7 @@
           </div>
         </div>
         <div class="folder-item">
-          <div><strong>Setups</strong><p id="evo-folder-setups">Folder not set</p></div>
+          <div><strong>Setups</strong><p id="evo-folder-setups">Folder not set</p><small id="evo-setups-folder-state" class="muted"></small></div>
           <div class="actions">
             <button type="button" data-evo-folder="setups" aria-label="Choose Setups Folder">Choose Folder</button>
             <button type="button" class="button-secondary" data-open-evo-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
@@ -1491,54 +1507,75 @@
     <div id="settings-panel-live" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-live" tabindex="0" hidden>
       <section id="live-monitoring-settings" class="settings-section" aria-labelledby="announcements-monitoring-title">
         <h3 id="announcements-monitoring-title">Live Monitoring</h3>
-        <p id="announcements-monitoring-status" role="status" data-state="off">Live Monitoring is off</p>
-        <button id="live-monitoring-performance" class="button-secondary" type="button">Go to Background Activity</button>
+        <div class="actions live-monitoring-controls">
+          <label class="check"><input id="live-monitoring-enabled" type="checkbox" aria-describedby="announcements-monitoring-status"> Enable Live Monitoring</label>
+          <p id="announcements-monitoring-status" role="status" data-state="off">Live Monitoring is off</p>
+        </div>
+        <section id="sim-telemetry-status-panel" class="settings-section" aria-labelledby="sim-telemetry-status-title" hidden>
+          <h4 id="sim-telemetry-status-title">Status</h4>
+          <p id="sim-telemetry-status" role="status"></p>
+          <dl class="sim-telemetry-games">
+            <div id="sim-telemetry-lmu-row" hidden>
+              <dt>LMU</dt>
+              <dd id="sim-telemetry-lmu-status" role="status"></dd>
+            </div>
+            <div id="sim-telemetry-evo-row" hidden>
+              <dt>AC EVO</dt>
+              <dd id="sim-telemetry-evo-status" role="status"></dd>
+            </div>
+          </dl>
+        </section>
       </section>
       <section class="settings-section" aria-labelledby="live-controls-title">
         <h3 id="live-controls-title">What Do You Want to Hear?</h3>
         <div class="settings-option">
-          <label class="check"><input id="sim-telemetry-announcement" type="checkbox" aria-describedby="live-telemetry-description"> New Telemetry Announcements</label>
+          <label class="check"><input id="sim-telemetry-announcement" type="checkbox" aria-describedby="live-telemetry-description live-telemetry-availability"> New Telemetry Announcements</label>
           <p id="live-telemetry-description">Hear when a new recording is ready.</p>
+          <p id="live-telemetry-availability" class="live-feature-status" hidden></p>
         </div>
         <div class="settings-option">
           <div class="actions">
-            <label class="check"><input id="live-announcements-enabled" type="checkbox" aria-describedby="live-announcements-description"> Community Record Announcements</label>
-            <button id="live-lap-options-button" type="button" class="button-secondary" aria-controls="live-lap-options" aria-haspopup="dialog">Community Record Announcement Options</button>
+            <label class="check"><input id="live-announcements-enabled" type="checkbox" aria-describedby="live-announcements-description live-announcements-availability"> Live Community Record Announcements</label>
+            <button id="live-lap-options-button" type="button" class="button-secondary" aria-controls="live-lap-options" aria-haspopup="dialog">Record Options</button>
           </div>
           <p id="live-announcements-description">An engineer will talk to you while driving to tell you when you are close to, have beaten or have been beaten by your friends.</p>
+          <p id="live-announcements-availability" class="live-feature-status" hidden></p>
         </div>
         <div class="settings-option">
           <div class="actions">
-            <label class="check"><input id="live-engineer-feedback-enabled" type="checkbox" aria-describedby="live-engineer-description"> Live Engineer</label>
+            <label class="check"><input id="live-engineer-feedback-enabled" type="checkbox" aria-describedby="live-engineer-description live-engineer-availability"> Live Engineer</label>
             <button id="open-live-event-catalogue" type="button" class="button-secondary" data-ui-icon="pop">Live Engineer Setup</button>
           </div>
           <p id="live-engineer-description">An engineer that will talk to you to provide genuinely useful vehicle and race information.</p>
+          <p id="live-engineer-availability" class="live-feature-status" hidden></p>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="live-audio-title">
         <h3 id="live-audio-title">Audio</h3>
         <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Live Announcement Audio">
-          <label>Announcement Voice
-            <select id="announcement-voice" aria-describedby="announcement-voice-status">
-              <option value="scottish">Scottish Female</option>
-              <option value="english">English Female</option>
-              <option value="american">American Male</option>
-              <option value="northern">Northern English Male</option>
-            </select>
-          </label>
+          <div class="live-audio-voice">
+            <label>Voice
+              <select id="announcement-voice" aria-describedby="announcement-voice-status">
+                <option value="scottish">Scottish Female</option>
+                <option value="english">English Female</option>
+                <option value="american">American Male</option>
+                <option value="northern">Northern English Male</option>
+              </select>
+            </label>
+            <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>
+          </div>
           <div class="appearance-range-setting">
-            <label for="sim-telemetry-volume">Announcement Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
+            <label for="sim-telemetry-volume">Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
             <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
           </div>
-          <label>Announcement Output
+          <label>Output device
             <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
           </label>
           <div class="actions live-audio-tests">
-            <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Telemetry Announcement</button>
-            <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Lap Announcement</button>
+            <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Telemetry Voice</button>
+            <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Record Voice</button>
           </div>
         </fieldset>
-        <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>
         <p id="sim-telemetry-test-status" role="status"></p>
         <p id="live-engineer-test-status" role="status"></p>
       </section>
@@ -1546,19 +1583,9 @@
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
       <section class="settings-section" aria-labelledby="settings-sharing-title">
         <h3 id="settings-sharing-title">Community Sharing</h3>
-        <div class="settings-option">
-          <label class="check"><input id="share-track-records" type="checkbox" aria-describedby="share-records-note"> Share Track Records With Community Server</label>
-          <p id="share-records-note">Shares your driver name, best lap and sector timings, date, game version, track/layout and car/class details for each enabled game. Turning sharing off stops new uploads. Existing records stay on the server until removed.</p>
-        </div>
-        <div class="settings-option">
-          <label class="check"><input id="auto-upload-fastest-telemetry" type="checkbox" aria-describedby="auto-upload-fastest-telemetry-note"> Automatically Upload Telemetry for My Fastest LMU Laps</label>
-          <p id="auto-upload-fastest-telemetry-note">Uploads your fastest eligible lap for each track layout and class when the Community Server has no equal or faster telemetry. Lap and session notes stay private.</p>
-        </div>
-        <button id="manage-track-records" class="button-secondary" type="button" disabled>Manage Shared Records and Lap Access</button>
-      </section>
-      <div class="settings-column">
-        <section class="settings-section" aria-labelledby="community-settings-title">
-          <h3 id="community-settings-title">Community Server Connection</h3>
+        <p id="sharing-connection-status" role="status">Community Server disconnected.</p>
+        <details id="community-connection-settings" class="settings-advanced">
+          <summary>Edit Connection</summary>
           <form id="community-server-form">
             <div class="settings-server-address">
               <label>IP Address or Hostname<input id="community-host" required placeholder="192.168.1.20" spellcheck="false"></label>
@@ -1568,9 +1595,21 @@
             <label>Shared Access Key<input id="community-key" type="password" minlength="24" maxlength="256" autocomplete="off" spellcheck="false"></label>
             <label>Owner Password <input id="community-owner-password" type="password" minlength="12" maxlength="256" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
             <div class="actions"><button type="submit">Save Community Server</button></div>
-            <p id="community-settings-status" role="status"></p>
           </form>
-        </section>
+        </details>
+        <p id="community-settings-status" role="status"></p>
+        <div class="settings-option">
+          <label class="check"><input id="share-track-records" type="checkbox" aria-describedby="share-records-note"> Share Track Records With Community Server</label>
+          <p id="share-records-note">Shares your driver name, best lap and sector timings, date, game version, track/layout and car/class details for each enabled game. Turning sharing off stops new uploads. Existing records stay on the server until removed.</p>
+        </div>
+        <div class="settings-option">
+          <label class="check"><input id="auto-upload-fastest-telemetry" type="checkbox" aria-describedby="auto-upload-fastest-telemetry-note"> Automatically Upload Telemetry for My Fastest LMU Laps</label>
+          <p id="auto-upload-fastest-telemetry-note">Uploads your fastest eligible lap for each track layout and class when the Community Server has no equal or faster telemetry. Lap and session notes stay private.</p>
+        </div>
+        <button id="sharing-live-lap-options" class="button-secondary" type="button" hidden>AC EVO Live Lap Sharing</button>
+        <button id="manage-track-records" class="button-secondary" type="button" disabled>Manage Shared Records and Lap Access</button>
+      </section>
+      <div class="settings-column">
         <section class="settings-section" aria-labelledby="discord-settings-title">
           <h3 id="discord-settings-title">Discord Export</h3>
           <p id="discord-export-help" class="muted">If you don’t have a Community Server, add a Discord webhook to share your LMU telemetry laps in a Discord channel.</p>
@@ -1591,40 +1630,8 @@
       </section>
       <section class="settings-section" aria-labelledby="settings-performance-title">
         <h3 id="settings-performance-title">Performance</h3>
-        <div class="settings-option">
-          <label for="background-activity">Background Activity</label>
-          <select id="background-activity" aria-describedby="background-activity-help">
-            <option value="off">Off</option>
-            <option value="driving-aware">Live Monitoring</option>
-          </select>
-          <p id="background-activity-help">Syncs and checks for updates only while you’re using Total Telemetry.</p>
-        </div>
-        <section id="sim-telemetry-status-panel" class="settings-section" aria-labelledby="sim-telemetry-status-title" hidden>
-          <h4 id="sim-telemetry-status-title">Status</h4>
-          <p id="sim-telemetry-status" role="status"></p>
-          <dl class="sim-telemetry-games">
-            <div id="sim-telemetry-lmu-row" hidden>
-              <dt>LMU</dt>
-              <dd id="sim-telemetry-lmu-status" role="status"></dd>
-            </div>
-            <div id="sim-telemetry-evo-row" hidden>
-              <dt>AC EVO</dt>
-              <dd id="sim-telemetry-evo-status" role="status"></dd>
-            </div>
-          </dl>
-        </section>
-      </section>
-      <section id="settings-system-window" class="settings-section" aria-labelledby="settings-system-window-title" hidden>
-        <h3 id="settings-system-window-title">Window Behaviour</h3>
-        <div id="windows-startup-option" class="settings-option" hidden>
-          <label class="check"><input id="start-with-windows" type="checkbox" aria-describedby="windows-startup-help"> Start Minimised with Windows</label>
-          <p id="windows-startup-help">Starts Total Telemetry minimised to the taskbar when you sign in.</p>
-          <p id="windows-startup-status" role="status"></p>
-        </div>
-        <div class="settings-option">
-          <label class="check"><input id="sim-telemetry-close-to-tray" type="checkbox" aria-describedby="sim-telemetry-tray-help"> Close to System Tray</label>
-          <p id="sim-telemetry-tray-help"></p>
-        </div>
+        <p id="background-activity-help"></p>
+        <button id="performance-live-monitoring" class="button-secondary" type="button">Go to Live Monitoring</button>
       </section>
       <section class="settings-section" aria-labelledby="settings-notifications-title">
         <h3 id="settings-notifications-title">Notifications</h3>
@@ -1639,7 +1646,7 @@
         <div class="settings-option">
           <label class="check"><input id="download-desktop-updates" type="checkbox" aria-describedby="download-desktop-updates-help" checked> Download Updates Automatically</label>
           <p id="download-desktop-updates-help">Automatically download updates from your selected source.<br>
-            Updates will only download while the app is actively on screen.<br>
+            Downloads pause when the app loses focus or while you drive.<br>
             You’ll get a notification when an update is ready to install.</p>
         </div>
         <button id="check-tpr-update" data-ui-icon="update" type="button">Check for Total Telemetry Updates</button>
@@ -1650,6 +1657,10 @@
       </section>
     </div>
     <div id="settings-panel-about" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-about" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-version-title">
+        <h3 id="settings-version-title">Installed Version</h3>
+        <p id="settings-installed-version"></p>
+      </section>
       <section class="settings-section" aria-labelledby="settings-contributors-title">
         <h3 id="settings-contributors-title">Contributors</h3>
         <ul class="settings-contributors">

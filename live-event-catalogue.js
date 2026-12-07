@@ -145,4 +145,4 @@ function rememberControllerButtonNames(names,bindings) {
   }
   return remembered;
 }
-if (typeof module !== 'undefined') module.exports = {controllerButtonKey,rememberControllerButtonNames,engineerEventLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};
+if (typeof module !== 'undefined') module.exports = {controllerButtonKey,rememberControllerButtonNames,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};

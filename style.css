@@ -301,7 +301,14 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #settings-panels .check{display:flex;align-items:center;gap:8px}
 #settings-panels .check input[type="checkbox"]{width:auto;flex:none;margin:0}
 .settings-option p{margin-top:3px}
-#background-activity,#welcome-background-activity,#announcements-background-activity{max-inline-size:100%}
+[aria-labelledby="live-controls-title"]{display:grid;gap:17px}
+#settings-panels [aria-labelledby="live-controls-title"] .check{color:var(--fg);font-size:1rem;font-weight:650}
+[aria-labelledby="live-controls-title"] .actions{flex-wrap:wrap;gap:7px 12px}
+[aria-labelledby="live-controls-title"] .settings-option p{margin:4px 0 0;padding-inline-start:calc(1rem + 8px);color:var(--muted);font-size:.86rem}
+[aria-labelledby="live-controls-title"] .button-secondary{max-width:100%;white-space:normal;text-align:start}
+#welcome-background-activity{max-inline-size:100%}
+.live-monitoring-controls{flex-wrap:wrap;gap:8px 16px}
+.live-monitoring-controls p{margin:0}
 .engineer-controller-heading{width:100%;justify-content:space-between;flex-wrap:wrap}
 #engineer-controller-table{width:100%;max-width:100%}
 #engineer-controller-table select{max-inline-size:100%}
@@ -317,10 +324,19 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #live-engineer-options{display:grid;justify-items:start;gap:8px;min-width:0;max-width:100%;border:0;margin:0;padding:0}
 #live-engineer-options:disabled{opacity:.55}
 #sim-telemetry-audio{border:0;min-width:0;max-width:100%;margin:4px 0 6px;padding:0}
-#sim-telemetry-audio>label{min-width:0;max-width:100%}
+#sim-telemetry-audio{align-items:start;gap:14px 26px}
+#sim-telemetry-audio>label,.live-audio-voice{min-width:0;max-width:100%}
+#sim-telemetry-audio label{display:grid;gap:6px;font-weight:620;color:var(--fg)}
+#sim-telemetry-audio select{width:100%}
+#sim-telemetry-audio #announcement-voice-status{font-size:.76rem;color:var(--muted);margin:6px 0 0}
+#sim-telemetry-audio .appearance-range-setting{grid-template-columns:minmax(0,170px) auto;justify-items:start;gap:6px 8px;max-width:100%}
+#sim-telemetry-audio .appearance-range-setting label{grid-column:1/-1}
+#sim-telemetry-volume{grid-column:1;grid-row:2;width:100%;min-width:0;align-self:center;margin:0}
+#sim-telemetry-volume-value{grid-column:2;grid-row:2;min-height:2.15rem;display:grid;align-items:center;white-space:nowrap}
+#sim-telemetry-test-status:empty,#live-engineer-test-status:empty{display:none}
 #sim-telemetry-output{max-width:min(100%,26em);text-overflow:ellipsis}
 #sim-telemetry-focus-option:has(input:disabled){opacity:.55}
-#sim-telemetry-audio .live-audio-tests{flex:0 0 100%;min-width:0;flex-wrap:wrap}
+#sim-telemetry-audio .live-audio-tests{flex:0 0 100%;min-width:0;flex-wrap:wrap;gap:8px}
 .live-audio-tests button{max-inline-size:100%;white-space:normal;text-align:start}
 #sim-telemetry-test-status.status-error{color:var(--warning,#ff8787)}
 .sim-telemetry-games{display:grid;gap:8px;margin:0}
@@ -341,7 +357,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 .game-folder-settings .folder-item{width:100%;margin-top:0;padding-top:8px;flex-wrap:wrap}
 .game-folder-settings .folder-item>div:first-child{min-width:0}
 :is(#settings-panel-folders,#settings-panel-evo,#settings-panel-sharing) .actions{flex-wrap:wrap}
-#settings-panel-folders .folder-item > .actions{
+:is(#settings-panel-folders,#settings-panel-evo) .folder-item > .actions{
   display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;
   inline-size:min(100%,24em);margin-inline-start:auto
 }
@@ -2347,13 +2363,12 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .live-event-search{flex:1 1 15rem}
 .live-event-filters input,.live-event-filters select{width:100%;max-width:100%;min-width:0}
 .live-event-scroll{min-width:0;min-height:0;overscroll-behavior:contain}
-.live-event-scroll table{min-width:54rem;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:.84rem}
+.live-event-scroll table{min-width:43rem;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:.84rem}
 .live-event-scroll th,.live-event-scroll td{padding:9px 12px;vertical-align:top;overflow-wrap:break-word}
 .live-event-scroll thead th{position:sticky;top:0;z-index:1;background:var(--panel);white-space:normal}
-.live-event-scroll thead th:nth-child(1){width:18%}
-.live-event-scroll thead th:nth-child(2){width:13%}
-.live-event-scroll thead th:nth-child(3){width:12%}
-.live-event-scroll thead th:nth-child(4){width:29%}
+.live-event-scroll thead th:nth-child(1){width:24%}
+.live-event-scroll thead th:nth-child(2){width:10%}
+.live-event-scroll thead th:nth-child(3){width:32%}
 .live-event-scroll tbody th[scope="rowgroup"]{background:var(--raised);color:var(--fg);border-block-start:1px solid var(--rule);white-space:normal}
 .live-event-scroll tbody th[scope="row"]{white-space:normal;color:var(--fg);background:transparent;font-size:inherit}
 .live-event-scroll .live-event-game{font-size:.8em;color:var(--muted)}
@@ -2363,10 +2378,6 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .live-event-preset-bar label{display:flex;align-items:center;gap:8px}
 .live-event-preset-bar input{flex:0 1 12rem;min-width:8rem}
 .live-event-scroll select{max-width:100%;width:100%}
-.live-event-scroll thead th:nth-child(2){width:11%}
-.live-event-scroll thead th:nth-child(3){width:8%}
-.live-event-scroll thead th:nth-child(4){width:13%}
-.live-event-scroll thead th:nth-child(5){width:24%}
 
 .live-event-catalogue > #engineer-controller-section{min-height:0;overflow:auto;padding:12px;border:1px solid var(--rule);border-radius:var(--interface-radius)}
 
@@ -2398,3 +2409,19 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 
 .live-event-catalogue tr.controller-pressed > :is(th,td){box-shadow:inset 0 2px var(--accent),inset 0 -2px var(--accent);background:var(--raised)}
 #engineer-controller-rows td:first-child input{width:min(100%,18rem);margin-top:6px}
+
+.settings-advanced{max-inline-size:100%}
+.settings-advanced > summary{cursor:pointer;color:var(--fg);font-weight:600}
+.settings-advanced[open] > summary{margin-bottom:10px}
+.settings-advanced .appearance-settings{margin:10px 0 0}
+.settings-file-actions > strong{flex-basis:100%}
+.settings-option .live-feature-status{font-size:.78rem;color:var(--muted);margin-top:3px}
+
+.live-event-scope{gap:6px;flex-wrap:wrap}
+.live-event-scope [aria-pressed="true"]{background:var(--button-fill);color:var(--button-ink)}
+.live-event-setup-line{gap:8px 12px;flex-wrap:wrap;min-block-size:2.15rem}
+.live-event-scroll td > label,.live-event-configure > label{display:grid;gap:4px;margin-top:6px}
+.live-event-scroll .live-event-button-toggle{display:flex;align-items:center;gap:4px;margin:0}
+
+.live-event-assignment{margin-block-start:6px}
+.live-event-preset-bar .live-event-active-preset{font-weight:650;color:var(--fg)}

@@ -1,4 +1,4 @@
-const {controllerButtonKey,rememberControllerButtonNames,engineerEventLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets} = require('./live-event-catalogue');
+const {controllerButtonKey,rememberControllerButtonNames,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets} = require('./live-event-catalogue');
 const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
@@ -1251,6 +1251,7 @@ function lmuUserDataCandidates({lmuUserData,telemetry,results}) {
 }
 
 function setupDirectoryCandidates(settings) {
+  if (settings.lmuSetupsFolder) return [settings.lmuSetupsFolder];
   const folders = settings.lmuUserData ? [settings.lmuUserData] : lmuUserDataCandidates(settings);
   return folders.map(folder => path.join(folder,'player','Settings'));
 }
@@ -3144,6 +3145,13 @@ if (primaryInstance) app.whenReady().then(async () => {
           .filter(key => Object.hasOwn(options,key)).map(key => [key,options[key]]))
       }));
     }
+    const presetSelection = changes.liveEventPresetSelection;
+    if (typeof presetSelection === 'string' && (presetSelection === '' ||
+        presetSelection.startsWith('built:') && Object.hasOwn(liveEventPresets,presetSelection.slice(6)) ||
+        presetSelection.startsWith('saved:') && config.liveEventCustomPresets?.some(item => item.name === presetSelection.slice(6)))) {
+      config.liveEventPresetSelection = presetSelection;
+    }
+    if (typeof changes.liveEventPresetEdited === 'boolean') config.liveEventPresetEdited = changes.liveEventPresetEdited;
     for (const [key,{min,max,step}] of Object.entries(engineerEventLimits)) {
       const value = changes[key];
       if (Number.isInteger(value) && value >= min && value <= max && (value - min) % step === 0) config[key] = value;
@@ -3692,15 +3700,17 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (movingTelemetry) throw new Error('Wait for the telemetry move to finish.');
     const automatic = type === 'first-run-installation';
     const detection = /^detect-(telemetry|results|setups)$/.exec(type)?.[1];
-    if (!automatic && !detection && !['installation', 'telemetry', 'secondaryTelemetry', 'remove-secondary-telemetry', 'results'].includes(type)) return publicSettings();
+    if (!automatic && !detection && !['installation', 'telemetry', 'secondaryTelemetry', 'remove-secondary-telemetry', 'results', 'setups'].includes(type)) return publicSettings();
     if (automatic && (process.platform !== 'win32' || config.telemetry || config.secondaryTelemetry || config.results)) return publicSettings();
     let folder;
     const userData = automatic
       ? await fs.promises.stat(path.join(defaultInstallation, 'UserData')).catch(() => null)
       : null;
     if (detection === 'setups') {
-      const detectedFolder = await findSetupRoot(config);
+      const detectedFolder = await findSetupRoot({...config,lmuSetupsFolder:undefined});
       if (!detectedFolder) throw new Error('LMU Setups folder not found. Choose the LMU installation to locate it.');
+      delete config.lmuSetupsFolder;
+      save();
       return {...publicSettings(),detectedFolder};
     } else if (detection) {
       const suffix = detection === 'telemetry' ? ['Telemetry'] : ['Log','Results'];
@@ -3719,7 +3729,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     } else {
       const title = automatic || type === 'installation' ? 'Select your Le Mans Ultimate installation' :
         type === 'telemetry' ? 'Select your telemetry folder' :
-        type === 'secondaryTelemetry' ? 'Select your secondary telemetry folder' : 'Select your session results folder';
+        type === 'secondaryTelemetry' ? 'Select your secondary telemetry folder' :
+        type === 'setups' ? 'Select your Le Mans Ultimate setups folder' : 'Select your session results folder';
       const result = await dialog.showOpenDialog(win, {title, properties:['openDirectory']});
       if (result.canceled || !result.filePaths[0]) return publicSettings();
       folder = result.filePaths[0];
@@ -3729,14 +3740,43 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.lmuUserData = root;
       config.telemetry = path.join(root, 'Telemetry');
       config.results = path.join(root, 'Log', 'Results');
+      config.lmuFolderSources = {...config.lmuFolderSources,telemetry:'detected',results:'detected'};
     } else if (folder) {
-      config[detection ?? type] = folder;
+      const key = detection ?? type;
+      config[key === 'setups' ? 'lmuSetupsFolder' : key] = folder;
+      if (key === 'telemetry' || key === 'results') {
+        config.lmuFolderSources = {...config.lmuFolderSources,[key]:detection ? 'detected' : 'manual'};
+      }
     }
     generation++;
     failedImports = [];
     watchFolders(win, windowFocus);
     save();
     return detection ? {...publicSettings(),detectedFolder:folder} : publicSettings();
+  });
+  ipcMain.handle('settings-folder-status', async ({sender,senderFrame},game) => {
+    if (sender !== win.webContents || senderFrame !== sender.mainFrame) return null;
+    const current = config;
+    let folders, sources;
+    if (game === 'lmu') {
+      folders = {
+        telemetry:current.telemetry,
+        secondaryTelemetry:current.secondaryTelemetry,
+        results:current.results,
+        setups:current.lmuSetupsFolder || await findSetupRoot(current)
+      };
+      sources = {...current.lmuFolderSources,secondaryTelemetry:'manual',
+        setups:current.lmuSetupsFolder ? 'manual' : 'detected'};
+    } else if (game === 'evo' && enabledGames().includes('evo')) {
+      const resolved = await resolveEvoFolders(current.evoFolders,current.evoFolder);
+      folders = Object.fromEntries(Object.keys(evoFolderNames).map(key => [key,resolved[key]]));
+      sources = Object.fromEntries(Object.keys(folders).map(key => [key,current.evoFolders?.[key] ? 'manual' : 'detected']));
+    } else return null;
+    const status = await Promise.all(Object.entries(folders).map(async ([key,folder]) => {
+      const exists = folder && (await fs.promises.stat(folder).catch(() => null))?.isDirectory();
+      return [key,{path:folder || '',source:exists ? sources[key] || 'configured' : folder ? 'missing' : 'unset'}];
+    }));
+    return Object.fromEntries(status);
   });
   ipcMain.handle('open-game-folder', async ({sender,senderFrame}, game, type) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;

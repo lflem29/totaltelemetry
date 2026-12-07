@@ -1008,6 +1008,8 @@ function settingsFields() {
   $('desktop-update-source-row').hidden = !settings.publicDesktopEdition;
   $('desktop-update-source').value = settings.desktopUpdateSource ?? 'community';
   $('settings-updates').hidden = !settings.desktopUpdatesSupported;
+  $('settings-installed-version').textContent = document.title.split(' · ')[0] +
+    (settings.appVersion ? ' ' + settings.appVersion : '');
   $('download-desktop-updates').checked = settings.downloadDesktopUpdatesInBackground === true;
   $('settings-primary-driver').textContent = settings.primaryDriver || 'Awaiting Confirmation';
   $('settings-confirm-driver').hidden = !lmu.confirmPrimaryDriver || (!settings.primaryDriver && !primaryDriverChoices.length);
@@ -1037,7 +1039,6 @@ function settingsFields() {
   $('text-scale').value = settings.textScalePercent ?? 100;
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
-  setBackgroundActivitySelect($('background-activity'));
   $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
   for (const [id,key] of Object.entries(liveEngineerOptions)) communityRecordOption(id).checked = settings[key] === true;
   communityRecordOption('live-engineer-near-gap').value = liveEngineerNearGapMs();
@@ -1046,7 +1047,7 @@ function settingsFields() {
   communityRecordOption('live-engineer-full-names').checked = settings.liveEngineerFullNames === true;
   $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray === true;
   $('windows-startup-option').hidden = settings.windowsStartupAvailable !== true;
-  if (!$('settings-panel-system').hidden) void refreshWindowsStartup();
+  if (!$('settings-panel-general').hidden) void refreshWindowsStartup();
   $('sim-telemetry-announcement').checked = settings.simTelemetryAnnouncement === true;
   $('sim-telemetry-focus-window').checked = settings.simTelemetryFocusWindow === true;
   $('announcement-voice').value = announcementVoice();
@@ -1060,7 +1061,9 @@ function settingsFields() {
   $('remember-popout-placement').checked = settings.rememberPopoutPlacement !== false;
   $('lock-window-1080p').checked = settings.lockWindow1080p === true;
   $('racing-line-spread').value = racingLineSpread();
-  for (const type of ['telemetry', 'secondaryTelemetry', 'results']) $(type + '-path').textContent = settings[type] || 'Folder not set';
+  for (const type of ['telemetry','secondaryTelemetry','results','setups']) {
+    $(type + '-path').textContent = (type === 'setups' ? settings.lmuSetupsFolder : settings[type]) || 'Folder not set';
+  }
   $('remove-secondary-telemetry').hidden = !settings.secondaryTelemetry;
   $('open-secondary-telemetry').disabled = !settings.secondaryTelemetry;
   syncTelemetryMaintenanceButtons();
@@ -1357,14 +1360,17 @@ bindTabs('settings-tabs',() => {
   renderTelemetryData();
   const live = $('settings-panel-live');
   if (!live.hidden) void refreshSimTelemetryOutputs();
+  if (['settings-tab-folders','settings-tab-evo'].some(id => $(id).getAttribute('aria-selected') === 'true')) {
+    void refreshSettingsFolderStatus(game);
+  }
   syncSimTelemetryOptions();
-  if (!$('settings-panel-system').hidden) void refreshWindowsStartup();
+  if (!$('settings-panel-general').hidden) void refreshWindowsStartup();
   refreshUnitFields();
   resetSettingsScroll();
 });
 
-bindTabs('settings-telemetry-tabs',resetSettingsScroll);
-bindTabs('settings-evo-tabs',resetSettingsScroll);
+bindTabs('settings-telemetry-tabs',() => { resetSettingsScroll(); void refreshSettingsFolderStatus('lmu'); });
+bindTabs('settings-evo-tabs',() => { resetSettingsScroll(); void refreshSettingsFolderStatus('evo'); });
 bindTabs('evo-session-tabs', () => {
   $('evo-workspace').scrollTop = 0;
   if (!communityPanel.hidden) void loadCommunityPage(1);
@@ -3016,6 +3022,7 @@ $('community-server-form').onsubmit = async event => {
     requestedLapFailures.clear();
     renderRecordNotifications();
     serverConnectionState = 'disconnected';
+    serverConnectionFailed = false;
     serverSyncUntil = 0;
     lastServerSync = null;
     serverSyncError = false;
@@ -3167,6 +3174,7 @@ function setRecordOptions(select, label, values, current) {
 const serverOperations = new Map();
 const serverEvents = [];
 let serverConnectionState = 'disconnected';
+let serverConnectionFailed = false;
 let serverSyncUntil = 0;
 let serverStatusTimer;
 let lastServerSync = null;
@@ -3185,6 +3193,10 @@ function isCommunityUnreachable(message) {
 function renderServerStatus() {
   clearTimeout(serverStatusTimer);
   const connection = $('server-connection');
+  const summary = $('sharing-connection-status');
+  const summaryText = serverConnectionState === 'connected' ? 'Community Server connected.' :
+    serverConnectionFailed ? 'Community Server connection failed.' : 'Community Server disconnected.';
+  if (summary.textContent !== summaryText) summary.textContent = summaryText;
   if (!automaticBackgroundWorkAllowed()) {
     connection.dataset.state = 'paused';
     connection.removeAttribute('data-syncing');
@@ -3234,8 +3246,13 @@ lmu.onCommunityActivity?.(({id,action,state,status,message,transferStep}) => {
     if (backgroundSyncActions.has(action)) serverSyncUntil = performance.now() + 900;
   } else {
     serverOperations.delete(id);
-    serverConnectionState = state === 'connected' || (status >= 200 && status < 300) ? 'connected' :
-      unreachable || message?.includes('rejected the access key') ? 'disconnected' : serverConnectionState;
+    if (state === 'connected' || status >= 200 && status < 300) {
+      serverConnectionState = 'connected';
+      serverConnectionFailed = false;
+    } else if (unreachable || status === 401 || status === 403 || message?.includes('rejected the access key')) {
+      serverConnectionState = 'disconnected';
+      serverConnectionFailed = true;
+    }
   }
   if (!transferStep && !unreachable) {
     if (state === 'error') logServerEvent(action + ' · ' + (message || 'Failed'),true);
@@ -5330,10 +5347,11 @@ function syncNewTelemetryOptions() {
     : 'Applies to new sessions with recorded laps.';
 }
 
-$('new-telemetry-performance').onclick = () => {
-  $('settings-tab-system').click();
-  $('background-activity').focus();
-};
+function openLiveMonitoringSettings() {
+  $('settings-tab-live').click();
+  $('live-monitoring-enabled').focus();
+}
+$('new-telemetry-performance').onclick = openLiveMonitoringSettings;
 
 $('new-telemetry-action').onchange = ({target}) => {
   const enabled = target.value !== 'off';
@@ -6585,6 +6603,7 @@ function applyMeasurementUnits(units) {
 }
 function refreshMeasurementDisplays() {
   refreshUnitFields();
+  popoutWindows.get('events')?.document.querySelector('.live-event-catalogue')?.refreshTemperatureUnit?.();
   renderLibrary();
   renderSessionSummary();
   if (ready) {
@@ -14468,7 +14487,7 @@ async function promptForLiveEngineerIntro() {
     if ($('folders').open) {
       $('settings-tab-live').click();
       if (settings.backgroundActivityMode === 'driving-aware') $('open-live-event-catalogue').focus();
-      else $('live-monitoring-performance').focus();
+      else $('live-monitoring-enabled').focus();
     }
   }
 }
@@ -14989,15 +15008,12 @@ function setBackgroundActivitySelect(select) {
 }
 
 $('welcome-background-activity').onchange = ({target}) => showBackgroundActivityDescription(target);
-$('background-activity').onchange = ({target}) => setBackgroundActivityMode(target.value);
-$('live-monitoring-performance').onclick = () => {
-  $('settings-tab-system').click();
-  $('background-activity').focus();
-};
+$('live-monitoring-enabled').onchange = ({target}) =>
+  setBackgroundActivityMode(target.checked ? 'driving-aware' : 'off');
+$('performance-live-monitoring').onclick = openLiveMonitoringSettings;
 
 function setBackgroundActivityMode(mode) {
   save({backgroundActivityMode:mode});
-  setBackgroundActivitySelect($('background-activity'));
   syncSimTelemetryOptions();
   if (mode === 'driving-aware') {
     void refreshSimTelemetryOutputs();
@@ -15036,10 +15052,28 @@ function updateLiveMonitoringStatus(watching = settings.backgroundActivityMode =
   const monitoring = $('announcements-monitoring-status');
   const active = watching && !liveMonitoringUnavailable;
   monitoring.dataset.state = active ? 'enabled' : 'off';
-  const message = !watching ? 'Background Activity is off. Live announcements and controller reports are off.' :
+  const message = !watching ? 'Live Monitoring is off.' :
     active ? 'Live Monitoring is on.' : 'Live Monitoring is unavailable.';
   if (monitoring.textContent !== message) monitoring.textContent = message;
-  $('live-monitoring-performance').hidden = active;
+  popoutWindows.get('events')?.document.querySelector('.live-event-catalogue')?.refreshSetupStatus?.();
+  $('live-monitoring-enabled').checked = watching;
+  $('background-activity-help').textContent = backgroundActivityDescriptions[watching ? 'driving-aware' : 'off'];
+  $('performance-live-monitoring').hidden = settings.simTelemetryBetaAvailable !== true;
+  const gameStates = ['lmu','evo'].filter(gameEnabled).map(game => $('sim-telemetry-'+game+'-row').dataset.state);
+  const gameRunning = gameStates.some(state => state && state !== 'closed');
+  const canReadGame = gameStates.some(state => ['garage','pits','driving','finished'].includes(state));
+  const availability = !watching ? 'Turn on Live Monitoring to hear this.' :
+    !active ? 'Live Monitoring is unavailable.' : !gameRunning ? 'Waiting for a game.' :
+    !canReadGame ? 'Waiting for live game data.' : '';
+  for (const [id,enabled] of [
+    ['telemetry',settings.simTelemetryAnnouncement === true],
+    ['announcements',settings.communityRecordAnnouncements !== false],
+    ['engineer',settings.liveEngineerFeedbackEnabled === true]
+  ]) {
+    const status = $('live-'+id+'-availability');
+    status.hidden = !enabled || !availability;
+    if (status.textContent !== availability) status.textContent = availability;
+  }
 }
 
 $('live-lap-options-button').onclick = () => {
@@ -15047,6 +15081,11 @@ $('live-lap-options-button').onclick = () => {
   if (!communityRecordOptionsPanel.open) communityRecordOptionsPanel.showModal();
 };
 communityRecordOption('close-community-record-options').onclick = () => communityRecordOptionsPanel.close();
+$('sharing-live-lap-options').onclick = () => {
+  $('settings-tab-live').click();
+  $('live-lap-options-button').click();
+  communityRecordOption('evo-live-timing-option').focus();
+};
 
 function syncSimTelemetryOptions() {
   const watching = settings.backgroundActivityMode === 'driving-aware';
@@ -15061,16 +15100,17 @@ function syncSimTelemetryOptions() {
   const disabledRecords = communityRecordOption('community-record-options-disabled');
   disabledRecords.hidden = watching && announcementsEnabled;
   disabledRecords.textContent = !watching ? 'Turn on Live Monitoring to use record announcements.' :
-    'Enable Community Record Announcements in Live Information to change these options.';
+    'Enable Live Community Record Announcements in Live Information to change these options.';
   $('sim-telemetry-audio').disabled = !watching || (!announcementsEnabled && !engineerEnabled && settings.simTelemetryAnnouncement !== true);
   updateLiveMonitoringStatus(watching);
   communityRecordOption('evo-live-timing-option').hidden = !gameEnabled('evo');
+  $('sharing-live-lap-options').hidden = !gameEnabled('evo') || settings.simTelemetryBetaAvailable !== true;
   $('sim-telemetry-status-panel').hidden = !watching;
   $('settings-system-window').hidden = settings.simTelemetryBetaAvailable !== true;
   $('sim-telemetry-close-to-tray').disabled = !watching;
   $('sim-telemetry-tray-help').textContent = watching
     ? 'Close the window and keep Total Telemetry running in the system tray.'
-    : 'Choose Live Monitoring under Background Activity to use this setting.';
+    : 'Enable Live Monitoring in Live Information to use this setting.';
 }
 
 const engineerControllerActions = [
@@ -16786,6 +16826,7 @@ async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}
     for (const key of ['motec','results','setups']) {
       $('evo-folder-'+key).textContent = result.detected?.[key] || 'Folder not set';
     }
+    void refreshSettingsFolderStatus('evo');
     renderEvoDriverSettings();
     const folders = result.folders.join(' · ');
     status.title = [...result.folders,...result.errors].join('\n');
@@ -17345,6 +17386,24 @@ async function cleanUpFailedImports() {
   }
 }
 for (const button of failedImportCleanupButtons) button.onclick = cleanUpFailedImports;
+const settingsFolderStatusRequests = new Map();
+async function refreshSettingsFolderStatus(game) {
+  if (!lmu.settingsFolderStatus) return;
+  const request = {};
+  settingsFolderStatusRequests.set(game,request);
+  try {
+    const folders = await lmu.settingsFolderStatus(game);
+    if (!folders || settingsFolderStatusRequests.get(game) !== request) return;
+    for (const [type,{path,source}] of Object.entries(folders)) {
+      $(game === 'lmu' ? type + '-path' : 'evo-folder-' + type).textContent = path || 'Folder not set';
+      $(game+'-'+type+'-folder-state').textContent = ({
+        manual:'Manually selected',detected:'Automatically detected',configured:'Saved location',missing:'Folder missing'
+      })[source] ?? '';
+      const open = document.querySelector('[data-open-'+game+'-folder="'+type+'"]');
+      if (open) open.disabled = source === 'missing' || source === 'unset';
+    }
+  } catch {}
+}
 let choosingLmuFolder = false;
 for (const id of ['settings-button','empty-folders']) $(id).onclick = () => {
   if (choosingLmuFolder) return;
@@ -17356,6 +17415,7 @@ for (const id of ['settings-button','empty-folders']) $(id).onclick = () => {
   else if (document.documentElement.hasAttribute('data-active-evo')) $('settings-tab-evo').click();
   renderTelemetryData();
   $('folders').showModal();
+  if ($('settings-tab-folders').getAttribute('aria-selected') === 'true') void refreshSettingsFolderStatus('lmu');
   resetSettingsScroll();
 };
 for (const button of document.querySelectorAll('[data-folder]')) button.onclick = async () => {
@@ -17373,6 +17433,7 @@ for (const button of document.querySelectorAll('[data-folder]')) button.onclick 
     const {detectedFolder,...updated} = await lmu.folder(type);
     Object.assign(settings,updated);
     settingsFields();
+    void refreshSettingsFolderStatus('lmu');
     if (detectedFolder) setStatus(status, 'Detected ' + detectedFolder, {temporary:false});
     if (telemetryFolderKey() !== telemetry || settings.results !== results) void scan();
   } catch (error) {
@@ -17761,6 +17822,7 @@ function engineerEventExample(id) {
     return engineerAdjustmentSpeech(control,{value,starting},settings.engineerAdjustmentMode);
   }
   if (id === 'last-lap') return 'Last lap, ' + spokenLapTime(102305) + '.';
+  if (id === 'sector-time') return engineerStintSpeech(id,{sector:2,seconds:31.23});
   if (id === 'damage-new') return engineerInformationSpeech('damage',{damage});
   if (id === 'overheat') return engineerInformationSpeech('damage',{damage:{zones:[],overheating:true}});
   const kind = ({'startup-time':'startup','time-reminders':'time','final-lap':'final','fuel-pit':'fuel','box-box':'box'})[id] ?? id;
@@ -17843,7 +17905,30 @@ $('open-live-event-catalogue').onclick = () => {
   const close = node('button','Close','button-secondary');
   close.onclick = () => closePanelPopout('events');
   heading.append(title,close);
-  const legend = node('p','Choose a preset to apply it, or customise individual events and their priorities. For announcements to play, turn on Live Monitoring and Live Engineer.');
+  const setupStatus = node('p',null,'live-event-setup-status');
+  setupStatus.setAttribute('role','status');
+  const openLive = node('button','Go to Live Monitoring','button-secondary');
+  openLive.type = 'button';
+  openLive.onclick = () => {
+    if (!$('folders').open) $('settings-button').click();
+    $('settings-tab-live').click();
+    const id = settings.backgroundActivityMode !== 'driving-aware' ? 'live-monitoring-enabled' : 'live-engineer-feedback-enabled';
+    focusPanelPopout('main',window);
+    $(id).focus();
+    closePanelPopout('events');
+  };
+  panel.refreshSetupStatus = () => {
+    const watching = settings.backgroundActivityMode === 'driving-aware';
+    const engineer = settings.liveEngineerFeedbackEnabled === true;
+    const status = !watching ? 'Turn on Live Monitoring to hear announcements.' :
+      !engineer ? 'Turn on Live Engineer to hear these events.' :
+      liveMonitoringUnavailable ? 'Live Monitoring is unavailable.' :
+      !['lmu','evo'].some(game => gameEnabled(game) && ['driving','garage','pits'].includes($('sim-telemetry-'+game+'-row').dataset.state))
+        ? 'Waiting for live game data. You can still play examples.' : 'Live Engineer is ready.';
+    if (setupStatus.textContent !== status) setupStatus.textContent = status;
+    openLive.hidden = watching && engineer;
+    openLive.textContent = watching ? 'Go to Live Engineer' : 'Go to Live Monitoring';
+  };
   const exampleStatus = node('p',null,'live-event-example-status');
   exampleStatus.setAttribute('role','status');
   exampleStatus.hidden = true;
@@ -17919,7 +18004,27 @@ $('open-live-event-catalogue').onclick = () => {
     return select;
   };
   const engineerEvents = liveEventCatalogue.filter(([id]) =>
-    liveEventControls.has(id) && !liveEventIndependentAnnouncements.includes(id));
+    id !== 'last-lap' && liveEventControls.has(id) && !liveEventIndependentAnnouncements.includes(id));
+  const lastLapDefault = () => settings.liveEventOverrides?.['last-lap']?.enabled === true;
+  const enabledInSetup = id => liveEventEnabled(id) ||
+    id === 'lap-toggle' && (lastLapDefault() || liveEventEnabled('last-lap'));
+  let enabledOnly = true;
+  const eventScope = node('div',null,'actions live-event-scope');
+  eventScope.setAttribute('role','group');
+  eventScope.setAttribute('aria-label','Events to show');
+  const enabledEvents = node('button','Enabled Events','button-secondary');
+  const allEvents = node('button','All Events','button-secondary');
+  for (const [button,enabled] of [[enabledEvents,true],[allEvents,false]]) {
+    button.type = 'button';
+    button.setAttribute('aria-pressed',String(enabled));
+    button.onclick = () => {
+      enabledOnly = enabled;
+      enabledEvents.setAttribute('aria-pressed',String(enabled));
+      allEvents.setAttribute('aria-pressed',String(!enabled));
+      render();
+    };
+    eventScope.append(button);
+  }
   const group = selectFilter('Group',new Set(engineerEvents.map(row => row[1])));
   const game = selectFilter('Game',['LMU','EVO']);
   const triggerFilter = selectFilter('Trigger',['Automatic','Button']);
@@ -17942,7 +18047,9 @@ $('open-live-event-catalogue').onclick = () => {
   confirmDelete.hidden = cancelDelete.hidden = true;
   const presetStatus = node('p');
   presetStatus.setAttribute('role','status');
-  presetBar.append(presetLabel,name,store,remove,confirmDelete,cancelDelete,presetStatus);
+  const activePreset = node('p',null,'live-event-active-preset');
+  activePreset.setAttribute('role','status');
+  presetBar.append(presetLabel,activePreset,name,store,remove,confirmDelete,cancelDelete,presetStatus);
 
   function fillPresets(selection) {
     preset.replaceChildren();
@@ -17953,7 +18060,6 @@ $('open-live-event-catalogue').onclick = () => {
     remove.hidden = !preset.value.startsWith('saved:');
     confirmDelete.hidden = cancelDelete.hidden = true;
   }
-  fillPresets();
   const captureOptions = () => ({
     ...Object.fromEntries(Object.values(liveEventPreferenceKeys).map(key => [key,settings[key] === true])),
     engineerPitFuel:settings.engineerPitFuel === true,
@@ -17976,10 +18082,29 @@ $('open-live-event-catalogue').onclick = () => {
     }
     presetStatus.textContent = message;
   };
-  let presetEdited = false, appliedSelection = '';
+  const knownPreset = settings.liveEventPresetSelection;
+  const presetExists = selection => typeof selection === 'string' &&
+    (selection.startsWith('built:') ? Object.hasOwn(liveEventPresets,selection.slice(6)) :
+      selection.startsWith('saved:') && (settings.liveEventCustomPresets ?? []).some(item => item.name === selection.slice(6)));
+  const matchesMinimal = engineerEvents.every(([id]) => liveEventEnabled(id) === liveEventMinimal.includes(id)) &&
+    !lastLapDefault() && settings.liveEventOverrides?.['sector-toggle']?.startEnabled !== true &&
+    settings.engineerAdjustmentMode !== 'actual' &&
+    Object.entries(engineerEventLimits).every(([key,{defaultValue}]) => (settings[key] ?? defaultValue) === defaultValue) &&
+    !engineerEvents.some(([id]) => settings.liveEventOverrides?.[id]?.priority);
+  let appliedSelection = presetExists(knownPreset) ? knownPreset : knownPreset === undefined && matchesMinimal ? 'built:Minimal' : '';
+  let presetEdited = settings.liveEventPresetEdited === true;
+  function showActivePreset() {
+    const name = appliedSelection.slice(appliedSelection.indexOf(':') + 1);
+    activePreset.textContent = name ? name + (presetEdited ? ' · Customised' : ' · Active') : 'Custom settings';
+  }
+  fillPresets(appliedSelection);
+  showActivePreset();
   const markPresetEdited = () => {
+    if (presetEdited) return;
     presetEdited = true;
-    presetStatus.textContent = 'Event settings edited.';
+    save({liveEventPresetSelection:appliedSelection,liveEventPresetEdited:true});
+    showActivePreset();
+    presetStatus.textContent = 'Changes are active. Save as a preset to reuse them.';
   };
   function customPresetNameError(value) {
     const presets = settings.liveEventCustomPresets ?? [];
@@ -17990,7 +18115,8 @@ $('open-live-event-catalogue').onclick = () => {
   }
   function saveCurrentPreset(value) {
     const presets = settings.liveEventCustomPresets ?? [];
-    return persist({liveEventCustomPresets:[...presets,{name:value,options:captureOptions()}]},value + ' saved.');
+    return persist({liveEventCustomPresets:[...presets,{name:value,options:captureOptions()}],
+      liveEventPresetSelection:'saved:' + value,liveEventPresetEdited:false},value + ' saved.');
   }
   function confirmPresetSwitch() {
     return new Promise(resolve => {
@@ -18053,6 +18179,7 @@ $('open-live-event-catalogue').onclick = () => {
           await saveCurrentPreset(decision.name);
           appliedSelection = 'saved:' + decision.name;
           presetEdited = false;
+          showActivePreset();
           name.value = '';
           fillPresets(selection);
         }
@@ -18073,9 +18200,10 @@ $('open-live-event-catalogue').onclick = () => {
       let message = presetName + ' applied.';
       if (settings.backgroundActivityMode !== 'driving-aware') message += ' Live Monitoring is off.';
       if (settings.liveEngineerFeedbackEnabled !== true) message += ' Live Engineer is off.';
-      await persist(options,message);
+      await persist({...options,liveEventPresetSelection:selection,liveEventPresetEdited:false},message);
       appliedSelection = selection;
       presetEdited = false;
+      showActivePreset();
       render();
     } catch (error) {
       fillPresets(appliedSelection);
@@ -18099,6 +18227,7 @@ $('open-live-event-catalogue').onclick = () => {
       name.value = '';
       appliedSelection = 'saved:' + value;
       presetEdited = false;
+      showActivePreset();
       fillPresets(appliedSelection);
     } catch (error) {
       presetStatus.textContent = error.message;
@@ -18116,9 +18245,14 @@ $('open-live-event-catalogue').onclick = () => {
     confirmDelete.disabled = true;
     const selected = preset.value;
     try {
-      await persist({liveEventCustomPresets:settings.liveEventCustomPresets.filter(item => selected !== 'saved:' + item.name)},'Custom preset deleted.');
-      if (appliedSelection === selected) appliedSelection = '';
-      fillPresets();
+      const deletingActive = appliedSelection === selected;
+      await persist({
+        liveEventCustomPresets:settings.liveEventCustomPresets.filter(item => selected !== 'saved:' + item.name),
+        ...(deletingActive ? {liveEventPresetSelection:'',liveEventPresetEdited:presetEdited} : {})
+      },'Custom preset deleted.');
+      if (deletingActive) appliedSelection = '';
+      showActivePreset();
+      fillPresets(appliedSelection);
     } catch (error) {
       presetStatus.textContent = error.message;
     } finally {
@@ -18139,7 +18273,7 @@ $('open-live-event-catalogue').onclick = () => {
   table.setAttribute('aria-labelledby',title.id);
   const headers = node('thead');
   const headerRow = node('tr');
-  for (const label of ['Event','Game','Enabled','Priority','When it plays','What you’ll hear']) {
+  for (const label of ['Event','Enabled','When it plays','What you’ll hear']) {
     const cell = node('th',label);
     cell.scope = 'col';
     headerRow.append(cell);
@@ -18152,7 +18286,9 @@ $('open-live-event-catalogue').onclick = () => {
   const eventControls = node('div',null,'live-event-toolbar');
   const eventStatus = node('div',null,'live-event-status-line');
   eventStatus.append(count,exampleStatus);
-  eventControls.append(legend,presetBar,filters,eventStatus);
+  const setupStatusLine = node('div',null,'actions live-event-setup-line');
+  setupStatusLine.append(setupStatus,openLive);
+  eventControls.append(setupStatusLine,presetBar,eventScope,filters,eventStatus);
   const testControls = node('div',null,'live-event-status-line');
   testControls.append(testButton,testStatus);
   toolbar.append(testControls);
@@ -18190,13 +18326,20 @@ $('open-live-event-catalogue').onclick = () => {
     const previousScroll = scroller.scrollTop;
     const term = search.value.trim().toLowerCase();
     visible = engineerEvents.filter(row =>
+      (!enabledOnly || enabledInSetup(row[0])) &&
       (!group.value || row[1] === group.value) &&
       (!game.value || row[4] === game.value || row[4] === 'Both') &&
-      (!triggerFilter.value || triggerFilter.value === (Object.values(liveEventRequests).includes(row[0]) ? 'Button' : 'Automatic')) &&
-      (!term || row.slice(1).some(value => value.toLowerCase().includes(term))));
+      (!triggerFilter.value || ['lap-toggle','sector-toggle'].includes(row[0]) ||
+        triggerFilter.value === (Object.values(liveEventRequests).includes(row[0]) ? 'Button' : 'Automatic')) &&
+      (!term || (row[0] === 'lap-toggle' && 'last lap time'.includes(term)) ||
+        row.slice(1).some(value => value.toLowerCase().includes(term))));
     for (const body of [...table.tBodies]) body.remove();
     function configure(title, caption, choices, selected, onChange) {
       const details = node('details',null,'live-event-configure');
+      details.append(node('summary',title),settingChoice(caption,choices,selected,onChange));
+      return details;
+    }
+    function settingChoice(caption, choices, selected, onChange) {
       const label = node('label',caption);
       const select = node('select');
       select.setAttribute('aria-label',caption);
@@ -18207,8 +18350,7 @@ $('open-live-event-catalogue').onclick = () => {
         markPresetEdited();
       };
       label.append(select);
-      details.append(node('summary',title),label);
-      return details;
+      return label;
     }
     let category, body;
     for (const [id,categoryName,event,eventStatus,sim,rank,trigger,variations] of visible) {
@@ -18217,7 +18359,7 @@ $('open-live-event-catalogue').onclick = () => {
         body = node('tbody');
         const banner = node('tr');
         const label = node('th',category);
-        label.colSpan = 6;
+        label.colSpan = 4;
         label.scope = 'rowgroup';
         if (category === 'In-car adjustments and energy systems') {
           label.append(configure('Configure In-Car Adjustments','In-Car Adjustment Announcement Style',[
@@ -18233,73 +18375,83 @@ $('open-live-event-catalogue').onclick = () => {
         table.append(body);
       }
       const row = node('tr');
-      const label = node('th',event);
+      const lap = id === 'lap-toggle';
+      const sector = id === 'sector-toggle';
+      const reporting = lap || sector;
+      const eventName = lap ? 'Lap reporting' : sector ? 'Sector reporting' : event;
+      const label = node('th',eventName);
       label.scope = 'row';
-      const availability = node('td');
-      availability.append(node('div',sim === 'Both' ? 'LMU and AC EVO' : sim === 'EVO' ? 'AC EVO' : sim,'live-event-game'));
+      label.append(node('div',sim === 'Both' ? 'LMU and AC EVO' : sim === 'EVO' ? 'AC EVO' : sim,'live-event-game'));
       const controls = node('td');
-      const priorityCell = node('td',rank);
-      if (liveEventControls.has(id)) {
-        const toggle = node('input');
-        toggle.type = 'checkbox';
-        toggle.checked = id === 'last-lap' ? settings.liveEventOverrides?.[id]?.enabled === true : liveEventEnabled(id);
-        toggle.setAttribute('aria-label',id === 'last-lap' ? 'Enable last-lap reporting by default' : 'Enable ' + event);
-        if (id === 'last-lap') controls.append(node('span','By default','live-event-game'));
-        controls.append(toggle);
-        toggle.onchange = () => {
-          markPresetEdited();
-          const key = liveEventPreferenceKeys[id];
-          if (key) save({[key]:toggle.checked});
-          else {
-            const updates = {liveEventOverrides:{...settings.liveEventOverrides,
-              [id]:{...settings.liveEventOverrides?.[id],enabled:toggle.checked}}};
-            if (toggle.checked && liveEventFuel.includes(id) && !settings.engineerPitFuel) {
-              updates.engineerPitFuel = true;
-              for (const sibling of liveEventFuel) if (sibling !== id) updates.liveEventOverrides[sibling] = {
-                ...updates.liveEventOverrides[sibling],enabled:false
-              };
-            }
-            if (toggle.checked && liveEventAdjustments.includes(id) && !settings.engineerAdjustmentAnnouncements) {
-              updates.engineerAdjustmentAnnouncements = true;
-              for (const sibling of liveEventAdjustments) if (sibling !== id) updates.liveEventOverrides[sibling] = {
-                ...updates.liveEventOverrides[sibling],enabled:false
-              };
-            }
-            save(updates);
+      const toggle = node('input');
+      toggle.type = 'checkbox';
+      toggle.checked = liveEventEnabled(id);
+      toggle.setAttribute('aria-label',lap ? 'Allow lap reporting button' : 'Enable ' + eventName);
+      if (lap) {
+        const buttonToggle = node('label',null,'live-event-button-toggle');
+        buttonToggle.append(toggle,doc.createTextNode(' Button'));
+        controls.append(buttonToggle);
+      } else controls.append(toggle);
+      toggle.onchange = () => {
+        markPresetEdited();
+        const key = liveEventPreferenceKeys[id];
+        if (key) save({[key]:toggle.checked});
+        else {
+          const updates = {liveEventOverrides:{...settings.liveEventOverrides,
+            [id]:{...settings.liveEventOverrides?.[id],enabled:toggle.checked}}};
+          if (toggle.checked && liveEventFuel.includes(id) && !settings.engineerPitFuel) {
+            updates.engineerPitFuel = true;
+            for (const sibling of liveEventFuel) if (sibling !== id) updates.liveEventOverrides[sibling] = {
+              ...updates.liveEventOverrides[sibling],enabled:false
+            };
           }
-          syncSimTelemetryOptions();
-          for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
-        };
-        const choice = node('select');
-        choice.setAttribute('aria-label','Priority for ' + event);
-        option(choice,'Default · ' + (rank === 'On request' ? 'Normal' : rank),'');
-        for (const level of ['Urgent','High','Normal','Silent']) option(choice,level,level);
-        const customPriority = settings.liveEventOverrides?.[id]?.priority;
-        choice.value = customPriority === 'On request' ? 'Normal' : customPriority ?? '';
-        choice.title = 'Suggested priority: ' + rank;
-        choice.onchange = () => {
-          markPresetEdited();
-          const entry = {...settings.liveEventOverrides?.[id]};
-          if (choice.value) entry.priority = choice.value;
-          else delete entry.priority;
-          save({liveEventOverrides:{...settings.liveEventOverrides,[id]:entry}});
-        };
-        priorityCell.replaceChildren(choice);
-      } else {
-        controls.textContent = eventStatus === 'Live' ? 'In-app' : liveEventReviewYes.has(id) ? 'Requested' : liveEventReviewNo.has(id) ? 'Skipped' : '—';
-      }
+          if (toggle.checked && liveEventAdjustments.includes(id) && !settings.engineerAdjustmentAnnouncements) {
+            updates.engineerAdjustmentAnnouncements = true;
+            for (const sibling of liveEventAdjustments) if (sibling !== id) updates.liveEventOverrides[sibling] = {
+              ...updates.liveEventOverrides[sibling],enabled:false
+            };
+          }
+          save(updates);
+        }
+        syncSimTelemetryOptions();
+        for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
+        if (enabledOnly && !enabledInSetup(id)) {
+          render();
+          enabledEvents.focus({preventScroll:true});
+        }
+      };
       row.dataset.event = id;
       const requestAction = Object.keys(liveEventRequests).find(action => liveEventRequests[action] === id);
       const triggerCell = node('td');
-      triggerCell.append(node('strong',requestAction ? 'Button' : 'Automatic'),node('div',trigger));
+      if (reporting) {
+        triggerCell.append(node('div',lap ? 'Reports each valid lap when on.' : 'Reports each timed sector when on.'));
+        const key = lap ? 'last-lap' : id;
+        const flag = lap ? 'enabled' : 'startEnabled';
+        triggerCell.append(settingChoice('Starts', [['Off','off'],['On','on']],
+          settings.liveEventOverrides?.[key]?.[flag] === true ? 'on' : 'off',value => {
+            save({liveEventOverrides:{...settings.liveEventOverrides,[key]:{
+              ...settings.liveEventOverrides?.[key],[flag]:value === 'on'
+            }}});
+            if (enabledOnly && !enabledInSetup(id)) {
+              render();
+              enabledEvents.focus({preventScroll:true});
+            }
+          }));
+      } else triggerCell.append(node('strong',requestAction ? 'Button' : 'Automatic'),node('div',trigger));
       if (requestAction) {
-        for (const binding of settings.engineerControllerBindings ?? []) {
-          const input = engineerControllerInputName(binding);
-          if (binding.single === requestAction) triggerCell.append(node('div',input + ' · Single press','live-event-game'));
-          if (binding.double === requestAction) triggerCell.append(node('div',input + ' · Double tap','live-event-game'));
+        const bindings = (settings.engineerControllerBindings ?? []).flatMap(binding =>
+          [['single','Single press'],['double','Double tap']].filter(([field]) => binding[field] === requestAction)
+            .map(([,press]) => ({binding,press})));
+        for (const {binding,press} of bindings) {
+          const hardware = engineerControllerInputName({...binding,label:''});
+          const assignment = node('div',null,'live-event-assignment');
+          assignment.append(node('strong',(binding.label || hardware) + ' · ' + press));
+          if (binding.label) assignment.append(node('div',hardware,'live-event-game'));
+          triggerCell.append(assignment);
         }
-        const bind = node('button','Bind Input','button-secondary');
-        bind.setAttribute('aria-label','Bind Input for ' + event);
+        const bind = node('button',bindings.length ? 'Add Binding' : 'Bind Button','button-secondary');
+        bind.type = 'button';
+        bind.setAttribute('aria-label',(bindings.length ? 'Add binding for ' : 'Bind button for ') + eventName);
         bind.onclick = () => {
           const tab = doc.getElementById(engineerControllerPanel.id + '-tab');
           tab.click();
@@ -18308,21 +18460,34 @@ $('open-live-event-catalogue').onclick = () => {
         };
         triggerCell.append(bind);
       }
-      const variationsCell = node('td',variations);
+      const variationsCell = node('td',lap ? 'Reads the time of each completed valid lap.' : sector ? 'Reads each timed sector.' : variations);
       const preview = node('button','Play Example','button-secondary');
       preview.type = 'button';
-      preview.setAttribute('aria-label','Play example for ' + event);
-      preview.onclick = () => void playExample(id,event);
+      preview.setAttribute('aria-label','Play example for ' + eventName);
+      preview.onclick = () => void playExample(lap ? 'last-lap' : sector ? 'sector-time' : id,eventName);
       variationsCell.append(preview);
-      if (id === 'sector-toggle') {
-        triggerCell.append(configure('Set default state','Sector reporting by default',[
-          ['Off','off'],['On','on']
-        ],settings.liveEventOverrides?.[id]?.startEnabled === true ? 'on' : 'off',value => {
-          save({liveEventOverrides:{...settings.liveEventOverrides,[id]:{
-            ...settings.liveEventOverrides?.[id],startEnabled:value === 'on'
-          }}});
-        }));
+      const advanced = node('details',null,'live-event-configure');
+      advanced.append(node('summary','Advanced'));
+      const priorities = lap ? [
+        ['last-lap','Lap time priority','Normal'],[id,'Button confirmation priority','Normal']
+      ] : [[id,reporting ? 'Button confirmation priority' : 'Priority',rank === 'On request' ? 'Normal' : rank]];
+      for (const [eventId,caption,defaultPriority] of priorities) {
+        const custom = settings.liveEventOverrides?.[eventId]?.priority;
+        advanced.append(settingChoice(caption,[['Default · '+defaultPriority,''],...['Urgent','High','Normal','Silent'].map(level=>[level,level])],
+          custom === 'On request' ? 'Normal' : custom ?? '',value => {
+            const entry = {...settings.liveEventOverrides?.[eventId]};
+            if (value) entry.priority = value;
+            else delete entry.priority;
+            save({liveEventOverrides:{...settings.liveEventOverrides,[eventId]:entry}});
+          }));
       }
+      if (reporting) {
+        const confirmation = node('button','Play Button Confirmation','button-secondary');
+        confirmation.type = 'button';
+        confirmation.onclick = () => void playExample(id,eventName + ' confirmation');
+        advanced.append(confirmation);
+      }
+      variationsCell.append(advanced);
       const eventLimits = {
         'engine-temp-warning':['engineerCoolantLimit','engineerOilLimit'],
         'brake-temp-warning':['engineerBrakeLimit'],
@@ -18334,22 +18499,27 @@ $('open-live-event-catalogue').onclick = () => {
         const {label,min,max,defaultValue,step,unit} = engineerEventLimits[key];
         const limits = Array.from({length:(max - min) / step + 1},(_,index) => {
           const value = min + index * step;
-          return [value + (unit === 'seconds' ? (value === 1 ? ' second' : ' seconds') : ' °C'),String(value)];
+          const imperial = usingImperial('temperature');
+          const display = unit === 'seconds' ? value + (value === 1 ? ' second' : ' seconds') :
+            imperial ? Math.round(value * 1.8 + 32) + ' °F' : value + ' °C';
+          return [display,String(value)];
         });
         const caption = id === 'brake-warmup' ? label : label + ' temperature limit';
         const summary = 'Set ' + (id === 'brake-warmup' ? caption.toLowerCase() : label.toLowerCase() + ' limit');
         triggerCell.append(configure(summary,caption,limits,
           String(settings[key] ?? defaultValue),value => save({[key]:Number(value)})));
       }
-      row.append(label,availability,controls,priorityCell,triggerCell,variationsCell);
+      row.append(label,controls,triggerCell,variationsCell);
       body.append(row);
     }
     count.textContent = visible.length
       ? 'Showing ' + visible.length + ' of ' + engineerEvents.length + ' events'
-      : 'No matching events';
+      : enabledOnly ? 'No matching enabled events. Choose All Events to see more.' : 'No matching events';
     scroller.scrollTop = previousScroll;
   };
 
+  panel.refreshTemperatureUnit = render;
+  panel.refreshSetupStatus();
   search.addEventListener('input',render);
   for (const field of [group,game,triggerFilter]) field.addEventListener('change',render);
   render();
@@ -19289,7 +19459,6 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState,raceInProgress
     applyCommunityRecordRaceMute();
   }
   liveMonitoringUnavailable = status === 'unavailable';
-  updateLiveMonitoringStatus();
   simTelemetryManagedGames = managedGames;
   $('sim-telemetry-status').textContent = ({
     watching:'Watching for a driving session.', driving:'Driving. Sync and update checks are paused.',
@@ -19297,6 +19466,7 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState,raceInProgress
   })[status] ?? '';
   updateSimTelemetryGameStatus('lmu',lmuState);
   updateSimTelemetryGameStatus('evo',evoState);
+  updateLiveMonitoringStatus();
   for (const [game,state] of [['lmu',lmuState],['evo',evoState]]) {
     liveEngineerStates.set(game,state);
     if (['closed','finished','unreadable','disconnected'].includes(state)) liveEngineerSessionTimes.delete(game);

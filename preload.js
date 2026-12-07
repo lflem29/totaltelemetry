@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('lmu', {
   onTprUpdateNotice: callback => ipcRenderer.on('tpr-update-notice',() => callback()),
   resetSettings: () => ipcRenderer.invoke('reset-settings'),
   folder: type => ipcRenderer.invoke('folder', type),
+  settingsFolderStatus: game => ipcRenderer.invoke('settings-folder-status',game),
   openGameFolder: (game,type) => ipcRenderer.invoke('open-game-folder',game,type),
   trashFailedImports: () => ipcRenderer.invoke('trash-failed-imports'),
   trashTelemetryRecording: (path, stamp) => ipcRenderer.invoke('trash-telemetry-recording', path, stamp),
