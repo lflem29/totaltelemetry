@@ -7,7 +7,6 @@ const liveEventCatalogue = [
   ["time-reminders", "Session and lap flow", "Time running out", "Live", "Both", "Normal", "Halfway through timed practice or qualifying, and at ten and five minutes remaining.", "Reads the time remaining when the call plays."],
   ["laps-request", "Session and lap flow", "Estimated laps left", "Live", "Both", "On request", "Bound input with race distance or enough timing data for an estimate.", "Reads the estimated laps remaining, rounded up to whole laps, when available."],
   ["final-lap", "Session and lap flow", "Final lap", "Live", "Both", "Normal", "LMU lap count reaches final scheduled lap, or EVO supplies its final-lap flag.", "Says “This is your final lap.”"],
-  ["finish", "Session and lap flow", "Finish and provisional result", "Live", "Both", "High", "Player takes the chequered flag or moves to finished state.", "Says “Race finished,” followed by class and overall positions when available."],
   ["sector-toggle", "Lap pace and records", "Sector reporting toggle", "Live", "LMU", "On request", "Press the bound input to turn sector calls on or off.", "Confirms the setting. When on, reads each timed sector."],
   ["own-pb", "Lap pace and records", "New personal best", "Live", "Both", "Normal", "Valid completed lap beats an eligible personal best.", "Says how much faster you were than your previous eligible PB."],
   ["near-own", "Lap pace and records", "Near personal best", "Live", "Both", "Normal", "Valid lap matches or falls within the configured gap to your PB.", "Match or time off. Shared threshold of 0.5 to 5 seconds."],
@@ -17,28 +16,25 @@ const liveEventCatalogue = [
   ["live-standings", "Lap pace and records", "Live friend benchmarks", "Live", "Both", "Silent / in-app", "LMU reads opponent scoring. EVO receives provisional laps via the Community Server.", "Updates the benchmarks used for live comparisons."],
   ["official-record", "Lap pace and records", "Shared record beaten", "Live", "Both", "Silent / in-app", "Community Server sync finds a faster official record.", "Notification and optional chime. Keep separate from live in-session announcements."],
   ["last-lap", "Lap pace and records", "Last lap time", "Live", "Both", "Normal", "Complete a valid lap.", "Reads your completed lap time."],
-  ["invalid-lap", "Lap pace and records", "Lap invalidated", "Live", "Both", "Normal", "Game marks a lap invalid before the timing line.", "Says “This lap has been invalidated. It won’t count.”"],
-  ["position-change", "Position, traffic and flags", "Race position change", "Live", "Both", "Normal", "A changed race position settles for two seconds.", "Class position when available, otherwise overall."],
-  ["race-position", "Position, traffic and flags", "Race position on request", "Live", "Both", "On request", "Bound input.", "Class position when available, otherwise overall."],
+  ["invalid-lap", "Lap pace and records", "Lap invalidated", "Live", "Both", "Normal", "Game marks a lap invalid before the timing line.", "Says “Lap invalidated.”"],
   ["race-gaps", "Position, traffic and flags", "Race gaps on request", "Live", "Both", "On request", "Bound input with available timing ahead or behind.", "Read gaps ahead and behind. Separate from class-specific comparison buttons."],
   ["closing-car", "Position, traffic and flags", "Closing car alert", "Live", "LMU", "Urgent", "A car behind reaches the selected time to catch, from 0.5 to 5 seconds. Default is 2 seconds.", "Names the car behind and reads the estimated time to catch."],
   ["race-range", "Fuel, Virtual Energy and pits", "Fuel or Virtual Energy range", "Live", "Both", "Normal", "At 25%, 50% and 75% of the race.", "Estimated laps of fuel or Virtual Energy remaining."],
   ["last-usage", "Fuel, Virtual Energy and pits", "Last-lap usage", "Live", "Both", "On request", "Press the bound input after completing a clean lap.", "Your fuel or Virtual Energy use on the last measured lap."],
-  ["battery-low", "Fuel, Virtual Energy and pits", "Hypercar battery low", "Live", "LMU", "Normal", "Hybrid battery charge falls below 10%.", "Warns that hybrid battery charge is low."],
+  ["battery-low", "Fuel, Virtual Energy and pits", "Hypercar battery low", "Live", "LMU", "Normal", "Hybrid battery state of charge falls below 10%.", "Says “State of charge below 10%.”"],
   ["fuel-range", "Fuel, Virtual Energy and pits", "Fuel or VE range on request", "Live", "Both", "On request", "Bound input with fuel or Virtual Energy data.", "Estimated laps remaining."],
-  ["fuel-pit", "Fuel, Virtual Energy and pits", "Pit this lap for fuel or VE", "Live", "Both", "Urgent", "Estimated usable range cannot finish the current lap plus one more.", "“Pit this lap. You won’t make another lap.” Use VE when available. Avoid warning on a confirmed final lap."],
+  ["fuel-pit", "Fuel, Virtual Energy and pits", "Pit this lap for fuel or VE", "Live", "Both", "Urgent", "Estimated usable range cannot finish the current lap plus one more.", "“Pit this lap. You are almost out of fuel.” Uses VE for the range estimate when available. Avoid warning on a confirmed final lap."],
   ["box-box", "Fuel, Virtual Energy and pits", "Pit approach reminder", "Live", "Both", "Urgent", "Pit approach detected while short on range, or 90% lap fallback.", "“Box, box, box.” At most once per lap."],
   ["usage-leader", "Fuel, Virtual Energy and pits", "Usage compared with class leader", "Live", "LMU", "On request", "Bound input with matching resource and recent clean laps for both cars.", "Reads both drivers’ last completed lap usage in litres or percent."],
   ["usage-ahead", "Fuel, Virtual Energy and pits", "Gap and usage to car ahead", "Live", "LMU", "On request", "Bound input for the next car ahead in class.", "Same rival for gap and usage. A usable gap can be announced alone."],
   ["usage-behind", "Fuel, Virtual Energy and pits", "Gap and usage to car behind", "Live", "LMU", "On request", "Bound input for the next car behind in class.", "Reads the gap and both drivers’ last completed lap usage."],
-  ["fuel-threshold", "Fuel, Virtual Energy and pits", "Critical fuel or Virtual Energy", "Live", "Both", "Urgent", "Estimated range may be too short to reach pit entry.", "One low-range warning until range recovers. Skip on the final lap."],
+  ["fuel-threshold", "Fuel, Virtual Energy and pits", "Critical fuel or Virtual Energy", "Live", "Both", "Urgent", "Estimated range might not be enough to reach pit entry.", "One low-range warning until range recovers. Skip on the final lap."],
   ["engine-temp-warning", "Damage, tyres and temperatures", "Coolant and oil temperature warning", "Live", "Both", "High", "Coolant or oil reaches its own temperature limit.", "Names the hot fluid and reads its temperature."],
   ["brake-temp-warning", "Damage, tyres and temperatures", "Brake temperature warning", "Live", "Both", "High", "An axle exceeds the limit in two consecutive heavy braking zones.", "Names the hot axle or axles."],
   ["tyre-temperatures", "Damage, tyres and temperatures", "Tyre temperatures on request", "Live", "Both", "On request", "Press the bound input.", "Names the hottest tyre and reads its temperature."],
   ["tyre-temp-warning", "Damage, tyres and temperatures", "Tyre overheating", "Live", "Both", "High", "A tyre reaches the configured temperature.", "Names the hottest tyre and reads its temperature."],
   ["tyre-warmup", "Damage, tyres and temperatures", "Tyres up to temperature", "Live", "Both", "Normal", "All four tyres exceed the configured temperature.", "Confirms that the tyres are up to temperature."],
   ["tyre-wear", "Damage, tyres and temperatures", "Tyre wear on request", "Live", "LMU", "On request", "Press the bound input.", "Names the most worn tyre and reads its remaining life."],
-  ["tyre-wear-milestone", "Damage, tyres and temperatures", "Tyre wear milestones", "Live", "LMU", "Normal", "Most worn tyre crosses another ten-percent step.", "Names the most worn tyre and reads its remaining life."],
   ["damage-report", "Damage, tyres and temperatures", "Damage report on request", "Live", "Both", "On request", "Bound input with available damage readings.", "Affected zones and severity. LMU splitter, sides, rear wing, detached wheels and flats when identified."],
   ["damage-new", "Damage, tyres and temperatures", "New or worsening damage", "Live", "Both", "Normal", "A damage change settles for about three seconds.", "Reads the full current damage report. Use only supported locations and severity."],
   ["overheat", "Damage, tyres and temperatures", "Engine overheating", "Live", "LMU", "Urgent", "Game’s overheating warning becomes active.", "Short urgent voice. The actual coolant and oil readings are available on request."],
@@ -65,10 +61,10 @@ const engineerTemperatureLimits = {
   engineerOilLimit:{label:'Oil',min:110,max:120,defaultValue:115,step:1},
   engineerBrakeLimit:{label:'Brakes',min:300,max:1200,defaultValue:850,step:25},
   engineerTyreWarmLimit:{label:'Warm tyres',min:30,max:100,defaultValue:60,step:1},
-  engineerTyreHotLimit:{label:'Hot tyres',min:75,max:150,defaultValue:110,step:1}
+  engineerTyreHotLimit:{label:'Hot tyres',min:75,max:150,defaultValue:90,step:1}
 };
-const liveEventReviewYes = new Set([ 'finish', 'last-lap', 'sector-splits', 'invalid-lap', 'qualifying-gap', 'stint-best', 'catching-ahead',  'multiclass-traffic', 'yellow-flag', 'full-course-yellow', 'penalty', 'contact-candidate', 'fuel-used', 'fuel-threshold', 'pit-speed', 'pit-service', 'pit-exit', 'pit-rejoin', 'tyre-temps', 'tyre-pressure', 'tyre-wear', 'tyre-warmup', 'brake-warning', 'repair-estimate', 'hybrid-charge', 'adjustment-limit', 'rain', 'track-conditions', 'grip-transition']);
-const liveEventReviewNo = new Set(['session-expired', 'formation', 'segment-pace', 'pace-trend', 'position-change', 'pit-window', 'tyre-slip', 'current-settings', 'boost-ready', 'wind', 'reference-coaching', 'lift-coast', 'debrief']);
+const liveEventReviewYes = new Set([ 'last-lap', 'sector-splits', 'invalid-lap', 'qualifying-gap', 'stint-best', 'catching-ahead',  'multiclass-traffic', 'yellow-flag', 'full-course-yellow', 'penalty', 'contact-candidate', 'fuel-used', 'fuel-threshold', 'pit-speed', 'pit-service', 'pit-exit', 'pit-rejoin', 'tyre-temps', 'tyre-pressure', 'tyre-wear', 'tyre-warmup', 'brake-warning', 'repair-estimate', 'hybrid-charge', 'adjustment-limit', 'rain', 'track-conditions', 'grip-transition']);
+const liveEventReviewNo = new Set(['session-expired', 'formation', 'segment-pace', 'pace-trend', 'pit-window', 'tyre-slip', 'current-settings', 'boost-ready', 'wind', 'reference-coaching', 'lift-coast', 'debrief']);
 
 const liveEventPreferenceKeys = {
   'pit-exit-greeting':'engineerPitExitGreeting',
@@ -81,13 +77,13 @@ const liveEventPreferenceKeys = {
 const liveEventFuel = ['fuel-pit','box-box'];
 const liveEventAdjustments = ['traction','abs','brake-bias','engine-map','regen-map','chassis-adjustment','electronics-toggle'];
 const liveEventRequests = {
-  'laps-left':'laps-request',position:'race-position',gaps:'race-gaps',range:'fuel-range',
+  'laps-left':'laps-request',gaps:'race-gaps',range:'fuel-range',
   'usage-leader':'usage-leader','usage-ahead':'usage-ahead','usage-behind':'usage-behind',
   'session-clock':'session-clock','last-usage':'last-usage','sector-toggle':'sector-toggle',
   'tyre-wear':'tyre-wear','tyre-temperatures':'tyre-temperatures',damage:'damage-report','engine-temperatures':'engine-temps','braking-temperatures':'brake-peaks'
 };
-const liveEventNew = ['finish','last-lap','invalid-lap','fuel-threshold','race-laps','race-range','position-change',
-  'battery-low','engine-temp-warning','brake-temp-warning','tyre-temp-warning','tyre-warmup','tyre-wear-milestone','tyre-flat'];
+const liveEventNew = ['last-lap','invalid-lap','fuel-threshold','race-laps','race-range',
+  'battery-low','engine-temp-warning','brake-temp-warning','tyre-temp-warning','tyre-warmup','tyre-flat'];
 const liveEventRanks = ['Urgent','High','On request','Normal','Silent'];
 const liveEventControls = new Set([
   ...Object.keys(liveEventPreferenceKeys),...liveEventFuel,...liveEventAdjustments,...Object.values(liveEventRequests),...liveEventNew
@@ -96,7 +92,7 @@ const liveEventMinimal = ['pit-exit-greeting','final-lap','overheat','fuel-pit',
 const liveEventIndependentAnnouncements = ['own-pb','near-own','friend-pb','near-friend','friend-beats','new-telemetry'];
 const liveEventPresets = {
   Minimal:liveEventMinimal,
-  'Race Engineer':[...liveEventMinimal,'finish','closing-car','damage-new'],
+  'Race Engineer':[...liveEventMinimal,'closing-car','damage-new'],
   'Lap Practice':[...liveEventMinimal,'startup-time','time-reminders','last-lap','invalid-lap',...liveEventAdjustments],
   'All Available':[...liveEventControls].filter(id => !liveEventIndependentAnnouncements.includes(id))
 };

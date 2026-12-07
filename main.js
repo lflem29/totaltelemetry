@@ -703,7 +703,7 @@ function validBackgroundActivityMode(mode) {
   return mode === 'off' || (mode === 'driving-aware' && simTelemetryBetaAvailable);
 }
 
-const controllerActions = new Set(['range','gaps','position','laps-left','damage','engine-temperatures','braking-temperatures',
+const controllerActions = new Set(['range','gaps','laps-left','damage','engine-temperatures','braking-temperatures',
   'usage-leader','usage-ahead','usage-behind','session-clock','last-usage','sector-toggle','tyre-wear','tyre-temperatures']);
 const controllerButtonKey = binding => JSON.stringify([binding.device,binding.button]);
 
@@ -1797,7 +1797,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         if (!liveAnnouncementsEnabled) saved.simTelemetryAnnouncement = false;
       }
     }
-    const removedActions = new Set(['saving-target','time-left']);
+    const removedActions = new Set(['saving-target','time-left','position']);
     if (Array.isArray(saved.engineerControllerBindings)) {
       saved.engineerControllerBindings = saved.engineerControllerBindings.flatMap(binding => {
         if (!removedActions.has(binding?.single) && !removedActions.has(binding?.double)) return [binding];
@@ -1810,7 +1810,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     for (const options of [saved,...(Array.isArray(saved.liveEventCustomPresets)
       ? saved.liveEventCustomPresets.map(preset => preset?.options).filter(isSettingsObject) : [])]) {
       if (isSettingsObject(options.liveEventOverrides)) {
-        for (const id of ['saving-target','time-request','trophy-change','start','blue-flag','pressure-behind']) {
+        for (const id of ['saving-target','time-request','trophy-change','start','blue-flag','pressure-behind','finish','position-change','race-position','tyre-wear-milestone']) {
           if (!Object.hasOwn(options.liveEventOverrides,id)) continue;
           delete options.liveEventOverrides[id];
           removedLiveEvents = true;

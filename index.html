@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.038</title>
+<title>Total Telemetry · v1.5.039</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1143,8 +1143,8 @@
   <fieldset id="live-engineer-options" aria-label="Community Record Options" disabled>
     <div class="community-record-option-group" role="group" aria-labelledby="pb-proximity-title">
       <h3 id="pb-proximity-title">Close to a Personal Best</h3>
-      <label class="check"><input id="live-engineer-near-own" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to My PB</label>
-      <label class="check"><input id="live-engineer-near-friend" type="checkbox" aria-describedby="live-engineer-help"> Announce When Close to a Friend’s PB</label>
+      <label class="check"><input id="live-engineer-near-own" type="checkbox"> Announce When Close to My PB</label>
+      <label class="check"><input id="live-engineer-near-friend" type="checkbox"> Announce When Close to a Friend’s PB</label>
       <div class="actions pb-proximity-gap">
         <label for="live-engineer-near-gap">Gap for both PB announcements</label>
         <select id="live-engineer-near-gap">
@@ -1163,7 +1163,7 @@
     </div>
     <label class="check"><input id="live-engineer-own-best" type="checkbox"> Announce When I Beat My PB</label>
     <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
-    <label class="check"><input id="live-engineer-friend-beats" type="checkbox" aria-describedby="live-engineer-friend-beats-help"> Announce When a Friend Beats My PB</label>
+    <label class="check"><input id="live-engineer-friend-beats" type="checkbox"> Announce When a Friend Beats My PB</label>
     <div class="community-record-option-with-help">
       <label class="check"><input id="mute-community-records-during-races" type="checkbox" aria-describedby="mute-community-records-during-races-help"> Mute Community Record Announcements During Races</label>
       <p id="mute-community-records-during-races-help">Skip personal best and friends’ record announcements during a race, including pit stops.</p>
@@ -1175,9 +1175,6 @@
     <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
 
   </fieldset>
-  <p id="live-engineer-help" class="community-record-note">Announcements follow the Community Server’s game version requirement. Live lap times are provisional until the game verifies the session results.</p>
-  <p id="live-engineer-friend-beats-help" class="community-record-note">When a friend beats your eligible PB on the same layout and in the same class, you can hear an announcement.<br>
-    In AC EVO, both drivers must enable live lap sharing through the Community Server.</p>
 </dialog>
 <section id="engineer-controller-section" class="settings-section" aria-labelledby="engineer-controller-title" hidden>
   <div class="actions engineer-controller-heading">

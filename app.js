@@ -15075,7 +15075,6 @@ function syncSimTelemetryOptions() {
 
 const engineerControllerActions = [
   ['range','Fuel or VE Range'],
-  ['position','Race Position'],
   ['gaps','Race Gaps'],
   ['laps-left','Estimated Laps Left'],
   ['usage-leader','Compare Usage to Class Leader (LMU)'],
@@ -15249,10 +15248,6 @@ function engineerInformationSpeech(action,info) {
       const whole = Math.floor(range);
       return Number.isFinite(whole) ? 'About ' + whole + (whole === 1 ? ' lap of ' : ' laps of ') + info.resource + ' left.' : unavailable;
     }
-    case 'position': {
-      const position = info.classPosition || info.position;
-      return Number.isFinite(position) ? engineerOrdinal(position) + (info.classPosition ? ' in class.' : ' overall.') : unavailable;
-    }
     case 'last-usage':
       return engineerUsageSpeech(info.lastUsage,info.resource) ? 'Last lap, ' + engineerUsageSpeech(info.lastUsage,info.resource) + '.' : unavailable;
     case 'tyre-temperatures':
@@ -15350,10 +15345,6 @@ function engineerClosingCountdownTicks() {
   return Number.isInteger(value) && value >= 1 && value <= 10 ? value : 4;
 }
 const engineerTyreCorners = ['Left front','Right front','Left rear','Right rear'];
-function engineerOrdinal(position) {
-  return position + (position % 100 >= 11 && position % 100 <= 13
-    ? 'th' : ({1:'st',2:'nd',3:'rd'})[position % 10] ?? 'th');
-}
 function engineerUsageSpeech(value,resource) {
   if (!Number.isFinite(value)) return '';
   const energy = resource === 'virtual energy';
@@ -15370,30 +15361,25 @@ function engineerWorstTyre(values,heat,label = 'hot') {
 function engineerStintSpeech(kind,info) {
   const remaining = engineerInformationSpeech('time-left',info);
   const session = /^qualif/i.test(info.sessionType) ? 'Qualifying' : info.sessionType;
-  const finishPositions = [info.classPosition && engineerOrdinal(info.classPosition) + ' in class',
-    info.position && engineerOrdinal(info.position) + ' overall'].filter(Boolean);
   return {
     'pit-exit-greeting':"Radio check. I've got you.",
-    finish:'Race finished.' + (finishPositions.length ? ' ' + finishPositions.join(', ') + '.' : ''),
-    'invalid-lap':"This lap has been invalidated. It won’t count.",
-    'fuel-threshold':(info.resource === 'virtual energy' ? 'Virtual Energy' : 'Fuel') + ' critical. You may not reach the pits.',
+    'invalid-lap':"Lap invalidated.",
+    'fuel-threshold':(info.resource === 'virtual energy' ? 'Virtual Energy' : 'Fuel') + ' critical. You might not reach the pits.',
     'closing-car':Number.isFinite(info.seconds) && 'Car behind. ' + new Intl.NumberFormat('en',{maximumFractionDigits:1}).format(info.seconds) + (info.seconds === 1 ? ' second' : ' seconds') + ' to catch.',
     'race-laps':engineerInformationSpeech('laps-left',info),
     'race-range':engineerInformationSpeech('range',info),
-    'position-change':engineerInformationSpeech('position',info),
     'overheat':'Engine overheating.',
     'tyre-flat':engineerInformationSpeech('damage',info),
-    'battery-low':'Hybrid battery below ten percent.',
+    'battery-low':'State of charge below ten percent.',
     'engine-temp-warning':(info.key === 'oil' ? 'Oil' : 'Coolant') + ' temperature high, ' + engineerTemperatureSpeech(info.value) + '.',
     'brake-temp-warning':info.hot?.map(axle => (axle === 'front' ? 'Front' : 'Rear') + ' brake temperatures high.').join(' '),
     'tyre-warmup':'Tyres up to temperature.',
     'tyre-temp-warning':engineerWorstTyre(info.tyreTemperatures,true),
-    'tyre-wear-milestone':engineerWorstTyre(info.tyreLife,false),
     'sector-time':'Sector ' + info.sector + ', ' + spokenLapTime(info.seconds * 1000) + '.',
     startup:session + '. ' + remaining,
     time:(info.halfway ? 'Halfway through the session. ' : '') + remaining,
     final:'This is your final lap.',
-    fuel:'Pit this lap. You won’t make another lap.',
+    fuel:'Pit this lap. You are almost out of fuel.',
     box:'Box, box, box.'
   }[kind];
 }
@@ -17836,11 +17822,12 @@ $('open-live-event-catalogue').onclick = () => {
   close.onclick = () => closePanelPopout('events');
   heading.append(title,close);
   const legend = node('p','Choose a preset to apply it, or customise individual events and their priorities. For announcements to play, turn on Live Monitoring and Live Engineer.');
-  const exampleStatus = node('p');
+  const exampleStatus = node('p',null,'live-event-example-status');
   exampleStatus.setAttribute('role','status');
   exampleStatus.hidden = true;
   function showExampleStatus(message) {
     exampleStatus.textContent = message;
+    exampleStatus.title = message;
     exampleStatus.hidden = !message;
   }
   async function playExample(id,event) {
@@ -18142,7 +18129,9 @@ $('open-live-event-catalogue').onclick = () => {
   const events = node('section',null,'live-event-view');
   events.id = 'live-events-view';
   const eventControls = node('div',null,'live-event-toolbar');
-  eventControls.append(legend,presetBar,filters,count,exampleStatus);
+  const eventStatus = node('div',null,'live-event-status-line');
+  eventStatus.append(count,exampleStatus);
+  eventControls.append(legend,presetBar,filters,eventStatus);
   toolbar.append(testButton,testStatus);
   events.append(eventControls,scroller);
   const views = [

@@ -320,7 +320,8 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #sim-telemetry-audio>label{min-width:0;max-width:100%}
 #sim-telemetry-output{max-width:min(100%,26em);text-overflow:ellipsis}
 #sim-telemetry-focus-option:has(input:disabled){opacity:.55}
-.live-audio-tests{align-self:end;flex-wrap:wrap}
+#sim-telemetry-audio .live-audio-tests{flex:0 0 100%;min-width:0;flex-wrap:wrap}
+.live-audio-tests button{max-inline-size:100%;white-space:normal;text-align:start}
 #sim-telemetry-test-status.status-error{color:var(--warning,#ff8787)}
 .sim-telemetry-games{display:grid;gap:8px;margin:0}
 .sim-telemetry-games>div{display:grid;grid-template-columns:6.25em minmax(0,1fr);column-gap:8px}
@@ -2340,6 +2341,8 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .live-event-heading{justify-content:space-between}
 .live-event-heading h1{font-size:1.3rem;margin:0}
 .live-event-toolbar p{margin:0;color:var(--muted);font-size:.87rem}
+.live-event-status-line{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;column-gap:12px}
+.live-event-toolbar .live-event-example-status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .live-event-filters label{display:grid;gap:4px;color:var(--muted);font-size:.85rem;min-width:0;max-width:100%}
 .live-event-search{flex:1 1 15rem}
 .live-event-filters input,.live-event-filters select{width:100%;max-width:100%;min-width:0}
@@ -2374,18 +2377,18 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 
 #live-lap-options{width:min(740px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:18px 22px}
 #live-lap-options h2{font-size:1.1rem;margin:0}
+#live-lap-options .check{display:grid;grid-template-columns:1em minmax(0,1fr);align-items:start;column-gap:8px;line-height:1.45}
+#live-lap-options .check input[type="checkbox"]{margin:.225em 0 0}
 #live-lap-options fieldset{border:0;padding:0;margin:14px 0 0;min-width:0;display:grid;gap:8px}
 #live-lap-options p{color:var(--muted);margin:3px 0;font-size:.88rem}
 .community-record-option-group{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--rule);border-radius:var(--interface-radius)}
 .community-record-option-group h3{font-size:calc(16.8px * var(--text-scale));margin:0}
-.pb-proximity-gap{flex-wrap:wrap;margin-inline-start:22px}
+.pb-proximity-gap{flex-wrap:wrap;margin-inline-start:calc(16.8px * var(--text-scale) + 8px)}
 .pb-proximity-gap label,.pb-proximity-gap select{font-size:calc(16.8px * var(--text-scale))}
 .pb-proximity-gap label{color:var(--muted)}
 #live-lap-options #evo-live-timing-option[hidden]{display:none}
 .community-record-option-with-help{display:grid;gap:3px}
-#live-lap-options .community-record-option-with-help p{margin:0 0 0 22px;font-size:calc(15.4px * var(--text-scale))}
-#live-lap-options .community-record-note{margin-block-start:12px;font-style:italic}
-#live-lap-options .community-record-note + .community-record-note{margin-block-start:6px}
+#live-lap-options .community-record-option-with-help p{margin:0;margin-inline-start:calc(16.8px * var(--text-scale) + 8px);font-size:calc(15.4px * var(--text-scale))}
 
 
 

@@ -1,7 +1,6 @@
-## Live Engineer
+## Total Telemetry 1.5.039
 
-- The scrollable setup groups calls by type and shows the trigger, priority, and spoken example for each call.
-- Give controller buttons and POV directions your own names. Test Buttons highlights both single-press and double-tap assignments.
-- Choose absolute onboard values or changes from the starting setting. Relative reporting says “default setting” when a control returns to its starting value.
-- Configure essential calls for race progress, fuel and Virtual Energy, damage, tyres, and temperatures where the simulator supplies the relevant readings.
-- When a requested reading is unavailable, the engineer says “I can’t give you that now.”
+- Manual setup checks for locked application files before replacing them.
+- Community Record options align labels beside their toggles. Audio test buttons stay on a dedicated row.
+- Live Engineer examples keep the table in place. Removed race finish, race position, and automatic tyre wear milestone calls.
+- Shortened lap invalidation, pit, critical range, and battery charge calls. Tyre overheating defaults to 90°C when no custom limit is set.

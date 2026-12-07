@@ -347,10 +347,6 @@ function createStintAnnouncements(onAnnouncement) {
       const previous = session.info;
       session.info = info;
       const requested = id => preferences.liveEventOverrides?.[id]?.enabled === true;
-      if (info.race && requested('finish') && info.raceFinished && previous && !session.finished) {
-        session.finished = true;
-        onAnnouncement('finish',info);
-      }
       if (info.state === 'driving' && previous?.state === 'driving') {
         if (requested('invalid-lap') && info.lap === previous.lap && Number.isFinite(info.lap) &&
             previous.lapValid === true && info.lapValid === false && session.invalidLap !== info.lap) {
@@ -405,18 +401,9 @@ function createStintAnnouncements(onAnnouncement) {
         if ((milestone || revised) && requested('race-laps') && Number.isFinite(info.lapsLeft)) onAnnouncement('race-laps',info);
         if (milestone && requested('race-range') && Number.isFinite(info.rangeLaps)) onAnnouncement('race-range',info);
 
-        const position = info.classPosition ? 'class:' + info.classPosition : info.position ? 'overall:' + info.position : undefined;
-        if (position !== session.position) {
-          session.position = position;
-          session.positionAt = Date.now();
-        } else if (position && Date.now() - session.positionAt >= 2200 && position !== session.spokenPosition) {
-          if (session.spokenPosition && requested('position-change')) onAnnouncement('position-change',info);
-          session.spokenPosition = position;
-        }
       }
       if (info.state === 'pits' && info.tyreLife?.some((value,index) =>
           Number.isFinite(value) && Number.isFinite(previous?.tyreLife?.[index]) && value - previous.tyreLife[index] > .05)) {
-        session.tyreBand = undefined;
         session.tyresWarm = session.tyresHot = false;
       }
       if (driving) {
@@ -452,19 +439,12 @@ function createStintAnnouncements(onAnnouncement) {
             session.tyresWarm = true;
             onAnnouncement('tyre-warmup',info);
           }
-          const limit = preferences.engineerTyreHotLimit ?? 110;
+          const limit = preferences.engineerTyreHotLimit ?? 90;
           if (tyres[hottest] < limit - 3) session.tyresHot = false;
           if (!session.tyresHot && tyres[hottest] >= limit && requested('tyre-temp-warning')) {
             session.tyresHot = true;
             onAnnouncement('tyre-temp-warning',info);
           }
-        }
-        const life = info.tyreLife;
-        if (life?.length === 4 && life.every(Number.isFinite) && life.some(value => value > 0)) {
-          const worst = Math.min(...life);
-          const band = Math.ceil(worst * 10 - 1e-8);
-          if (session.tyreBand !== undefined && band < session.tyreBand && requested('tyre-wear-milestone')) onAnnouncement('tyre-wear-milestone',info);
-          session.tyreBand = Math.min(session.tyreBand ?? band,band);
         }
         if (preferences.engineerSectorReporting && previous?.state === 'driving' && previous.sector !== info.sector &&
             Number.isInteger(previous?.sector) && Number.isFinite(info.sectorSeconds) &&
@@ -474,7 +454,6 @@ function createStintAnnouncements(onAnnouncement) {
         }
       } else if (info.state === 'garage') {
         session.tyresWarm = session.tyresHot = false;
-        session.tyreBand = undefined;
         session.brakeRuns = {front:0,rear:0};
       }
       if (info.state !== 'driving' && !info.pitApproach) return;

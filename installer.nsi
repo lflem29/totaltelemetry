@@ -1,16 +1,17 @@
 Unicode true
+!include "LogicLib.nsh"
 Name "Total Telemetry"
-OutFile "Total-Telemetry-1.5.038-Setup.exe"
+OutFile "Total-Telemetry-1.5.039-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Total Telemetry"
 InstallDirRegKey HKCU "Software\Total Telemetry" "InstallDir"
 RequestExecutionLevel user
 Icon "total-telemetry-icon.ico"
 UninstallIcon "total-telemetry-icon.ico"
 SetCompressor /SOLID lzma
-VIProductVersion "1.5.38.0"
+VIProductVersion "1.5.39.0"
 VIAddVersionKey "ProductName" "Total Telemetry"
 VIAddVersionKey "FileDescription" "Total Telemetry Setup"
-VIAddVersionKey "FileVersion" "1.5.038"
+VIAddVersionKey "FileVersion" "1.5.039"
 VIAddVersionKey "LegalCopyright" ""
 Var UpdateMode
 
@@ -96,6 +97,44 @@ showError:
 done:
 FunctionEnd
 
+Function CheckInstallerFile
+  Exch $0
+  Push $1
+  IfFileExists "$0" 0 available
+  ; Try to open the existing file without changing it or sharing the handle.
+  System::Call 'kernel32::CreateFileW(w r0, i 0xC0000000, i 0, p 0, i 3, i 0x80, p 0) p.r1'
+  ${If} $1 P= -1
+    SetErrors
+    Goto done
+  ${EndIf}
+  System::Call 'kernel32::CloseHandle(p r1)'
+available:
+  ClearErrors
+done:
+  Pop $1
+  Pop $0
+FunctionEnd
+
+Function CheckUpgradeFiles
+retry:
+  Push "$INSTDIR\Total Telemetry.exe"
+  Call CheckInstallerFile
+  IfErrors blocked
+  Push "$INSTDIR\chrome_100_percent.pak"
+  Call CheckInstallerFile
+  IfErrors blocked
+  Push "$INSTDIR\chrome_200_percent.pak"
+  Call CheckInstallerFile
+  IfErrors blocked
+  Return
+blocked:
+  Push "The installer cannot access an existing application file."
+  Call WriteUpdateLog
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Setup cannot access an existing application file. Exit Total Telemetry from the Windows notification area, then click Retry. If the file is still unavailable, cancel and check that you can write to the installation folder." /SD IDCANCEL IDRETRY retry
+  SetErrorLevel 1
+  Abort
+FunctionEnd
+
 Page components
 Page directory
 Page instfiles
@@ -103,6 +142,7 @@ UninstPage uninstConfirm
 UninstPage instfiles
 Section "!Total Telemetry"
   SectionIn RO
+  Call CheckUpgradeFiles
   SetOutPath "$INSTDIR"
   File /r /x "LMU Lap Workbench.exe" "win\*"
   SetOutPath "$INSTDIR"
@@ -115,7 +155,7 @@ Section "!Total Telemetry"
   CreateShortcut "$SMPROGRAMS\Total Telemetry.lnk" "$INSTDIR\Total Telemetry.exe" "" "$INSTDIR\total-telemetry-icon.ico"
   WriteRegStr HKCU "Software\Total Telemetry" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "DisplayName" "Total Telemetry"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "DisplayVersion" "1.5.038"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "DisplayVersion" "1.5.039"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TotalTelemetry" "NoRepair" 1
