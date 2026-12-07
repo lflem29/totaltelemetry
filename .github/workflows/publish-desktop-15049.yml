@@ -1,0 +1,60 @@
+name: Publish the verified Standard Windows desktop 1.5.049
+on:
+  push:
+    branches: [publish-desktop-15049]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'lflem29/totaltelemetry'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_COMMIT: 3ae17b43aee7bc1e528c1667e6d78f597a90f0f4
+      BUILD_RUN: '47938295919'
+    steps:
+      - name: Verify the Windows checks passed for this build
+        run: |
+          gh run view "$BUILD_RUN" -R "$GITHUB_REPOSITORY" --json headSha,status,conclusion,jobs |
+            jq -e --arg build "$BUILD_COMMIT" '.headSha == $build and
+              .status == "completed" and .conclusion == "success" and
+              ([.jobs[] | select(.conclusion == "success") | .name] | sort == ["build", "smoke"])' >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_COMMIT }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Total-Telemetry-1.5.049-Windows-test-build
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          path: packages
+      - name: Verify installer contents and publish
+        run: |
+          (cd packages && sha256sum -c desktop.sha256)
+          if ! command -v 7z >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y p7zip-full
+          fi
+          installer=packages/Total-Telemetry-1.5.049-Setup.exe
+          extract="$RUNNER_TEMP/desktop-contents"
+          7z x -y -tNsis "$installer" -o"$extract" \
+            resources/app/app.js resources/app/index.html resources/app/main.js \
+            resources/app/style.css resources/app/visualiser-car-profiles.webp resources/app/package.json
+          for file in app.js index.html main.js style.css visualiser-car-profiles.webp; do
+            cmp "$file" "$extract/resources/app/$file"
+          done
+          jq -e '.productName == "Total Telemetry" and .version == "1.5.049" and
+            (.defaultDiscordWebhook | not) and (.communityDefaults.key | not or . == "")' \
+            "$extract/resources/app/package.json" >/dev/null
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          test "$latest" = v1.5.048
+          digest=$(cut -d' ' -f1 packages/desktop.sha256)
+          cp desktop-release-notes.md "$RUNNER_TEMP/desktop-release-notes.md"
+          printf '\nSHA-256: `%s`\n' "$digest" >> "$RUNNER_TEMP/desktop-release-notes.md"
+          gh release create v1.5.049 -R "$GITHUB_REPOSITORY" --target "$BUILD_COMMIT" --latest \
+            --title "Total Telemetry 1.5.049" --notes-file "$RUNNER_TEMP/desktop-release-notes.md" \
+            "$installer" packages/desktop.sha256
