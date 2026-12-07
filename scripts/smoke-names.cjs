@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.047';
+  const version = '1.5.048';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -61,6 +61,18 @@ async function main() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     if (!server) {
+      const iconPath = path.join(path.dirname(exe),'total-telemetry-icon.ico');
+      const iconDifference = await app.evaluate(async ({app,nativeImage},{exe,iconPath}) => {
+        const actual = await app.getFileIcon(exe,{size:'normal'});
+        const expected = nativeImage.createFromPath(iconPath);
+        if (actual.isEmpty() || expected.isEmpty()) return null;
+        const pixels = image => image.resize({width:32,height:32}).toBitmap();
+        const actualPixels = pixels(actual);
+        const expectedPixels = pixels(expected);
+        return actualPixels.reduce((sum,value,index) => sum + Math.abs(value - expectedPixels[index]),0) / actualPixels.length;
+      },{exe,iconPath});
+      assert.ok(iconDifference !== null && iconDifference < 24,
+        'The Windows executable icon should match the Total Telemetry shortcut icon. Mean pixel difference: ' + iconDifference);
       const recordingReminder = page.getByRole('dialog',{name:'Enable Telemetry Recording'});
       await recordingReminder.waitFor();
       await recordingReminder.getByRole('heading',{name:'Assetto Corsa EVO',exact:true}).waitFor();

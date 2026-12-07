@@ -1,4 +1,3 @@
-## Total Telemetry 1.5.047
+## Total Telemetry 1.5.048
 
-- Italicise explanatory text across the app, including the Records upload note, Settings, and Live Engineer Setup.
-- Remove the two Records preferences from Settings. Show Each Car Once for a Driver remains available on the Records page and resets when the app restarts.
+- Embed the Total Telemetry logo in the Windows executable so Windows can show the correct icon when it uses the executable artwork.
