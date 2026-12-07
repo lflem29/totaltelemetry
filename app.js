@@ -443,11 +443,11 @@ function lapTime(seconds, decimals = 3) {
   return Math.floor(rounded / unitsPerMinute) + ':' + remainder.padStart(3 + decimals, '0');
 }
 function spokenLapTime(milliseconds) {
-  const rounded = Math.round(milliseconds);
-  const minutes = Math.floor(rounded / 60000);
-  const seconds = Math.floor(rounded / 1000) % 60;
+  const rounded = Math.round(milliseconds / 10);
+  const minutes = Math.floor(rounded / 6000);
+  const seconds = Math.floor(rounded / 100) % 60;
   const digits = ['zero','one','two','three','four','five','six','seven','eight','nine'];
-  const fraction = String(rounded % 1000).padStart(3,'0').split('').map(digit => digits[Number(digit)]).join(' ');
+  const fraction = String(rounded % 100).padStart(2,'0').split('').map(digit => digits[Number(digit)]).join(' ');
   const minuteSpeech = minutes ? minutes + (minutes === 1 ? ' minute, ' : ' minutes, ') : '';
   return minuteSpeech + seconds + ' point ' + fraction + ' seconds';
 }
@@ -15083,16 +15083,19 @@ const engineerControllerActions = [
   ['usage-behind','Gap and Usage to Car Behind in Class (LMU)'],
   ['damage','Damage Report'],
   ['engine-temperatures','Engine Temperatures'],
-  ['braking-temperatures','Last Heavy Braking Temperatures']
+  ['braking-temperatures','Last Heavy Braking Temperatures'],
+  ['session-clock','Session Time and Local Clock'],['last-usage','Last-Lap Usage'],
+  ['sector-toggle','Toggle Sector Reporting'],['tyre-wear','Tyre Wear'],['tyre-temperatures','Tyre Temperatures']
 ];
 const engineerControllerPanel = $('engineer-controller-section');
 const controllerBindingElement = id => engineerControllerPanel.querySelector('#' + id);
 let engineerControllerCapturing = false;
 let engineerControllerCaptureRequest = 0;
 
-function engineerControllerInputName({name,button}) {
+function engineerControllerInputName({name,button,label}) {
   const directions = ['Up','Up Right','Right','Down Right','Down','Down Left','Left','Up Left'];
-  return name + ' · ' + (button <= 32 ? 'Button ' + button : 'POV ' + directions[button - 33]);
+  const physical = name + ' · ' + (button <= 32 ? 'Button ' + button : 'POV ' + directions[button - 33]);
+  return label ? label + ' · ' + physical : physical;
 }
 
 function renderEngineerControllerBindings() {
@@ -15103,7 +15106,22 @@ function renderEngineerControllerBindings() {
   rows.replaceChildren(...bindings.map(binding => {
     const name = engineerControllerInputName(binding);
     const row = node('tr');
-    row.append(node('td',name));
+    row.dataset.input = JSON.stringify([binding.device,binding.button]);
+    const inputCell = node('td');
+    const nickname = node('input');
+    nickname.type = 'text';
+    nickname.maxLength = 40;
+    nickname.placeholder = 'Optional button name';
+    nickname.value = binding.label ?? '';
+    nickname.setAttribute('aria-label','Name for ' + name);
+    nickname.onchange = () => {
+      nickname.value = nickname.value.trim();
+      save({engineerControllerBindings:(settings.engineerControllerBindings ?? []).map(item =>
+        item.device === binding.device && item.button === binding.button ? {...item,label:nickname.value} : item)});
+    };
+    nickname.onkeydown = event => { if (event.key === 'Enter') nickname.blur(); };
+    inputCell.append(node('div',engineerControllerInputName({...binding,label:''})),nickname);
+    row.append(inputCell);
     for (const [field,label] of [['single','Single Press'],['double','Double Tap']]) {
       const cell = node('td');
       const select = node('select');
@@ -15196,14 +15214,14 @@ function engineerTemperatureSpeech(value) {
 }
 
 function engineerInformationSpeech(action,info) {
-  const unavailable = 'That information is not available right now.';
-  if (!info) return unavailable;
+  const unavailable = 'I can’t give you that now.';
+  info ??= {};
   const quantity = n => String(Math.round(n * 10) / 10);
   const laps = info.lapsLeft;
   const range = info.rangeLaps;
   switch (action) {
     case 'time-left': {
-      if (!Number.isFinite(info.seconds)) return 'There is no session time available.';
+      if (!Number.isFinite(info.seconds)) return unavailable;
       if (info.seconds <= 0) return 'No time remaining.';
       if (info.seconds < 60) return 'Less than one minute remaining.';
       const totalMinutes = Math.floor(info.seconds / 60);
@@ -15214,24 +15232,39 @@ function engineerInformationSpeech(action,info) {
       if (minutes) duration.push(minutes + (minutes === 1 ? ' minute' : ' minutes'));
       return duration.join(' and ') + ' remaining.';
     }
-    case 'laps-left':
-      return Number.isFinite(laps) ? 'About ' + quantity(laps) + ' laps left in the session.' : unavailable;
-    case 'range':
-      if (Number.isFinite(range)) return 'About ' + quantity(range) + ' laps of ' + info.resource + ' left.';
-      if (!Number.isFinite(info.remaining)) return unavailable;
-      return (info.resource === 'virtual energy'
-        ? quantity(info.remaining * 100) + ' percent virtual energy left.'
-        : quantity(info.remaining) + ' litres of fuel left.') + ' Lap range is not available yet.';
-    case 'position':
-      if (!Number.isFinite(info.position)) return unavailable;
-      return (info.classPosition ? 'Position ' + info.classPosition + ' in class. ' : '') +
-        'Position ' + info.position + ' overall.';
+    case 'session-clock': {
+      const clock = new Intl.DateTimeFormat('en',{hour:'numeric',minute:'2-digit',hour12:true});
+      const zone = clock.resolvedOptions().timeZone;
+      const city = zone?.includes('/') && !zone.startsWith('Etc/') ? zone.split('/').at(-1).replaceAll('_',' ') : '';
+      const local = clock.format().replace(':',' ') + (city ? ' in ' + city : '') + '.';
+      return (Number.isFinite(info.seconds) ? engineerInformationSpeech('time-left',info) + ' ' : '') + local;
+    }
+    case 'sector-toggle':
+      return info.sectorReporting ? 'Sector times on.' : 'Sector times off.';
+    case 'laps-left': {
+      const whole = Math.ceil(laps);
+      return Number.isFinite(whole) ? whole + (whole === 1 ? ' lap remaining.' : ' laps remaining.') : unavailable;
+    }
+    case 'range': {
+      const whole = Math.floor(range);
+      return Number.isFinite(whole) ? 'About ' + whole + (whole === 1 ? ' lap of ' : ' laps of ') + info.resource + ' left.' : unavailable;
+    }
+    case 'position': {
+      const position = info.classPosition || info.position;
+      return Number.isFinite(position) ? engineerOrdinal(position) + (info.classPosition ? ' in class.' : ' overall.') : unavailable;
+    }
+    case 'last-usage':
+      return engineerUsageSpeech(info.lastUsage,info.resource) ? 'Last lap, ' + engineerUsageSpeech(info.lastUsage,info.resource) + '.' : unavailable;
+    case 'tyre-temperatures':
+      return engineerWorstTyre(info.tyreTemperatures,true,'hottest') || unavailable;
+    case 'tyre-wear':
+      return engineerWorstTyre(info.tyreLife,false) || unavailable;
     case 'gaps': {
       const gaps = [
         Number.isFinite(info.gapAhead) && 'Ahead, ' + quantity(info.gapAhead) + ' seconds.',
         Number.isFinite(info.gapBehind) && 'Behind, ' + quantity(info.gapBehind) + ' seconds.'
       ].filter(Boolean);
-      return gaps.join(' ') || 'No live race gaps are available.';
+      return gaps.join(' ') || unavailable;
     }
     case 'engine-temperatures': {
       const {coolant,oil,overheating} = info.temperatures ?? {};
@@ -15240,17 +15273,17 @@ function engineerInformationSpeech(action,info) {
         engineerTemperatureSpeech(coolant) && 'Coolant, ' + engineerTemperatureSpeech(coolant) + '.',
         engineerTemperatureSpeech(oil) && 'Oil, ' + engineerTemperatureSpeech(oil) + '.'
       ].filter(Boolean);
-      return readings.join(' ') || 'Engine temperatures are unavailable.';
+      return readings.join(' ') || unavailable;
     }
     case 'braking-temperatures': {
       const {front,rear} = info.brakingTemperatures ?? {};
-      if (!Number.isFinite(front) || !Number.isFinite(rear)) return 'There is no completed heavy braking zone yet.';
+      if (!Number.isFinite(front) || !Number.isFinite(rear)) return unavailable;
       return 'Last heavy braking zone. Front peak, ' + engineerTemperatureSpeech(front) +
         '. Rear peak, ' + engineerTemperatureSpeech(rear) + '.';
     }
     case 'damage': {
       const damage = info.damage;
-      if (!damage) return 'Live damage information is unavailable.';
+      if (!damage) return unavailable;
       const parts = [];
       if (damage.overheating) parts.push('Engine overheating.');
       for (const corner of damage.detachedWheels ?? []) parts.push(corner + ' wheel detached.');
@@ -15266,24 +15299,19 @@ function engineerInformationSpeech(action,info) {
     case 'usage-ahead':
     case 'usage-behind': {
       const side = action.slice('usage-'.length);
-      const target = side === 'leader' ? 'the class leader' : 'the car ' + side + ' in class';
+      const target = side === 'leader' ? 'The class leader' : 'The car ' + side + ' in class';
       const comparison = info.usageComparison?.[side];
       if (comparison === 'leading') return 'You are leading your class.';
       if (comparison === 'last') return 'No car behind you in class.';
-      const {gapSeconds,gapLaps,delta,resource} = comparison ?? {};
+      const {gapSeconds,gapLaps,ownUsage,rivalUsage,resource} = comparison ?? {};
       const seconds = Number.isFinite(gapSeconds) ? Math.max(0.1,Number(quantity(gapSeconds))) : undefined;
       const gap = gapLaps ? gapLaps + (gapLaps === 1 ? ' lap' : ' laps') :
         seconds ? seconds + (seconds === 1 ? ' second' : ' seconds') : '';
-      const report = gap ? 'Car ' + side + ' in class, ' + gap + '. ' : '';
-      if (!Number.isFinite(delta)) {
-        return report + (side !== 'leader' && !gap ? 'Gap and usage' : 'Usage') + ' data for ' + target + ' unavailable.';
-      }
-      const spokenGap = !gap && side !== 'leader' ? 'Gap to ' + target + ' unavailable. ' : report;
-      const virtualEnergy = resource === 'virtual energy';
-      const amount = quantity(Math.abs(delta) * (virtualEnergy ? 100 : 1));
-      const unit = virtualEnergy ? ' percentage points' : (amount === '1' ? ' litre' : ' litres');
-      if (amount === '0') return spokenGap + 'You are using about the same ' + resource + ' per lap as ' + target + '.';
-      return spokenGap + 'You are using ' + amount + unit + (delta > 0 ? ' more ' : ' less ') + resource + ' per lap than ' + target + '.';
+      const report = gap ? 'Car ' + side + ' in class, ' + gap + '.' : '';
+      const own = engineerUsageSpeech(ownUsage,resource);
+      const rival = engineerUsageSpeech(rivalUsage,resource);
+      const usage = own && rival ? 'Last lap, you used ' + own + '. ' + target + ' used ' + rival + '.' : '';
+      return [report,usage || (report ? 'Usage unavailable.' : '')].filter(Boolean).join(' ') || unavailable;
     }
     default:
       return unavailable;
@@ -15321,86 +15349,61 @@ function engineerClosingCountdownTicks() {
   const value = settings.engineerClosingCountdownTicks;
   return Number.isInteger(value) && value >= 1 && value <= 10 ? value : 4;
 }
-const engineerClosingTones = new Map();
-function engineerClosingTone(tick) {
-  if (!Number.isInteger(tick) || tick < 1 || tick > engineerClosingCountdownTicks()) return;
-  const frequency = 440 + (engineerClosingCountdownTicks() - tick) * 90;
-  if (!engineerClosingTones.has(frequency)) {
-    const rate = 16000;
-    const samples = rate / 8;
-    const bytes = new Uint8Array(44 + samples * 2);
-    const wav = new DataView(bytes.buffer);
-    for (const [offset,text] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']]) {
-      bytes.set(new TextEncoder().encode(text),offset);
-    }
-    wav.setUint32(4,bytes.length - 8,true);
-    wav.setUint32(16,16,true);
-    wav.setUint16(20,1,true);
-    wav.setUint16(22,1,true);
-    wav.setUint32(24,rate,true);
-    wav.setUint32(28,rate * 2,true);
-    wav.setUint16(32,2,true);
-    wav.setUint16(34,16,true);
-    wav.setUint32(40,samples * 2,true);
-    for (let sample = 0; sample < samples; sample++) {
-      const envelope = Math.sin(Math.PI * sample / samples) ** 2;
-      const wave = Math.sin(2 * Math.PI * frequency * sample / rate);
-      wav.setInt16(44 + sample * 2,10000 * envelope * wave,true);
-    }
-    engineerClosingTones.set(frequency,URL.createObjectURL(new Blob([bytes],{type:'audio/wav'})));
-  }
-  return engineerClosingTones.get(frequency);
+const engineerTyreCorners = ['Left front','Right front','Left rear','Right rear'];
+function engineerOrdinal(position) {
+  return position + (position % 100 >= 11 && position % 100 <= 13
+    ? 'th' : ({1:'st',2:'nd',3:'rd'})[position % 10] ?? 'th');
 }
-
-async function playEngineerClosingTone(tick) {
-  const source = engineerClosingTone(tick);
-  if (!source || settings.engineerClosingCountdown !== true) return;
-  const tone = new Audio(source);
-  tone.volume = simTelemetryAnnouncementVolume() / 100;
-  const output = settings.simTelemetryAudioOutput;
-  if (output && canSelectSimTelemetryOutput) {
-    try { await tone.setSinkId(output); }
-    catch (error) {
-      if (error.name === 'NotFoundError' && settings.simTelemetryAudioOutput === output) resetSimTelemetryOutput();
-    }
-  }
-  if (settings.engineerClosingCountdown === true && settings.liveEngineerFeedbackEnabled === true &&
-      settings.backgroundActivityMode === 'driving-aware') {
-    stopEngineerExample?.();
-    communitySpeechAfter = Date.now() + 500;
-    deferPlayingCommunityRecord();
-    await tone.play();
-  }
+function engineerUsageSpeech(value,resource) {
+  if (!Number.isFinite(value)) return '';
+  const energy = resource === 'virtual energy';
+  const amount = Math.round(value * (energy ? 1000 : 10)) / 10;
+  return amount + (energy ? ' percent Virtual Energy' : amount === 1 ? ' litre of fuel' : ' litres of fuel');
 }
-
+function engineerWorstTyre(values,heat,label = 'hot') {
+  if (values?.length !== 4 || !values.every(Number.isFinite)) return '';
+  const value = heat ? Math.max(...values) : Math.min(...values);
+  const corner = engineerTyreCorners[values.indexOf(value)];
+  return heat ? corner + ' tyre ' + label + ', ' + engineerTemperatureSpeech(value) + '.' :
+    corner + ' tyre, ' + Math.round(value * 100) + ' percent remaining.';
+}
 function engineerStintSpeech(kind,info) {
   const remaining = engineerInformationSpeech('time-left',info);
   const session = /^qualif/i.test(info.sessionType) ? 'Qualifying' : info.sessionType;
+  const finishPositions = [info.classPosition && engineerOrdinal(info.classPosition) + ' in class',
+    info.position && engineerOrdinal(info.position) + ' overall'].filter(Boolean);
   return {
-    'pit-exit-greeting':"I've got you.",
-    'blue-flag':'Blue flag.',
-    start:'Green, green, green.',
-    finish:'Race finished.' + (info.classPosition ? ' Class position ' + info.classPosition + '.' :
-      info.position ? ' Position ' + info.position + ' overall.' : ''),
-    'invalid-lap':'Lap invalidated.',
-    'pressure-behind':'Car behind in class, within one second.',
-    'fuel-threshold':'Less than one lap of ' + info.resource + ' remaining.',
+    'pit-exit-greeting':"Radio check. I've got you.",
+    finish:'Race finished.' + (finishPositions.length ? ' ' + finishPositions.join(', ') + '.' : ''),
+    'invalid-lap':"This lap has been invalidated. It won’t count.",
+    'fuel-threshold':(info.resource === 'virtual energy' ? 'Virtual Energy' : 'Fuel') + ' critical. You may not reach the pits.',
+    'closing-car':Number.isFinite(info.seconds) && 'Car behind. ' + new Intl.NumberFormat('en',{maximumFractionDigits:1}).format(info.seconds) + (info.seconds === 1 ? ' second' : ' seconds') + ' to catch.',
+    'race-laps':engineerInformationSpeech('laps-left',info),
+    'race-range':engineerInformationSpeech('range',info),
+    'position-change':engineerInformationSpeech('position',info),
+    'overheat':'Engine overheating.',
+    'tyre-flat':engineerInformationSpeech('damage',info),
+    'battery-low':'Hybrid battery below ten percent.',
+    'engine-temp-warning':(info.key === 'oil' ? 'Oil' : 'Coolant') + ' temperature high, ' + engineerTemperatureSpeech(info.value) + '.',
+    'brake-temp-warning':info.hot?.map(axle => (axle === 'front' ? 'Front' : 'Rear') + ' brake temperatures high.').join(' '),
+    'tyre-warmup':'Tyres up to temperature.',
+    'tyre-temp-warning':engineerWorstTyre(info.tyreTemperatures,true),
+    'tyre-wear-milestone':engineerWorstTyre(info.tyreLife,false),
+    'sector-time':'Sector ' + info.sector + ', ' + spokenLapTime(info.seconds * 1000) + '.',
     startup:session + '. ' + remaining,
-    time:remaining,
-    final:'Final lap.',
-    fuel:'Box this lap. You do not have enough ' + info.resource + ' for another lap.',
+    time:(info.halfway ? 'Halfway through the session. ' : '') + remaining,
+    final:'This is your final lap.',
+    fuel:'Pit this lap. You won’t make another lap.',
     box:'Box, box, box.'
   }[kind];
 }
 
 lmu.onEngineerStintAnnouncement?.(({kind,info}) => {
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
-  if (kind === 'closing-tick') {
-    if (liveEventEnabled('closing-car') && liveEventPriority('closing-car') !== 'Silent') void playEngineerClosingTone(info.tick).catch(() => {});
-    return;
-  }
-  if (kind === 'blue-flag' && settings.engineerBlueFlag !== true) return;
-  const speech = engineerStintSpeech(kind,info);
+  const received = Date.now();
+  const speech = kind === 'time' || kind === 'startup' ? () => engineerStintSpeech(kind,{
+    ...info,seconds:Math.max(0,info.seconds - (Date.now() - received) / 1000)
+  }) : engineerStintSpeech(kind,info);
   const id = ({startup:'startup-time',time:'time-reminders',final:'final-lap',fuel:'fuel-pit',box:'box-box'})[kind] ?? kind;
   if (speech) playLiveEvent(id,null,speech,true,'liveEngineerFeedbackEnabled');
 });
@@ -15408,10 +15411,7 @@ lmu.onEngineerStintAnnouncement?.(({kind,info}) => {
 lmu.onEngineerDamageAnnouncement?.(({damage}) => {
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled === false ||
       (settings.engineerDamageAnnouncements !== true && !damage.overheating)) return;
-  const id = damage.overheating ? 'overheat' : 'damage-new';
-  const report = damage.overheating && !liveEventEnabled('damage-new')
-    ? {zones:[],overheating:true} : damage;
-  playLiveEvent(id,null,engineerInformationSpeech('damage',{damage:report}),true,'liveEngineerFeedbackEnabled');
+  playLiveEvent('damage-new',null,engineerInformationSpeech('damage',{damage}),true,'liveEngineerFeedbackEnabled');
 });
 
 const pendingEngineerAdjustments = new Map();
@@ -15424,12 +15424,18 @@ const engineerClickControls = new Set([
 
 function engineerAdjustmentSpeech(control,{value,starting},mode) {
   if (mode === 'relative' && starting !== undefined) {
-    if (value === starting) return control + ' is back to where we started.';
-    if (engineerClickControls.has(control) && /^-?\d+$/.test(value) && /^-?\d+$/.test(starting)) {
-      const offset = Number(value) - Number(starting);
-      const clicks = Math.abs(offset);
-      if (clicks) return control + ', ' + (offset > 0 ? 'up ' : 'down ') +
-        (clicks === 1 ? 'one click' : clicks + ' clicks') + '.';
+    if (value === starting) return control + ', default setting.';
+    const reading = /^(-?\d+(?:\.\d+)?)( percent)?$/;
+    const current = reading.exec(value);
+    const initial = reading.exec(starting);
+    if (current && initial && current[2] === initial[2]) {
+      const offset = Number(current[1]) - Number(initial[1]);
+      const distance = Math.round(Math.abs(offset) * 100) / 100;
+      if (distance) {
+        const unit = current[2] ? ' percentage points' : engineerClickControls.has(control) ? ' clicks' : '';
+        return control + ', ' + (offset > 0 ? 'up ' : 'down ') +
+          (unit === ' clicks' && distance === 1 ? 'one click' : distance + unit) + '.';
+      }
     }
   }
   return control + ', ' + value + '.';
@@ -15470,16 +15476,28 @@ lmu.onEngineerAdjustmentAnnouncement?.(({game,changes,reset}) => {
   if (pendingEngineerAdjustments.size) engineerAdjustmentTimer = setTimeout(flushEngineerAdjustments,1100);
 });
 
-lmu.onEngineerControllerAction?.(({action,games}) => {
-  if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled === false) return;
-  const preferred = isEvoWorkspace() ? 'evo' : 'lmu';
-  const candidate = games.find(entry => entry.game === preferred && entry.info.state === 'driving') ??
-    games.find(entry => entry.info.state === 'driving') ??
-    games.find(entry => entry.game === preferred) ?? games[0];
-  const comparison = action.startsWith('usage-');
-  const info = comparison ? (candidate?.game === 'lmu' && candidate.info.state === 'driving' ? candidate.info : {}) : candidate?.info;
-  const speech = engineerInformationSpeech(action,info);
-  playLiveEvent(liveEventRequests[action],null,speech,true,'liveEngineerFeedbackEnabled');
+const engineerReadings = new Map();
+lmu.onEngineerReading?.(({game,info}) => {
+  if (info) engineerReadings.set(game,{info,at:Date.now()});
+  else engineerReadings.delete(game);
+});
+lmu.onEngineerControllerAction?.(({action,games,sectorReporting}) => {
+  if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
+  const requested = Date.now();
+  playLiveEvent(liveEventRequests[action],null,() => {
+    if (action === 'sector-toggle') return engineerInformationSpeech(action,{sectorReporting});
+    const available = new Map(Date.now() - requested < 3500 ? games.map(({game,info}) => [game,info]) : []);
+    for (const [game,reading] of engineerReadings) {
+      if (Date.now() - reading.at < 3500 && liveEngineerStates.get(game) !== 'closed') available.set(game,reading.info);
+    }
+    const comparison = action.startsWith('usage-');
+    if (comparison) return engineerInformationSpeech(action,available.get('lmu')?.state === 'driving' ? available.get('lmu') : undefined);
+    const preferred = isEvoWorkspace() ? 'evo' : 'lmu';
+    const other = preferred === 'evo' ? 'lmu' : 'evo';
+    const info = [available.get(preferred),available.get(other)].find(entry => entry?.state === 'driving') ??
+      available.get(preferred) ?? available.get(other);
+    return engineerInformationSpeech(action,info);
+  },true,'liveEngineerFeedbackEnabled');
 });
 
 async function refreshWindowsStartup(enabled) {
@@ -17727,11 +17745,12 @@ function engineerEventExample(id) {
     return engineerInformationSpeech(request,{
       lapsLeft:8,rangeLaps:5.4,resource:'virtual energy',classPosition:3,position:7,gapAhead:1.2,gapBehind:2.4,
       usageComparison:{
-        leader:{resource:'virtual energy',delta:0.01},
-        ahead:{resource:'virtual energy',delta:0.005,gapSeconds:1.2},
-        behind:{resource:'virtual energy',delta:-0.005,gapSeconds:2.4}
+        leader:{ownUsage:0.073,rivalUsage:0.068,resource:'virtual energy',delta:0.01},
+        ahead:{ownUsage:0.073,rivalUsage:0.068,resource:'virtual energy',delta:0.005,gapSeconds:1.2},
+        behind:{ownUsage:0.073,rivalUsage:0.068,resource:'virtual energy',delta:-0.005,gapSeconds:2.4}
       },
-      damage,temperatures:{coolant:95,oil:105},brakingTemperatures:{front:705,rear:610}
+      damage,seconds:900,lastUsage:0.073,sectorReporting:true,tyreLife:[.81,.76,.87,.91],
+      tyreTemperatures:[80,92,83,85],temperatures:{coolant:95,oil:105},brakingTemperatures:{front:705,rear:610}
     });
   }
   const adjustments = {
@@ -17749,7 +17768,9 @@ function engineerEventExample(id) {
   const kind = ({'startup-time':'startup','time-reminders':'time','final-lap':'final','fuel-pit':'fuel','box-box':'box'})[id] ?? id;
   return engineerStintSpeech(kind,{
     sessionType:kind === 'startup' ? 'Qualifying' : 'Practice',
-    seconds:kind === 'startup' ? 900 : 300,classPosition:3,resource:'virtual energy'
+    seconds:kind === 'closing-car' ? engineerClosingCountdownTicks() / 2 : kind === 'startup' ? 900 : 300,
+    classPosition:3,position:7,resource:'virtual energy',lapsLeft:7.2,rangeLaps:5.4,key:'oil',value:116,hot:['front'],
+    tyreLife:[.81,.70,.87,.91],tyreTemperatures:[91,115,97,91],damage:{zones:[],flatTyres:['Right rear']}
   });
 }
 
@@ -17764,6 +17785,7 @@ $('open-live-event-catalogue').onclick = () => {
   if (!popup) return;
   popoutWindows.set('events',popup);
   popup.addEventListener('beforeunload',() => {
+    setControllerTest(false);
     stopEngineerExample?.();
     if (engineerControllerCapturing) void setEngineerControllerCapture(false);
     engineerControllerPanel.hidden = true;
@@ -17773,6 +17795,38 @@ $('open-live-event-catalogue').onclick = () => {
 
   const doc = popup.document;
   const panel = node('main',null,'live-event-catalogue');
+  const testButton = node('button','Test Buttons','button-secondary');
+  testButton.type = 'button';
+  testButton.setAttribute('aria-pressed','false');
+  const testStatus = node('p',null,'live-event-game');
+  testStatus.setAttribute('role','status');
+  testStatus.hidden = true;
+  function setControllerTest(enabled) {
+    testButton.setAttribute('aria-pressed',String(enabled));
+    testButton.textContent = enabled ? 'Stop Button Test' : 'Test Buttons';
+    testStatus.hidden = !enabled;
+    testStatus.textContent = enabled ? 'Press a button or move a POV hat to see its assignments.' : '';
+    if (!enabled) panel.querySelectorAll('.controller-pressed').forEach(row => row.classList.remove('controller-pressed'));
+    void lmu.testEngineerController?.(enabled).catch(() => {});
+  }
+  testButton.onclick = () => setControllerTest(testButton.getAttribute('aria-pressed') !== 'true');
+  panel.showEngineerControllerPress = press => {
+    if (testButton.getAttribute('aria-pressed') !== 'true') return;
+    const binding = (settings.engineerControllerBindings ?? []).find(item =>
+      item.device === press.device && item.button === press.button);
+    const assignments = binding ? [['single','Single press'],['double','Double tap']].flatMap(([field,label]) => {
+      const title = engineerControllerActions.find(([id]) => id === binding[field])?.[1];
+      return title ? [label + ' · ' + title] : [];
+    }) : [];
+    testStatus.textContent = engineerControllerInputName(binding ?? press) + ' · ' + (assignments.join(', ') || 'Unassigned');
+    const key = JSON.stringify([press.device,press.button]);
+    for (const row of panel.querySelectorAll('tr[data-input], tr[data-event]')) {
+      row.classList.toggle('controller-pressed',row.dataset.input === key ||
+        Boolean(binding && row.dataset.event && [liveEventRequests[binding.single],liveEventRequests[binding.double]].includes(row.dataset.event)));
+    }
+    const highlight = [...panel.querySelectorAll('tr.controller-pressed')].find(row => !row.closest('[hidden]'));
+    highlight?.scrollIntoView({block:'nearest',inline:'nearest'});
+  };
   panel.setAttribute('aria-labelledby','live-event-title');
   const toolbar = node('header',null,'live-event-toolbar');
   const heading = node('div',null,'live-event-heading');
@@ -17819,15 +17873,6 @@ $('open-live-event-catalogue').onclick = () => {
     };
     try {
       showExampleStatus('Preparing example…');
-      if (id === 'closing-car') {
-        showExampleStatus('Playing ' + event + '…');
-        for (let tick = engineerClosingCountdownTicks(); tick >= 1 && !cancelled; tick--) {
-          await play(engineerClosingTone(tick));
-          await new Promise(resolve => setTimeout(resolve,500));
-        }
-        if (!cancelled) stop();
-        return;
-      }
       const voiceId = announcementVoice();
       const audio = await lmu.speakLiveVoice?.(voiceId,engineerEventExample(id));
       if (cancelled) return;
@@ -17868,7 +17913,7 @@ $('open-live-event-catalogue').onclick = () => {
     liveEventControls.has(id) && !liveEventIndependentAnnouncements.includes(id));
   const group = selectFilter('Group',new Set(engineerEvents.map(row => row[1])));
   const game = selectFilter('Game',['LMU','EVO']);
-  const priority = selectFilter('Suggested priority',['Urgent','High','Normal','On request']);
+  const triggerFilter = selectFilter('Trigger',['Automatic','Button']);
   const count = node('p');
   count.setAttribute('role','status');
   const presetBar = node('div',null,'live-event-actions live-event-preset-bar');
@@ -17907,6 +17952,7 @@ $('open-live-event-catalogue').onclick = () => {
     liveEventOverrides:{...settings.liveEventOverrides},
     engineerAdjustmentMode:settings.engineerAdjustmentMode === 'actual' ? 'actual' : 'relative',
     engineerClosingCountdownTicks:engineerClosingCountdownTicks(),
+    ...Object.fromEntries(Object.entries(engineerTemperatureLimits).map(([key,{defaultValue}]) => [key,settings[key] ?? defaultValue])),
     liveEngineerNearGapMs:liveEngineerNearGapMs(),
     liveEngineerFullNames:settings.liveEngineerFullNames === true
   });
@@ -18085,7 +18131,7 @@ $('open-live-event-catalogue').onclick = () => {
   table.setAttribute('aria-labelledby',title.id);
   const headers = node('thead');
   const headerRow = node('tr');
-  for (const label of ['Event','Status and game','Enabled','Priority','Trigger','What you’ll hear']) {
+  for (const label of ['Event','Game','Enabled','Priority','When it plays','What you’ll hear']) {
     const cell = node('th',label);
     cell.scope = 'col';
     headerRow.append(cell);
@@ -18097,6 +18143,7 @@ $('open-live-event-catalogue').onclick = () => {
   events.id = 'live-events-view';
   const eventControls = node('div',null,'live-event-toolbar');
   eventControls.append(legend,presetBar,filters,count,exampleStatus);
+  toolbar.append(testButton,testStatus);
   events.append(eventControls,scroller);
   const views = [
     ['Events',events],
@@ -18128,11 +18175,12 @@ $('open-live-event-catalogue').onclick = () => {
   let visible = [];
 
   const render = () => {
+    const previousScroll = scroller.scrollTop;
     const term = search.value.trim().toLowerCase();
     visible = engineerEvents.filter(row =>
       (!group.value || row[1] === group.value) &&
       (!game.value || row[4] === game.value || row[4] === 'Both') &&
-      (!priority.value || row[5] === priority.value) &&
+      (!triggerFilter.value || triggerFilter.value === (Object.values(liveEventRequests).includes(row[0]) ? 'Button' : 'Automatic')) &&
       (!term || row.slice(1).some(value => value.toLowerCase().includes(term))));
     for (const body of [...table.tBodies]) body.remove();
     function configure(title, caption, choices, selected, onChange) {
@@ -18176,9 +18224,7 @@ $('open-live-event-catalogue').onclick = () => {
       const label = node('th',event);
       label.scope = 'row';
       const availability = node('td');
-      const badge = node('div',eventStatus,'live-event-status');
-      badge.dataset.status = eventStatus;
-      availability.append(badge,node('div',sim === 'Both' ? 'LMU and AC EVO' : sim === 'EVO' ? 'AC EVO' : sim,'live-event-game'));
+      availability.append(node('div',sim === 'Both' ? 'LMU and AC EVO' : sim === 'EVO' ? 'AC EVO' : sim,'live-event-game'));
       const controls = node('td');
       const priorityCell = node('td',rank);
       if (liveEventControls.has(id)) {
@@ -18213,9 +18259,10 @@ $('open-live-event-catalogue').onclick = () => {
         };
         const choice = node('select');
         choice.setAttribute('aria-label','Priority for ' + event);
-        option(choice,'Default','');
-        for (const level of liveEventRanks) option(choice,level,level);
-        choice.value = settings.liveEventOverrides?.[id]?.priority ?? '';
+        option(choice,'Default · ' + (rank === 'On request' ? 'Normal' : rank),'');
+        for (const level of ['Urgent','High','Normal','Silent']) option(choice,level,level);
+        const customPriority = settings.liveEventOverrides?.[id]?.priority;
+        choice.value = customPriority === 'On request' ? 'Normal' : customPriority ?? '';
         choice.title = 'Suggested priority: ' + rank;
         choice.onchange = () => {
           markPresetEdited();
@@ -18228,8 +18275,10 @@ $('open-live-event-catalogue').onclick = () => {
       } else {
         controls.textContent = eventStatus === 'Live' ? 'In-app' : liveEventReviewYes.has(id) ? 'Requested' : liveEventReviewNo.has(id) ? 'Skipped' : '—';
       }
-      const triggerCell = node('td',trigger);
+      row.dataset.event = id;
       const requestAction = Object.keys(liveEventRequests).find(action => liveEventRequests[action] === id);
+      const triggerCell = node('td');
+      triggerCell.append(node('strong',requestAction ? 'Button' : 'Automatic'),node('div',trigger));
       if (requestAction) {
         for (const binding of settings.engineerControllerBindings ?? []) {
           const input = engineerControllerInputName(binding);
@@ -18252,12 +18301,27 @@ $('open-live-event-catalogue').onclick = () => {
       preview.setAttribute('aria-label','Play example for ' + event);
       preview.onclick = () => void playExample(id,event);
       variationsCell.append(preview);
+      const temperatureOptions = {
+        'engine-temp-warning':['engineerCoolantLimit','engineerOilLimit'],
+        'brake-temp-warning':['engineerBrakeLimit'],
+        'tyre-warmup':['engineerTyreWarmLimit'],
+        'tyre-temp-warning':['engineerTyreHotLimit']
+      };
+      for (const key of temperatureOptions[id] ?? []) {
+        const {label,min,max,defaultValue,step} = engineerTemperatureLimits[key];
+        const limits = Array.from({length:(max - min) / step + 1},(_,index) => {
+          const value = min + index * step;
+          return [value + ' °C',String(value)];
+        });
+        triggerCell.append(configure('Set ' + label.toLowerCase() + ' limit',label + ' temperature limit',limits,
+          String(settings[key] ?? defaultValue),value => save({[key]:Number(value)})));
+      }
       if (id === 'closing-car') {
         const starts = Array.from({length:10},(_,index) => {
           const seconds = (index + 1) / 2;
           return [seconds + (seconds === 1 ? ' second' : ' seconds'),String(index + 1)];
         });
-        variationsCell.append(configure('Configure','Countdown Starts At',starts,String(engineerClosingCountdownTicks()),
+        triggerCell.append(configure('Set catch threshold','Estimated Time to Catch',starts,String(engineerClosingCountdownTicks()),
           value => save({engineerClosingCountdownTicks:Number(value)})));
       }
       row.append(label,availability,controls,priorityCell,triggerCell,variationsCell);
@@ -18266,14 +18330,18 @@ $('open-live-event-catalogue').onclick = () => {
     count.textContent = visible.length
       ? 'Showing ' + visible.length + ' of ' + engineerEvents.length + ' events'
       : 'No matching events';
-    scroller.scrollTop = 0;
+    scroller.scrollTop = previousScroll;
   };
 
   search.addEventListener('input',render);
-  for (const field of [group,game,priority]) field.addEventListener('change',render);
+  for (const field of [group,game,triggerFilter]) field.addEventListener('change',render);
   render();
   search.focus();
 };
+
+lmu.onEngineerControllerPress?.(press => {
+  popoutWindows.get('events')?.document.querySelector('.live-event-catalogue')?.showEngineerControllerPress?.(press);
+});
 
 const customColoursPanel = $('custom-colours-panel');
 $('open-custom-colours').onclick = () => {
@@ -18532,7 +18600,8 @@ function liveEventEnabled(id) {
 function liveEventPriority(id) {
   const suggested = liveEventCatalogue.find(row => row[0] === id)?.[5];
   const priority = settings.liveEventOverrides?.[id]?.priority ?? suggested ?? 'Normal';
-  return priority === 'Silent / in-app' ? 'Silent' : priority;
+  if (priority === 'Silent / in-app') return 'Silent';
+  return priority === 'On request' ? 'Normal' : priority;
 }
 
 const liveEventSpeechQueue = new Map();
@@ -18555,7 +18624,7 @@ function applyCommunityRecordRaceMute() {
   flushLiveEventSpeech();
 }
 
-let liveEventSpeechTimer, playingLiveEvent, communitySpeechAfter = 0;
+let liveEventSpeechTimer, playingLiveEvent;
 let currentLiveEventPriority = Infinity;
 
 function deferPlayingCommunityRecord() {
@@ -18576,9 +18645,11 @@ function playLiveEvent(id,filename,speech,named,group) {
   const now = Date.now();
   const event = {id,filename,speech,named,group};
   const record = isCommunityRecordSpeech(event);
-  event.expires = now + (record ? 20000 : rank === 0 ? 2500 : rank === 1 ? 4000 : 6500);
+  const timeReminder = id === 'time-reminders' || id === 'startup-time';
+  event.expires = now + (record || timeReminder ? 20000 : rank === 0 ? 2500 : rank === 1 ? 4000 : 6500);
   if (record && communityRecordsMuted()) return;
-  if (record) event.readyAt = now + 250;
+  if (record || id === 'pit-exit-greeting') event.readyAt = now + 250;
+  if (id === 'pit-exit-greeting' && !liveEngineerAudioIdle() && !isCommunityRecordSpeech(playingLiveEvent)) return;
   liveEventSpeechQueue.set(id,event);
   flushLiveEventSpeech();
 }
@@ -18591,6 +18662,10 @@ function flushLiveEventSpeech() {
         settings[event.group] === false || settings.backgroundActivityMode !== 'driving-aware' ||
         (isCommunityRecordSpeech(event) && communityRecordsMuted())) liveEventSpeechQueue.delete(id);
   }
+  if ([...liveEventSpeechQueue.values()].some(event =>
+      event.id !== 'pit-exit-greeting' && event.group === 'liveEngineerFeedbackEnabled')) {
+    liveEventSpeechQueue.delete('pit-exit-greeting');
+  }
   const event = [...liveEventSpeechQueue.values()].sort((a,b) =>
     Number(isCommunityRecordSpeech(a)) - Number(isCommunityRecordSpeech(b)) ||
     liveEventRanks.indexOf(liveEventPriority(a.id)) - liveEventRanks.indexOf(liveEventPriority(b.id)))[0];
@@ -18598,13 +18673,13 @@ function flushLiveEventSpeech() {
   const record = isCommunityRecordSpeech(event);
   const priority = liveEventRanks.indexOf(liveEventPriority(event.id));
   if (!record) deferPlayingCommunityRecord();
-  const canPlay = record
-    ? now >= Math.max(event.readyAt,communitySpeechAfter) && liveEngineerAudioIdle()
+  const canPlay = event.id === 'pit-exit-greeting' && now < event.readyAt ? false : record
+    ? now >= event.readyAt && liveEngineerAudioIdle()
     : liveEngineerAudioIdle() || (priority === 0 && currentLiveEventPriority > 0);
   if (canPlay) {
     liveEventSpeechQueue.delete(event.id);
     if (priority === 0) simTelemetryVoice?.pause();
-    void playSimTelemetryAnnouncement(event.filename,event.speech,event.named,event.group,priority,event).catch(() => {});
+    void playSimTelemetryAnnouncement(event.filename,typeof event.speech === 'function' ? event.speech() : event.speech,event.named,event.group,priority,event).catch(() => {});
   }
   if (liveEventSpeechQueue.size) {
     clearTimeout(liveEventSpeechTimer);

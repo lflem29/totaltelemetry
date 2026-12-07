@@ -166,12 +166,12 @@ function startSimTelemetryMonitor(options) {
   const lines = createInterface({input:child.stdout});
   lines.on('line', line => {
     try {
-      const {game,state,lap,presence,rivalTiming,engineerInfo,closingTick} = JSON.parse(line);
+      const {game,state,lap,presence,rivalTiming,engineerInfo,closingSeconds} = JSON.parse(line);
       if (lap && options.enabled(game)) options.onLap?.({game,...lap});
       else if (game === 'lmu' && rivalTiming && options.enabled(game)) options.onLmuRivalTiming?.(rivalTiming);
       else if (game === 'evo' && presence !== undefined) options.onEvoPresence?.(presence);
       else if (engineerInfo !== undefined && options.enabled(game)) options.onEngineerInfo?.(game,engineerInfo);
-      else if (Number.isInteger(closingTick) && options.enabled(game)) options.onClosingTick?.(closingTick);
+      else if (Number.isFinite(closingSeconds) && options.enabled(game)) options.onClosingCar?.(closingSeconds);
       else if (typeof state === 'string') monitor.update(game,state);
     } catch (error) { console.warn('Sim telemetry probe:',error.message); }
   });
@@ -250,7 +250,7 @@ function createControllerGestures(onAction) {
   };
 }
 
-const damageFlags = ['overheating','rearWingDetached'];
+const damageFlags = ['rearWingDetached'];
 const damageWheels = ['detachedWheels','flatTyres'];
 const damageZoneLevel = zone => zone?.percent ?? zone?.level ?? 0;
 const damageChangeMinimum = zone => zone.percent === undefined ? 1 : 5;
@@ -310,7 +310,7 @@ function createDamageAnnouncements(onDamage,{delay = 3000, maxAge = 2500} = {}) 
         const update = worsenedDamage(session.baseline,session.latest);
         if (!update) return;
         session.baseline = {...session.latest};
-        onDamage(game,update);
+        onDamage(game,session.latest);
       },delay);
     },
     clear,
@@ -322,10 +322,9 @@ function createDamageAnnouncements(onDamage,{delay = 3000, maxAge = 2500} = {}) 
 
 function createStintAnnouncements(onAnnouncement) {
   const sessions = new Map();
-  const settingsAvailable = info => Number.isFinite(info.seconds) && info.seconds > 0 && info.sessionType;
+  const checkpoints = [.25,.5,.75];
 
   function clear(game) {
-    clearTimeout(sessions.get(game)?.startup);
     sessions.delete(game);
   }
 
@@ -342,7 +341,7 @@ function createStintAnnouncements(onAnnouncement) {
         Number.isFinite(session.info.seconds) && info.seconds > session.info.seconds + 10));
       if (session?.scope !== scope || resetClock) {
         clear(game);
-        session = {scope,reminders:new Set()};
+        session = {scope,reminders:new Set(),checkpoints:new Set(),warnings:new Set(),brakeRuns:{front:0,rear:0}};
         sessions.set(game,session);
       }
       const previous = session.info;
@@ -352,89 +351,155 @@ function createStintAnnouncements(onAnnouncement) {
         session.finished = true;
         onAnnouncement('finish',info);
       }
-      if (info.race && info.raceStarting) session.sawStart = true;
-      if (info.race && info.raceGreen && session.sawStart && !session.green) {
-        session.green = true;
-        if (requested('start')) onAnnouncement('start',info);
-      }
       if (info.state === 'driving' && previous?.state === 'driving') {
         if (requested('invalid-lap') && info.lap === previous.lap && Number.isFinite(info.lap) &&
             previous.lapValid === true && info.lapValid === false && session.invalidLap !== info.lap) {
           session.invalidLap = info.lap;
           onAnnouncement('invalid-lap',info);
         }
-        const gapBehind = info.usageComparison?.behind?.gapSeconds;
-        const previousGap = previous.usageComparison?.behind?.gapSeconds;
-        if (!Number.isFinite(gapBehind) || gapBehind > 1.5) session.pressure = false;
-        if (requested('pressure-behind') && info.race && !session.pressure &&
-            previousGap > 1 && gapBehind > 0 && gapBehind <= 1) {
-          session.pressure = true;
-          onAnnouncement('pressure-behind',info);
-        }
-        if (info.rangeLaps > 1.2) session.low = false;
-        if (requested('fuel-threshold') && !session.low && info.rangeLaps >= 0 && info.rangeLaps < 1 &&
-            !info.finalLap) {
-          session.low = true;
-          onAnnouncement('fuel-threshold',info);
-        }
       }
-      if (preferences.engineerBlueFlag && info.state === 'driving' && info.blueFlag &&
-          (!previous?.blueFlag || previous.state !== 'driving')) onAnnouncement('blue-flag',info);
-      session.lastSampleAt = Date.now();
-      if (session.startup && (info.ignition === false || !preferences.engineerStartupTime)) {
-        clearTimeout(session.startup);
-        session.startup = undefined;
-      }
-      const timed = settingsAvailable(info);
-      const pitExit = info.state === 'driving' && ['garage','pits'].includes(previous?.state);
-      if (['garage','pits'].includes(info.state)) {
-        session.pitGreetingReady = true;
-      } else if (info.state === 'driving') {
+      const driving = info.state === 'driving';
+      if (['garage','pits'].includes(info.state)) session.pitGreetingReady = true;
+      else if (driving) {
         if (session.pitGreetingReady && preferences.engineerPitExitGreeting === true) onAnnouncement('pit-exit-greeting',info);
         session.pitGreetingReady = false;
-      } else if (info.state !== 'waiting-location') {
-        session.pitGreetingReady = false;
+      } else if (info.state !== 'waiting-location') session.pitGreetingReady = false;
+
+      const timed = Number.isFinite(info.seconds) && info.seconds > 0;
+      if (driving && Number.isFinite(info.lap)) session.firstLap ??= info.lap;
+      if (driving && timed && preferences.engineerStartupTime && !session.started &&
+          info.lap === session.firstLap && previous?.progress < .25 && info.progress >= .25) {
+        session.started = true;
+        onAnnouncement('startup',info);
       }
-      const ignitionStarted = info.ignition === true && (previous?.ignition === false ||
-        (!previous && ['garage','pits'].includes(info.state)));
-      if (preferences.engineerStartupTime && timed && !session.started) {
-        if (!session.startup && ignitionStarted) {
-          session.startup = setTimeout(() => {
-            session.startup = undefined;
-            if (!settingsAvailable(session.info) || Date.now() - session.lastSampleAt > 1500) return;
-            session.started = true;
-            session.lastStartupAt = Date.now();
-            onAnnouncement('startup',session.info);
-          },2000);
-        } else if (!session.startup && pitExit) {
-          session.started = true;
-          session.lastStartupAt = Date.now();
-          onAnnouncement('startup',info);
+      if (driving && timed && /^(practice|qualif)/i.test(info.sessionType) && preferences.engineerTimeReminders) {
+        if (!session.duration && info.duration > 0) session.duration = info.duration;
+        const halfway = session.duration / 2;
+        const due = [['ten',600],['five',300],['half',halfway]].filter(([id,seconds]) =>
+          !session.reminders.has(id) && previous?.seconds > seconds && info.seconds <= seconds);
+        for (const [id] of due) session.reminders.add(id);
+        if (due.length) onAnnouncement('time',{...info,halfway:due.some(([id]) => id === 'half')});
+      }
+
+      if (driving && info.race && !info.raceFinished) {
+        const progress = info.totalLaps > 0 && Number.isFinite(info.lap) && Number.isFinite(info.progress)
+          ? (info.lap + info.progress) / info.totalLaps
+          : info.duration > 0 && timed ? 1 - info.seconds / info.duration : undefined;
+        let milestone = false;
+        for (const threshold of checkpoints) {
+          if (!Number.isFinite(progress) || progress < threshold || session.checkpoints.has(threshold)) continue;
+          session.checkpoints.add(threshold);
+          if (session.raceProgress < threshold) milestone = true;
+        }
+        session.raceProgress = progress;
+        const projected = !info.totalLaps && Number.isFinite(info.lapsLeft) && Number.isFinite(info.progress) &&
+          Number.isFinite(info.lap) ? Math.ceil(info.lap + info.progress + info.lapsLeft) : undefined;
+        // Require a revised distance to hold while timing and position samples catch up.
+        if (projected !== session.candidateDistance) {
+          session.candidateDistance = projected;
+          session.candidateAt = Date.now();
+        }
+        const settled = projected !== undefined && Date.now() - session.candidateAt >= 2200;
+        const revised = settled && session.projected !== undefined && projected !== session.projected;
+        if (settled) session.projected = projected;
+        if ((milestone || revised) && requested('race-laps') && Number.isFinite(info.lapsLeft)) onAnnouncement('race-laps',info);
+        if (milestone && requested('race-range') && Number.isFinite(info.rangeLaps)) onAnnouncement('race-range',info);
+
+        const position = info.classPosition ? 'class:' + info.classPosition : info.position ? 'overall:' + info.position : undefined;
+        if (position !== session.position) {
+          session.position = position;
+          session.positionAt = Date.now();
+        } else if (position && Date.now() - session.positionAt >= 2200 && position !== session.spokenPosition) {
+          if (session.spokenPosition && requested('position-change')) onAnnouncement('position-change',info);
+          session.spokenPosition = position;
         }
       }
-      if (timed && /^(practice|qualif)/i.test(info.sessionType) && preferences.engineerTimeReminders) {
-        const threshold = [60,300].find(seconds => !session.reminders.has(seconds) &&
-          previous?.seconds > seconds && info.seconds <= seconds);
-        if (threshold) {
-          session.reminders.add(threshold);
-          if (!session.startup && Date.now() - (session.lastStartupAt || 0) > 3000) onAnnouncement('time',info);
+      if (info.state === 'pits' && info.tyreLife?.some((value,index) =>
+          Number.isFinite(value) && Number.isFinite(previous?.tyreLife?.[index]) && value - previous.tyreLife[index] > .05)) {
+        session.tyreBand = undefined;
+        session.tyresWarm = session.tyresHot = false;
+      }
+      if (driving) {
+        for (const [key,value,limit] of [
+          ['coolant',info.temperatures?.coolant,preferences.engineerCoolantLimit ?? 115],
+          ['oil',info.temperatures?.oil,preferences.engineerOilLimit ?? 115],
+          ['battery',info.batteryCharge,.1]
+        ]) {
+          if (!Number.isFinite(value)) continue;
+          const active = key === 'battery' ? value < limit : value >= limit;
+          const recovered = key === 'battery' ? value >= limit + .01 : value < limit - 2;
+          if (recovered) session.warnings.delete(key);
+          if (!active || session.warnings.has(key)) continue;
+          const id = key === 'battery' ? 'battery-low' : 'engine-temp-warning';
+          if (!requested(id)) continue;
+          session.warnings.add(key);
+          if (!info.temperatures?.overheating || key === 'battery') onAnnouncement(id,{key,value});
         }
+        const brake = info.brakingTemperatures;
+        if (brake && brake.zone !== session.brakeZone) {
+          session.brakeZone = brake.zone;
+          const hot = [];
+          for (const axle of ['front','rear']) {
+            session.brakeRuns[axle] = brake[axle] > (preferences.engineerBrakeLimit ?? 850) ? session.brakeRuns[axle] + 1 : 0;
+            if (session.brakeRuns[axle] === 2) hot.push(axle);
+          }
+          if (hot.length && requested('brake-temp-warning')) onAnnouncement('brake-temp-warning',{hot});
+        }
+        const tyres = info.tyreTemperatures;
+        if (tyres?.length === 4 && tyres.every(Number.isFinite)) {
+          const hottest = tyres.indexOf(Math.max(...tyres));
+          if (!session.tyresWarm && tyres.every(t => t > (preferences.engineerTyreWarmLimit ?? 60)) && requested('tyre-warmup')) {
+            session.tyresWarm = true;
+            onAnnouncement('tyre-warmup',info);
+          }
+          const limit = preferences.engineerTyreHotLimit ?? 110;
+          if (tyres[hottest] < limit - 3) session.tyresHot = false;
+          if (!session.tyresHot && tyres[hottest] >= limit && requested('tyre-temp-warning')) {
+            session.tyresHot = true;
+            onAnnouncement('tyre-temp-warning',info);
+          }
+        }
+        const life = info.tyreLife;
+        if (life?.length === 4 && life.every(Number.isFinite) && life.some(value => value > 0)) {
+          const worst = Math.min(...life);
+          const band = Math.ceil(worst * 10 - 1e-8);
+          if (session.tyreBand !== undefined && band < session.tyreBand && requested('tyre-wear-milestone')) onAnnouncement('tyre-wear-milestone',info);
+          session.tyreBand = Math.min(session.tyreBand ?? band,band);
+        }
+        if (preferences.engineerSectorReporting && previous?.state === 'driving' && previous.sector !== info.sector &&
+            Number.isInteger(previous?.sector) && Number.isFinite(info.sectorSeconds) &&
+            info.sector === previous.sector % 3 + 1 &&
+            info.lap === previous.lap + (previous.sector === 3 ? 1 : 0)) {
+          onAnnouncement('sector-time',{sector:previous.sector,seconds:info.sectorSeconds});
+        }
+      } else if (info.state === 'garage') {
+        session.tyresWarm = session.tyresHot = false;
+        session.tyreBand = undefined;
+        session.brakeRuns = {front:0,rear:0};
       }
       if (info.state !== 'driving' && !info.pitApproach) return;
       if (preferences.engineerFinalLap && info.race && info.finalLap && !session.final) {
         session.final = true;
         onAnnouncement('final',info);
       }
-      if (!preferences.engineerPitFuel || info.finalLap || !Number.isFinite(info.lap) ||
+      if (info.finalLap || !Number.isFinite(info.lap) ||
           !Number.isFinite(info.progress) || !Number.isFinite(info.rangeLaps)) return;
-      const needBox = info.rangeLaps < 2 - info.progress;
-      if (!needBox) return;
-      if (info.pitApproach || info.progress >= 0.9) {
+      const remaining = 1 - info.progress;
+      if (info.pitApproach) session.pitEntry = Math.min(session.pitEntry ?? 1,info.progress);
+      const distanceToEntry = info.pitApproach ? 0 : Math.max(0,(session.pitEntry ?? .9) - info.progress);
+      if (info.rangeLaps < distanceToEntry && session.criticalLap !== info.lap && requested('fuel-threshold')) {
+        session.criticalLap = info.lap;
+        onAnnouncement('fuel-threshold',info);
+        return;
+      }
+      const needBox = info.rangeLaps < remaining + 1;
+      if (!needBox || !preferences.engineerPitFuel) return;
+      if (preferences.liveEventOverrides?.['box-box']?.enabled !== false && (info.pitApproach || info.pitApproach === undefined && info.progress >= .9)) {
         if (session.boxLap !== info.lap) {
           session.boxLap = session.fuelLap = info.lap;
           onAnnouncement('box',info);
         }
-      } else if (session.fuelLap !== info.lap) {
+      } else if (preferences.liveEventOverrides?.['fuel-pit']?.enabled !== false && info.rangeLaps >= remaining && session.fuelLap !== info.lap) {
         session.fuelLap = info.lap;
         onAnnouncement('fuel',info);
       }

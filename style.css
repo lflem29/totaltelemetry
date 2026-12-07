@@ -2392,3 +2392,6 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .live-event-configure{margin-top:6px;font-weight:normal}
 .live-event-configure summary{cursor:pointer;width:fit-content}
 .live-event-configure label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px}
+
+.live-event-catalogue tr.controller-pressed > :is(th,td){box-shadow:inset 0 2px var(--accent),inset 0 -2px var(--accent);background:var(--raised)}
+#engineer-controller-rows td:first-child input{width:min(100%,18rem);margin-top:6px}

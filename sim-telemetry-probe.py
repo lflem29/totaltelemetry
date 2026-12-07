@@ -530,6 +530,7 @@ class LmuStintRange:
         self.scope = self.number = self.start = None
         self.used = []
         self.ve = False
+        self.last_used = None
 
     def update(self, scope, number, fuel, energy, driving, valid):
         if self.scope != scope:
@@ -539,13 +540,16 @@ class LmuStintRange:
             self.ve = True
             self.start = None
             self.used.clear()
+            self.last_used = None
         remaining = energy if self.ve else fuel
         if not driving or remaining is None:
             self.number = self.start = None
         elif self.number is not None and number != self.number:
             if number == self.number + 1:
+                self.last_used = None
                 if self.start is not None and self.start > remaining:
-                    self.used = (self.used + [self.start - remaining])[-3:]
+                    self.last_used = self.start - remaining
+                    self.used = (self.used + [self.last_used])[-3:]
                 self.start = remaining
             else:
                 self.start = None
@@ -555,14 +559,14 @@ class LmuStintRange:
         if self.start is not None and (not valid or remaining is None or remaining > self.start):
             self.start = None
         return {'resource': 'virtual energy' if self.ve else 'fuel',
-                'remaining': remaining,
+                'remaining': remaining, 'lastUsage': self.last_used,
                 'rangeLaps': remaining / median(self.used) if remaining is not None and self.used else None}
 
 
 class LmuClosingCars:
     def __init__(self):
         self.previous = {}
-        self.announced = {}
+        self.announced = set()
         self.clock = None
 
     def sample(self, data, start_ticks=4):
@@ -602,18 +606,15 @@ class LmuClosingCars:
                 if 2 <= rate <= 85:
                     estimates.append((distance / rate, slot))
         self.previous = distances
-        self.announced = {slot: tick for slot, tick in self.announced.items() if slot in distances}
+        self.announced.intersection_update(distances)
+        estimates = [(eta, slot) for eta, slot in estimates if slot not in self.announced]
         if not estimates:
             return None
         eta, slot = min(estimates)
         if eta > start_seconds:
             return None
-        # A threshold is only announced once while that car remains behind.
-        tick = max(1, math.ceil(eta * 2))
-        if tick >= self.announced.get(slot, start_ticks + 1):
-            return None
-        self.announced[slot] = tick
-        return tick
+        self.announced.add(slot)
+        return round(eta, 1)
 
 
 class LmuRaceUsage:
@@ -696,8 +697,8 @@ class LmuRaceUsage:
                 continue
             comparison = self.gap(data, ranked, player, target) if key != 'leader' else {}
             other = by_slot.get(i32(data, target))
-            if own and other and own.used and other.used and own.ve == other.ve:
-                comparison.update(delta=sum(own.used) / len(own.used) - sum(other.used) / len(other.used),
+            if own and other and own.last_used is not None and other.last_used is not None and own.ve == other.ve:
+                comparison.update(ownUsage=own.last_used, rivalUsage=other.last_used,
                                   resource='virtual energy' if own.ve else 'fuel')
             if comparison:
                 result[key] = comparison
@@ -786,7 +787,7 @@ class BrakingTemperatures:
         elif self.release_at is None:
             self.release_at = now
         elif now - self.release_at >= 0.5:
-            self.last = dict(zip(('front', 'rear'), self.peaks))
+            self.last = {'front': self.peaks[0], 'rear': self.peaks[1], 'zone': now}
             self.peaks = self.release_at = None
 
 
@@ -873,6 +874,7 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
     session = i32(data, scoring + 64)
     mode = 'Race' if session >= 10 else 'Qualifying' if 5 <= session <= 8 else 'Practice' if session < 5 else 'Warmup'
     info = {'state': state, 'seconds': remaining, 'sessionType': mode,
+            'duration': measured(end, 1, 86400), 'clock': measured(clock, 0, 86400),
             'sessionScope': (text(data, scoring, 64), session, end if math.isfinite(end) else None)}
     if car is None:
         stint.update(None, 0, None, None, False, False)
@@ -891,10 +893,16 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
     info['lapsLeft'] = (max(0, max_laps - number - (progress or 0)) if 0 < max_laps < 1000000 else
                         remaining / last if remaining is not None and last else None)
     info['race'] = session >= 10
-    info['blueFlag'] = data[car + 504] == 6
-    phase = data[scoring + 108]
-    info['raceStarting'] = phase in (3, 4)
-    info['raceGreen'] = phase == 5
+    info['totalLaps'] = max_laps if 0 < max_laps < 1000000 else None
+    # LMU scoring sector numbers are 1, 2, 0. Split times are cumulative.
+    sector = data[car + 102]
+    info['sector'] = 3 if sector == 0 else sector
+    split_one, split_two = f64(data, car + 176), f64(data, car + 184)
+    last_two = f64(data, car + 160)
+    info['sectorSeconds'] = measured({1: (last - last_two if last is not None and last_two > 0 else 0),
+                                     2: split_one, 0: split_two - split_one if split_one > 0 else 0}
+                                    .get(sector, 0), 0.1, 7200)
+
     info['raceFinished'] = data[car + 103] == 1
     info['lapValid'] = data[car + 506] == 2
     if race_usage is not None:
@@ -916,6 +924,13 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
         if i32(data, telem) == i32(data, car):
             fuel = measured(f64(data, telem + 524), 0, 1000)
             energy = measured(struct.unpack_from('<f', data, telem + 776)[0], 0, 1)
+            wheels = [telem + LMU_WHEELS + i * LMU_WHEEL_SIZE for i in range(4)]
+            info['tyreTemperatures'] = [measured(f64(data, wheel + 204) - 273.15, -30, 250) for wheel in wheels]
+            # LMU's wheel wear field is the fraction of tread remaining.
+            info['tyreLife'] = [measured(f64(data, wheel + 152), 0, 1) for wheel in wheels]
+            if 'hypercar' in text(data, car + 200, 32).casefold():
+                if data[telem + 744] in (1, 2, 3):
+                    info['batteryCharge'] = measured(f64(data, telem + 704), 0, 1)
             ignition = data[telem + 619]
             info['ignition'] = ignition in (1, 2) if ignition in (0, 1, 2) else None
             info['damage'] = lmu_damage_report(data, telem)
@@ -933,11 +948,13 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
     return info
 
 
-def evo_engineer_info(read, graphics, state):
+def evo_engineer_info(read, graphics, state, stint):
     if graphics is None or state not in ('driving', 'pits', 'garage', 'waiting-location', 'finished'):
+        stint.update(None, 0, None, None, False, False)
         return None
     full = read(EVO_GRAPHICS, 3864)
     if full is None or full[24:40] != graphics[24:40] or i32(full, 4) != 2:
+        stint.update(None, 0, None, None, False, False)
         return None
     # Offsets from SPageFileGraphicEvo and SMEvoSessionState.
     remaining = measured(i32(full, 2524) / 1000, 0, 86400)
@@ -951,13 +968,27 @@ def evo_engineer_info(read, graphics, state):
                     'oil': reading(120, 1, 300)} if any(full[24:40]) else None
     player = full[24:40]
     phase = text(full, 2476, 33)
+    elapsed = text(full, 2834, 15).split(':')
+    clock = None
+    if len(elapsed) in (2, 3) and all(part.isdigit() for part in elapsed):
+        clock = sum(int(part) * 60 ** i for i, part in enumerate(reversed(elapsed)))
+    scope = (player.hex(), text(full, EVO_CAR_MODEL, 33), phase, total)
+    if stint.scope == scope and clock is not None and stint.clock is not None and stint.clock > clock + 1:
+        stint.update(None, 0, None, None, False, False)
+    valid = full[EVO_VALID_LAP] == 1 and full[EVO_TIMING_INVALID] == 0
+    fuel = reading(196, 0, 1000)
+    usage = stint.update(scope, number, fuel, None, state == 'driving', valid)
+    stint.clock = clock
     return {'state': state, 'seconds': remaining, 'temperatures': temperatures,
             'sessionType': phase if phase.casefold() in ('race', 'practice', 'qualifying', 'qualify') else '',
             'sessionScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), phase, total),
+            'clock': clock, 'duration': clock + remaining if clock is not None and remaining is not None else None,
+            'totalLaps': total if 0 < total < 1000000 else None,
+            'tyreTemperatures': [reading(232 + i * 256, -30, 250) for i in range(4)] if any(player) else None,
             'lap': number, 'progress': progress, 'ignition': bool(full[1872 + 37]) if any(player) else None,
-            'finalLap': full[2421] == 1, 'blueFlag': i32(full, 2404) == 4,
+            'finalLap': full[2421] == 1,
             'raceFinished': i32(full, 2404) == 8 or state == 'finished',
-            'lapValid': full[EVO_VALID_LAP] == 1 and full[EVO_TIMING_INVALID] == 0,
+            'lapValid': valid,
             'pitApproach': i32(full, EVO_CAR_LOCATION) == 2 and not full[EVO_PIT_LANE] and not full[EVO_PIT_BOX],
             'adjustments': evo_adjustments(full) if any(player) else {},
             'adjustmentScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), text(full, 2476, 33)),
@@ -968,8 +999,8 @@ def evo_engineer_info(read, graphics, state):
             'position': position if 0 < position <= count <= 60 else None,
             'gapAhead': reading(3844, 0.01, 600) if position > 1 else None,
             'gapBehind': reading(3848, 0.01, 600) if 0 < position < count else None,
-            'resource': 'fuel', 'remaining': reading(196, 0, 1000),
-            'rangeLaps': reading(3860, 0, 1000) if reading(3856, 0.01, 100) else None}
+            **usage,
+            'rangeLaps': reading(3860, 0, 1000) if reading(3856, 0.01, 100) else usage['rangeLaps']}
 
 
 def main():
@@ -982,6 +1013,7 @@ def main():
     laps = {game: LiveLapTracker(game) for game in ('lmu', 'evo')}
     opponents = LmuOpponentLaps()
     stint = LmuStintRange()
+    evo_stint = LmuStintRange()
     race_usage = LmuRaceUsage()
     engineer_info, next_info = {}, 0
     brakes = {game: BrakingTemperatures() for game in ('lmu', 'evo')}
@@ -1050,7 +1082,7 @@ def main():
                 brakes[game].sample(now, None)
             if now >= next_info:
                 try:
-                    info = lmu_engineer_info(data, state, stint, race_usage) if game == 'lmu' else evo_engineer_info(read, graphics, state)
+                    info = lmu_engineer_info(data, state, stint, race_usage) if game == 'lmu' else evo_engineer_info(read, graphics, state, evo_stint)
                 except OSError:
                     info = None
                 if info is not None and brakes[game].last is not None:

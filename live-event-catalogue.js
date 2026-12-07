@@ -1,12 +1,14 @@
 // The catalogue describes current behaviour. It does not drive announcements.
 const liveEventCatalogue = [
-  ["pit-exit-greeting", "Session and lap flow", "Pit exit greeting", "Live", "Both", "Normal", "Leave the pits or garage and start driving.", "The Live Engineer says “I’ve got you” once per departure."],
-  ["startup-time", "Session and lap flow", "Time left at startup", "Live", "Both", "Normal", "Ignition on for two seconds, or first pit exit when ignition detection is unavailable.", "Says the session type and time remaining."],
-  ["time-reminders", "Session and lap flow", "Time running out", "Live", "Both", "Normal", "Cross five minutes or one minute remaining in practice or qualifying.", "Says the time remaining at five minutes and one minute."],
-  ["laps-request", "Session and lap flow", "Estimated laps left", "Live", "Both", "On request", "Bound input with race distance or enough timing data for an estimate.", "Reads the estimated laps remaining, rounded to one decimal place, when available."],
-  ["final-lap", "Session and lap flow", "Final lap", "Live", "Both", "High", "LMU lap count reaches final scheduled lap, or EVO supplies its final-lap flag.", "Says “Final lap.”"],
-  ["start", "Session and lap flow", "Race goes green", "Live", "LMU", "High", "Transition from start or formation phase to green.", "Says “Green, green, green.”"],
-  ["finish", "Session and lap flow", "Finish and provisional result", "Live", "Both", "Normal", "Player takes the chequered flag or moves to finished state.", "Says “Race finished,” followed by your class position if available, or your overall position if available."],
+  ["session-clock", "Session and lap flow", "Session time and local clock", "Live", "Both", "On request", "Press the bound input.", "Remaining session time and local clock, with location when available."],
+  ["race-laps", "Session and lap flow", "Estimated race laps remaining", "Live", "Both", "Normal", "At 25%, 50% and 75%, and when the estimated race distance changes.", "Remaining laps, rounded up."],
+  ["pit-exit-greeting", "Session and lap flow", "Pit exit greeting", "Live", "Both", "Normal", "Leave the pits or garage and start driving.", "The Live Engineer says “Radio check. I’ve got you” once per departure, unless a driving report is due."],
+  ["startup-time", "Session and lap flow", "Time left at startup", "Live", "Both", "Normal", "At 25% of the first driven lap in a timed session.", "Says the session type and time remaining."],
+  ["time-reminders", "Session and lap flow", "Time running out", "Live", "Both", "Normal", "Halfway through timed practice or qualifying, and at ten and five minutes remaining.", "Reads the time remaining when the call plays."],
+  ["laps-request", "Session and lap flow", "Estimated laps left", "Live", "Both", "On request", "Bound input with race distance or enough timing data for an estimate.", "Reads the estimated laps remaining, rounded up to whole laps, when available."],
+  ["final-lap", "Session and lap flow", "Final lap", "Live", "Both", "Normal", "LMU lap count reaches final scheduled lap, or EVO supplies its final-lap flag.", "Says “This is your final lap.”"],
+  ["finish", "Session and lap flow", "Finish and provisional result", "Live", "Both", "High", "Player takes the chequered flag or moves to finished state.", "Says “Race finished,” followed by class and overall positions when available."],
+  ["sector-toggle", "Lap pace and records", "Sector reporting toggle", "Live", "LMU", "On request", "Press the bound input to turn sector calls on or off.", "Confirms the setting. When on, reads each timed sector."],
   ["own-pb", "Lap pace and records", "New personal best", "Live", "Both", "Normal", "Valid completed lap beats an eligible personal best.", "Says how much faster you were than your previous eligible PB."],
   ["near-own", "Lap pace and records", "Near personal best", "Live", "Both", "Normal", "Valid lap matches or falls within the configured gap to your PB.", "Match or time off. Shared threshold of 0.5 to 5 seconds."],
   ["friend-pb", "Lap pace and records", "Beat a friend’s PB", "Live", "Both", "Normal", "Valid lap overtakes a friend’s eligible benchmark in the same contest.", "Says whose PB you beat and by how much. When you pass multiple friends, announces your standing or that you beat several records."],
@@ -15,32 +17,41 @@ const liveEventCatalogue = [
   ["live-standings", "Lap pace and records", "Live friend benchmarks", "Live", "Both", "Silent / in-app", "LMU reads opponent scoring. EVO receives provisional laps via the Community Server.", "Updates the benchmarks used for live comparisons."],
   ["official-record", "Lap pace and records", "Shared record beaten", "Live", "Both", "Silent / in-app", "Community Server sync finds a faster official record.", "Notification and optional chime. Keep separate from live in-session announcements."],
   ["last-lap", "Lap pace and records", "Last lap time", "Live", "Both", "Normal", "Complete a valid lap.", "Reads your completed lap time."],
-  ["invalid-lap", "Lap pace and records", "Lap invalidated", "Live", "Both", "Normal", "Game marks a lap invalid before the timing line.", "Says “Lap invalidated.”"],
-  ["race-position", "Position, traffic and flags", "Race position on request", "Live", "Both", "On request", "Bound input.", "Class position where available and overall position."],
+  ["invalid-lap", "Lap pace and records", "Lap invalidated", "Live", "Both", "Normal", "Game marks a lap invalid before the timing line.", "Says “This lap has been invalidated. It won’t count.”"],
+  ["position-change", "Position, traffic and flags", "Race position change", "Live", "Both", "Normal", "A changed race position settles for two seconds.", "Class position when available, otherwise overall."],
+  ["race-position", "Position, traffic and flags", "Race position on request", "Live", "Both", "On request", "Bound input.", "Class position when available, otherwise overall."],
   ["race-gaps", "Position, traffic and flags", "Race gaps on request", "Live", "Both", "On request", "Bound input with available timing ahead or behind.", "Read gaps ahead and behind. Separate from class-specific comparison buttons."],
-  ["blue-flag", "Position, traffic and flags", "Blue flag", "Live", "Both", "High", "Game displays a blue flag while driving.", "Says “Blue flag” when the flag appears."],
-  ["closing-car", "Position, traffic and flags", "Closing car countdown", "Live", "LMU", "High", "A car behind reaches the selected time to catch, from 0.5 to 5 seconds. Default is 2 seconds.", "Rising tones at half-second thresholds."],
-  ["pressure-behind", "Position, traffic and flags", "Pressure from behind", "Live", "LMU", "Normal", "During a race, the car behind in your class closes to within one second.", "Says “Car behind in class, within one second.”"],
-  ["fuel-range", "Fuel, Virtual Energy and pits", "Fuel or VE range on request", "Live", "Both", "On request", "Bound input with fuel or Virtual Energy data.", "Estimated laps remaining, otherwise litres or energy percentage remaining."],
-  ["fuel-pit", "Fuel, Virtual Energy and pits", "Pit this lap for fuel or VE", "Live", "Both", "High", "Estimated usable range cannot finish the current lap plus one more.", "“Box this lap.” Use VE when available. Avoid warning on a confirmed final lap."],
-  ["box-box", "Fuel, Virtual Energy and pits", "Pit approach reminder", "Live", "Both", "High", "Pit approach detected while short on range, or 90% lap fallback.", "“Box, box, box.” At most once per lap."],
-  ["usage-leader", "Fuel, Virtual Energy and pits", "Usage compared with class leader", "Live", "LMU", "On request", "Bound input with matching resource and recent clean laps for both cars.", "Average litres or VE percentage points more or less per lap, or unavailable."],
+  ["closing-car", "Position, traffic and flags", "Closing car alert", "Live", "LMU", "Urgent", "A car behind reaches the selected time to catch, from 0.5 to 5 seconds. Default is 2 seconds.", "Names the car behind and reads the estimated time to catch."],
+  ["race-range", "Fuel, Virtual Energy and pits", "Fuel or Virtual Energy range", "Live", "Both", "Normal", "At 25%, 50% and 75% of the race.", "Estimated laps of fuel or Virtual Energy remaining."],
+  ["last-usage", "Fuel, Virtual Energy and pits", "Last-lap usage", "Live", "Both", "On request", "Press the bound input after completing a clean lap.", "Your fuel or Virtual Energy use on the last measured lap."],
+  ["battery-low", "Fuel, Virtual Energy and pits", "Hypercar battery low", "Live", "LMU", "Normal", "Hybrid battery charge falls below 10%.", "Warns that hybrid battery charge is low."],
+  ["fuel-range", "Fuel, Virtual Energy and pits", "Fuel or VE range on request", "Live", "Both", "On request", "Bound input with fuel or Virtual Energy data.", "Estimated laps remaining."],
+  ["fuel-pit", "Fuel, Virtual Energy and pits", "Pit this lap for fuel or VE", "Live", "Both", "Urgent", "Estimated usable range cannot finish the current lap plus one more.", "“Pit this lap. You won’t make another lap.” Use VE when available. Avoid warning on a confirmed final lap."],
+  ["box-box", "Fuel, Virtual Energy and pits", "Pit approach reminder", "Live", "Both", "Urgent", "Pit approach detected while short on range, or 90% lap fallback.", "“Box, box, box.” At most once per lap."],
+  ["usage-leader", "Fuel, Virtual Energy and pits", "Usage compared with class leader", "Live", "LMU", "On request", "Bound input with matching resource and recent clean laps for both cars.", "Reads both drivers’ last completed lap usage in litres or percent."],
   ["usage-ahead", "Fuel, Virtual Energy and pits", "Gap and usage to car ahead", "Live", "LMU", "On request", "Bound input for the next car ahead in class.", "Same rival for gap and usage. A usable gap can be announced alone."],
-  ["usage-behind", "Fuel, Virtual Energy and pits", "Gap and usage to car behind", "Live", "LMU", "On request", "Bound input for the next car behind in class.", "Seconds or laps plus average fuel/VE difference. Report if no class car is behind."],
-  ["fuel-threshold", "Fuel, Virtual Energy and pits", "Low fuel or VE threshold", "Live", "Both", "High", "Estimated fuel or VE range drops below one lap.", "One low-range warning until range recovers. Skip on the final lap."],
+  ["usage-behind", "Fuel, Virtual Energy and pits", "Gap and usage to car behind", "Live", "LMU", "On request", "Bound input for the next car behind in class.", "Reads the gap and both drivers’ last completed lap usage."],
+  ["fuel-threshold", "Fuel, Virtual Energy and pits", "Critical fuel or Virtual Energy", "Live", "Both", "Urgent", "Estimated range may be too short to reach pit entry.", "One low-range warning until range recovers. Skip on the final lap."],
+  ["engine-temp-warning", "Damage, tyres and temperatures", "Coolant and oil temperature warning", "Live", "Both", "High", "Coolant or oil reaches its own temperature limit.", "Names the hot fluid and reads its temperature."],
+  ["brake-temp-warning", "Damage, tyres and temperatures", "Brake temperature warning", "Live", "Both", "High", "An axle exceeds the limit in two consecutive heavy braking zones.", "Names the hot axle or axles."],
+  ["tyre-temperatures", "Damage, tyres and temperatures", "Tyre temperatures on request", "Live", "Both", "On request", "Press the bound input.", "Names the hottest tyre and reads its temperature."],
+  ["tyre-temp-warning", "Damage, tyres and temperatures", "Tyre overheating", "Live", "Both", "High", "A tyre reaches the configured temperature.", "Names the hottest tyre and reads its temperature."],
+  ["tyre-warmup", "Damage, tyres and temperatures", "Tyres up to temperature", "Live", "Both", "Normal", "All four tyres exceed the configured temperature.", "Confirms that the tyres are up to temperature."],
+  ["tyre-wear", "Damage, tyres and temperatures", "Tyre wear on request", "Live", "LMU", "On request", "Press the bound input.", "Names the most worn tyre and reads its remaining life."],
+  ["tyre-wear-milestone", "Damage, tyres and temperatures", "Tyre wear milestones", "Live", "LMU", "Normal", "Most worn tyre crosses another ten-percent step.", "Names the most worn tyre and reads its remaining life."],
   ["damage-report", "Damage, tyres and temperatures", "Damage report on request", "Live", "Both", "On request", "Bound input with available damage readings.", "Affected zones and severity. LMU splitter, sides, rear wing, detached wheels and flats when identified."],
-  ["damage-new", "Damage, tyres and temperatures", "New or worsening damage", "Live", "Both", "High", "A damage change settles for about three seconds.", "Group changes into one report. Use only supported locations and severity."],
+  ["damage-new", "Damage, tyres and temperatures", "New or worsening damage", "Live", "Both", "Normal", "A damage change settles for about three seconds.", "Reads the full current damage report. Use only supported locations and severity."],
   ["overheat", "Damage, tyres and temperatures", "Engine overheating", "Live", "LMU", "Urgent", "Game’s overheating warning becomes active.", "Short urgent voice. The actual coolant and oil readings are available on request."],
   ["engine-temps", "Damage, tyres and temperatures", "Coolant and oil on request", "Live", "Both", "On request", "Bound input with temperature channels.", "Read available temperatures in the configured units."],
   ["brake-peaks", "Damage, tyres and temperatures", "Last heavy braking temperatures", "Live", "Both", "On request", "Bound input after a completed heavy braking zone or significant heat spike.", "Front and rear axle peaks. Say when no qualifying zone has been captured."],
-  ["tyre-flat", "Damage, tyres and temperatures", "Tyre flat or wheel detached", "Live", "LMU", "Urgent", "Damage report detects the supported wheel-level flag.", "Names the affected corner and fault as part of the damage report."],
-  ["traction", "In-car adjustments and energy systems", "Traction control levels", "Live", "Both", "Normal", "Supported TC settings change while driving and settle.", "Actual value or clicks from session start. Use TC one/two/three qualifiers where available."],
+  ["tyre-flat", "Damage, tyres and temperatures", "Tyre flat or wheel detached", "Live", "LMU", "Urgent", "Damage report detects the supported wheel-level flag.", "Names the affected corner and fault."],
+  ["traction", "In-car adjustments and energy systems", "Traction control levels", "Live", "Both", "Normal", "Supported TC settings change while driving and settle.", "LMU TC one, two and three. AC EVO traction control, TC cut and stability control."],
   ["abs", "In-car adjustments and energy systems", "ABS level", "Live", "Both", "Normal", "Reported ABS setting changes and settles.", "Actual level or relative clicks. Say when it returns to its starting value."],
-  ["brake-bias", "In-car adjustments and energy systems", "Brake bias", "Live", "Both", "Normal", "Front bias changes and settles.", "Reads the current front bias percentage. In relative mode, also announces a return to the starting value."],
-  ["engine-map", "In-car adjustments and energy systems", "Motor or engine map", "Live", "Both", "Normal", "An exposed map setting changes and settles.", "Actual value or relative steps for known indexed maps."],
-  ["regen-map", "In-car adjustments and energy systems", "Deployment and recharge settings", "Live", "EVO", "Normal", "An exposed EVO energy control changes and settles.", "Actual setting, or relative clicks for indexed controls with known steps."],
-  ["chassis-adjustment", "In-car adjustments and energy systems", "Chassis and braking adjustments", "Live", "Both", "Normal", "Supported brake migration, anti-roll, damping or differential setting changes.", "Group settled adjustments. Actual value or applicable click count."],
-  ["electronics-toggle", "In-car adjustments and energy systems", "Electronic modes and toggles", "Live", "EVO", "Normal", "A supported toggle or electronic mode changes.", "Read the mode or “on/off.” Relative mode can report a return to the starting state."],
+  ["brake-bias", "In-car adjustments and energy systems", "Brake bias", "Live", "Both", "Normal", "Front bias changes and settles.", "Front brake bias or electronic brake balance, depending on the car."],
+  ["engine-map", "In-car adjustments and energy systems", "Motor or engine map", "Live", "Both", "Normal", "An exposed map setting changes and settles.", "LMU motor map. AC EVO engine map and turbo setting."],
+  ["regen-map", "In-car adjustments and energy systems", "Deployment and recharge settings", "Live", "EVO", "Normal", "An exposed EVO energy control changes and settles.", "Energy deployment and recharge maps, where exposed."],
+  ["chassis-adjustment", "In-car adjustments and energy systems", "Chassis and braking adjustments", "Live", "Both", "Normal", "Supported brake migration, anti-roll, damping or differential setting changes.", "LMU brake migration and anti-roll bars. AC EVO differential and damper settings."],
+  ["electronics-toggle", "In-car adjustments and energy systems", "Electronic modes and toggles", "Live", "EVO", "Normal", "A supported toggle or electronic mode changes.", "Energy heat charging, energy overtake and performance mode."],
   ["new-telemetry", "Telemetry, sharing and app events", "New telemetry available", "Live", "Both", "Normal", "Finished recording becomes available with a complete lap.", "Says “New telemetry available.” Viewer loading follows your General settings."],
   ["telemetry-reminder", "Telemetry, sharing and app events", "Recording setup reminder", "Live", "Both", "Silent / in-app", "The app presents its recording reminder.", "LMU recording must be enabled. EVO may require setting Telemetry Laps in each session."],
   ["monitoring-state", "Telemetry, sharing and app events", "Live monitoring and sim status", "Live", "Both", "Silent / in-app", "Sim opens, begins driving, returns to pits/garage, or closes.", "Shows the current sim state in the app and system tray."],
@@ -49,7 +60,14 @@ const liveEventCatalogue = [
   ["update-ready", "Telemetry, sharing and app events", "Update ready to install", "Live", "App", "Silent / in-app", "A focused automatic download completes and verifies the installer.", "Ready notification. Progress while downloading; automatic downloads pause out of focus."],
   ["sync-error", "Telemetry, sharing and app events", "Server sync or upload warning", "Live", "App", "Silent / in-app", "The app encounters an actionable sharing or sync problem.", "Shows an in-app warning."],
 ];
-const liveEventReviewYes = new Set(['start', 'finish', 'last-lap', 'sector-splits', 'invalid-lap', 'qualifying-gap', 'stint-best', 'catching-ahead', 'pressure-behind', 'multiclass-traffic', 'yellow-flag', 'full-course-yellow', 'penalty', 'contact-candidate', 'fuel-used', 'fuel-threshold', 'pit-speed', 'pit-service', 'pit-exit', 'pit-rejoin', 'tyre-temps', 'tyre-pressure', 'tyre-wear', 'tyre-warmup', 'brake-warning', 'repair-estimate', 'hybrid-charge', 'adjustment-limit', 'rain', 'track-conditions', 'grip-transition']);
+const engineerTemperatureLimits = {
+  engineerCoolantLimit:{label:'Coolant',min:110,max:120,defaultValue:115,step:1},
+  engineerOilLimit:{label:'Oil',min:110,max:120,defaultValue:115,step:1},
+  engineerBrakeLimit:{label:'Brakes',min:300,max:1200,defaultValue:850,step:25},
+  engineerTyreWarmLimit:{label:'Warm tyres',min:30,max:100,defaultValue:60,step:1},
+  engineerTyreHotLimit:{label:'Hot tyres',min:75,max:150,defaultValue:110,step:1}
+};
+const liveEventReviewYes = new Set([ 'finish', 'last-lap', 'sector-splits', 'invalid-lap', 'qualifying-gap', 'stint-best', 'catching-ahead',  'multiclass-traffic', 'yellow-flag', 'full-course-yellow', 'penalty', 'contact-candidate', 'fuel-used', 'fuel-threshold', 'pit-speed', 'pit-service', 'pit-exit', 'pit-rejoin', 'tyre-temps', 'tyre-pressure', 'tyre-wear', 'tyre-warmup', 'brake-warning', 'repair-estimate', 'hybrid-charge', 'adjustment-limit', 'rain', 'track-conditions', 'grip-transition']);
 const liveEventReviewNo = new Set(['session-expired', 'formation', 'segment-pace', 'pace-trend', 'position-change', 'pit-window', 'tyre-slip', 'current-settings', 'boost-ready', 'wind', 'reference-coaching', 'lift-coast', 'debrief']);
 
 const liveEventPreferenceKeys = {
@@ -57,7 +75,7 @@ const liveEventPreferenceKeys = {
   'startup-time':'engineerStartupTime','time-reminders':'engineerTimeReminders',
   'final-lap':'engineerFinalLap','own-pb':'liveEngineerOwnBest','near-own':'liveEngineerNearOwn',
   'friend-pb':'liveEngineer','near-friend':'liveEngineerNearFriend','friend-beats':'liveEngineerFriendBeatsLap',
-  'blue-flag':'engineerBlueFlag','closing-car':'engineerClosingCountdown','damage-new':'engineerDamageAnnouncements',
+  'closing-car':'engineerClosingCountdown','damage-new':'engineerDamageAnnouncements',
   'overheat':'engineerOverheatAnnouncements','new-telemetry':'simTelemetryAnnouncement'
 };
 const liveEventFuel = ['fuel-pit','box-box'];
@@ -65,18 +83,20 @@ const liveEventAdjustments = ['traction','abs','brake-bias','engine-map','regen-
 const liveEventRequests = {
   'laps-left':'laps-request',position:'race-position',gaps:'race-gaps',range:'fuel-range',
   'usage-leader':'usage-leader','usage-ahead':'usage-ahead','usage-behind':'usage-behind',
-  damage:'damage-report','engine-temperatures':'engine-temps','braking-temperatures':'brake-peaks'
+  'session-clock':'session-clock','last-usage':'last-usage','sector-toggle':'sector-toggle',
+  'tyre-wear':'tyre-wear','tyre-temperatures':'tyre-temperatures',damage:'damage-report','engine-temperatures':'engine-temps','braking-temperatures':'brake-peaks'
 };
-const liveEventNew = ['start','finish','last-lap','invalid-lap','pressure-behind','fuel-threshold'];
+const liveEventNew = ['finish','last-lap','invalid-lap','fuel-threshold','race-laps','race-range','position-change',
+  'battery-low','engine-temp-warning','brake-temp-warning','tyre-temp-warning','tyre-warmup','tyre-wear-milestone','tyre-flat'];
 const liveEventRanks = ['Urgent','High','On request','Normal','Silent'];
 const liveEventControls = new Set([
   ...Object.keys(liveEventPreferenceKeys),...liveEventFuel,...liveEventAdjustments,...Object.values(liveEventRequests),...liveEventNew
 ]);
-const liveEventMinimal = ['pit-exit-greeting','final-lap','blue-flag','overheat','fuel-pit','box-box',...Object.values(liveEventRequests)];
+const liveEventMinimal = ['pit-exit-greeting','final-lap','overheat','fuel-pit','box-box',...Object.values(liveEventRequests)];
 const liveEventIndependentAnnouncements = ['own-pb','near-own','friend-pb','near-friend','friend-beats','new-telemetry'];
 const liveEventPresets = {
   Minimal:liveEventMinimal,
-  'Race Engineer':[...liveEventMinimal,'start','finish','closing-car','pressure-behind','damage-new'],
+  'Race Engineer':[...liveEventMinimal,'finish','closing-car','damage-new'],
   'Lap Practice':[...liveEventMinimal,'startup-time','time-reminders','last-lap','invalid-lap',...liveEventAdjustments],
   'All Available':[...liveEventControls].filter(id => !liveEventIndependentAnnouncements.includes(id))
 };
@@ -106,10 +126,13 @@ function validLiveEventPresets(value) {
     (!Object.hasOwn(entry.options,'engineerClosingCountdownTicks') ||
       Number.isInteger(entry.options.engineerClosingCountdownTicks) && entry.options.engineerClosingCountdownTicks >= 1 &&
       entry.options.engineerClosingCountdownTicks <= 10) &&
+    Object.entries(engineerTemperatureLimits).every(([key,{min,max,step}]) =>
+      !Object.hasOwn(entry.options,key) || Number.isInteger(entry.options[key]) &&
+        entry.options[key] >= min && entry.options[key] <= max && (entry.options[key] - min) % step === 0) &&
     (!Object.hasOwn(entry.options,'liveEngineerFullNames') || typeof entry.options.liveEngineerFullNames === 'boolean') &&
     (!Object.hasOwn(entry.options,'liveEngineerNearGapMs') ||
       Number.isInteger(entry.options.liveEngineerNearGapMs) && entry.options.liveEngineerNearGapMs >= 500 &&
       entry.options.liveEngineerNearGapMs <= 5000 && entry.options.liveEngineerNearGapMs % 500 === 0)) &&
     new Set(value.map(entry => entry.name.toLowerCase())).size === value.length;
 }
-if (typeof module !== 'undefined') module.exports = {liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};
+if (typeof module !== 'undefined') module.exports = {engineerTemperatureLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};
