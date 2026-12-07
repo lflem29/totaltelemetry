@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.044</title>
+<title>Total Telemetry · v1.5.045</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1172,12 +1172,11 @@
       <label class="check"><input id="mute-community-records-during-races" type="checkbox" aria-describedby="mute-community-records-during-races-help"> Mute Community Record Announcements During Races</label>
       <p id="mute-community-records-during-races-help">Skip personal best and friends’ record announcements during a race, including pit stops.</p>
     </div>
-    <div id="evo-live-timing-option" tabindex="-1" class="community-record-option-group community-record-option-with-help">
-      <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO Through the Community Server</label>
-      <p id="evo-live-timing-help">AC EVO shared memory does not provide other drivers’ live lap times. Total Telemetry sends your provisional lap times to the Community Server, which synchronises them with friends in the same session who have enabled sharing. Requires Community Server 1.5.1 or later. Synced results determine official PBs.</p>
-    </div>
-
   </fieldset>
+  <div id="community-record-sharing-link" class="community-record-option-with-help" hidden>
+    <p>Live lap announcements about friends in AC EVO require both drivers to share their live lap times.</p>
+    <button id="record-options-live-lap-sharing" type="button" class="button-secondary" aria-controls="evo-live-timing-option">Go to AC EVO Live Lap Sharing</button>
+  </div>
 </dialog>
 <section id="engineer-controller-section" class="settings-section" aria-labelledby="engineer-controller-title" hidden>
   <div class="actions engineer-controller-heading">
@@ -1215,7 +1214,7 @@
       <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
       <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU</button>
       <button id="settings-tab-evo" type="button" role="tab" aria-controls="settings-panel-evo" aria-selected="false" tabindex="-1" hidden>AC EVO</button>
-      <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1" hidden>Live Information</button>
+      <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1">Live Information</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
       <button id="settings-tab-about" type="button" role="tab" aria-controls="settings-panel-about" aria-selected="false" tabindex="-1">About</button>
@@ -1377,38 +1376,55 @@
           <p id="previous-stats-driver-status" role="status"></p>
         </section>
         <section class="settings-section game-folder-settings" aria-labelledby="settings-folders-title">
-          <h3 id="settings-folders-title">Game Folders</h3>
-          <p>Choose the game installation to fill both paths, or select each folder separately.</p>
-          <button type="button" data-folder="installation">Choose LMU Installation</button>
+          <div class="game-folders-heading">
+            <h3 id="settings-folders-title">Game Folders</h3>
+            <button type="button" data-folder="installation">Choose LMU Installation</button>
+          </div>
+          <p>Choose your LMU installation to detect the game folders.</p>
           <div class="folder-item">
             <div><strong>Telemetry</strong><p id="telemetry-path"></p><small id="lmu-telemetry-folder-state" class="muted"></small></div>
-            <div class="actions">
-              <button type="button" data-folder="telemetry" aria-label="Choose Telemetry Folder">Choose Folder</button>
+            <div class="actions folder-row-actions">
               <button type="button" class="button-secondary" data-open-lmu-folder="telemetry" aria-label="Open Telemetry Folder">Open Folder</button>
-              <button type="button" class="button-secondary" data-folder="detect-telemetry" aria-label="Detect Telemetry Folder">Auto Detect</button>
+              <button type="button" class="button-secondary folder-change-trigger" popovertarget="lmu-telemetry-folder-menu" aria-label="Change Telemetry Folder">Change…</button>
+              <div id="lmu-telemetry-folder-menu" class="folder-change-menu" popover>
+                <button type="button" data-folder="telemetry" aria-label="Choose Telemetry Folder">Choose Folder…</button>
+                <button type="button" data-folder="detect-telemetry" aria-label="Detect Telemetry Folder">Auto Detect</button>
+              </div>
             </div>
           </div>
           <div class="folder-item">
             <div><strong>Secondary Telemetry (Optional)</strong><p id="secondaryTelemetry-path"></p><small id="lmu-secondaryTelemetry-folder-state" class="muted"></small>
               <p>Store additional recordings on another drive and see them in My Recent Sessions.</p></div>
-            <div class="actions"><button type="button" data-folder="secondaryTelemetry" aria-label="Choose Secondary Telemetry Folder">Choose Folder</button>
-              <button type="button" id="open-secondary-telemetry" class="button-secondary" data-open-lmu-folder="secondaryTelemetry" aria-label="Open Secondary Telemetry Folder" disabled>Open Folder</button>
-              <button type="button" id="remove-secondary-telemetry" class="button-secondary" data-folder="remove-secondary-telemetry" hidden>Remove</button></div>
+            <div class="actions folder-row-actions">
+              <button type="button" id="choose-secondary-telemetry" data-folder="secondaryTelemetry" aria-label="Choose Secondary Telemetry Folder">Choose Folder</button>
+              <button type="button" id="open-secondary-telemetry" class="button-secondary" data-open-lmu-folder="secondaryTelemetry" aria-label="Open Secondary Telemetry Folder" hidden>Open Folder</button>
+              <button type="button" id="change-secondary-telemetry" class="button-secondary folder-change-trigger" popovertarget="lmu-secondary-telemetry-folder-menu" aria-label="Change Secondary Telemetry Folder" hidden>Change…</button>
+              <div id="lmu-secondary-telemetry-folder-menu" class="folder-change-menu" popover>
+                <button type="button" data-folder="secondaryTelemetry" aria-label="Choose Secondary Telemetry Folder">Choose Folder…</button>
+                <button type="button" id="remove-secondary-telemetry" data-folder="remove-secondary-telemetry">Remove</button>
+              </div>
+            </div>
           </div>
           <div class="folder-item">
             <div><strong>Session Results</strong><p id="results-path"></p><small id="lmu-results-folder-state" class="muted"></small></div>
-            <div class="actions">
-              <button type="button" data-folder="results" aria-label="Choose Session Results Folder">Choose Folder</button>
+            <div class="actions folder-row-actions">
               <button type="button" class="button-secondary" data-open-lmu-folder="results" aria-label="Open Results Folder">Open Folder</button>
-              <button type="button" class="button-secondary" data-folder="detect-results" aria-label="Detect Session Results Folder">Auto Detect</button>
+              <button type="button" class="button-secondary folder-change-trigger" popovertarget="lmu-results-folder-menu" aria-label="Change Session Results Folder">Change…</button>
+              <div id="lmu-results-folder-menu" class="folder-change-menu" popover>
+                <button type="button" data-folder="results" aria-label="Choose Session Results Folder">Choose Folder…</button>
+                <button type="button" data-folder="detect-results" aria-label="Detect Session Results Folder">Auto Detect</button>
+              </div>
             </div>
           </div>
           <div class="folder-item">
             <div><strong>Setups</strong><p id="setups-path"></p><small id="lmu-setups-folder-state" class="muted"></small></div>
-            <div class="actions">
-              <button type="button" data-folder="setups" aria-label="Choose Setups Folder">Choose Folder</button>
+            <div class="actions folder-row-actions">
               <button type="button" class="button-secondary" data-open-lmu-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
-              <button type="button" class="button-secondary" data-folder="detect-setups" aria-label="Detect Setups Folder">Auto Detect</button>
+              <button type="button" class="button-secondary folder-change-trigger" popovertarget="lmu-setups-folder-menu" aria-label="Change Setups Folder">Change…</button>
+              <div id="lmu-setups-folder-menu" class="folder-change-menu" popover>
+                <button type="button" data-folder="setups" aria-label="Choose Setups Folder">Choose Folder…</button>
+                <button type="button" data-folder="detect-setups" aria-label="Detect Setups Folder">Auto Detect</button>
+              </div>
             </div>
           </div>
           <p id="folder-selection-status" role="status"></p>
@@ -1469,31 +1485,42 @@
         <label>Primary Driver <select id="evo-primary-driver"><option value="">Choose Your Driver</option></select></label>
       </section>
       <section class="settings-section game-folder-settings" aria-labelledby="settings-evo-folders-title">
-        <h3 id="settings-evo-folders-title">Game Folders</h3>
+        <div class="game-folders-heading">
+          <h3 id="settings-evo-folders-title">Game Folders</h3>
+          <button id="evo-choose-folder" type="button">Choose AC EVO Folder</button>
+        </div>
         <p>AC EVO folder is detected automatically.</p>
-        <button id="evo-choose-folder" type="button">Choose AC EVO Folder</button>
         <div class="folder-item">
           <div><strong>Telemetry</strong><p id="evo-folder-motec">Folder not set</p><small id="evo-motec-folder-state" class="muted"></small></div>
-          <div class="actions">
-            <button type="button" data-evo-folder="motec" aria-label="Choose Telemetry Folder">Choose Folder</button>
+          <div class="actions folder-row-actions">
             <button type="button" class="button-secondary" data-open-evo-folder="motec" aria-label="Open Telemetry Folder">Open Folder</button>
-            <button type="button" class="button-secondary" data-evo-folder="motec" data-evo-reset aria-label="Detect Telemetry Folder">Auto Detect</button>
+            <button type="button" class="button-secondary folder-change-trigger" popovertarget="evo-motec-folder-menu" aria-label="Change Telemetry Folder">Change…</button>
+            <div id="evo-motec-folder-menu" class="folder-change-menu" popover>
+              <button type="button" data-evo-folder="motec" aria-label="Choose Telemetry Folder">Choose Folder…</button>
+              <button type="button" data-evo-folder="motec" data-evo-reset aria-label="Detect Telemetry Folder">Auto Detect</button>
+            </div>
           </div>
         </div>
         <div class="folder-item">
           <div><strong>Session Results</strong><p id="evo-folder-results">Folder not set</p><small id="evo-results-folder-state" class="muted"></small></div>
-          <div class="actions">
-            <button type="button" data-evo-folder="results" aria-label="Choose Session Results Folder">Choose Folder</button>
+          <div class="actions folder-row-actions">
             <button type="button" class="button-secondary" data-open-evo-folder="results" aria-label="Open Results Folder">Open Folder</button>
-            <button type="button" class="button-secondary" data-evo-folder="results" data-evo-reset aria-label="Detect Results Folder">Auto Detect</button>
+            <button type="button" class="button-secondary folder-change-trigger" popovertarget="evo-results-folder-menu" aria-label="Change Session Results Folder">Change…</button>
+            <div id="evo-results-folder-menu" class="folder-change-menu" popover>
+              <button type="button" data-evo-folder="results" aria-label="Choose Session Results Folder">Choose Folder…</button>
+              <button type="button" data-evo-folder="results" data-evo-reset aria-label="Detect Results Folder">Auto Detect</button>
+            </div>
           </div>
         </div>
         <div class="folder-item">
           <div><strong>Setups</strong><p id="evo-folder-setups">Folder not set</p><small id="evo-setups-folder-state" class="muted"></small></div>
-          <div class="actions">
-            <button type="button" data-evo-folder="setups" aria-label="Choose Setups Folder">Choose Folder</button>
+          <div class="actions folder-row-actions">
             <button type="button" class="button-secondary" data-open-evo-folder="setups" aria-label="Open Setups Folder">Open Folder</button>
-            <button type="button" class="button-secondary" data-evo-folder="setups" data-evo-reset aria-label="Detect Setups Folder">Auto Detect</button>
+            <button type="button" class="button-secondary folder-change-trigger" popovertarget="evo-setups-folder-menu" aria-label="Change Setups Folder">Change…</button>
+            <div id="evo-setups-folder-menu" class="folder-change-menu" popover>
+              <button type="button" data-evo-folder="setups" aria-label="Choose Setups Folder">Choose Folder…</button>
+              <button type="button" data-evo-folder="setups" data-evo-reset aria-label="Detect Setups Folder">Auto Detect</button>
+            </div>
           </div>
         </div>
         <button id="evo-refresh-files" type="button" class="button-secondary">Refresh Sessions</button>
@@ -1506,14 +1533,13 @@
     </div>
     <div id="settings-panel-live" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-live" tabindex="0" hidden>
       <section id="live-monitoring-settings" class="settings-section" aria-labelledby="announcements-monitoring-title">
-        <h3 id="announcements-monitoring-title">Live Monitoring</h3>
-        <div class="actions live-monitoring-controls">
+        <div class="live-monitoring-controls">
+          <h3 id="announcements-monitoring-title">Live Monitoring</h3>
           <label class="check"><input id="live-monitoring-enabled" type="checkbox" aria-describedby="announcements-monitoring-status"> Enable Live Monitoring</label>
-          <p id="announcements-monitoring-status" role="status" data-state="off">Live Monitoring is off</p>
+          <p id="announcements-monitoring-status" role="status" data-state="off">Turn on Live Monitoring to hear announcements.</p>
         </div>
-        <section id="sim-telemetry-status-panel" class="settings-section" aria-labelledby="sim-telemetry-status-title" hidden>
-          <h4 id="sim-telemetry-status-title">Status</h4>
-          <p id="sim-telemetry-status" role="status"></p>
+        <section id="sim-telemetry-status-panel" aria-labelledby="sim-telemetry-status-title" hidden>
+          <h4 id="sim-telemetry-status-title">Game status</h4>
           <dl class="sim-telemetry-games">
             <div id="sim-telemetry-lmu-row" hidden>
               <dt>LMU</dt>
@@ -1526,28 +1552,25 @@
           </dl>
         </section>
       </section>
-      <section class="settings-section" aria-labelledby="live-controls-title">
+      <section id="live-announcements-settings" class="settings-section" aria-labelledby="live-controls-title">
         <h3 id="live-controls-title">What Do You Want to Hear?</h3>
         <div class="settings-option">
-          <label class="check"><input id="sim-telemetry-announcement" type="checkbox" aria-describedby="live-telemetry-description live-telemetry-availability"> New Telemetry Announcements</label>
+          <label class="check"><input id="sim-telemetry-announcement" type="checkbox" aria-describedby="live-telemetry-description"> New Telemetry Announcements</label>
           <p id="live-telemetry-description">Hear when a new recording is ready.</p>
-          <p id="live-telemetry-availability" class="live-feature-status" hidden></p>
         </div>
         <div class="settings-option">
           <div class="actions">
-            <label class="check"><input id="live-announcements-enabled" type="checkbox" aria-describedby="live-announcements-description live-announcements-availability"> Live Community Record Announcements</label>
+            <label class="check"><input id="live-announcements-enabled" type="checkbox" aria-describedby="live-announcements-description"> Live Community Record Announcements</label>
             <button id="live-lap-options-button" type="button" class="button-secondary" aria-controls="live-lap-options" aria-haspopup="dialog">Record Options</button>
           </div>
           <p id="live-announcements-description">An engineer will talk to you while driving to tell you when you are close to, have beaten or have been beaten by your friends.</p>
-          <p id="live-announcements-availability" class="live-feature-status" hidden></p>
         </div>
         <div class="settings-option">
           <div class="actions">
-            <label class="check"><input id="live-engineer-feedback-enabled" type="checkbox" aria-describedby="live-engineer-description live-engineer-availability"> Live Engineer</label>
+            <label class="check"><input id="live-engineer-feedback-enabled" type="checkbox" aria-describedby="live-engineer-description"> Live Engineer</label>
             <button id="open-live-event-catalogue" type="button" class="button-secondary" data-ui-icon="pop">Live Engineer Setup</button>
           </div>
           <p id="live-engineer-description">An engineer that will talk to you to provide genuinely useful vehicle and race information.</p>
-          <p id="live-engineer-availability" class="live-feature-status" hidden></p>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="live-audio-title">
@@ -1572,12 +1595,18 @@
             <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
           </div>
           <div class="actions live-audio-tests">
-            <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Telemetry Voice</button>
-            <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Record Voice</button>
+            <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Voice</button>
           </div>
         </fieldset>
-        <p id="sim-telemetry-test-status" role="status"></p>
         <p id="live-engineer-test-status" role="status"></p>
+        <div class="settings-option live-chime-controls">
+          <div class="actions">
+            <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help" checked> Notification Sound</label>
+            <button id="notification-chime-test" type="button" class="button-secondary" data-ui-icon="play">Test Chime</button>
+          </div>
+          <p id="notification-sound-help">Plays a chime for lap requests, record alerts, and system notices using your default audio device.</p>
+          <p id="notification-chime-test-status" role="status"></p>
+        </div>
       </section>
     </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
@@ -1602,11 +1631,14 @@
           <label class="check"><input id="share-track-records" type="checkbox" aria-describedby="share-records-note"> Share Track Records With Community Server</label>
           <p id="share-records-note">Shares your driver name, best lap and sector timings, date, game version, track/layout and car/class details for each enabled game. Turning sharing off stops new uploads. Existing records stay on the server until removed.</p>
         </div>
+        <div id="evo-live-timing-option" class="settings-option" hidden>
+          <label class="check"><input id="evo-live-lap-sharing" type="checkbox" aria-describedby="evo-live-timing-help"> Share Live Lap Times in AC EVO</label>
+          <p id="evo-live-timing-help">Shares your provisional lap times through the Community Server with friends in the same session who also enable sharing. Requires Live Monitoring and Community Server 1.5.1 or later. Official PBs use synced session results.</p>
+        </div>
         <div class="settings-option">
           <label class="check"><input id="auto-upload-fastest-telemetry" type="checkbox" aria-describedby="auto-upload-fastest-telemetry-note"> Automatically Upload Telemetry for My Fastest LMU Laps</label>
           <p id="auto-upload-fastest-telemetry-note">Uploads your fastest eligible lap for each track layout and class when the Community Server has no equal or faster telemetry. Lap and session notes stay private.</p>
         </div>
-        <button id="sharing-live-lap-options" class="button-secondary" type="button" hidden>AC EVO Live Lap Sharing</button>
         <button id="manage-track-records" class="button-secondary" type="button" disabled>Manage Shared Records and Lap Access</button>
       </section>
       <div class="settings-column">
@@ -1632,11 +1664,6 @@
         <h3 id="settings-performance-title">Performance</h3>
         <p id="background-activity-help"></p>
         <button id="performance-live-monitoring" class="button-secondary" type="button">Go to Live Monitoring</button>
-      </section>
-      <section class="settings-section" aria-labelledby="settings-notifications-title">
-        <h3 id="settings-notifications-title">Notifications</h3>
-        <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help" checked> Play a Notification Chime</label>
-        <p id="notification-sound-help">Play a sound for new lap requests, record alerts, and system notices.</p>
       </section>
       <section class="settings-section" aria-labelledby="settings-updates-title" id="settings-updates" hidden>
         <h3 id="settings-updates-title">Updates</h3>

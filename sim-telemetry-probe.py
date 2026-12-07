@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes
 import json
 import math
+import ntpath
 import struct
 from statistics import median
 import sys
@@ -471,6 +472,48 @@ def pov_button(angle):
     return 33 + ((angle + 2250) // 4500) % 8 if 0 <= angle < 36000 else None
 
 
+def windows_foreground_game():
+    user = ctypes.WinDLL('user32', use_last_error=True)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    user.GetForegroundWindow.argtypes = []
+    user.GetForegroundWindow.restype = wintypes.HWND
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowThreadProcessId.restype = wintypes.DWORD
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                 ctypes.POINTER(wintypes.DWORD)]
+    kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    last_window, game = None, None
+
+    def read():
+        nonlocal last_window, game
+        window = user.GetForegroundWindow()
+        if window == last_window:
+            return game
+        last_window, game = window, None
+        if not window:
+            return None
+        pid = wintypes.DWORD()
+        if not user.GetWindowThreadProcessId(window, ctypes.byref(pid)):
+            return None
+        process = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not process:
+            return None
+        try:
+            path = ctypes.create_unicode_buffer(32768)
+            size = wintypes.DWORD(len(path))
+            if kernel.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
+                game = SIM_EXECUTABLES.get(ntpath.basename(path.value).casefold())
+            return game
+        finally:
+            kernel.CloseHandle(process)
+
+    return read
+
+
 def controller_buttons():
     """Read button edges from Windows joystick devices, including wheels and gamepads."""
     class JoyInfo(ctypes.Structure):
@@ -489,7 +532,13 @@ def controller_buttons():
     devices = {}
     previous = {}
     next_scan = 0
+    foreground_game = windows_foreground_game()
+    last_game = object()
     while True:
+        game = foreground_game()
+        if game != last_game:
+            print(json.dumps({'foregroundGame': game}), flush=True)
+            last_game = game
         now = time.monotonic()
         if now >= next_scan:
             found = {}

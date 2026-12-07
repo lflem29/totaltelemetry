@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.044';
+  const version = '1.5.045';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -328,15 +328,31 @@ async function main() {
       await page.locator('#settings-tab-system').click();
       const backgroundUpdates = page.getByRole('checkbox',{name:'Download Updates Automatically',exact:true});
       assert.equal(await backgroundUpdates.isChecked(),true);
-      assert.equal(await page.getByRole('checkbox',{name:'Play a Notification Chime',exact:true}).isChecked(),true);
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === true);
       await backgroundUpdates.uncheck();
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === false);
       await page.locator('#settings-tab-live').click();
-      const simStatus = page.locator('#sim-telemetry-status');
+      const simStatus = page.locator('#announcements-monitoring-status');
       const backgroundActivity = page.locator('#live-monitoring-enabled');
       assert.equal(await backgroundActivity.isChecked(),false);
       const live = page.getByRole('tabpanel',{name:'Live Information',exact:true});
+      assert.equal(await live.getByRole('checkbox',{name:'Notification Sound',exact:true}).isChecked(),true);
+      await page.evaluate(() => {
+        const play = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function() {
+          const playback = play.call(this);
+          if (this.src.endsWith('/notification-chime.wav')) {
+            HTMLMediaElement.prototype.play = play;
+            void playback.then(() => { window.testChimeDuration = this.duration; },
+              error => { window.testChimeError = error.message; });
+          }
+          return playback;
+        };
+      });
+      await live.getByRole('button',{name:'Test Chime',exact:true}).click();
+      await page.waitForFunction(() => window.testChimeDuration || window.testChimeError);
+      assert.equal(await page.evaluate(() => window.testChimeError),undefined);
+      assert.ok(await page.evaluate(() => Math.abs(window.testChimeDuration - 0.328) < 0.01));
       assert.equal(await live.getByLabel('Voice',{exact:true}).isVisible(),true);
       const communityOptions = live.getByRole('button',{name:'Record Options',exact:true});
       await communityOptions.click();
@@ -345,6 +361,16 @@ async function main() {
       await communityDialog.getByRole('button',{name:'Close',exact:true}).click();
       await communityDialog.waitFor({state:'hidden'});
       assert.equal(await live.getByRole('checkbox',{name:'New Telemetry Announcements',exact:true}).isEnabled(),true);
+      await page.locator('#settings-tab-folders').click();
+      await page.locator('#settings-tab-lmu-folders').click();
+      const folderChange = page.getByRole('button',{name:'Change Telemetry Folder',exact:true});
+      const folderMenu = page.locator('#lmu-telemetry-folder-menu');
+      assert.equal(await folderMenu.isVisible(),false);
+      await folderChange.click();
+      await folderMenu.getByRole('button',{name:'Detect Telemetry Folder',exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await folderMenu.waitFor({state:'hidden'});
+      assert.equal(await page.locator('#folders').isVisible(),true);
       await page.locator('#settings-tab-general').click();
       const newTelemetry = page.locator('#new-telemetry-action');
       const focusWindow = page.getByRole('checkbox',{name:'Take Focus (Not Recommended)',exact:true});
@@ -390,7 +416,7 @@ async function main() {
         await page.waitForFunction(async voice => (await lmu.settings()).announcementVoice === voice,voice);
         await page.waitForFunction(() => $('announcement-voice-status').textContent === 'Voice ready for offline playback.',
           null,{timeout:195_000});
-        await page.locator('#live-engineer-test').click();
+        await live.getByRole('button',{name:'Test Voice',exact:true}).click();
         await page.waitForFunction(() => simTelemetryVoice?.src.startsWith('blob:') &&
           !simTelemetryVoice.paused && simTelemetryVoice.volume === .35);
         await page.evaluate(() => simTelemetryVoice.pause());
@@ -401,13 +427,16 @@ async function main() {
       await page.locator('#settings-tab-display').click();
       assert.equal(await closeToTray.isDisabled(),false);
       await closeToTray.check();
-      await page.waitForFunction(() => document.getElementById('sim-telemetry-status').textContent === 'Watching for a driving session.');
+      await page.waitForFunction(() => document.getElementById('announcements-monitoring-status').textContent.startsWith('Waiting for '));
       await page.locator('#settings-tab-live').click();
-      await page.getByRole('heading',{name:'Status',exact:true}).waitFor();
+      await page.getByRole('heading',{name:'Game status',exact:true}).waitFor();
 
       const resources = path.dirname(packageFile);
       const runtime = path.join(resources,'runtime');
       const python = path.join(runtime,'python.exe');
+      execFileSync(python,['-c',
+        'import runpy, sys; probe = runpy.run_path(sys.argv[1]); assert probe["windows_foreground_game"]()() in (None, "lmu", "evo")',
+        path.join(resources,'sim-telemetry-probe.py')],{timeout:30_000});
       const lmuSimExe = path.join(runtime,'Le Mans Ultimate.exe');
       const evoSimExe = path.join(runtime,'AssettoCorsaEVO.exe');
       await Promise.all([fs.copyFile(python,lmuSimExe),fs.copyFile(python,evoSimExe)]);

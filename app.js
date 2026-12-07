@@ -1039,10 +1039,14 @@ function settingsFields() {
   $('text-scale').value = settings.textScalePercent ?? 100;
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
-  $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
+  const liveMonitoringSupported = settings.simTelemetryBetaAvailable === true;
+  $('settings-tab-live').textContent = liveMonitoringSupported ? 'Live Information' : 'Audio';
+  $('live-monitoring-settings').hidden = !liveMonitoringSupported;
+  $('live-announcements-settings').hidden = !liveMonitoringSupported;
+  $('sim-telemetry-audio').hidden = !liveMonitoringSupported;
   for (const [id,key] of Object.entries(liveEngineerOptions)) communityRecordOption(id).checked = settings[key] === true;
   communityRecordOption('live-engineer-near-gap').value = liveEngineerNearGapMs();
-  communityRecordOption('evo-live-lap-sharing').checked = settings.evoLiveLapSharing === true;
+  $('evo-live-lap-sharing').checked = settings.evoLiveLapSharing === true;
   communityRecordOption('mute-community-records-during-races').checked = settings.muteCommunityRecordsDuringRaces === true;
   communityRecordOption('live-engineer-full-names').checked = settings.liveEngineerFullNames === true;
   $('sim-telemetry-close-to-tray').checked = settings.simTelemetryCloseToTray === true;
@@ -1064,8 +1068,10 @@ function settingsFields() {
   for (const type of ['telemetry','secondaryTelemetry','results','setups']) {
     $(type + '-path').textContent = (type === 'setups' ? settings.lmuSetupsFolder : settings[type]) || 'Folder not set';
   }
-  $('remove-secondary-telemetry').hidden = !settings.secondaryTelemetry;
-  $('open-secondary-telemetry').disabled = !settings.secondaryTelemetry;
+  const hasSecondaryTelemetry = Boolean(settings.secondaryTelemetry);
+  $('choose-secondary-telemetry').hidden = hasSecondaryTelemetry;
+  $('change-secondary-telemetry').hidden = !hasSecondaryTelemetry;
+  $('open-secondary-telemetry').hidden = !hasSecondaryTelemetry;
   syncTelemetryMaintenanceButtons();
   refreshUnitFields();
 }
@@ -3394,36 +3400,26 @@ function writeRecordNotifications() {
   try { localStorage.setItem(recordNotificationStorageKey(),JSON.stringify(recordNotifications)); } catch {}
   renderRecordNotifications();
 }
-let notificationAudio;
 let notificationArrival;
-function playNotificationChime() {
-  notificationAudio ??= new AudioContext();
-  if (notificationAudio.state !== 'running') return;
-  const start = notificationAudio.currentTime;
-  [660, 880, 1100].forEach((frequency, index) => {
-    const time = start + index * 0.075;
-    const tone = notificationAudio.createOscillator();
-    const gain = notificationAudio.createGain();
-    tone.frequency.value = frequency;
-    gain.gain.setValueAtTime(0, time);
-    gain.gain.linearRampToValueAtTime(0.06, time + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
-    tone.connect(gain).connect(notificationAudio.destination);
-    tone.start(time);
-    tone.stop(time + 0.17);
-  });
+async function playNotificationChime({preview = false} = {}) {
+  if (!preview && settings.notificationSound !== true) return;
+  const chime = new Audio('notification-chime.wav');
+  chime.volume = 0.35;
+  await chime.play();
 }
 $('notification-sound').onchange = event => {
   save({notificationSound:event.target.checked});
-  if (!event.target.checked) return;
-  notificationAudio ??= new AudioContext();
-  void notificationAudio.resume().then(playNotificationChime).catch(() => {});
+  void playNotificationChime().catch(() => {});
 };
-document.addEventListener('click', () => {
-  if (settings.notificationSound !== true) return;
-  notificationAudio ??= new AudioContext();
-  if (notificationAudio.state === 'suspended') void notificationAudio.resume().catch(() => {});
-});
+$('notification-chime-test').onclick = async () => {
+  const status = $('notification-chime-test-status');
+  setStatus(status,'');
+  try {
+    await playNotificationChime({preview:true});
+  } catch {
+    setStatus(status,'Could not play the test chime.',{error:true});
+  }
+};
 
 function addRecordNotification(key,text,options = {}) {
   if (Object.hasOwn(recordNotifications,key)) return;
@@ -3442,7 +3438,7 @@ function addRecordNotification(key,text,options = {}) {
       ['#ff8989', '#ffbf70', '#ffe675', '#a4ee8b', '#88dcff', '#dda6ff', 'inherit'].map(color => ({color})),
       {duration:1200, easing:'ease-in-out'});
   }
-  if (settings.notificationSound === true) playNotificationChime();
+  void playNotificationChime().catch(() => {});
 }
 let systemNoticeSequence = 0;
 function notifySystem(text, {error = false} = {}) {
@@ -14994,7 +14990,7 @@ $('session-row-action').onchange = event => {
 };
 const backgroundActivityDescriptions = {
   off:'Syncs and checks for updates while Total Telemetry is in focus. Live announcements and controller reports are off.',
-  'driving-aware':'Uses sim telemetry to detect when you’re driving and pauses sync and update checks to reduce background work.'
+  'driving-aware':'With Live Monitoring on, Total Telemetry pauses automatic syncing and update checks while you drive.'
 };
 
 function showBackgroundActivityDescription(select) {
@@ -15047,33 +15043,28 @@ for (const [id,key] of [
     syncSimTelemetryOptions();
   };
 }
-let liveMonitoringUnavailable = false;
+let liveMonitoringState;
 function updateLiveMonitoringStatus(watching = settings.backgroundActivityMode === 'driving-aware') {
   const monitoring = $('announcements-monitoring-status');
-  const active = watching && !liveMonitoringUnavailable;
-  monitoring.dataset.state = active ? 'enabled' : 'off';
-  const message = !watching ? 'Live Monitoring is off.' :
-    active ? 'Live Monitoring is on.' : 'Live Monitoring is unavailable.';
+  const games = ['lmu','evo'].filter(gameEnabled);
+  const gameStates = games.map(game => $('sim-telemetry-'+game+'-row').dataset.state);
+  const gameRunning = gameStates.some(state => state && state !== 'closed');
+  const canReadGame = gameStates.some(state => ['garage','pits','driving','finished'].includes(state));
+  const waitingFor = games.map(game => game === 'lmu' ? 'LMU' : 'AC EVO').join(' or ') || 'a game';
+  const activity = {
+    unavailable:['unavailable','Live Monitoring is unavailable.'],
+    driving:['enabled','Driving. Automatic syncing and update checks are paused.'],
+    checking:['enabled','Checking for a finished recording.']
+  }[liveMonitoringState];
+  const [state,message] = !watching ? ['off','Turn on Live Monitoring to hear announcements.'] : activity ??
+    (canReadGame ? ['enabled','Receiving live game data.'] :
+      ['waiting',gameRunning ? 'Waiting for live game data.' : 'Waiting for ' + waitingFor + '.']);
+  monitoring.dataset.state = state;
   if (monitoring.textContent !== message) monitoring.textContent = message;
   popoutWindows.get('events')?.document.querySelector('.live-event-catalogue')?.refreshSetupStatus?.();
   $('live-monitoring-enabled').checked = watching;
   $('background-activity-help').textContent = backgroundActivityDescriptions[watching ? 'driving-aware' : 'off'];
   $('performance-live-monitoring').hidden = settings.simTelemetryBetaAvailable !== true;
-  const gameStates = ['lmu','evo'].filter(gameEnabled).map(game => $('sim-telemetry-'+game+'-row').dataset.state);
-  const gameRunning = gameStates.some(state => state && state !== 'closed');
-  const canReadGame = gameStates.some(state => ['garage','pits','driving','finished'].includes(state));
-  const availability = !watching ? 'Turn on Live Monitoring to hear this.' :
-    !active ? 'Live Monitoring is unavailable.' : !gameRunning ? 'Waiting for a game.' :
-    !canReadGame ? 'Waiting for live game data.' : '';
-  for (const [id,enabled] of [
-    ['telemetry',settings.simTelemetryAnnouncement === true],
-    ['announcements',settings.communityRecordAnnouncements !== false],
-    ['engineer',settings.liveEngineerFeedbackEnabled === true]
-  ]) {
-    const status = $('live-'+id+'-availability');
-    status.hidden = !enabled || !availability;
-    if (status.textContent !== availability) status.textContent = availability;
-  }
 }
 
 $('live-lap-options-button').onclick = () => {
@@ -15081,10 +15072,10 @@ $('live-lap-options-button').onclick = () => {
   if (!communityRecordOptionsPanel.open) communityRecordOptionsPanel.showModal();
 };
 communityRecordOption('close-community-record-options').onclick = () => communityRecordOptionsPanel.close();
-$('sharing-live-lap-options').onclick = () => {
-  $('settings-tab-live').click();
-  $('live-lap-options-button').click();
-  communityRecordOption('evo-live-timing-option').focus();
+communityRecordOption('record-options-live-lap-sharing').onclick = () => {
+  communityRecordOptionsPanel.close();
+  $('settings-tab-sharing').click();
+  $('evo-live-lap-sharing').focus();
 };
 
 function syncSimTelemetryOptions() {
@@ -15103,8 +15094,9 @@ function syncSimTelemetryOptions() {
     'Enable Live Community Record Announcements in Live Information to change these options.';
   $('sim-telemetry-audio').disabled = !watching || (!announcementsEnabled && !engineerEnabled && settings.simTelemetryAnnouncement !== true);
   updateLiveMonitoringStatus(watching);
-  communityRecordOption('evo-live-timing-option').hidden = !gameEnabled('evo');
-  $('sharing-live-lap-options').hidden = !gameEnabled('evo') || settings.simTelemetryBetaAvailable !== true;
+  const evoLiveSharingAvailable = gameEnabled('evo') && settings.simTelemetryBetaAvailable === true;
+  $('evo-live-timing-option').hidden = !evoLiveSharingAvailable;
+  communityRecordOption('community-record-sharing-link').hidden = !evoLiveSharingAvailable;
   $('sim-telemetry-status-panel').hidden = !watching;
   $('settings-system-window').hidden = settings.simTelemetryBetaAvailable !== true;
   $('sim-telemetry-close-to-tray').disabled = !watching;
@@ -15512,7 +15504,18 @@ lmu.onEngineerReading?.(({game,info}) => {
   if (info) engineerReadings.set(game,{info,at:Date.now()});
   else engineerReadings.delete(game);
 });
-let lapReportingOverride;
+let lapReportingOverride, controllerAudioAllowed = false;
+lmu.onEngineerControllerContext?.(allowed => {
+  controllerAudioAllowed = allowed === true;
+  if (controllerAudioAllowed) return;
+  if (playingLiveEvent?.controllerRequest) {
+    simTelemetrySpeechRequest++;
+    simTelemetrySpeechPending = false;
+    simTelemetryVoice?.pause();
+    playingLiveEvent = undefined;
+  }
+  flushLiveEventSpeech();
+});
 lmu.onEngineerControllerAction?.(({action,games,sectorReporting,lapReportingOverride:override}) => {
   lapReportingOverride = override;
   if (!action) return;
@@ -15535,7 +15538,7 @@ lmu.onEngineerControllerAction?.(({action,games,sectorReporting,lapReportingOver
     const info = [available.get(preferred),available.get(other)].find(entry => entry?.state === 'driving') ??
       available.get(preferred) ?? available.get(other);
     return engineerInformationSpeech(action,info);
-  },true,'liveEngineerFeedbackEnabled');
+  },true,'liveEngineerFeedbackEnabled',true);
 });
 
 async function refreshWindowsStartup(enabled) {
@@ -16761,7 +16764,8 @@ for (const [controls,reset] of [
     controls.querySelector('select[name]').focus();
   };
 }
-const evoFolderButtons = [$('evo-choose-folder'),$('evo-refresh-files'),...document.querySelectorAll('[data-evo-folder]')];
+const evoFolderButtons = [$('evo-choose-folder'),$('evo-refresh-files'),
+  ...document.querySelectorAll('[data-evo-folder],#settings-panel-evo .folder-change-trigger')];
 function renderEvoDriverSettings() {
   const picker = $('evo-primary-driver');
   const current = settings.evoDriver || '';
@@ -16785,7 +16789,11 @@ $('evo-primary-driver').onchange = event => {
   void refreshEvoRecords(true);
 };
 for (const button of document.querySelectorAll('[data-evo-folder]')) {
-  button.onclick = () => refreshEvoFolder({kind:button.dataset.evoFolder,reset:button.hasAttribute('data-evo-reset')});
+  button.onclick = async () => {
+    const trigger = closeFolderChangeMenu(button);
+    await refreshEvoFolder({kind:button.dataset.evoFolder,reset:button.hasAttribute('data-evo-reset')});
+    if ($('folders').open && document.activeElement === document.body) trigger.focus();
+  };
 }
 let evoFolderRequest, evoSessionScanStarted = false;
 async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}) {
@@ -17099,7 +17107,7 @@ async function checkTprUpdate(interactive = false, resume = false) {
       } else if (settings.downloadDesktopUpdatesInBackground !== true &&
           lastAnnouncedUpdateVersion !== availableUpdate.version) {
         lastAnnouncedUpdateVersion = availableUpdate.version;
-        if (settings.notificationSound === true) playNotificationChime();
+        void playNotificationChime().catch(() => {});
       }
     }
   } catch (error) {
@@ -17405,6 +17413,12 @@ async function refreshSettingsFolderStatus(game) {
   } catch {}
 }
 let choosingLmuFolder = false;
+function closeFolderChangeMenu(button) {
+  const menu = button.closest('.folder-change-menu');
+  if (!menu) return button;
+  menu.hidePopover();
+  return document.querySelector('[popovertarget="'+menu.id+'"]');
+}
 for (const id of ['settings-button','empty-folders']) $(id).onclick = () => {
   if (choosingLmuFolder) return;
   settingsFields();
@@ -17421,6 +17435,7 @@ for (const id of ['settings-button','empty-folders']) $(id).onclick = () => {
 for (const button of document.querySelectorAll('[data-folder]')) button.onclick = async () => {
   if (choosingLmuFolder || movingTelemetry) return;
   choosingLmuFolder = true;
+  const trigger = closeFolderChangeMenu(button);
   const settingsDialog = $('folders');
   const status = $('folder-selection-status');
   const type = button.dataset.folder;
@@ -17442,8 +17457,9 @@ for (const button of document.querySelectorAll('[data-folder]')) button.onclick 
     choosingLmuFolder = false;
     if (!detect && !settingsDialog.open) settingsDialog.showModal();
     if (settingsDialog.open) {
-      if (button.hidden) document.querySelector('[data-folder="secondaryTelemetry"]').focus();
-      else button.focus();
+      const focus = trigger.hidden ? (trigger === $('choose-secondary-telemetry')
+        ? $('change-secondary-telemetry') : $('choose-secondary-telemetry')) : trigger;
+      focus.focus();
     }
   }
 };
@@ -17922,7 +17938,7 @@ $('open-live-event-catalogue').onclick = () => {
     const engineer = settings.liveEngineerFeedbackEnabled === true;
     const status = !watching ? 'Turn on Live Monitoring to hear announcements.' :
       !engineer ? 'Turn on Live Engineer to hear these events.' :
-      liveMonitoringUnavailable ? 'Live Monitoring is unavailable.' :
+      liveMonitoringState === 'unavailable' ? 'Live Monitoring is unavailable.' :
       !['lmu','evo'].some(game => gameEnabled(game) && ['driving','garage','pits'].includes($('sim-telemetry-'+game+'-row').dataset.state))
         ? 'Waiting for live game data. You can still play examples.' : 'Live Engineer is ready.';
     if (setupStatus.textContent !== status) setupStatus.textContent = status;
@@ -18827,11 +18843,11 @@ function deferPlayingCommunityRecord() {
   liveEventSpeechTimer = setTimeout(flushLiveEventSpeech,125);
 }
 
-function playLiveEvent(id,filename,speech,named,group) {
+function playLiveEvent(id,filename,speech,named,group,controllerRequest = false) {
   const rank = liveEventRanks.indexOf(liveEventPriority(id));
   if (!liveEventEnabled(id) || rank < 0 || rank === liveEventRanks.indexOf('Silent')) return;
   const now = Date.now();
-  const event = {id,filename,speech,named,group};
+  const event = {id,filename,speech,named,group,controllerRequest};
   const record = isCommunityRecordSpeech(event);
   const timeReminder = id === 'time-reminders' || id === 'startup-time';
   event.expires = now + (record || timeReminder ? 20000 : rank === 0 ? 2500 : rank === 1 ? 4000 : 6500);
@@ -18848,6 +18864,7 @@ function flushLiveEventSpeech() {
   for (const [id,event] of liveEventSpeechQueue) {
     if (event.expires <= now || !liveEventEnabled(id) || liveEventPriority(id) === 'Silent' ||
         settings[event.group] === false || settings.backgroundActivityMode !== 'driving-aware' ||
+        (event.controllerRequest && !controllerAudioAllowed) ||
         (isCommunityRecordSpeech(event) && communityRecordsMuted())) liveEventSpeechQueue.delete(id);
   }
   if ([...liveEventSpeechQueue.values()].some(event =>
@@ -18889,6 +18906,7 @@ let liveSpeechGroup;
 async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', text = 'New telemetry available.', named = false, group, priority = Infinity, event) {
   const available = () => (!group || settings[group] !== false) &&
     (!isCommunityRecordSpeech(event) || !communityRecordsMuted()) && (!event ||
+    (!event.controllerRequest || controllerAudioAllowed) &&
     Date.now() < event.expires && settings.backgroundActivityMode === 'driving-aware' &&
     liveEventEnabled(event.id) && liveEventPriority(event.id) !== 'Silent');
   if (!available()) return;
@@ -18925,24 +18943,19 @@ async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', te
   }
 }
 
-for (const [buttonId,filename,speech,named] of [
-  ['sim-telemetry-test','telemetry-ready.mp3',() => 'New telemetry available.',false],
-  ['live-engineer-test','live-engineer-audio/3-tenths.mp3',() => liveEngineerSpeech('3-tenths','Sam Turner'),true]
-]) {
-  $(buttonId).onclick = async ({currentTarget:button}) => {
-    const status = $(buttonId + '-status');
-    setStatus(status,'');
-    button.disabled = true;
-    try {
-      if (announcementVoice() !== 'scottish' || named) await prepareAnnouncementVoice();
-      await playSimTelemetryAnnouncement(filename,speech(),named);
-    } catch {
-      setStatus(status,'Could not play the test announcement.',{error:true});
-    } finally {
-      button.disabled = false;
-    }
-  };
-}
+$('live-engineer-test').onclick = async ({currentTarget:button}) => {
+  const status = $('live-engineer-test-status');
+  setStatus(status,'');
+  button.disabled = true;
+  try {
+    await prepareAnnouncementVoice();
+    await playSimTelemetryAnnouncement('live-engineer-audio/3-tenths.mp3',liveEngineerSpeech('3-tenths','Sam Turner'),true);
+  } catch {
+    setStatus(status,'Could not play the test announcement.',{error:true});
+  } finally {
+    button.disabled = false;
+  }
+};
 
 const liveEngineerSnapshots = new Map();
 const liveEngineerEligibleBests = new Map();
@@ -19431,7 +19444,7 @@ function automaticBackgroundWorkAllowed() {
 
 function updateSimTelemetryGameStatus(game,state) {
   const message = ({
-    closed:'Closed',
+    closed:'Game not running',
     disconnected:game === 'lmu'
       ? 'Waiting for shared memory. If this persists, enable plugins in LMU Gameplay settings and restart the game.'
       : 'Waiting for shared memory',
@@ -19447,7 +19460,7 @@ function updateSimTelemetryGameStatus(game,state) {
     driving:'Driving'
   })[state] ?? '';
   const row = $('sim-telemetry-'+game+'-row');
-  row.hidden = !message;
+  row.hidden = !gameEnabled(game) || !message;
   row.dataset.state = state ?? '';
   const status = $('sim-telemetry-'+game+'-status');
   if (status.textContent !== message) status.textContent = message;
@@ -19458,12 +19471,8 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState,raceInProgress
     liveRaceInProgress = raceInProgress === true;
     applyCommunityRecordRaceMute();
   }
-  liveMonitoringUnavailable = status === 'unavailable';
+  liveMonitoringState = status;
   simTelemetryManagedGames = managedGames;
-  $('sim-telemetry-status').textContent = ({
-    watching:'Watching for a driving session.', driving:'Driving. Sync and update checks are paused.',
-    checking:'Checking for a finished recording.', unavailable:'Live sim monitoring is unavailable.'
-  })[status] ?? '';
   updateSimTelemetryGameStatus('lmu',lmuState);
   updateSimTelemetryGameStatus('evo',evoState);
   updateLiveMonitoringStatus();

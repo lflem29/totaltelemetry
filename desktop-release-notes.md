@@ -1,7 +1,7 @@
-## Total Telemetry 1.5.044
+## Total Telemetry 1.5.045
 
-- Put the Live Monitoring switch in Live Information, alongside clearer announcement and audio controls.
-- Group related startup, window, sharing and game-folder settings. Show the installed version in About.
-- Distinguish visual temperature highlights from spoken warnings, and display warning limits in the selected temperature unit.
-- Open Live Engineer Setup on Enabled Events. Group lap and sector defaults with their bindings and move priority controls under Advanced.
-- Show the active preset and whether it has been customised. Put custom controller names and press types ahead of hardware details.
+- See one Live Monitoring message alongside the LMU and AC EVO game status.
+- Test the announcement voice and the new notification chime in Live Information.
+- Hear mapped controller reports while LMU or AC EVO is in the foreground or while Live Engineer Setup has focus.
+- Open game folders directly and find folder selection and Auto Detect under Change.
+- Edit longer hostnames more easily and manage AC EVO live lap sharing from Sharing.

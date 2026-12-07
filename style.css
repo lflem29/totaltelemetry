@@ -307,16 +307,26 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 [aria-labelledby="live-controls-title"] .settings-option p{margin:4px 0 0;padding-inline-start:calc(1rem + 8px);color:var(--muted);font-size:.86rem}
 [aria-labelledby="live-controls-title"] .button-secondary{max-width:100%;white-space:normal;text-align:start}
 #welcome-background-activity{max-inline-size:100%}
-.live-monitoring-controls{flex-wrap:wrap;gap:8px 16px}
-.live-monitoring-controls p{margin:0}
+#live-monitoring-settings{
+  grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px 24px;justify-items:stretch;
+  padding:14px 16px;background:var(--raised);border-radius:var(--interface-radius)
+}
+.live-monitoring-controls,#sim-telemetry-status-panel{display:grid;align-content:start;gap:8px;min-inline-size:0}
+#sim-telemetry-status-panel{border-inline-start:1px solid var(--rule);padding-inline-start:24px}
+@media(max-width:640px){
+  #live-monitoring-settings{grid-template-columns:minmax(0,1fr)}
+  #sim-telemetry-status-panel{border-inline-start:0;border-block-start:1px solid var(--rule);padding:12px 0 0}
+}
 .engineer-controller-heading{width:100%;justify-content:space-between;flex-wrap:wrap}
 #engineer-controller-table{width:100%;max-width:100%}
 #engineer-controller-table select{max-inline-size:100%}
 #engineer-controller-table td:first-child{overflow-wrap:anywhere}
-#announcements-monitoring-status{display:flex;align-items:center;gap:8px}
+#announcements-monitoring-status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.86rem;margin:0}
 #announcements-monitoring-status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
 #announcements-monitoring-status[data-state="enabled"]::before{background:#62c582}
-#sim-telemetry-status-title{margin:0}
+#announcements-monitoring-status[data-state="waiting"]::before{background:#e9ac51}
+#announcements-monitoring-status[data-state="unavailable"]::before{background:var(--warning,#ff8787)}
+#sim-telemetry-status-title{margin:0;font-size:calc(18.2px * var(--text-scale))}
 #new-telemetry-settings{display:grid;justify-items:start;gap:8px;min-width:0;max-width:100%}
 #new-telemetry-action{max-inline-size:100%;text-overflow:ellipsis}
 #new-telemetry-settings p{margin:0}
@@ -333,14 +343,14 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #sim-telemetry-audio .appearance-range-setting label{grid-column:1/-1}
 #sim-telemetry-volume{grid-column:1;grid-row:2;width:100%;min-width:0;align-self:center;margin:0}
 #sim-telemetry-volume-value{grid-column:2;grid-row:2;min-height:2.15rem;display:grid;align-items:center;white-space:nowrap}
-#sim-telemetry-test-status:empty,#live-engineer-test-status:empty{display:none}
 #sim-telemetry-output{max-width:min(100%,26em);text-overflow:ellipsis}
 #sim-telemetry-focus-option:has(input:disabled){opacity:.55}
 #sim-telemetry-audio .live-audio-tests{flex:0 0 100%;min-width:0;flex-wrap:wrap;gap:8px}
 .live-audio-tests button{max-inline-size:100%;white-space:normal;text-align:start}
-#sim-telemetry-test-status.status-error{color:var(--warning,#ff8787)}
-.sim-telemetry-games{display:grid;gap:8px;margin:0}
-.sim-telemetry-games>div{display:grid;grid-template-columns:6.25em minmax(0,1fr);column-gap:8px}
+.live-chime-controls .actions{flex-wrap:wrap;gap:8px 16px}
+#live-engineer-test-status.status-error,#notification-chime-test-status.status-error{color:var(--warning,#ff8787)}
+.sim-telemetry-games{display:grid;gap:5px;margin:0;font-size:.86rem}
+.sim-telemetry-games>div{display:grid;grid-template-columns:5.5em minmax(0,1fr);column-gap:8px}
 .sim-telemetry-games dt{display:flex;align-items:center;gap:8px;font-weight:650}
 .sim-telemetry-games dt::before{
   content:"";width:9px;height:9px;border-radius:50%;flex:none;
@@ -353,16 +363,33 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 .settings-contributors{margin:0;padding-inline-start:1.25em}
 #settings-panel-sharing{display:grid;gap:24px}
 #settings-panel-sharing form{display:grid;width:100%;gap:8px}
-.settings-server-address{display:grid;grid-template-columns:minmax(0,1fr) minmax(5.5em,.33fr);gap:8px}
-.game-folder-settings .folder-item{width:100%;margin-top:0;padding-top:8px;flex-wrap:wrap}
-.game-folder-settings .folder-item>div:first-child{min-width:0}
-:is(#settings-panel-folders,#settings-panel-evo,#settings-panel-sharing) .actions{flex-wrap:wrap}
-:is(#settings-panel-folders,#settings-panel-evo) .folder-item > .actions{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;
-  inline-size:min(100%,24em);margin-inline-start:auto
+#community-connection-settings{inline-size:100%}
+.settings-server-address{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.settings-server-address > label:first-child{flex:1 1 min(100%,18em);min-inline-size:0}
+.settings-server-address > label:last-child{flex:0 0 5.5em}
+.settings-server-address input{inline-size:100%;min-inline-size:0}
+.game-folders-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 16px;width:100%}
+.game-folder-settings .folder-item{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;width:100%;margin-top:0;padding-block:12px
 }
-#settings-panel-folders .folder-item [data-open-lmu-folder]{grid-column:2;grid-row:1}
-#settings-panel-folders .folder-item :is([data-folder^="detect-"],#remove-secondary-telemetry){grid-column:3;grid-row:1}
+.game-folder-settings .folder-item>div:first-child{min-width:0}
+.game-folder-settings .folder-item p{margin:2px 0;color:var(--muted)}
+:is(#settings-panel-folders,#settings-panel-evo,#settings-panel-sharing) .actions{flex-wrap:wrap}
+.folder-row-actions{justify-content:end}
+.folder-change-trigger::after{content:" ▾";margin-inline-start:4px;color:var(--muted)}
+.folder-change-menu{
+  position:fixed;inset:auto;position-area:block-end span-inline-start;position-try-fallbacks:flip-block,flip-inline;
+  margin:4px 0;padding:5px;min-inline-size:10em;max-inline-size:calc(100vw - 24px);
+  color:var(--fg);background:var(--raised);border:1px solid var(--rule);border-radius:var(--interface-radius);
+  box-shadow:0 8px 25px #0008
+}
+.folder-change-menu:popover-open{display:grid;gap:3px}
+.folder-change-menu button{background:transparent;color:var(--fg);text-align:start}
+.folder-change-menu button:hover{background:var(--control)}
+@media(max-width:640px){
+  .game-folder-settings .folder-item{grid-template-columns:minmax(0,1fr)}
+  .folder-row-actions{justify-content:start}
+}
 #settings-panel-temperatures .temperature-table-scroll{width:100%}
 @media(min-width:900px){
   #settings-panel-sharing{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
@@ -2397,9 +2424,10 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .pb-proximity-gap{flex-wrap:wrap;margin-inline-start:calc(16.8px * var(--text-scale) + 8px)}
 .pb-proximity-gap label,.pb-proximity-gap select{font-size:calc(16.8px * var(--text-scale))}
 .pb-proximity-gap label{color:var(--muted)}
-#live-lap-options #evo-live-timing-option[hidden]{display:none}
 .community-record-option-with-help{display:grid;gap:3px}
-#live-lap-options .community-record-option-with-help p{margin:0;margin-inline-start:calc(16.8px * var(--text-scale) + 8px);font-size:calc(15.4px * var(--text-scale))}
+#live-lap-options fieldset .community-record-option-with-help p{margin:0;margin-inline-start:calc(16.8px * var(--text-scale) + 8px);font-size:calc(15.4px * var(--text-scale))}
+#community-record-sharing-link{justify-items:start;margin-block-start:14px}
+#community-record-sharing-link button{white-space:normal;text-align:start}
 
 
 
@@ -2415,7 +2443,6 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .settings-advanced[open] > summary{margin-bottom:10px}
 .settings-advanced .appearance-settings{margin:10px 0 0}
 .settings-file-actions > strong{flex-basis:100%}
-.settings-option .live-feature-status{font-size:.78rem;color:var(--muted);margin-top:3px}
 
 .live-event-scope{gap:6px;flex-wrap:wrap}
 .live-event-scope [aria-pressed="true"]{background:var(--button-fill);color:var(--button-ink)}

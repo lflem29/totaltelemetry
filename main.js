@@ -1950,6 +1950,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   let stopControllerProbe, controllerCaptureTimer, testingControllerInputs = false, observingControllerInputs = false;
+  let foregroundControllerGame, controllerAudioAllowed = false;
   const engineerInfo = new Map();
   const damageAnnouncements = createDamageAnnouncements((game,damage) => {
     if (!quitting && config.backgroundActivityMode === 'driving-aware' &&
@@ -1966,8 +1967,19 @@ if (primaryInstance) app.whenReady().then(async () => {
   const sectorReporting = () => config.liveEventOverrides?.['sector-toggle']?.enabled !== false &&
     (sectorReportingOverride ?? config.liveEventOverrides?.['sector-toggle']?.startEnabled === true);
   const lapReporting = () => lapReportingOverride ?? config.liveEventOverrides?.['last-lap']?.enabled === true;
+  function syncControllerAudioContext() {
+    const focused = BrowserWindow.getFocusedWindow();
+    const allowed = focused ? focused === popouts.get('events') : enabledGames().includes(foregroundControllerGame);
+    if (allowed !== controllerAudioAllowed) {
+      controllerAudioAllowed = allowed;
+      controllerGestures.cancel();
+      sendSimTelemetry('engineer-controller-context',allowed);
+    }
+    return allowed;
+  }
   const controllerGestures = createControllerGestures(action => {
-    if (config.backgroundActivityMode !== 'driving-aware' || config.liveEngineerFeedbackEnabled === false || quitting) return;
+    if (config.backgroundActivityMode !== 'driving-aware' || config.liveEngineerFeedbackEnabled === false ||
+        quitting || !syncControllerAudioContext()) return;
     const games = enabledGames().flatMap(game => {
       const reading = engineerInfo.get(game);
       return reading && Date.now() - reading.at < 3500 ? [{game,info:reading.info}] : [];
@@ -1996,11 +2008,18 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!needed) {
       const stop = stopControllerProbe;
       stopControllerProbe = undefined;
+      foregroundControllerGame = undefined;
       stop?.();
       controllerGestures.cancel();
+      syncControllerAudioContext();
     } else if (!stopControllerProbe) {
       const stop = stopControllerProbe = startControllerProbe(path.join(__dirname,'runtime','python.exe'),press => {
-        if (stopControllerProbe !== stop) return;
+        if (stopControllerProbe !== stop || !press) return;
+        if (Object.hasOwn(press,'foregroundGame')) {
+          foregroundControllerGame = press.foregroundGame;
+          syncControllerAudioContext();
+          return;
+        }
         const {device,name,button} = press;
         if (!validControllerBindings([{device,name,button,single:'range',double:''}])) return;
         if (controllerCaptureTimer) {
@@ -2011,14 +2030,17 @@ if (primaryInstance) app.whenReady().then(async () => {
         if (testingControllerInputs || observingControllerInputs && binding) {
           sendSimTelemetry('engineer-controller-press',{device,name,button});
         }
-        if (binding && !testingControllerInputs && config.backgroundActivityMode === 'driving-aware') {
+        if (binding && !testingControllerInputs && config.backgroundActivityMode === 'driving-aware' &&
+            syncControllerAudioContext()) {
           controllerGestures.press(controllerButtonKey(binding),binding);
         }
       },() => {
         if (stopControllerProbe !== stop) return;
         stopControllerProbe = undefined;
+        foregroundControllerGame = undefined;
         stop();
         controllerGestures.cancel();
+        syncControllerAudioContext();
         if (controllerCaptureTimer) {
           clearTimeout(controllerCaptureTimer);
           controllerCaptureTimer = undefined;
@@ -2374,6 +2396,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     focusTimer = setTimeout(() => {
       if (win.isDestroyed() || win.webContents.isLoadingMainFrame()) return;
       const focus = windowFocus();
+      syncControllerAudioContext();
       pauseAutomaticUpdateIfNeeded();
       // Detached telemetry panels share a cursor even when only one window has focus.
       const keepFrames = focus !== 'background' && (popouts.has('aero') || popouts.has('suspension'));
@@ -2399,6 +2422,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   win.webContents.on('did-finish-load', () => {
     publishedFocus = undefined;
     publishWindowFocus();
+    sendSimTelemetry('engineer-controller-context',controllerAudioAllowed);
     updateSimTelemetryStatus();
   });
   let taskbarOverlap = 0;
