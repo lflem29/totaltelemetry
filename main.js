@@ -2432,7 +2432,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
   }
   const panelTitles = {track:'Track View', channels:'Telemetry Channels', bookmarks:'Notes', segments:'Segments',
-    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours', events:'Live Engineer Setup (Beta)'};
+    summary:'Session Summary', graphs:'Telemetry Graphs', aero:'Aero Platform', suspension:'Suspension Visualiser', colours:'Custom Colours', events:'Live Engineer Setup'};
   const popoutMinWidth = 360, popoutMinHeight = 260;
   function popoutPlacement(key) {
     const bounds = win.getBounds();

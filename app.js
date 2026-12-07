@@ -15213,7 +15213,7 @@ function engineerTemperatureSpeech(value) {
 }
 
 function engineerInformationSpeech(action,info) {
-  const unavailable = 'I can’t give you that now.';
+  const unavailable = 'I cannot give you that now.';
   info ??= {};
   const quantity = n => String(Math.round(n * 10) / 10);
   const laps = info.lapsLeft;
@@ -15239,9 +15239,9 @@ function engineerInformationSpeech(action,info) {
       return (Number.isFinite(info.seconds) ? engineerInformationSpeech('time-left',info) + ' ' : '') + local;
     }
     case 'lap-toggle':
-      return info.lapReporting ? "I'll report your lap times." : 'No more lap times.';
+      return info.lapReporting ? "I will report your lap times." : 'No more lap times.';
     case 'sector-toggle':
-      return info.sectorReporting ? "I'll report your sector times." : 'No more sector times.';
+      return info.sectorReporting ? "I will report your sector times." : 'No more sector times.';
     case 'laps-left': {
       const whole = Math.ceil(laps);
       return Number.isFinite(whole) ? whole + (whole === 1 ? ' lap remaining.' : ' laps remaining.') : unavailable;
@@ -15360,7 +15360,7 @@ function engineerStintSpeech(kind,info) {
   const remaining = engineerInformationSpeech('time-left',info);
   const session = /^qualif/i.test(info.sessionType) ? 'Qualifying' : info.sessionType;
   return {
-    'pit-exit-greeting':"Radio check. I've got you.",
+    'pit-exit-greeting':"Radio check. I have got you.",
     'invalid-lap':"Lap invalidated.",
     'fuel-threshold':(info.resource === 'virtual energy' ? 'Virtual Energy' : 'Fuel') + ' critical. You might not reach the pits.',
     'race-laps':engineerInformationSpeech('laps-left',info),
@@ -17772,7 +17772,7 @@ $('open-live-event-catalogue').onclick = () => {
     focusPanelPopout('events',existing);
     return;
   }
-  const popup = openPanelWindow('events','Live Engineer Setup (Beta)');
+  const popup = openPanelWindow('events','Live Engineer Setup');
   if (!popup) return;
   popoutWindows.set('events',popup);
   popup.addEventListener('beforeunload',() => {
@@ -17821,7 +17821,7 @@ $('open-live-event-catalogue').onclick = () => {
   panel.setAttribute('aria-labelledby','live-event-title');
   const toolbar = node('header',null,'live-event-toolbar');
   const heading = node('div',null,'live-event-heading');
-  const title = node('h1','Live Engineer Setup (Beta)');
+  const title = node('h1','Live Engineer Setup');
   title.id = 'live-event-title';
   const close = node('button','Close','button-secondary');
   close.onclick = () => closePanelPopout('events');
@@ -18957,12 +18957,12 @@ function liveEngineerGapClip(gapMs) {
 }
 
 const liveEngineerGroupSpeech = {
-  fastest:"You're fastest among your friends.",
-  second:"You've moved up to second among your friends.",
-  third:"You've moved up to third among your friends.",
-  'two-friends':"You've moved ahead of two friends.",
-  'three-friends':"You've moved ahead of three friends.",
-  'more-friends':"You've moved ahead of more friends."
+  fastest:"You are fastest among your friends.",
+  second:"You have moved up to second among your friends.",
+  third:"You have moved up to third among your friends.",
+  'two-friends':"You have moved ahead of two friends.",
+  'three-friends':"You have moved ahead of three friends.",
+  'more-friends':"You have moved ahead of more friends."
 };
 const liveEngineerGapWords = {
   'under-a-tenth':'less than a tenth',
@@ -18994,9 +18994,9 @@ function liveEngineerNearGapSpeech(gapMs) {
 function liveEngineerSpeech(clip, friend) {
   if (liveEngineerGroupSpeech[clip]) return liveEngineerGroupSpeech[clip];
   const name = liveEngineerSpokenName(friend);
-  const owner = name ? name + "'s" : "a friend's";
+  const owner = name || 'a friend';
   const amount = liveEngineerGapSpeech(clip);
-  return "You've beaten " + owner + ' record by ' + amount + '.';
+  return 'You have beaten the record set by ' + owner + ' by ' + amount + '.';
 }
 
 function liveEngineerOfficial(record) {
@@ -19072,10 +19072,10 @@ function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords
   }
   if (!nearest) return;
   const name = liveEngineerSpokenName(nearest.name);
-  const owner = name ? name + "'s" : "a friend's";
+  const owner = name || 'a friend';
   const gap = timeMs - nearest.time;
-  const text = gap === 0 ? 'You matched ' + owner + ' personal best.' :
-    "You're " + liveEngineerNearGapSpeech(gap) + ' off ' + owner + ' personal best.';
+  const text = gap === 0 ? 'You matched the personal best set by ' + owner + '.' :
+    'You are ' + liveEngineerNearGapSpeech(gap) + ' off the personal best set by ' + owner + '.';
   return {clip:'near-friend-pb',text,named:true};
 }
 
@@ -19088,7 +19088,7 @@ function liveEngineerPersonalCallout(timeMs,previousBest) {
   const gap = timeMs - previousBest;
   if (settings.liveEngineerNearOwn !== true || gap < 0 || gap > liveEngineerNearGapMs()) return;
   return {clip:'near-own-pb',text:gap === 0 ? 'You matched your personal best.' :
-    "You're " + liveEngineerNearGapSpeech(gap) + ' off your personal best.',named:true};
+    'You are ' + liveEngineerNearGapSpeech(gap) + ' off your personal best.',named:true};
 }
 
 function liveEngineerAudioIdle() {

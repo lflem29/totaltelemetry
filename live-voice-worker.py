@@ -37,7 +37,9 @@ def speech_text(text):
         expanded = CONTRACTIONS[original.lower()]
         return expanded[0].upper() + expanded[1:] if original[0].isupper() else expanded
 
-    return CONTRACTION_PATTERN.sub(expand, text.replace("’", "'").replace("‘", "'"))
+    # Names and externally supplied text can contain apostrophes as well.
+    text = text.translate(dict.fromkeys(map(ord, "‘’‛ʼ＇"), "'"))
+    return CONTRACTION_PATTERN.sub(expand, text).replace("'", "")
 
 
 def synthesize(voice, settings, text):
