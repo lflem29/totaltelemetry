@@ -15097,6 +15097,12 @@ function engineerControllerInputName({name,button,label}) {
   return label ? label + ' · ' + physical : physical;
 }
 
+function saveEngineerControllerBindings(bindings) {
+  settings.engineerControllerButtonNames = rememberControllerButtonNames(settings.engineerControllerButtonNames,
+    [...(settings.engineerControllerBindings ?? []),...bindings]);
+  save({engineerControllerBindings:bindings});
+}
+
 function renderEngineerControllerBindings() {
   const bindings = settings.engineerControllerBindings ?? [];
   const table = controllerBindingElement('engineer-controller-table');
@@ -15105,7 +15111,7 @@ function renderEngineerControllerBindings() {
   rows.replaceChildren(...bindings.map(binding => {
     const name = engineerControllerInputName(binding);
     const row = node('tr');
-    row.dataset.input = JSON.stringify([binding.device,binding.button]);
+    row.dataset.input = controllerButtonKey(binding);
     const inputCell = node('td');
     const nickname = node('input');
     nickname.type = 'text';
@@ -15115,8 +15121,8 @@ function renderEngineerControllerBindings() {
     nickname.setAttribute('aria-label','Name for ' + name);
     nickname.onchange = () => {
       nickname.value = nickname.value.trim();
-      save({engineerControllerBindings:(settings.engineerControllerBindings ?? []).map(item =>
-        item.device === binding.device && item.button === binding.button ? {...item,label:nickname.value} : item)});
+      saveEngineerControllerBindings((settings.engineerControllerBindings ?? []).map(item =>
+        item.device === binding.device && item.button === binding.button ? {...item,label:nickname.value} : item));
     };
     nickname.onkeydown = event => { if (event.key === 'Enter') nickname.blur(); };
     inputCell.append(node('div',engineerControllerInputName({...binding,label:''})),nickname);
@@ -15132,9 +15138,9 @@ function renderEngineerControllerBindings() {
       for (const [value,title] of engineerControllerActions) option(select,title,value);
       select.value = binding[field];
       select.onchange = () => {
-        save({engineerControllerBindings:(settings.engineerControllerBindings ?? []).map(item =>
+        saveEngineerControllerBindings((settings.engineerControllerBindings ?? []).map(item =>
           item.device === binding.device && item.button === binding.button
-            ? {...item,[field]:select.value} : item)});
+            ? {...item,[field]:select.value} : item));
         if (field === 'single' && !binding.single) {
           row.querySelector('select[aria-label^="Double Tap"]').options[0].disabled = false;
         }
@@ -15147,8 +15153,8 @@ function renderEngineerControllerBindings() {
     remove.type = 'button';
     remove.setAttribute('aria-label','Remove ' + name);
     remove.onclick = () => {
-      save({engineerControllerBindings:(settings.engineerControllerBindings ?? []).filter(item =>
-        item.device !== binding.device || item.button !== binding.button)});
+      saveEngineerControllerBindings((settings.engineerControllerBindings ?? []).filter(item =>
+        item.device !== binding.device || item.button !== binding.button));
       renderEngineerControllerBindings();
       controllerBindingElement('engineer-controller-add').focus();
     };
@@ -15198,10 +15204,11 @@ lmu.onEngineerControllerCapture?.(result => {
     status.textContent = 'Remove a binding before adding another.';
     return;
   }
-  save({engineerControllerBindings:[...bindings,{
-    device:result.device,name:result.name,button:result.button,single:engineerControllerCaptureAction,double:''
-  }]});
-  status.textContent = engineerControllerInputName(result) + ' added.';
+  const label = settings.engineerControllerButtonNames?.[controllerButtonKey(result)];
+  const binding = {device:result.device,name:result.name,button:result.button,label,
+    single:engineerControllerCaptureAction,double:''};
+  saveEngineerControllerBindings([...bindings,binding]);
+  status.textContent = engineerControllerInputName(binding) + ' added.';
   renderEngineerControllerBindings();
   controllerBindingElement('engineer-controller-rows').lastElementChild?.querySelector('select')?.focus();
 });
@@ -17776,7 +17783,7 @@ $('open-live-event-catalogue').onclick = () => {
   if (!popup) return;
   popoutWindows.set('events',popup);
   popup.addEventListener('beforeunload',() => {
-    setControllerTest(false);
+    setControllerTest(false,false);
     stopEngineerExample?.();
     if (engineerControllerCapturing) void setEngineerControllerCapture(false);
     engineerControllerPanel.hidden = true;
@@ -17792,31 +17799,40 @@ $('open-live-event-catalogue').onclick = () => {
   const testStatus = node('p',null,'live-event-game');
   testStatus.setAttribute('role','status');
   testStatus.hidden = true;
-  function setControllerTest(enabled) {
+  let controllerFlashTimer;
+  const clearControllerHighlight = () => panel.querySelectorAll('.controller-pressed').forEach(row => row.classList.remove('controller-pressed'));
+  function setControllerTest(enabled,observe = true) {
     testButton.setAttribute('aria-pressed',String(enabled));
     testButton.textContent = enabled ? 'Stop Button Test' : 'Test Buttons';
     testStatus.hidden = !enabled;
     testStatus.textContent = enabled ? 'Press a button or move a POV hat to see its assignments.' : '';
-    if (!enabled) panel.querySelectorAll('.controller-pressed').forEach(row => row.classList.remove('controller-pressed'));
-    void lmu.testEngineerController?.(enabled).catch(() => {});
+    clearTimeout(controllerFlashTimer);
+    clearControllerHighlight();
+    void lmu.testEngineerController?.(enabled,observe).catch(() => {});
   }
   testButton.onclick = () => setControllerTest(testButton.getAttribute('aria-pressed') !== 'true');
+  void lmu.testEngineerController?.(false,true).catch(() => {});
   panel.showEngineerControllerPress = press => {
-    if (testButton.getAttribute('aria-pressed') !== 'true') return;
+    const testing = testButton.getAttribute('aria-pressed') === 'true';
     const binding = (settings.engineerControllerBindings ?? []).find(item =>
       item.device === press.device && item.button === press.button);
     const assignments = binding ? [['single','Single press'],['double','Double tap']].flatMap(([field,label]) => {
       const title = engineerControllerActions.find(([id]) => id === binding[field])?.[1];
       return title ? [label + ' · ' + title] : [];
     }) : [];
-    testStatus.textContent = engineerControllerInputName(binding ?? press) + ' · ' + (assignments.join(', ') || 'Unassigned');
-    const key = JSON.stringify([press.device,press.button]);
+    if (testing) testStatus.textContent = engineerControllerInputName(binding ?? press) + ' · ' + (assignments.join(', ') || 'Unassigned');
+    const key = controllerButtonKey(press);
     for (const row of panel.querySelectorAll('tr[data-input], tr[data-event]')) {
       row.classList.toggle('controller-pressed',row.dataset.input === key ||
         Boolean(binding && row.dataset.event && [liveEventRequests[binding.single],liveEventRequests[binding.double]].includes(row.dataset.event)));
     }
-    const highlight = [...panel.querySelectorAll('tr.controller-pressed')].find(row => !row.closest('[hidden]'));
-    highlight?.scrollIntoView({block:'nearest',inline:'nearest'});
+    if (testing) {
+      const highlight = [...panel.querySelectorAll('tr.controller-pressed')].find(row => !row.closest('[hidden]'));
+      highlight?.scrollIntoView({block:'nearest',inline:'nearest'});
+    } else {
+      clearTimeout(controllerFlashTimer);
+      controllerFlashTimer = setTimeout(clearControllerHighlight,650);
+    }
   };
   panel.setAttribute('aria-labelledby','live-event-title');
   const toolbar = node('header',null,'live-event-toolbar');

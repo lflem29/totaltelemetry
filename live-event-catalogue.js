@@ -132,4 +132,17 @@ function validLiveEventPresets(value) {
       entry.options.liveEngineerNearGapMs <= 5000 && entry.options.liveEngineerNearGapMs % 500 === 0)) &&
     new Set(value.map(entry => entry.name.toLowerCase())).size === value.length;
 }
-if (typeof module !== 'undefined') module.exports = {engineerEventLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};
+const controllerButtonKey = ({device,button}) => JSON.stringify([device,button]);
+
+function rememberControllerButtonNames(names,bindings) {
+  const remembered = {...names};
+  for (const binding of bindings) {
+    if (typeof binding?.label !== 'string') continue;
+    const key = controllerButtonKey(binding);
+    const label = binding.label.trim();
+    if (label) remembered[key] = label;
+    else delete remembered[key];
+  }
+  return remembered;
+}
+if (typeof module !== 'undefined') module.exports = {controllerButtonKey,rememberControllerButtonNames,engineerEventLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};

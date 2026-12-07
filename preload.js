@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('lmu', {
   onSimTelemetryState: callback => ipcRenderer.on('sim-telemetry-state', (_,state) => callback(state)),
   onSimTelemetryLap: callback => ipcRenderer.on('sim-telemetry-lap', (_,lap) => callback(lap)),
   onSimTelemetryRivals: callback => ipcRenderer.on('sim-telemetry-rivals', (_,timing) => callback(timing)),
-  testEngineerController: enabled => ipcRenderer.invoke('engineer-controller-test',enabled),
+  testEngineerController: (enabled,observe) => ipcRenderer.invoke('engineer-controller-test',enabled,observe),
   onEngineerControllerPress: callback => ipcRenderer.on('engineer-controller-press',(_,press) => callback(press)),
   captureEngineerController: armed => ipcRenderer.invoke('engineer-controller-capture',armed),
   onEngineerControllerCapture: callback => ipcRenderer.on('engineer-controller-capture', (_,result) => callback(result)),

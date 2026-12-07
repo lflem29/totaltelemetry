@@ -1,4 +1,4 @@
-const {engineerEventLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets} = require('./live-event-catalogue');
+const {controllerButtonKey,rememberControllerButtonNames,engineerEventLimits,liveEventMinimal,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets} = require('./live-event-catalogue');
 const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
@@ -705,7 +705,6 @@ function validBackgroundActivityMode(mode) {
 
 const controllerActions = new Set(['range','gaps','laps-left','damage','engine-temperatures','braking-temperatures',
   'usage-leader','usage-ahead','usage-behind','session-clock','last-usage','sector-toggle','lap-toggle','tyre-wear','tyre-temperatures']);
-const controllerButtonKey = binding => JSON.stringify([binding.device,binding.button]);
 
 function validControllerBindings(bindings) {
   return Array.isArray(bindings) && bindings.length <= 64 && bindings.every(binding =>
@@ -721,6 +720,7 @@ function validControllerBindings(bindings) {
 const liveSettingsDefaults = {
   backgroundActivityMode:'off',
   engineerControllerBindings:[],
+  engineerControllerButtonNames:{},
   communityRecordAnnouncements:true,
   liveEngineerFeedbackEnabled:false,
   engineerStartupTime:true,
@@ -1797,6 +1797,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     const removedActions = new Set(['saving-target','time-left','position']);
     if (Array.isArray(saved.engineerControllerBindings)) {
+      saved.engineerControllerButtonNames = rememberControllerButtonNames(saved.engineerControllerButtonNames,saved.engineerControllerBindings);
       saved.engineerControllerBindings = saved.engineerControllerBindings.flatMap(binding => {
         if (!removedActions.has(binding?.single) && !removedActions.has(binding?.double)) return [binding];
         removedLiveEvents = true;
@@ -1947,7 +1948,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!win.isDestroyed() && !win.webContents.isLoadingMainFrame()) win.webContents.send(channel,value);
   }
 
-  let stopControllerProbe, controllerCaptureTimer, testingControllerInputs = false;
+  let stopControllerProbe, controllerCaptureTimer, testingControllerInputs = false, observingControllerInputs = false;
   const engineerInfo = new Map();
   const damageAnnouncements = createDamageAnnouncements((game,damage) => {
     if (!quitting && config.backgroundActivityMode === 'driving-aware' &&
@@ -1984,7 +1985,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   function refreshControllerProbe() {
     const bindings = validControllerBindings(config.engineerControllerBindings) ? config.engineerControllerBindings : [];
     const needed = simTelemetryBetaAvailable && !quitting && !closingWindow &&
-      (controllerCaptureTimer || testingControllerInputs || (config.backgroundActivityMode === 'driving-aware' &&
+      (controllerCaptureTimer || testingControllerInputs || observingControllerInputs && bindings.length || (config.backgroundActivityMode === 'driving-aware' &&
         config.liveEngineerFeedbackEnabled !== false && bindings.length));
     simMonitor?.setBrakeSampling?.(config.liveEngineerFeedbackEnabled === true &&
       config.backgroundActivityMode === 'driving-aware' &&
@@ -2006,11 +2007,12 @@ if (primaryInstance) app.whenReady().then(async () => {
           return;
         }
         const binding = config.engineerControllerBindings.find(item => item.device === device && item.button === button);
-        if (testingControllerInputs) {
+        if (testingControllerInputs || observingControllerInputs && binding) {
           sendSimTelemetry('engineer-controller-press',{device,name,button});
-          return;
         }
-        if (binding && config.backgroundActivityMode === 'driving-aware') controllerGestures.press(controllerButtonKey(binding),binding);
+        if (binding && !testingControllerInputs && config.backgroundActivityMode === 'driving-aware') {
+          controllerGestures.press(controllerButtonKey(binding),binding);
+        }
       },() => {
         if (stopControllerProbe !== stop) return;
         stopControllerProbe = undefined;
@@ -2032,9 +2034,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     refreshControllerProbe();
   }
 
-  ipcMain.handle('engineer-controller-test',({sender,senderFrame},enabled) => {
+  ipcMain.handle('engineer-controller-test',({sender,senderFrame},enabled,observe) => {
     if (!simTelemetryBetaAvailable || sender !== win.webContents || senderFrame !== sender.mainFrame) return false;
     testingControllerInputs = enabled === true;
+    observingControllerInputs = observe === true;
     controllerGestures.cancel();
     refreshControllerProbe();
     return true;
@@ -3111,7 +3114,12 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.backgroundActivityMode !== changes.backgroundActivityMode;
     if (backgroundActivityChanged) config.backgroundActivityMode = changes.backgroundActivityMode;
     const controllerBindingsChanged = validControllerBindings(changes.engineerControllerBindings);
-    if (controllerBindingsChanged) config.engineerControllerBindings = changes.engineerControllerBindings;
+    if (controllerBindingsChanged) {
+      const previous = validControllerBindings(config.engineerControllerBindings) ? config.engineerControllerBindings : [];
+      config.engineerControllerButtonNames = rememberControllerButtonNames(config.engineerControllerButtonNames,
+        [...previous,...changes.engineerControllerBindings]);
+      config.engineerControllerBindings = changes.engineerControllerBindings;
+    }
     if (typeof changes.downloadDesktopUpdatesInBackground === 'boolean') {
       config.downloadDesktopUpdatesInBackground = changes.downloadDesktopUpdatesInBackground;
       if (!config.downloadDesktopUpdatesInBackground && activeUpdate?.background) activeUpdate.controller?.abort();
