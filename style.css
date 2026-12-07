@@ -325,10 +325,10 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #live-engineer-options:disabled{opacity:.55}
 #sim-telemetry-audio{border:0;min-width:0;max-width:100%;margin:4px 0 6px;padding:0}
 #sim-telemetry-audio{align-items:start;gap:14px 26px}
-#sim-telemetry-audio>label,.live-audio-voice{min-width:0;max-width:100%}
+#sim-telemetry-audio :is(.live-audio-voice,.live-audio-output){display:grid;gap:6px;min-width:0;max-width:100%}
 #sim-telemetry-audio label{display:grid;gap:6px;font-weight:620;color:var(--fg)}
 #sim-telemetry-audio select{width:100%}
-#sim-telemetry-audio #announcement-voice-status{font-size:.76rem;color:var(--muted);margin:6px 0 0}
+#sim-telemetry-audio #announcement-voice-status{font-size:.76rem;color:var(--muted);margin:0}
 #sim-telemetry-audio .appearance-range-setting{grid-template-columns:minmax(0,170px) auto;justify-items:start;gap:6px 8px;max-width:100%}
 #sim-telemetry-audio .appearance-range-setting label{grid-column:1/-1}
 #sim-telemetry-volume{grid-column:1;grid-row:2;width:100%;min-width:0;align-self:center;margin:0}

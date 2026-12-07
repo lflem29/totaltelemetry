@@ -1554,23 +1554,23 @@
         <h3 id="live-audio-title">Audio</h3>
         <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Live Announcement Audio">
           <div class="live-audio-voice">
-            <label>Voice
-              <select id="announcement-voice" aria-describedby="announcement-voice-status">
-                <option value="scottish">Scottish Female</option>
-                <option value="english">English Female</option>
-                <option value="american">American Male</option>
-                <option value="northern">Northern English Male</option>
-              </select>
-            </label>
+            <label for="announcement-voice">Voice</label>
+            <select id="announcement-voice" aria-describedby="announcement-voice-status">
+              <option value="scottish">Scottish Female</option>
+              <option value="english">English Female</option>
+              <option value="american">American Male</option>
+              <option value="northern">Northern English Male</option>
+            </select>
             <p id="announcement-voice-status" role="status">Voices download on first use, then work offline.</p>
           </div>
           <div class="appearance-range-setting">
             <label for="sim-telemetry-volume">Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
             <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
           </div>
-          <label>Output device
+          <div class="live-audio-output">
+            <label for="sim-telemetry-output">Output device</label>
             <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
-          </label>
+          </div>
           <div class="actions live-audio-tests">
             <button id="sim-telemetry-test" type="button" class="button-secondary" data-ui-icon="play">Test Telemetry Voice</button>
             <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Record Voice</button>
