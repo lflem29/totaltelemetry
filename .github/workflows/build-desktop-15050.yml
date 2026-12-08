@@ -2,6 +2,9 @@ name: Build and test the standard Windows desktop 1.5.050
 on:
   push:
     branches: [build-desktop-15050]
+    paths-ignore:
+      - '.github/workflows/build-desktop-15050.yml'
+      - '.github/workflows/upload-desktop-15050.yml'
 
 permissions:
   contents: read
