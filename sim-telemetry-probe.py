@@ -176,6 +176,7 @@ EVO_ROSTER = 3940
 EVO_ROSTER_SIZE = 60
 EVO_PHYSICS_SPEED = 28
 EVO_AI_CONTROLLED = 416
+EVO_PHYSICS_BRAKE_BIAS = 564
 
 
 def evo_state(data):
@@ -194,7 +195,8 @@ def evo_state(data):
         return 'finished'
     location = i32(data, EVO_CAR_LOCATION)
     if data[EVO_PIT_BOX] == 1:
-        return 'garage'
+        # A seated player can still adjust the car while stopped in their pit box.
+        return 'pits' if any(player) and not data[EVO_DRIVE_BUTTON] else 'garage'
     if data[EVO_PIT_LANE] == 1 or location in (1, 2, 3):
         return 'pits'
     if location == 4:
@@ -1007,7 +1009,7 @@ def lmu_adjustments(data, telem, car_class=''):
     return result
 
 
-def evo_adjustments(graphics):
+def evo_adjustments(graphics, *, in_pits=False):
     # Four adjacent SMEvoElectronics blocks carry current, minimum, maximum and modifiable values.
     current, minimum, maximum, modifiable = 1872, 2000, 2128, 2256
     controls = (
@@ -1023,10 +1025,14 @@ def evo_adjustments(graphics):
     )
     values = {}
     for name, offset, kind in controls:
-        if not any(graphics[modifiable + offset:modifiable + offset + struct.calcsize(kind)]):
+        adjustable = any(graphics[modifiable + offset:modifiable + offset + struct.calcsize(kind)])
+        if not adjustable and not in_pits:
             continue
         value, low, high = (struct.unpack_from('<' + kind, graphics, base + offset)[0]
                             for base in (current, minimum, maximum))
+        # In the pits, keep valid readings for supported controls even if EVO clears the adjustability flag.
+        if not adjustable and not low < high:
+            continue
         if kind == '?':
             values[name] = 'on' if value else 'off'
         elif low < high and low <= value <= high:
@@ -1162,6 +1168,18 @@ def evo_engineer_info(read, graphics, state, stint):
     fuel = reading(196, 0, 1000)
     usage = stint.update(scope, number, fuel, None, state == 'driving', valid)
     stint.clock = clock
+    in_pits = state == 'pits'
+    adjustments = evo_adjustments(full, in_pits=in_pits) if any(player) else {}
+    if in_pits and any(player) and 'Front brake bias' not in adjustments:
+        # The physics page also publishes front bias when the HUD has no usable reading.
+        try:
+            physics = read(EVO_PHYSICS, EVO_PHYSICS_BRAKE_BIAS + 4)
+        except OSError:
+            physics = None
+        if physics is not None and i32(physics, EVO_AI_CONTROLLED) == 0:
+            bias = struct.unpack_from('<f', physics, EVO_PHYSICS_BRAKE_BIAS)[0]
+            if 0 < bias < 1:
+                adjustments['Front brake bias'] = f'{bias * 100:.4f} percent'
     return {'state': state, 'seconds': remaining, 'temperatures': temperatures,
             'sessionType': phase if phase.casefold() in ('race', 'practice', 'qualifying', 'qualify') else '',
             'sessionScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), phase, total),
@@ -1173,7 +1191,7 @@ def evo_engineer_info(read, graphics, state, stint):
             'raceFinished': i32(full, 2404) == 8 or state == 'finished',
             'lapValid': valid,
             'pitApproach': i32(full, EVO_CAR_LOCATION) == 2 and not full[EVO_PIT_LANE] and not full[EVO_PIT_BOX],
-            'adjustments': evo_adjustments(full) if any(player) else {},
+            'adjustments': adjustments,
             'adjustmentScope': (player.hex(), text(full, EVO_CAR_MODEL, 33), text(full, 2476, 33)),
             'damage': evo_damage_report(full) if any(full[24:40]) else None,
             'lapsLeft': (max(0, total - number - (progress or 0)) if 0 < total < 1000000 else

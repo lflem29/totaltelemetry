@@ -1,4 +1,4 @@
-## Total Telemetry 1.5.055
+## Total Telemetry 1.5.056
 
-- Bind SimHub Arduino bridge output in Live Engineer Setup. Choose the bridge under Input device, select Add Binding, then press a mapped control.
-- Selecting an input device lets Live Engineer capture the mapped press while the original wheel button also sends input.
+- Live Engineer reads AC EVO in-car adjustments while driving through the pit lane or sitting in the pit box.
+- Added a brake-bias fallback for when AC EVO provides the value through physics telemetry in the pits.
