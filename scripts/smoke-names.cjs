@@ -366,7 +366,13 @@ async function main() {
       const backgroundActivity = page.locator('#live-monitoring-enabled');
       assert.equal(await backgroundActivity.isChecked(),false);
       const live = page.getByRole('tabpanel',{name:'Live Information',exact:true});
-      assert.equal(await live.getByLabel('Voice',{exact:true}).isVisible(),true);
+      assert.equal(await live.getByLabel('Voice',{exact:true}).count(),0);
+      await page.locator('#settings-tab-audio').click();
+      const audioPanel = page.getByRole('tabpanel',{name:'Audio',exact:true});
+      const voicePicker = audioPanel.getByLabel('Voice',{exact:true});
+      assert.equal(await voicePicker.isVisible(),true);
+      assert.equal(await voicePicker.isDisabled(),true);
+      await page.locator('#settings-tab-live').click();
       const communityOptions = live.getByRole('button',{name:'Record Options',exact:true});
       await communityOptions.click();
       const communityDialog = page.getByRole('dialog',{name:'Live Community Record Announcement Options',exact:true});
@@ -418,16 +424,14 @@ async function main() {
       await page.locator('#settings-tab-live').click();
       await announcement.check();
       await page.locator('#settings-tab-audio').click();
-      const audioPanel = page.getByRole('tabpanel',{name:'Audio',exact:true});
       const volume = page.locator('#sim-telemetry-volume');
       assert.equal(await volume.inputValue(),'100');
       assert.equal(await page.locator('#sim-telemetry-output').inputValue(),'');
       await volume.fill('35');
       await page.waitForFunction(async () => (await lmu.settings()).simTelemetryVolume === 35);
-      const voices = page.locator('#announcement-voice');
-      assert.equal(await voices.inputValue(),'english');
+      assert.equal(await voicePicker.inputValue(),'english');
       for (const voice of ['scottish','english','american','northern','jenny']) {
-        await voices.selectOption(voice);
+        await voicePicker.selectOption(voice);
         await page.waitForFunction(async voice => (await lmu.settings()).announcementVoice === voice,voice);
         await page.waitForFunction(() => $('announcement-voice-status').textContent === 'Voice ready for offline playback.',
           null,{timeout:195_000});
@@ -437,7 +441,7 @@ async function main() {
         await page.evaluate(() => simTelemetryVoice.pause());
         console.log('Verified named announcement playback with the ' + voice + ' voice.');
       }
-      await voices.selectOption('scottish');
+      await voicePicker.selectOption('scottish');
       await page.locator('#settings-tab-live').click();
       await announcement.uncheck();
       await page.locator('#settings-tab-display').click();
