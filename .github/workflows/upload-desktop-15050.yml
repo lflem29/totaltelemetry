@@ -56,6 +56,7 @@ jobs:
           printf '\nSHA-256: `%s`\n' "$digest" >> "$RUNNER_TEMP/desktop-release-notes.md"
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           test "$latest" = v1.5.049
-          gh release create "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --verify-tag --target "$BUILD_COMMIT" --latest \
-            --title "Total Telemetry 1.5.050" --notes-file "$RUNNER_TEMP/desktop-release-notes.md" \
-            "$installer" packages/desktop.sha256
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets |
+            jq -e --arg build "$BUILD_COMMIT" '(.isDraft | not) and (.isPrerelease | not) and
+              .targetCommitish == $build and (.assets | length == 0)' >/dev/null
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "$installer" packages/desktop.sha256
