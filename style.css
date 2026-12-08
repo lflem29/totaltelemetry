@@ -86,6 +86,7 @@ button,input,select{font:inherit;color:inherit;border:1px solid var(--rule);back
   input:is([type="checkbox"],[type="radio"]):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   input:is([type="checkbox"],[type="radio"]):disabled{opacity:.5;cursor:default}
 }
+label:has(> input:is([type="checkbox"],[type="radio"])){font-weight:650}
 h1,h2,p{margin:0}
 h1,h2,h3,h4{font-weight:650}
 h1{font-size:calc(42.0px * var(--text-scale));letter-spacing:-.035em}
@@ -304,6 +305,8 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 .settings-section>.appearance-settings,.settings-section>.colour-preset-actions{margin:0}
 #settings-panels .check{display:flex;align-items:center;gap:8px}
 #settings-panels .check input[type="checkbox"]{width:auto;flex:none;margin:0}
+#settings-panels label:has(> :is(input,select)[aria-describedby]),
+#settings-panels label:has(+ .explanatory-text){font-weight:700}
 .settings-option p{margin-top:3px}
 [aria-labelledby="live-controls-title"]{display:grid;gap:17px}
 #settings-panels [aria-labelledby="live-controls-title"] .check{color:var(--fg);font-size:1rem;font-weight:650}
@@ -1580,14 +1583,14 @@ body.panel-popout.graph-popout{grid-template-rows:minmax(0,1fr) auto}
 }
 /* Pixel profiles from the 2026, 2023 and 2024 ACO Le Mans guides and the 2025 Road to Le Mans guide. */
 .visualiser-car-profile{background-image:url("visualiser-car-profiles.webp")}
-[data-evo-wireframe] .suspension-profile-art .visualiser-car-profile{
+.suspension-profile-art .visualiser-car-profile[data-generic-car-profile]{
   background-image:url("evo-car-wireframe.svg");background-size:contain;background-position:center
 }
-#aero-platform[data-evo-wireframe] .visualiser-car-profile{
+.aero-platform-car[data-generic-car-profile] .visualiser-car-profile{
   background:var(--graph-axis,var(--fg));mask:var(--aero-outline) center / contain no-repeat
 }
-#aero-platform[data-evo-wireframe] .aero-car-body{--aero-outline:url("evo-aero-outline.svg#body")}
-#aero-platform[data-evo-wireframe] .aero-car-wheels{--aero-outline:url("evo-aero-outline.svg#wheels")}
+.aero-platform-car[data-generic-car-profile] .aero-car-body{--aero-outline:url("evo-aero-outline.svg#body")}
+.aero-platform-car[data-generic-car-profile] .aero-car-wheels{--aero-outline:url("evo-aero-outline.svg#wheels")}
 #suspension-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px}
 #suspension-limits label{display:grid;gap:4px}
 #suspension-limits input{width:100%;min-width:0}

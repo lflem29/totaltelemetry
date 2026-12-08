@@ -936,27 +936,45 @@ let failedImports = [];
 let generation = 0;
 let indexedTelemetryGeneration;
 let configPath;
-let watchers = [];
+const lmuFolderWatchers = new Map();
 let watchTimer;
 
+function lmuRecordingFolders() {
+  return new Set([config.telemetry,config.secondaryTelemetry,config.results].filter(Boolean));
+}
+
+function watchingLocalLmuFolders() {
+  const folders = lmuRecordingFolders();
+  return folders.size > 0 && [...folders].every(folder =>
+    lmuFolderWatchers.has(folder) && !folder.startsWith('\\\\'));
+}
+
 function watchFolders(win, windowFocus) {
-  for (const watcher of watchers) watcher.close();
-  watchers = [];
+  for (const [folder,watcher] of lmuFolderWatchers) {
+    lmuFolderWatchers.delete(folder);
+    watcher.close();
+  }
   clearTimeout(watchTimer);
   if (!enabledGames().includes('lmu')) return;
-  for (const folder of new Set([config.telemetry, config.secondaryTelemetry, config.results].filter(Boolean))) {
+  const notifyChange = () => {
+    if (windowFocus() === 'background') return;
+    clearTimeout(watchTimer);
+    watchTimer = setTimeout(() => {
+      if (!win.isDestroyed() && windowFocus() !== 'background') win.webContents.send('folder-change');
+    },250);
+  };
+  for (const folder of lmuRecordingFolders()) {
     try {
-      const watcher = fs.watch(folder, () => {
-        if (windowFocus() === 'background') return;
-        clearTimeout(watchTimer);
-        watchTimer = setTimeout(() => {
-          if (!win.isDestroyed() && windowFocus() !== 'background') win.webContents.send('folder-change');
-        }, 250);
-      });
+      const watcher = fs.watch(folder,notifyChange);
       watcher.on('error', () => watcher.close());
-      watchers.push(watcher);
+      watcher.once('close', () => {
+        if (lmuFolderWatchers.get(folder) !== watcher) return;
+        lmuFolderWatchers.delete(folder);
+        notifyChange();
+      });
+      lmuFolderWatchers.set(folder,watcher);
     } catch {
-      // Periodic scans also cover network shares and folders that do not exist yet.
+      // Polling also covers folders that do not exist yet or cannot be watched.
     }
   }
 }
@@ -4057,7 +4075,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     activeScan ??= scanSessionIndex().finally(() => { activeScan = null; });
     const response = await activeScan;
     if (response.indexRevision !== undefined) void checkAutomaticRecordShare();
-    return response.indexRevision !== undefined && response.indexRevision === knownRevision ? {unchanged:true} : response;
+    const watchingLocalFolders = watchingLocalLmuFolders();
+    return response.indexRevision !== undefined && response.indexRevision === knownRevision
+      ? {unchanged:true,watchingLocalFolders} : {...response,watchingLocalFolders};
   });
   ipcMain.handle('event-results-details', ({sender}, filename, stage, detail) => {
     if (sender !== win.webContents || !resultEventIndex.some(event =>
@@ -4799,10 +4819,6 @@ if (primaryInstance) app.whenReady().then(async () => {
   });
   const evoStem = filename => path.basename(filename, path.extname(filename)).replace(/\s+/g, ' ').toLowerCase();
   const deletingEvoPaths = new Set();
-  ipcMain.handle('evo-library', event => {
-    requireEvo(event);
-    return readEvoLibrary();
-  });
   ipcMain.handle('evo-open', (event, id, segment, viewer) => {
     requireEvo(event);
     const entry = readEvoLibrary().find(item => item.id === id && item.kind === 'recording');

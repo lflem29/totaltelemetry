@@ -32,7 +32,6 @@ contextBridge.exposeInMainWorld('lmu', {
   windowsStartup: enabled => ipcRenderer.invoke('windows-startup',enabled),
   lmuRecordingRates: () => ipcRenderer.invoke('lmu-recording-rates'),
   save: changes => ipcRenderer.invoke('save-settings', changes),
-  evoLibrary: () => ipcRenderer.invoke('evo-library'),
   evoDiscover: () => ipcRenderer.invoke('evo-discover'),
   evoTrackMap: (track,layout) => ipcRenderer.invoke('evo-track-map',track,layout),
   trackCornerCatalogue: () => ipcRenderer.invoke('track-corner-catalogue'),

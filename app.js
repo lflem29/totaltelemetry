@@ -1617,7 +1617,7 @@ function renderSetups() {
   $('setup-title').textContent = loadedSetup?.filename.replace(/\.(?:svm|carsetup)$/i,'') ?? 'Setups';
   if (!loadedSetup) return;
   const vehicle = setupVehicle(loadedSetup);
-  if (!loadedSetup.evo && carProfileRow(vehicle,false) >= 0) {
+  if (!loadedSetup.evo && carProfileRow(vehicle) >= 0) {
     setVisualiserCarProfile($('setup-car-profile'),vehicle);
     $('setup-artwork').hidden = false;
   }
@@ -5383,13 +5383,18 @@ async function autoLoadNewTelemetry(recordings, folder) {
 }
 
 async function scan() {
-  if (!gameEnabled('lmu') || movingTelemetry) return;
+  if (!gameEnabled('lmu')) return;
+  if (movingTelemetry) {
+    scheduleLmuSafetyScan();
+    return;
+  }
   const initialScan = scanKey === undefined;
   const allowBackgroundScan = initialScan && !scanFailed;
   if (windowFocus === 'background' && !allowBackgroundScan) return;
   if (scanBusy) { runningScanAgain = true; return; }
   if (!telemetryFolderKey() && !settings.results && scanKey === undefined) { renderLibrary(); return; }
   scanBusy = true;
+  clearTimeout(lmuScanTimer);
   const telemetryFolder = telemetryFolderKey();
   const resultsFolder = settings.results;
   libraryLoading = initialScan;
@@ -5407,6 +5412,8 @@ async function scan() {
       runningScanAgain = true;
       return;
     }
+    const {indexRevision,watchingLocalFolders,...snapshot} = response;
+    lmuFoldersWatched = watchingLocalFolders === true;
     if (response.unchanged) {
       finishSessionList();
       if (!distanceReport?.data) refreshResultsDistance();
@@ -5417,7 +5424,7 @@ async function scan() {
     const recovered = scanFailed;
     scanFailed = false;
     libraryLoading = false;
-    const {indexRevision,...snapshot} = response;
+    lmuScanHasErrors = Boolean(response.errors?.length);
     scanRevision = indexRevision;
     refreshResultsDistance();
     const nextKey = JSON.stringify(snapshot);
@@ -5517,6 +5524,7 @@ async function scan() {
     updateRecordsLoading();
     finishLoading?.();
     if (runningScanAgain) { runningScanAgain = false; void scan(); }
+    scheduleLmuSafetyScan();
   }
 }
 const gameChannelKeys = new Set([
@@ -8457,10 +8465,6 @@ function renderConsistencySpreads(measured) {
   return section;
 }
 
-const practiceConditionLabels = new Map([
-  ['dry', 'Dry'], ['damp', 'Damp Off-Line'], ['wet', 'Wet'],
-  ['changing', 'Changing'], ['unknown', 'Unknown']
-]);
 function practiceStints(laps) {
   const stints = new Map();
   let stint = 0, needsStart = true;
@@ -8875,38 +8879,6 @@ function stintForSelectedLap(stints, session, selectedLap) {
 
 function stintTimedLaps(stint) {
   return stint.laps.filter(item => eligibleRecordLap(item) && !item.pitLaneAtBoundary);
-}
-
-function hasThreeWarmLaps(stint) {
-  const peaks = stint.session.sessionSummary?.peakTemperaturesByLap?.tyres;
-  const cutoff = settings.trainerColdTyreTemperature ?? 60;
-  return stintTimedLaps(stint)
-    .filter(item => Number.isFinite(peaks?.[item.id]) && peaks[item.id] > cutoff).length >= 3;
-}
-
-function recentStintSessions(current, accepts = () => true) {
-  if (!current) return [];
-  const candidates = sessions.filter(session => session.path !== current.path &&
-    compatibleReferenceSessions(current,session) && accepts(session))
-    .sort((a,b) => (b.recorded ?? '').localeCompare(a.recorded ?? ''));
-  const recent = [];
-  for (const session of candidates) {
-    if (comparisonStints(session).some(hasThreeWarmLaps)) recent.push(session);
-    if (recent.length === 5) break;
-  }
-  return recent;
-}
-
-function stintSessionDetails(element, session) {
-  element.replaceChildren();
-  if (!session) return;
-  const track = session.trackName || session.track;
-  const car = session.model || session.car;
-  if (track) element.append(trackLabel('span',track,session.track));
-  if (car) {
-    if (track) element.append(' · ');
-    element.append(carLabel('span',car,session.car));
-  }
 }
 
 const sessionSummaryTab = $('session-summary-title');
@@ -10509,7 +10481,7 @@ const carProfileModels = [
   /^(chevrolet)?(corvette)?c8r/, /^(ferrari)?488/, /^(porsche)?911.*rsr/,
   /garage(?:no)?56|camarozl1|nascar.*camaro|camaro.*nascar/
 ];
-function carProfileRow(session, allowPlaceholder = true) {
+function carProfileRow(session) {
   const names = [session?.model,session?.car].map(carNameKey);
   const category = carNameKey(session?.carClass);
   if ((category === 'gte' || category === 'lmgte') && names.some(name => /^(astonmartin)?(v8)?vantage/.test(name)))
@@ -10518,23 +10490,24 @@ function carProfileRow(session, allowPlaceholder = true) {
     const index = carProfileModels.findIndex(pattern => pattern.test(name));
     if (index !== -1) return index;
   }
-  if (!allowPlaceholder) return -1;
-  if (names.some(name => /^(astonmartin)?(v8)?vantage/.test(name))) return 23;
-  if (category.startsWith('lmp2')) return 15;
-  return carProfileModels.length + (/^(hypercar|lmh|lmdh|lmp)/.test(category) ? 1 : 0);
+  return -1;
 }
 
 const carProfileSessions = new WeakMap();
-function setVisualiserCarProfile(profile,session,placeholderNote) {
-  if (carProfileSessions.has(profile) && carProfileSessions.get(profile) === session) return;
-  carProfileSessions.set(profile,session);
-  const matchingRow = carProfileRow(session,false);
-  const placeholder = matchingRow < 0;
-  const row = placeholder ? carProfileRow(session) : matchingRow;
+function setVisualiserCarProfile(profile,session,placeholderNote,evo = false) {
+  const previous = carProfileSessions.get(profile);
+  if (previous?.evo === evo && previous.session === session) return;
+  carProfileSessions.set(profile,{session,evo});
+  const row = evo ? -1 : carProfileRow(session);
+  const placeholder = row < 0 && !evo;
   const label = session?.model || session?.car || 'Unknown car';
-  profile.setAttribute('aria-label',label + (placeholder ? ' · placeholder artwork' : ' · side profile'));
+  profile.setAttribute('aria-label',evo ? 'Generic sports car side profile' :
+    label + (placeholder ? ' · placeholder artwork' : ' · side profile'));
   if (placeholderNote) placeholderNote.hidden = !placeholder;
-  profile.style.setProperty('--car-profile-row', (row / (carProfileModels.length + 1)) * 100 + '%');
+  profile.toggleAttribute('data-generic-car-profile',row < 0);
+  if (row < 0) profile.style.removeProperty('--car-profile-row');
+  // The full atlas includes two legacy placeholder rows after the model artwork.
+  else profile.style.setProperty('--car-profile-row',(row / (carProfileModels.length + 1)) * 100 + '%');
 }
 
 const suspensionProfileCards = ['Loaded','Reference'].map((label,index) => {
@@ -10581,7 +10554,6 @@ function suspensionAtCursor(data) {
 
 function updateSuspensionProfiles(comparison,baselines) {
   const evo = isEvoWorkspace();
-  $('suspension-profiles').toggleAttribute('data-evo-wireframe',evo);
   $('suspension-profiles').hidden = !primary;
   if (!primary) {
     $('suspension-set-zero').disabled = true;
@@ -10591,12 +10563,7 @@ function updateSuspensionProfiles(comparison,baselines) {
     const {card,profile,readings,placeholderNote} = suspensionProfileCards[index];
     card.hidden = !data;
     if (!data) continue;
-    if (evo) {
-      carProfileSessions.delete(profile);
-      placeholderNote.hidden = true;
-      profile.setAttribute('aria-label','Generic sports car side profile');
-    }
-    else setVisualiserCarProfile(profile,index ? reference?.session : selected,placeholderNote);
+    setVisualiserCarProfile(profile,index ? reference?.session : selected,placeholderNote,evo);
     const values = suspensionAtCursor(data);
     if (!index) $('suspension-set-zero').disabled = !values.some(Number.isFinite);
     for (const [corner,reading] of readings.entries()) {
@@ -10752,6 +10719,7 @@ function suspensionSvg(parent, tag, attrs = {}, text) {
 }
 const visualiserPlotObservers = new WeakMap();
 const visualiserPlotDrawers = new WeakMap();
+const visualiserTraceSmoothing = new WeakMap();
 function visualiserPlotObserver(owner) {
   let observer = visualiserPlotObservers.get(owner);
   if (!observer) {
@@ -10827,7 +10795,7 @@ function smoothSuspensionTrace(points) {
     return [position,total/(next-first),time];
   });
 }
-function suspensionAlignedPlot(parent, title, sources, events, domain, {showZero = false, smooth = false} = {}) {
+function suspensionAlignedPlot(parent, title, sources, events, domain, {showZero = false, smooth} = {}) {
   const bounds = sources.reduce(([min,max], source) => source.points.reduce(([low,high],[position,value]) =>
     position >= domain[0] && position <= domain[1] && Number.isFinite(value)
       ? [Math.min(low,value),Math.max(high,value)] : [low,high], [min,max]), [Infinity,-Infinity]);
@@ -10842,12 +10810,32 @@ function suspensionAlignedPlot(parent, title, sources, events, domain, {showZero
   const pad = Math.max(1,(bounds[1]-bounds[0])*.08);
   const distanceAxis = usesDistanceAxis();
   const formatTick = distanceAxis ? Math.round : value => lapTime(Math.max(0,value),domain[1]-domain[0] < 4 ? 2 : 1);
-  const traces = smooth ? sources.map(source => ({...source,points:smoothSuspensionTrace(source.points)})) : sources;
+  const plottedTraces = () => smooth
+    ? sources.map(source => ({...source,points:smoothSuspensionTrace(source.points)})) : sources;
+  let traces = plottedTraces();
   suspensionPlot(parent,title,560,155,distanceAxis ? 'Distance (m)' : 'Elapsed Time',
-    domain,[bounds[0]-pad,bounds[1]+pad],
-    plot => drawSuspensionAlignedPlot(plot,traces,events,domain,showZero),{formatTick});
+    domain,[bounds[0]-pad,bounds[1]+pad],plot => {
+      const paths = drawSuspensionAlignedPlot(plot,traces,events,domain,showZero);
+      if (smooth === undefined) return;
+      visualiserTraceSmoothing.set(plot.svg,enabled => {
+        if (enabled === smooth) return;
+        smooth = enabled;
+        traces = plottedTraces();
+        paths.forEach((path,index) => path.setAttribute('d',suspensionTracePath(plot,traces[index].points,domain)));
+      });
+    },{formatTick});
 }
-function drawSuspensionAlignedPlot({svg,x,y,left,right,top,bottom}, sources, events, domain, showZero) {
+function suspensionTracePath({x,y}, points, domain) {
+  let path = '', connected = false;
+  for (const [position,value] of points) {
+    if (position < domain[0] || position > domain[1] || !Number.isFinite(value)) { connected = false; continue; }
+    path += (connected ? 'L' : 'M') + x(position).toFixed(1) + ' ' + y(value).toFixed(1);
+    connected = true;
+  }
+  return path;
+}
+function drawSuspensionAlignedPlot(plot, sources, events, domain, showZero) {
+  const {svg,x,y,left,right,top,bottom} = plot;
   if (showZero) suspensionSvg(svg,'line',{x1:left,x2:right,y1:y(0),y2:y(0),class:'suspension-zero-line'});
   for (const event of events) {
     if (event.last[0] < domain[0] || event.first[0] > domain[1]) continue;
@@ -10889,15 +10877,9 @@ function drawSuspensionAlignedPlot({svg,x,y,left,right,top,bottom}, sources, eve
       if (!key.repeat) jumpToEvent();
     });
   }
-  for (const {points,colour,reference} of sources) {
-    let path = '', connected = false;
-    for (const [position,value] of points) {
-      if (position < domain[0] || position > domain[1] || !Number.isFinite(value)) { connected = false; continue; }
-      path += (connected ? 'L' : 'M') + x(position).toFixed(1) + ' ' + y(value).toFixed(1);
-      connected = true;
-    }
-    suspensionSvg(svg,'path',{d:path,stroke:colour,'stroke-dasharray':reference ? '5 4' : 'none',class:'suspension-trace'});
-  }
+  const paths = sources.map(({points,colour,reference}) => suspensionSvg(svg,'path',{
+    d:suspensionTracePath(plot,points,domain),stroke:colour,'stroke-dasharray':reference ? '5 4' : 'none',class:'suspension-trace'
+  }));
   suspensionSvg(svg,'line',{y1:top,y2:bottom,class:'suspension-cursor','data-left':left,'data-right':right});
   paintVisualiserCursor(svg);
   svg.onpointermove = event => {
@@ -10910,6 +10892,7 @@ function drawSuspensionAlignedPlot({svg,x,y,left,right,top,bottom}, sources, eve
       seek(domain[0]+fraction*(domain[1]-domain[0]),false,svg.ownerDocument.defaultView);
     }
   };
+  return paths;
 }
 const suspensionHistogramLimits = [50,100,200,400,800,1600];
 let suspensionHistogramRange = 'auto';
@@ -11155,12 +11138,11 @@ function renderAeroVisualiser() {
   const checkbox = $('aero-show-reference');
   checkbox.disabled = !visibleReferenceLap();
   const comparison = checkbox.checked ? visibleReferenceLap() : null;
-  const smooth = $('aero-smooth-traces').checked;
   const limits = isEvoWorkspace() ? settings.evoSuspensionLimits : settings.suspensionLimits;
   const phase = $('aero-phase').value;
   const distanceAxis = usesDistanceAxis();
   const drivers = chartDriverLabels();
-  const key = [isEvoWorkspace(),primary,comparison,range[0],range[1],distanceAxis,limits,settings.measurementUnits,phase,smooth,...drivers];
+  const key = [isEvoWorkspace(),primary,comparison,range[0],range[1],distanceAxis,limits,settings.measurementUnits,phase,...drivers];
   if (key.some((value,index) => value !== aeroRenderKey[index])) {
     aeroRenderKey = key;
     clearVisualiserPlots(charts);
@@ -11168,6 +11150,7 @@ function renderAeroVisualiser() {
       clearVisualiserPlots($('aero-rake-speed'));
       charts.append(node('p','Load a lap in Telemetry Viewer to show aero data.','explanatory-text'));
     } else {
+      const smooth = $('aero-smooth-traces').checked;
       const laps = [primary,...(comparison ? [comparison] : [])];
       const heights = laps.flatMap((data,index) => aeroData(data).heights.map((points,axle) =>
         ({points,reference:index===1,colour:suspensionColours[axle*2],axle,index})));
@@ -11233,18 +11216,13 @@ const aeroPlatformLaps = [...$('aero-platform').children].map((lane,index) => {
 
 function updateAeroPlatform(comparison) {
   const evo = isEvoWorkspace();
-  $('aero-platform').toggleAttribute('data-evo-wireframe',evo);
   const visualHeight = value => Math.max(-10,Math.min(140,value));
   for (const [index,data] of [primary,comparison].entries()) {
     const state = aeroPlatformLaps[index];
     const {lane,profile,body,output,readings,placeholderNote} = state;
     lane.hidden = !data;
     output.hidden = index === 1 && !data;
-    if (evo) {
-      carProfileSessions.delete(profile);
-      placeholderNote.hidden = true;
-      profile.setAttribute('aria-label','Generic sports car ride-height diagram');
-    } else if (data) setVisualiserCarProfile(profile,index ? reference?.session : selected,placeholderNote);
+    if (data) setVisualiserCarProfile(profile,index ? reference?.session : selected,placeholderNote,evo);
     const time = data && inGraphExtent(data,cursor) ? graphTime(data,cursor) : NaN;
     const front = Number.isFinite(time) ? aeroRideHeight(data,'FrontRideHeight',time) : NaN;
     const rear = Number.isFinite(time) ? aeroRideHeight(data,'RearRideHeight',time) : NaN;
@@ -11269,7 +11247,15 @@ function updateAeroPlatform(comparison) {
   }
 }
 
-$('aero-show-reference').onchange = $('aero-phase').onchange = $('aero-smooth-traces').onchange = renderAeroVisualiser;
+$('aero-show-reference').onchange = $('aero-phase').onchange = renderAeroVisualiser;
+
+for (const name of visualiserNames) {
+  $(name + '-smooth-traces').onchange = ({currentTarget}) => {
+    for (const svg of $(name + '-plots').querySelectorAll('svg')) {
+      visualiserTraceSmoothing.get(svg)?.(currentTarget.checked);
+    }
+  };
+}
 
 function renderVisualiserLaps() {
   if (!popoutWindows.has('aero') && !popoutWindows.has('suspension')) return;
@@ -11296,7 +11282,6 @@ function renderVisualiserLaps() {
     $('suspension-limits').querySelectorAll('input').forEach((input,index) => { input.value = carLimits?.[index] ?? ''; });
   }
   const useReference = checkbox.checked ? visibleReferenceLap() : null;
-  const smooth = $('suspension-smooth-traces').checked;
   const relative = $('suspension-travel-display').value === 'relative';
   const separate = $('suspension-reference-zero').value === 'separate';
   const loadedZero = relative ? suspensionBaseline(primary) : undefined;
@@ -11307,7 +11292,7 @@ function renderVisualiserLaps() {
   const distanceAxis = usesDistanceAxis();
   const referenceCar = reference?.session.model || reference?.session.car;
   const referenceLimits = Object.hasOwn(limits,referenceCar) ? limits[referenceCar] : undefined;
-  const key = [primary,useReference,range[0],range[1],distanceAxis,car,carLimits,referenceLimits,smooth,relative,loadedZero,referenceZero,...drivers];
+  const key = [primary,useReference,range[0],range[1],distanceAxis,car,carLimits,referenceLimits,relative,loadedZero,referenceZero,...drivers];
   if (key.some((value,index) => value !== suspensionRenderKey[index])) {
     suspensionRenderKey = key;
     const content = $('suspension-plots');
@@ -11316,6 +11301,7 @@ function renderVisualiserLaps() {
       content.append(node('p','Load a lap in Telemetry Viewer to show suspension data.','explanatory-text'));
       return;
     }
+    const smooth = $('suspension-smooth-traces').checked;
     const laps = [primary,...(useReference ? [secondary] : [])];
     const sources = field => laps.flatMap((data,lapIndex) => suspensionData(data)[field].map((points,index) =>
       ({points,index,reference:lapIndex===1,colour:suspensionColours[field === 'heights' ? index * 2 : index]})));
@@ -11383,7 +11369,7 @@ suspensionLimits.forEach((label,index) => {
   field.append(input);
   suspensionLimitPanel.append(field);
 });
-$('suspension-show-reference').onchange = $('suspension-smooth-traces').onchange =
+$('suspension-show-reference').onchange =
   $('suspension-travel-display').onchange = $('suspension-reference-zero').onchange = renderVisualiserLaps;
 $('suspension-set-zero').onclick = () => {
   const comparison = $('suspension-show-reference').checked && $('suspension-reference-zero').value === 'separate'
@@ -18781,7 +18767,8 @@ window.addEventListener('resize', () => {
   if (summaryPanel.ownerDocument === document) redrawSummaryPlots();
   scheduleRender();
 });
-let localScanTimer, friendSyncTimer, sharedRecordsTimer, desktopUpdateTimer;
+let lmuScanTimer, evoScanTimer, friendSyncTimer, sharedRecordsTimer, desktopUpdateTimer;
+let lmuFoldersWatched = false, lmuScanHasErrors = false;
 let workTimersStarted = false;
 let simTelemetryDriving = false;
 let simTelemetryManagedGames = [];
@@ -19566,6 +19553,7 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState,raceInProgress
   renderServerStatus();
   if (workTimersStarted) {
     scheduleWorkTimers();
+    if (!driving && windowFocus !== 'background') void scan();
     if (automaticBackgroundWorkAllowed()) void checkTprUpdate();
   }
 });
@@ -19636,8 +19624,19 @@ function scanLocalGames() {
   void refreshEvoFolder();
 }
 
+function scheduleLmuSafetyScan() {
+  clearTimeout(lmuScanTimer);
+  if (!workTimersStarted || scanBusy || windowFocus === 'background' || simTelemetryDriving ||
+      !gameEnabled('lmu') || (!telemetryFolderKey() && !settings.results)) return;
+  const awaitingRecording = settings.autoLoadTelemetry !== false && !simTelemetryManagedGames.includes('lmu') &&
+    pendingTelemetry.size > 0 && sessions.some(recording => pendingTelemetry.has(recording.path));
+  const retrySoon = !lmuFoldersWatched || scanFailed || lmuScanHasErrors || awaitingRecording;
+  lmuScanTimer = setTimeout(scan,retrySoon ? 5000 : 30_000);
+}
+
 function scheduleWorkTimers() {
-  clearInterval(localScanTimer);
+  scheduleLmuSafetyScan();
+  clearInterval(evoScanTimer);
   clearInterval(friendSyncTimer);
   clearInterval(sharedRecordsTimer);
   clearInterval(desktopUpdateTimer);
@@ -19653,7 +19652,9 @@ function scheduleWorkTimers() {
     },inBackground ? 120_000 : 30_000);
   }
   if (inBackground || simTelemetryDriving) return;
-  localScanTimer = setInterval(scanLocalGames,5000);
+  evoScanTimer = setInterval(() => {
+    if (!simTelemetryDriving) void refreshEvoFolder();
+  },5000);
   sharedRecordsTimer = setInterval(() => {
     if (view === 'records') void refreshSharedRecordLaps();
   },60_000);
