@@ -496,6 +496,10 @@ async function downloadSetup(response,root,id,onError) {
   response.end(bytes);
 }
 
+function recordHasKnownClassVariant(record) {
+  return record.carClass?.toLowerCase() !== 'lmp2' || ['WEC','ELMS'].includes(record.lmp2Variant);
+}
+
 function timingRecord(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('Invalid timing record.');
   const text = key => typeof raw[key] === 'string' ? raw[key].trim().slice(0,160) : '';
@@ -528,7 +532,7 @@ function ownsRecordIdentity(identity, secret) {
 function sharedRecordId(client,record) {
   return createHash('sha256').update(JSON.stringify([client,...['driver','track','layout','carClass']
     .map(field => (record[field].trim() || (field === 'carClass' ? 'Unknown' : '')).toLowerCase()),
-    ...(record.lmp2Variant === 'ELMS' ? ['ELMS'] : [])])).digest('hex');
+    ...(record.lmp2Variant ? [record.lmp2Variant] : [])])).digest('hex');
 }
 
 function exactTrackRecordKey(record) {
@@ -543,7 +547,7 @@ function trackRecordGroups(records) {
   for (const [id,entry] of Object.entries(records)) {
     const {record} = entry;
     const key = !entry.removed && (record.resultOnly || record.lapKey)
-      ? JSON.stringify([exactTrackRecordKey(record),record.lmp2Variant === 'ELMS']) : id;
+      ? JSON.stringify([exactTrackRecordKey(record),record.lmp2Variant || '']) : id;
     const group = groups.get(key);
     if (group) group.push([id,entry]);
     else groups.set(key,[[id,entry]]);
@@ -678,10 +682,9 @@ function trophyContests(records, minimumGameVersion) {
   const contests = new Map();
   const identity = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g,' ');
   for (const {record,removed} of Object.values(records)) {
-    if (removed || record.validity !== 'official' || !meetsMinimumGameVersion(record.gameVersion,minimumGameVersion)) continue;
-    const category = identity(record.carClass) === 'lmp2'
-      ? 'LMP2 ' + (record.lmp2Variant === 'ELMS' ? 'ELMS' : 'WEC')
-      : record.carClass || 'Unknown';
+    if (removed || !recordHasKnownClassVariant(record) || record.validity !== 'official' ||
+        !meetsMinimumGameVersion(record.gameVersion,minimumGameVersion)) continue;
+    const category = identity(record.carClass) === 'lmp2' ? 'LMP2 ' + record.lmp2Variant : record.carClass || 'Unknown';
     const key = JSON.stringify([record.track,record.layout,category].map(identity));
     if (!contests.has(key)) contests.set(key,{category,drivers:new Map(),medals:new Map(),record});
     const driver = identity(record.driver);
@@ -762,11 +765,12 @@ function trophyDiscordEmbeds(events) {
   });
 }
 
-function trackRecordsStore(root, minimumGameVersion, onRecordsChanged, minimumRecordedDate = '') {
-  const eligible = record => minimumRecordedDate
-    ? Boolean(record && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(record.recorded) &&
-      Number.isFinite(Date.parse(record.recorded)) && record.recorded.slice(0,10) >= minimumRecordedDate)
-    : meetsMinimumGameVersion(record?.gameVersion ?? '',minimumGameVersion);
+function trackRecordsStore(root, minimumGameVersion, onRecordsChanged, minimumRecordedDate = '', isLmu = true) {
+  const eligible = record => Boolean(record && (!isLmu || recordHasKnownClassVariant(record)) &&
+    (minimumRecordedDate
+      ? /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(record.recorded) && Number.isFinite(Date.parse(record.recorded)) &&
+        record.recorded.slice(0,10) >= minimumRecordedDate
+      : meetsMinimumGameVersion(record.gameVersion ?? '',minimumGameVersion)));
   const filename = path.join(root,'track-records.json');
   let store;
   let queue = Promise.resolve();
@@ -779,6 +783,7 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged, minimumRe
         });
         store = migrateTrackRecords(loaded);
         if (!store.exactLapGrouping) store = {...store,exactLapGrouping:true,epoch:randomUUID()};
+        if (isLmu && !store.explicitLmp2Variants) store = {...store,explicitLmp2Variants:true,epoch:randomUUID()};
         if ((store.minimumGameVersion ?? '') !== minimumGameVersion ||
             (store.minimumRecordedDate ?? '') !== minimumRecordedDate) {
           store = {...store,minimumGameVersion,minimumRecordedDate,epoch:randomUUID()};
@@ -1239,7 +1244,7 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
     publication = result.catch(() => {});
     return result;
   };
-  const syncEvoTrackRecords = trackRecordsStore(evoRecordRoot,'',undefined,minimumEvoRecordDate);
+  const syncEvoTrackRecords = trackRecordsStore(evoRecordRoot,'',undefined,minimumEvoRecordDate,false);
   const liveEvo = evoLiveTiming(syncEvoTrackRecords.liveDriver,minimumEvoRecordDate);
   const options = {root,setupRoot,evoSetupRoot,evoLapRoot,serveUpdates,servePublicUpdates,serverVersion,onError,publish,minimumGameVersion,replacingLaps:new Set(),syncTrackRecords:trackRecordsStore(root, minimumGameVersion, onRecordsChanged),
     syncEvoTrackRecords,liveEvo,
@@ -1263,7 +1268,8 @@ async function sharedLapSummary(directory,onError = console.error,game = 'lmu') 
       if (error.code === 'ENOENT') return {records:{}};
       throw error;
     });
-  const records = trackRecordGroups(stored.records).map(group => group[0][1]).filter(entry => !entry.removed);
+  const records = trackRecordGroups(stored.records).map(group => group[0][1])
+    .filter(entry => !entry.removed && (evo || recordHasKnownClassVariant(entry.record)));
   const shared = await listLaps(lapsRoot,new URLSearchParams(),{unpaged:true}).catch(error => {
     if (error.code === 'ENOENT') return [];
     throw error;
