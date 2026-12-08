@@ -1,7 +1,7 @@
-## Total Telemetry 1.5.053
+## Total Telemetry 1.5.054
 
-- Open separate LMU and AC EVO Live Engineer setups. Existing controller assignments are copied to each supported game. Choose Unbound to clear either press without deleting the input.
-- Bind your LMU regen buttons to hear “Regen increased” and “Regen decreased” on a press.
-- Set the LMU Hypercar low-battery warning threshold. The default threshold is 25%.
-- Cycle LMU sector reporting through Off, Sector Times, and Delta to PB. The comparison uses the matching split from your fastest valid lap for the layout and class when it is available.
-- Say “Brake bias, back to default position” when returning to the starting bias.
+- LMU and AC EVO now save their Live Engineer event switches, priorities, presets and announcement styles separately. Existing settings are copied to each game on upgrade.
+- In-car adjustment callouts work on track and in the pits.
+- Lap reporting has an enable switch in each game. Use Report at start to choose the initial mode.
+- LMU sector delta callouts say “seven tenths off” or “seven tenths faster” and can use a new personal best set during the session.
+- Fixed two causes of missed LMU hypercar low-battery warnings. The default threshold is 25%.

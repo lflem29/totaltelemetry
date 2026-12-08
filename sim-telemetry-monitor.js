@@ -307,8 +307,9 @@ function createDamageAnnouncements(onDamage,{delay = 3000, maxAge = 2500} = {}) 
       },delay);
     },
     clear,
-    reset() {
-      for (const game of sessions.keys()) clear(game);
+    reset(game) {
+      if (game) clear(game);
+      else for (const active of sessions.keys()) clear(active);
     }
   };
 }
@@ -327,6 +328,7 @@ function createStintAnnouncements(onAnnouncement) {
         clear(game);
         return;
       }
+      const announce = (kind,details) => onAnnouncement(kind,details,game);
       const scope = JSON.stringify(info.sessionScope);
       let session = sessions.get(game);
       const resetClock = session && ((Number.isFinite(info.clock) && Number.isFinite(session.info.clock) &&
@@ -344,13 +346,13 @@ function createStintAnnouncements(onAnnouncement) {
         if (requested('invalid-lap') && info.lap === previous.lap && Number.isFinite(info.lap) &&
             previous.lapValid === true && info.lapValid === false && session.invalidLap !== info.lap) {
           session.invalidLap = info.lap;
-          onAnnouncement('invalid-lap',info);
+          announce('invalid-lap',info);
         }
       }
       const driving = info.state === 'driving';
       if (['garage','pits'].includes(info.state)) session.pitGreetingReady = true;
       else if (driving) {
-        if (session.pitGreetingReady && preferences.engineerPitExitGreeting === true) onAnnouncement('pit-exit-greeting',info);
+        if (session.pitGreetingReady && preferences.engineerPitExitGreeting === true) announce('pit-exit-greeting',info);
         session.pitGreetingReady = false;
       } else if (info.state !== 'waiting-location') session.pitGreetingReady = false;
 
@@ -359,7 +361,7 @@ function createStintAnnouncements(onAnnouncement) {
       if (driving && timed && preferences.engineerStartupTime && !session.started &&
           info.lap === session.firstLap && previous?.progress < .25 && info.progress >= .25) {
         session.started = true;
-        onAnnouncement('startup',info);
+        announce('startup',info);
       }
       if (driving && timed && /^(practice|qualif)/i.test(info.sessionType) && preferences.engineerTimeReminders) {
         if (!session.duration && info.duration > 0) session.duration = info.duration;
@@ -367,7 +369,7 @@ function createStintAnnouncements(onAnnouncement) {
         const due = [['ten',600],['five',300],['half',halfway]].filter(([id,seconds]) =>
           !session.reminders.has(id) && previous?.seconds > seconds && info.seconds <= seconds);
         for (const [id] of due) session.reminders.add(id);
-        if (due.length) onAnnouncement('time',{...info,halfway:due.some(([id]) => id === 'half')});
+        if (due.length) announce('time',{...info,halfway:due.some(([id]) => id === 'half')});
       }
 
       if (driving && info.race && !info.raceFinished) {
@@ -391,8 +393,8 @@ function createStintAnnouncements(onAnnouncement) {
         const settled = projected !== undefined && Date.now() - session.candidateAt >= 2200;
         const revised = settled && session.projected !== undefined && projected !== session.projected;
         if (settled) session.projected = projected;
-        if ((milestone || revised) && requested('race-laps') && Number.isFinite(info.lapsLeft)) onAnnouncement('race-laps',info);
-        if (milestone && requested('race-range') && Number.isFinite(info.rangeLaps)) onAnnouncement('race-range',info);
+        if ((milestone || revised) && requested('race-laps') && Number.isFinite(info.lapsLeft)) announce('race-laps',info);
+        if (milestone && requested('race-range') && Number.isFinite(info.rangeLaps)) announce('race-range',info);
 
       }
       if (info.state === 'pits' && info.tyreLife?.some((value,index) =>
@@ -415,7 +417,7 @@ function createStintAnnouncements(onAnnouncement) {
         session.lastWarmBrakeSample = now;
         if (now - session.brakesWarmAt >= (preferences.engineerBrakeWarmSeconds ?? 3) * 1000) {
           session.brakesWarm = true;
-          onAnnouncement('brake-warmup',info);
+          announce('brake-warmup',info);
         }
       } else {
         session.brakesWarmAt = undefined;
@@ -435,8 +437,8 @@ function createStintAnnouncements(onAnnouncement) {
           const id = key === 'battery' ? 'battery-low' : 'engine-temp-warning';
           if (!requested(id)) continue;
           session.warnings.add(key);
-          if (key === 'battery') onAnnouncement(id,{key,value,limit});
-          else if (!info.temperatures?.overheating) onAnnouncement(id,{key,value});
+          if (key === 'battery') announce(id,{key,value,limit});
+          else if (!info.temperatures?.overheating) announce(id,{key,value});
         }
         const brake = info.brakingTemperatures;
         if (brake && brake.zone !== session.brakeZone) {
@@ -446,20 +448,20 @@ function createStintAnnouncements(onAnnouncement) {
             session.brakeRuns[axle] = brake[axle] > (preferences.engineerBrakeLimit ?? 850) ? session.brakeRuns[axle] + 1 : 0;
             if (session.brakeRuns[axle] === 2) hot.push(axle);
           }
-          if (hot.length && requested('brake-temp-warning')) onAnnouncement('brake-temp-warning',{hot});
+          if (hot.length && requested('brake-temp-warning')) announce('brake-temp-warning',{hot});
         }
         const tyres = info.tyreTemperatures;
         if (tyres?.length === 4 && tyres.every(Number.isFinite)) {
           const hottest = tyres.indexOf(Math.max(...tyres));
           if (!session.tyresWarm && tyres.every(t => t > (preferences.engineerTyreWarmLimit ?? 60)) && requested('tyre-warmup')) {
             session.tyresWarm = true;
-            onAnnouncement('tyre-warmup',info);
+            announce('tyre-warmup',info);
           }
           const limit = preferences.engineerTyreHotLimit ?? 90;
           if (tyres[hottest] < limit - 3) session.tyresHot = false;
           if (!session.tyresHot && tyres[hottest] >= limit && requested('tyre-temp-warning')) {
             session.tyresHot = true;
-            onAnnouncement('tyre-temp-warning',info);
+            announce('tyre-temp-warning',info);
           }
         }
         const sectorMode = preferences.engineerSectorReporting;
@@ -468,7 +470,7 @@ function createStintAnnouncements(onAnnouncement) {
             info.sector === previous.sector % 3 + 1 && Number.isFinite(info.sectorSeconds) &&
             info.lap === previous.lap + (previous.sector === 3 ? 1 : 0) &&
             (sectorMode === 'times' || (previous.lapValid === true && (previous.sector === 3 || info.lapValid === true)))) {
-          onAnnouncement('sector-time',{sector:previous.sector,seconds:info.sectorSeconds,mode:sectorMode,lap:info.sectorLap});
+          announce('sector-time',{sector:previous.sector,seconds:info.sectorSeconds,mode:sectorMode,lap:info.sectorLap});
         }
       } else if (info.state === 'garage') {
         session.tyresWarm = session.tyresHot = false;
@@ -477,7 +479,7 @@ function createStintAnnouncements(onAnnouncement) {
       if (info.state !== 'driving' && !info.pitApproach) return;
       if (preferences.engineerFinalLap && info.race && info.finalLap && !session.final) {
         session.final = true;
-        onAnnouncement('final',info);
+        announce('final',info);
       }
       if (info.finalLap || !Number.isFinite(info.lap) ||
           !Number.isFinite(info.progress) || !Number.isFinite(info.rangeLaps)) return;
@@ -486,7 +488,7 @@ function createStintAnnouncements(onAnnouncement) {
       const distanceToEntry = info.pitApproach ? 0 : Math.max(0,(session.pitEntry ?? .9) - info.progress);
       if (info.rangeLaps < distanceToEntry && session.criticalLap !== info.lap && requested('fuel-threshold')) {
         session.criticalLap = info.lap;
-        onAnnouncement('fuel-threshold',info);
+        announce('fuel-threshold',info);
         return;
       }
       const needBox = info.rangeLaps < remaining + 1;
@@ -494,15 +496,16 @@ function createStintAnnouncements(onAnnouncement) {
       if (preferences.liveEventOverrides?.['box-box']?.enabled !== false && (info.pitApproach || info.pitApproach === undefined && info.progress >= .9)) {
         if (session.boxLap !== info.lap) {
           session.boxLap = session.fuelLap = info.lap;
-          onAnnouncement('box',info);
+          announce('box',info);
         }
       } else if (preferences.liveEventOverrides?.['fuel-pit']?.enabled !== false && info.rangeLaps >= remaining && session.fuelLap !== info.lap) {
         session.fuelLap = info.lap;
-        onAnnouncement('fuel',info);
+        announce('fuel',info);
       }
     },
-    reset() {
-      for (const game of sessions.keys()) clear(game);
+    reset(game) {
+      if (game) clear(game);
+      else for (const active of sessions.keys()) clear(active);
     }
   };
 }

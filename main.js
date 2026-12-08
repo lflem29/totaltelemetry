@@ -1,4 +1,4 @@
-const {controllerButtonKey,rememberControllerButtonNames,controllerActionSupportsGame,liveEngineerGames,sectorReportingModes,sectorReportingStartMode,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets} = require('./live-event-catalogue');
+const {controllerButtonKey,rememberControllerButtonNames,controllerActionSupportsGame,liveEngineerGames,lapReportingEnabled,sectorReportingModes,sectorReportingStartMode,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,liveEventIndependentAnnouncements,liveEngineerBooleanKeys,liveEngineerProfileWithChanges} = require('./live-event-catalogue');
 const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
@@ -736,15 +736,6 @@ const liveSettingsDefaults = {
   engineerControllerProfiles:{lmu:{bindings:[],buttonNames:{}},evo:{bindings:[],buttonNames:{}}},
   communityRecordAnnouncements:true,
   liveEngineerFeedbackEnabled:false,
-  engineerStartupTime:true,
-  engineerPitExitGreeting:true,
-  engineerTimeReminders:true,
-  engineerFinalLap:true,
-  engineerPitFuel:true,
-  engineerDamageAnnouncements:true,
-  engineerOverheatAnnouncements:true,
-  engineerAdjustmentAnnouncements:true,
-  engineerAdjustmentMode:'relative',
   liveEngineerNearOwn:true,
   liveEngineerNearFriend:true,
   liveEngineerOwnBest:true,
@@ -758,7 +749,31 @@ const liveSettingsDefaults = {
   simTelemetryVolume:100,
   simTelemetryAudioOutput:''
 };
-let config = {...liveSettingsDefaults,...liveEventPresetSettings(liveEventMinimal),liveEventCustomPresets:[]};
+const legacyEngineerDefaults = {
+  engineerStartupTime:true,
+  engineerPitExitGreeting:true,
+  engineerTimeReminders:true,
+  engineerFinalLap:true,
+  engineerPitFuel:true,
+  engineerDamageAnnouncements:true,
+  engineerOverheatAnnouncements:true,
+  engineerAdjustmentAnnouncements:true,
+  engineerAdjustmentMode:'relative',
+};
+function engineerProfilesFromSettings(settings) {
+  return Object.fromEntries(liveEngineerGames.map(game => {
+    const stored = settings.liveEngineerProfiles?.[game];
+    const base = {...legacyEngineerDefaults,liveEventOverrides:{},liveEventCustomPresets:[]};
+    const source = isSettingsObject(stored) ? stored : settings;
+    return [game,structuredClone(liveEngineerProfileWithChanges(base,source))];
+  }));
+}
+function newLiveSettings() {
+  const defaults = liveEventPresetSettings(liveEventMinimal);
+  const announcements = Object.fromEntries(Object.entries(defaults).filter(([key]) => Object.hasOwn(liveSettingsDefaults,key)));
+  return {...liveSettingsDefaults,...announcements,liveEngineerProfiles:engineerProfilesFromSettings(defaults)};
+}
+let config = newLiveSettings();
 let sessionIndex = [];
 let resultRecordIndex = [];
 let resultEventIndex = [];
@@ -998,7 +1013,9 @@ function save(values = config) {
   fs.renameSync(temporary, configPath);
 }
 const settingsFileFormat = 'total-telemetry-settings';
-const isSettingsObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+function isSettingsObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 const settingsMap = validate => value => isSettingsObject(value) && Object.entries(value).every(([key, entry]) =>
   !['__proto__', 'constructor', 'prototype'].includes(key) && validate(entry));
 const settingsText = value => typeof value === 'string';
@@ -1814,7 +1831,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   fs.mkdirSync(app.getPath('userData'), {recursive: true});
   configPath = path.join(app.getPath('userData'), 'settings.json');
   let migratedBackgroundActivity = false, removedPausedGreyscale = false, removedLapTimingAnnouncement = false, removedLiveEvents = false, splitLegacyAnnouncements = false;
-  let migratedControllerProfiles = false;
+  let migratedControllerProfiles = false, migratedEngineerProfiles = false;
   try {
     const {allowBackgroundActivity,simTelemetryBeta,greyscaleWhenPaused,liveEngineerLapTiming,liveAnnouncementsEnabled,...saved} = JSON.parse(fs.readFileSync(configPath,'utf8'));
     removedPausedGreyscale = greyscaleWhenPaused !== undefined;
@@ -1858,6 +1875,26 @@ if (primaryInstance) app.whenReady().then(async () => {
       saved.liveEventCustomPresets = saved.liveEventCustomPresets.map(preset =>
         isSettingsObject(preset?.options) ? {...preset,options:{...defaults,...preset.options}} : preset);
     }
+    migratedEngineerProfiles = liveEngineerGames.some(game => !isSettingsObject(saved.liveEngineerProfiles?.[game]));
+    // Built-in presets from before the battery alert was enabled by default stored an explicit false.
+    const legacyPreset = saved.liveEventPresetSelection;
+    const usingBuiltInPreset = legacyPreset === undefined ||
+      typeof legacyPreset === 'string' && legacyPreset.startsWith('built:') && Object.hasOwn(liveEventPresets,legacyPreset.slice(6));
+    if (!isSettingsObject(saved.liveEngineerProfiles?.lmu) && usingBuiltInPreset && saved.liveEventPresetEdited !== true &&
+        saved.liveEventOverrides?.['battery-low']?.enabled === false) {
+      saved.liveEventOverrides['battery-low'].enabled = true;
+    }
+    saved.liveEngineerProfiles = engineerProfilesFromSettings(saved);
+    for (const key of [...liveEngineerBooleanKeys,...Object.keys(engineerEventLimits),'engineerAdjustmentMode',
+      'liveEventCustomPresets','liveEventPresetSelection','liveEventPresetEdited']) {
+      if (!Object.hasOwn(saved,key)) continue;
+      delete saved[key];
+      migratedEngineerProfiles = true;
+    }
+    if (isSettingsObject(saved.liveEventOverrides)) {
+      saved.liveEventOverrides = Object.fromEntries(Object.entries(saved.liveEventOverrides)
+        .filter(([id]) => liveEventIndependentAnnouncements.includes(id)));
+    }
     const previousMode = saved.backgroundActivityMode;
     const backgroundActivityMode = previousMode === 'off' ? 'off' :
       previousMode === 'always' || previousMode === 'driving-aware' ||
@@ -1897,7 +1934,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     config.tprHttpsDefaultsApplied = true;
     save();
-  } else if (migratedBackgroundActivity || migratedControllerProfiles || removedPausedGreyscale || removedLapTimingAnnouncement || removedLiveEvents || splitLegacyAnnouncements || resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
+  } else if (migratedBackgroundActivity || migratedControllerProfiles || migratedEngineerProfiles || removedPausedGreyscale || removedLapTimingAnnouncement || removedLiveEvents || splitLegacyAnnouncements || resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
     save();
   }
   const mainPlacement = () => windowPlacement('main', 1536, 980, 1024, 620);
@@ -1978,18 +2015,24 @@ if (primaryInstance) app.whenReady().then(async () => {
   const damageAnnouncements = createDamageAnnouncements((game,damage) => {
     if (!quitting && config.backgroundActivityMode === 'driving-aware' &&
         config.liveEngineerFeedbackEnabled !== false && enabledGames().includes(game)) {
-      sendSimTelemetry('engineer-damage-announcement',{damage});
+      sendSimTelemetry('engineer-damage-announcement',{game,damage});
     }
   });
-  const stintAnnouncements = createStintAnnouncements((kind,info) => {
+  const stintAnnouncements = createStintAnnouncements((kind,info,game) => {
     if (config.liveEngineerFeedbackEnabled === true && config.backgroundActivityMode === 'driving-aware') {
-      sendSimTelemetry('engineer-stint-announcement',{kind,info});
+      sendSimTelemetry('engineer-stint-announcement',{game,kind,info});
     }
   });
-  let sectorReportingOverride, lapReportingOverride;
-  const sectorReporting = () => config.liveEventOverrides?.['sector-toggle']?.enabled === false ? 'off' :
-    sectorReportingOverride ?? sectorReportingStartMode(config.liveEventOverrides?.['sector-toggle']);
-  const lapReporting = () => lapReportingOverride ?? config.liveEventOverrides?.['last-lap']?.enabled === true;
+  let sectorReportingOverride;
+  const lapReportingOverrides = new Map();
+  const sectorReporting = () => {
+    const entry = config.liveEngineerProfiles.lmu.liveEventOverrides['sector-toggle'];
+    return entry?.enabled === false ? 'off' : sectorReportingOverride ?? sectorReportingStartMode(entry);
+  };
+  const lapReporting = game => lapReportingEnabled(config.liveEngineerProfiles[game].liveEventOverrides,lapReportingOverrides.get(game));
+  function resetLapReporting(game) {
+    if (lapReportingOverrides.delete(game)) sendSimTelemetry('engineer-controller-action',{game});
+  }
   function syncControllerAudioContext() {
     const focused = BrowserWindow.getFocusedWindow();
     const candidate = focused ? (focused === popouts.get('events') ? controllerSetupGame : undefined) : foregroundControllerGame;
@@ -2007,15 +2050,16 @@ if (primaryInstance) app.whenReady().then(async () => {
         quitting || !game || !controllerActionSupportsGame(action,game)) return;
     const reading = engineerInfo.get(game);
     const info = reading && Date.now() - reading.at < 3500 ? reading.info : undefined;
+    const overrides = config.liveEngineerProfiles[game].liveEventOverrides;
     if (action === 'sector-toggle') {
-      if (config.liveEventOverrides?.['sector-toggle']?.enabled === false) return;
+      if (overrides['sector-toggle']?.enabled === false) return;
       sectorReportingOverride = sectorReportingModes[(sectorReportingModes.indexOf(sectorReporting()) + 1) % sectorReportingModes.length];
     }
     if (action === 'lap-toggle') {
-      if (config.liveEventOverrides?.['lap-toggle']?.enabled === false) return;
-      lapReportingOverride = !lapReporting();
+      if (overrides['lap-toggle']?.enabled === false) return;
+      lapReportingOverrides.set(game,!lapReporting(game));
     }
-    sendSimTelemetry('engineer-controller-action',{action,game,info,sectorReporting:sectorReporting(),lapReportingOverride});
+    sendSimTelemetry('engineer-controller-action',{action,game,info,sectorReporting:sectorReporting(),lapReportingOverride:lapReportingOverrides.get(game)});
   });
 
   function refreshControllerProbe() {
@@ -2025,8 +2069,10 @@ if (primaryInstance) app.whenReady().then(async () => {
         config.liveEngineerFeedbackEnabled !== false && bindings.some(binding => binding.single || binding.double)));
     simMonitor?.setBrakeSampling?.(config.liveEngineerFeedbackEnabled === true &&
       config.backgroundActivityMode === 'driving-aware' &&
-      (config.liveEventOverrides?.['brake-temp-warning']?.enabled === true ||
-        config.liveEventOverrides?.['brake-warmup']?.enabled === true ||
+      (enabledGames().some(game => {
+        const overrides = config.liveEngineerProfiles[game].liveEventOverrides;
+        return overrides['brake-temp-warning']?.enabled === true || overrides['brake-warmup']?.enabled === true;
+      }) ||
         bindings.some(binding => [binding.single,binding.double].includes('braking-temperatures'))));
     if (!needed) {
       const stop = stopControllerProbe;
@@ -2304,6 +2350,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         onEvoPresence:updateEvoLivePresence,
         onEngineerInfo:(game,info) => {
           if (simMonitor !== monitor) return;
+          const preferences = config.liveEngineerProfiles[game];
           const previousReading = engineerInfo.get(game);
           const previous = previousReading?.info;
           const scope = JSON.stringify([info?.sessionScope,info?.adjustmentScope]);
@@ -2314,11 +2361,11 @@ if (primaryInstance) app.whenReady().then(async () => {
           const brakeBias = 'Front brake bias';
           const inGarage = info?.state === 'garage';
           if (inGarage) startingValues.delete(brakeBias);
-          const liveBiasReadings = sameScope && ['pits','driving'].includes(info?.state) &&
+          const liveAdjustmentReadings = sameScope && ['pits','driving'].includes(info?.state) &&
             ['pits','driving'].includes(previous.state);
           for (const [control,value] of Object.entries(info?.adjustments ?? {})) {
             // The first live sample can still carry the previous setup's bias.
-            if (control === brakeBias && (!liveBiasReadings || previous.adjustments?.[control] !== value)) continue;
+            if (control === brakeBias && (!liveAdjustmentReadings || previous.adjustments?.[control] !== value)) continue;
             if (!startingValues.has(control)) startingValues.set(control,value);
           }
           if (info) engineerInfo.set(game,{info,at:Date.now(),scope,startingValues});
@@ -2331,9 +2378,8 @@ if (primaryInstance) app.whenReady().then(async () => {
               updateSimTelemetryStatus();
             }
           }
-          if (config.liveEngineerFeedbackEnabled === true && config.engineerAdjustmentAnnouncements === true) {
-            const changes = sameScope && info?.state === 'driving' && previous?.state === 'driving' &&
-              info.adjustments && previous.adjustments ? Object.entries(info.adjustments).flatMap(([control,value]) =>
+          if (config.liveEngineerFeedbackEnabled === true && preferences.engineerAdjustmentAnnouncements === true) {
+            const changes = liveAdjustmentReadings && info.adjustments && previous.adjustments ? Object.entries(info.adjustments).flatMap(([control,value]) =>
                 startingValues.has(control) && Object.hasOwn(previous.adjustments,control) && previous.adjustments[control] !== value
                   ? [{control,value,previous:previous.adjustments[control],starting:startingValues.get(control)}] : []) : [];
             const reset = !sameScope || (inGarage && previous?.state !== 'garage');
@@ -2342,24 +2388,24 @@ if (primaryInstance) app.whenReady().then(async () => {
             }
           }
           if (config.liveEngineerFeedbackEnabled === true) {
-            if (config.engineerControllerProfiles[game].bindings.some(binding => binding.single || binding.double) || config.liveEventOverrides?.['race-range']?.enabled ||
-                config.liveEventOverrides?.['race-laps']?.enabled) {
+            if (config.engineerControllerProfiles[game].bindings.some(binding => binding.single || binding.double) || preferences.liveEventOverrides?.['race-range']?.enabled ||
+                preferences.liveEventOverrides?.['race-laps']?.enabled) {
               sendSimTelemetry('engineer-reading',{game,info});
             }
-            stintAnnouncements.sample(game,info,{...config,engineerSectorReporting:game === 'lmu' ? sectorReporting() : 'off'});
+            stintAnnouncements.sample(game,info,{...preferences,engineerSectorReporting:game === 'lmu' ? sectorReporting() : 'off'});
             const overheat = info?.temperatures?.overheating;
             const damage = info?.damage;
-            if (overheat && !previous?.temperatures?.overheating && config.engineerOverheatAnnouncements) {
-              sendSimTelemetry('engineer-stint-announcement',{kind:'overheat',info:{}});
+            if (overheat && !previous?.temperatures?.overheating && preferences.engineerOverheatAnnouncements) {
+              sendSimTelemetry('engineer-stint-announcement',{game,kind:'overheat',info:{}});
             }
             if (sameScope && damage) {
               const failures = Object.fromEntries(['flatTyres','detachedWheels'].map(key =>
                 [key,(damage[key] ?? []).filter(corner => !previous?.damage?.[key]?.includes(corner))]));
               if (failures.flatTyres.length || failures.detachedWheels.length) {
-                sendSimTelemetry('engineer-stint-announcement',{kind:'tyre-flat',info:{damage:{zones:[],...failures}}});
+                sendSimTelemetry('engineer-stint-announcement',{game,kind:'tyre-flat',info:{damage:{zones:[],...failures}}});
               }
             }
-            damageAnnouncements.sample(game,config.engineerDamageAnnouncements && damage ? info : null);
+            damageAnnouncements.sample(game,preferences.engineerDamageAnnouncements && damage ? info : null);
           }
         },
         onLmuRivalTiming:timing => {
@@ -2367,9 +2413,11 @@ if (primaryInstance) app.whenReady().then(async () => {
         },
         onLap:lap => {
           if (simMonitor !== monitor) return;
-          const reportLap = config.liveEngineerFeedbackEnabled === true && lapReporting();
-          if (lap.game !== 'evo') {
-            if (calloutsEnabled() || reportLap) sendSimTelemetry('sim-telemetry-lap',lap);
+          const reportLap = config.liveEngineerFeedbackEnabled === true && lapReporting(lap.game);
+          if (lap.game === 'lmu') {
+            const trackSectorPb = config.liveEngineerFeedbackEnabled === true &&
+              config.liveEngineerProfiles.lmu.liveEventOverrides['sector-toggle']?.enabled !== false;
+            if (calloutsEnabled() || reportLap || trackSectorPb) sendSimTelemetry('sim-telemetry-lap',lap);
             return;
           }
           if (!calloutsEnabled() && shareTrackRecords() !== true) {
@@ -3072,6 +3120,34 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
   });
   ipcMain.handle('save-settings', (_, changes) => {
+    if (Object.hasOwn(changes,'liveEngineerProfileUpdate')) {
+      const {game,options} = changes.liveEngineerProfileUpdate ?? {};
+      if (!liveEngineerGames.includes(game) || !isSettingsObject(options)) {
+        throw new Error('Choose a game for these Live Engineer settings.');
+      }
+      const previous = config.liveEngineerProfiles[game];
+      const profile = liveEngineerProfileWithChanges(previous,options);
+      const next = {...config,liveEngineerProfiles:{...config.liveEngineerProfiles,[game]:profile}};
+      save(next);
+      config = next;
+      const before = previous.liveEventOverrides;
+      const after = profile.liveEventOverrides;
+      if (game === 'lmu' && (after['sector-toggle']?.enabled === false ||
+          sectorReportingStartMode(before['sector-toggle']) !== sectorReportingStartMode(after['sector-toggle']))) {
+        sectorReportingOverride = undefined;
+      }
+      if (after['lap-toggle']?.enabled === false || before['last-lap']?.enabled !== after['last-lap']?.enabled) {
+        resetLapReporting(game);
+      }
+      if (['engineerDamageAnnouncements','engineerOverheatAnnouncements'].some(key => previous[key] !== profile[key])) {
+        damageAnnouncements.reset(game);
+      }
+      if (['engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel'].some(key => previous[key] !== profile[key])) {
+        stintAnnouncements.reset(game);
+      }
+      if (before !== after) refreshControllerProbe();
+      return publicSettings();
+    }
     if (Object.hasOwn(changes,'enabledGames')) {
       const requested = changes.enabledGames;
       if (evoBetaBuild !== true || !Array.isArray(requested) ||
@@ -3182,46 +3258,13 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     const simPreferences = [...liveEngineerPreferences,'liveEngineerFullNames',
       'simTelemetryCloseToTray','simTelemetryAnnouncement','communityRecordAnnouncements','muteCommunityRecordsDuringRaces','liveEngineerFeedbackEnabled',
-      'engineerDamageAnnouncements','engineerOverheatAnnouncements','engineerAdjustmentAnnouncements',
-      'engineerPitExitGreeting','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel',
       'simTelemetryOpenWindow','simTelemetryFocusWindow'];
     for (const key of simPreferences) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
     }
-    if (['actual','relative'].includes(changes.engineerAdjustmentMode)) {
-      config.engineerAdjustmentMode = changes.engineerAdjustmentMode;
-    }
-    const beforeSectorDefault = sectorReportingStartMode(config.liveEventOverrides?.['sector-toggle']);
-    const beforeLapDefault = config.liveEventOverrides?.['last-lap']?.enabled === true;
-    if (validLiveEventOverrides(changes.liveEventOverrides)) config.liveEventOverrides = changes.liveEventOverrides;
-    if (validLiveEventPresets(changes.liveEventCustomPresets)) {
-      config.liveEventCustomPresets = changes.liveEventCustomPresets.map(({name,options}) => ({
-        name,options:Object.fromEntries([...Object.keys(liveEventPresetSettings([])),'engineerAdjustmentMode','liveEngineerNearGapMs','liveEngineerFullNames',...Object.keys(engineerEventLimits)]
-          .filter(key => Object.hasOwn(options,key)).map(key => [key,options[key]]))
-      }));
-    }
-    const presetSelection = changes.liveEventPresetSelection;
-    if (typeof presetSelection === 'string' && (presetSelection === '' ||
-        presetSelection.startsWith('built:') && Object.hasOwn(liveEventPresets,presetSelection.slice(6)) ||
-        presetSelection.startsWith('saved:') && config.liveEventCustomPresets?.some(item => item.name === presetSelection.slice(6)))) {
-      config.liveEventPresetSelection = presetSelection;
-    }
-    if (typeof changes.liveEventPresetEdited === 'boolean') config.liveEventPresetEdited = changes.liveEventPresetEdited;
-    for (const [key,{min,max,step}] of Object.entries(engineerEventLimits)) {
-      const value = changes[key];
-      if (Number.isInteger(value) && value >= min && value <= max && (value - min) % step === 0) config[key] = value;
-    }
-    const reportingOff = changes.liveEngineerFeedbackEnabled === false || changes.backgroundActivityMode === 'off';
-    const sectorDefaultChanged = beforeSectorDefault !== sectorReportingStartMode(config.liveEventOverrides?.['sector-toggle']);
-    const lapDefaultChanged = beforeLapDefault !== (config.liveEventOverrides?.['last-lap']?.enabled === true);
-    if (reportingOff || sectorDefaultChanged || config.liveEventOverrides?.['sector-toggle']?.enabled === false) {
+    if (changes.liveEngineerFeedbackEnabled === false || changes.backgroundActivityMode === 'off') {
       sectorReportingOverride = undefined;
-    }
-    if (reportingOff || lapDefaultChanged || config.liveEventOverrides?.['lap-toggle']?.enabled === false) {
-      if (lapReportingOverride !== undefined) {
-        lapReportingOverride = undefined;
-        sendSimTelemetry('engineer-controller-action',{lapReportingOverride});
-      }
+      for (const game of lapReportingOverrides.keys()) resetLapReporting(game);
     }
     const nearGap = changes.liveEngineerNearGapMs;
     if (Number.isInteger(nearGap) && nearGap >= 500 && nearGap <= 5000 && nearGap % 500 === 0) {
@@ -3264,11 +3307,11 @@ if (primaryInstance) app.whenReady().then(async () => {
       lastAutomaticRecordShareCheck = undefined;
       void checkAutomaticRecordShare();
     } else save();
-    if (['engineerDamageAnnouncements','engineerOverheatAnnouncements','liveEngineerFeedbackEnabled']
-        .some(key => Object.hasOwn(changes,key))) damageAnnouncements.reset();
-    if (['liveEngineerFeedbackEnabled','engineerStartupTime','engineerTimeReminders','engineerFinalLap','engineerPitFuel']
-        .some(key => Object.hasOwn(changes,key))) stintAnnouncements.reset();
-    if (controllerBindingsChanged || Object.hasOwn(changes,'liveEventOverrides') || ['liveEngineerFeedbackEnabled'].some(key => Object.hasOwn(changes,key))) {
+    if (Object.hasOwn(changes,'liveEngineerFeedbackEnabled')) {
+      damageAnnouncements.reset();
+      stintAnnouncements.reset();
+    }
+    if (controllerBindingsChanged || Object.hasOwn(changes,'liveEngineerFeedbackEnabled')) {
       controllerGestures.cancel();
       refreshControllerProbe();
     }
@@ -3729,7 +3772,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (windowsStartupAvailable) app.setLoginItemSettings({...windowsStartupOptions(),openAtLogin:false});
     const {communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen} = config;
     const {trackRecordClientId,trackRecordSecretEncrypted,primaryDriver,previousRecordDriver,trackRecordDriverProfiles} = config;
-    const retained = {...liveSettingsDefaults,...liveEventPresetSettings(liveEventMinimal),liveEventCustomPresets:[], communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
+    const retained = {...newLiveSettings(), communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
       liveMonitoringIntroSeen:true,liveEngineerIntroSeen:true,requestedLapReadyResetAt:Date.now(),
       telemetryBookmarks:config.telemetryBookmarks,
       deletedTelemetryRecordings:config.deletedTelemetryRecordings,

@@ -2473,7 +2473,6 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 .live-event-scope [aria-pressed="true"]{background:var(--button-fill);color:var(--button-ink)}
 .live-event-setup-line{gap:8px 12px;flex-wrap:wrap;min-block-size:2.15rem}
 .live-event-scroll td > label,.live-event-configure > label{display:grid;gap:4px;margin-top:6px}
-.live-event-scroll .live-event-button-toggle{display:flex;align-items:center;gap:4px;margin:0}
 
 .live-event-assignment{margin-block-start:6px}
 .live-event-preset-bar .live-event-active-preset{font-weight:650;color:var(--fg)}

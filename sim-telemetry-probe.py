@@ -41,6 +41,9 @@ LMU_TELEMETRY = 128464
 LMU_TELEMETRY_VEHICLES = LMU_TELEMETRY + 4
 LMU_TELEMETRY_VEHICLE_SIZE = 1888
 LMU_TELEMETRY_CLASS = 826
+LMU_HYPERCAR_CLASS = 0
+LMU_BATTERY_CHARGE = 704
+LMU_BOOST_MOTOR_STATE = 744
 LMU_WHEELS = 848
 LMU_WHEEL_SIZE = 260
 LMU_WHEEL_FLAT = 177
@@ -938,8 +941,13 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
             # LMU's wheel wear field is the fraction of tread remaining.
             info['tyreLife'] = [measured(f64(data, wheel + 152), 0, 1) for wheel in wheels]
             car_class = text(data, car + 200, 32).casefold()
-            if 'hypercar' in car_class and data[telem + 744] in (1, 2, 3):
-                info['batteryCharge'] = measured(f64(data, telem + 704), 0, 1)
+            if 'hypercar' in car_class or data[telem + LMU_TELEMETRY_CLASS] == LMU_HYPERCAR_CLASS:
+                charge = measured(f64(data, telem + LMU_BATTERY_CHARGE), 0, 1)
+                motor_available = data[telem + LMU_BOOST_MOTOR_STATE] in (1, 2, 3)
+                # A nonzero reading is usable even when LMU reports the motor state as unavailable.
+                # With no motor and a zero reading, there may be no hybrid system on this car.
+                if charge is not None and (charge > 0 or motor_available):
+                    info['batteryCharge'] = charge
             ignition = data[telem + 619]
             info['ignition'] = ignition in (1, 2) if ignition in (0, 1, 2) else None
             info['damage'] = lmu_damage_report(data, telem)

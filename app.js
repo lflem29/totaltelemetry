@@ -15172,9 +15172,9 @@ const engineerControllerActions = [
   ['range','Fuel or VE Range'],
   ['gaps','Race Gaps'],
   ['laps-left','Estimated Laps Left'],
-  ['usage-leader','Compare Usage to Class Leader (LMU)'],
-  ['usage-ahead','Gap and Usage to Car Ahead in Class (LMU)'],
-  ['usage-behind','Gap and Usage to Car Behind in Class (LMU)'],
+  ['usage-leader','Compare Usage to Class Leader'],
+  ['usage-ahead','Gap and Usage to Car Ahead in Class'],
+  ['usage-behind','Gap and Usage to Car Behind in Class'],
   ['damage','Damage Report'],
   ['engine-temperatures','Engine Temperatures'],
   ['braking-temperatures','Last Heavy Braking Temperatures'],
@@ -15192,6 +15192,14 @@ function engineerControllerInputName({name,button,label}) {
   const directions = ['Up','Up Right','Right','Down Right','Down','Down Left','Left','Up Left'];
   const physical = name + ' · ' + (button <= 32 ? 'Button ' + button : 'POV ' + directions[button - 33]);
   return label ? label + ' · ' + physical : physical;
+}
+
+function engineerEventProfile(game) {
+  return settings.liveEngineerProfiles?.[game] ?? {};
+}
+
+function updateEngineerEventProfile(game,options) {
+  settings.liveEngineerProfiles = {...settings.liveEngineerProfiles,[game]:{...engineerEventProfile(game),...options}};
 }
 
 function engineerControllerProfile() {
@@ -15444,8 +15452,8 @@ for (const [id,key] of [
       simTelemetryVoice?.pause();
     }
     if (!target.checked && key === 'liveEngineerFeedbackEnabled') {
-      clearTimeout(engineerAdjustmentTimer);
-      pendingEngineerAdjustments.clear();
+      for (const state of engineerAdjustments.values()) clearTimeout(state.timer);
+      engineerAdjustments.clear();
     }
     syncSimTelemetryOptions();
   };
@@ -15466,23 +15474,22 @@ function engineerWorstTyre(values,heat,label = 'hot') {
     corner + ' tyre, ' + Math.round(value * 100) + ' percent remaining.';
 }
 function engineerSectorSpeech(info) {
-  const label = 'Sector ' + info.sector + ', ';
-  if (info.mode !== 'delta') return label + spokenLapTime(info.seconds * 1000) + '.';
+  if (info.mode !== 'delta') return 'Sector ' + info.sector + ', ' + spokenLapTime(info.seconds * 1000) + '.';
   const split = liveEngineerPbSector(info.lap,info.sector);
   if (!Number.isFinite(split)) return;
   const difference = Math.round((info.seconds - split) * 1000);
-  if (!difference) return label + 'matched your personal best.';
+  if (!difference) return 'Matched.';
   const gap = Math.abs(difference);
   const amount = gap < 9950 ? liveEngineerNearGapSpeech(gap) : spokenLapTime(gap);
-  return label + amount + (difference < 0 ? ' faster' : ' slower') + ' than your personal best.';
+  return amount + (difference < 0 ? ' faster.' : ' off.');
 }
 
-function engineerStintSpeech(kind,info) {
+function engineerStintSpeech(kind,info,game) {
   if (kind === 'sector-time') return engineerSectorSpeech(info);
   const remaining = engineerInformationSpeech('time-left',info);
   const session = /^qualif/i.test(info.sessionType) ? 'Qualifying' : info.sessionType;
   const batteryLimit = Number.isFinite(info.limit) ? Math.round(info.limit * 100) :
-    settings.engineerBatteryLowPercent ?? engineerEventLimits.engineerBatteryLowPercent.defaultValue;
+    engineerEventProfile(game).engineerBatteryLowPercent ?? engineerEventLimits.engineerBatteryLowPercent.defaultValue;
   return {
     'pit-exit-greeting':"Radio check. Ive got you.",
     'invalid-lap':"Lap invalidated.",
@@ -15505,23 +15512,23 @@ function engineerStintSpeech(kind,info) {
   }[kind];
 }
 
-lmu.onEngineerStintAnnouncement?.(({kind,info}) => {
+lmu.onEngineerStintAnnouncement?.(({game,kind,info}) => {
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
   const received = Date.now();
   const speech = kind === 'time' || kind === 'startup' ? () => engineerStintSpeech(kind,{
     ...info,seconds:Math.max(0,info.seconds - (Date.now() - received) / 1000)
-  }) : engineerStintSpeech(kind,info);
+  },game) : engineerStintSpeech(kind,info,game);
   const id = ({startup:'startup-time',time:'time-reminders',final:'final-lap',fuel:'fuel-pit',box:'box-box'})[kind] ?? kind;
-  if (speech) playLiveEvent(id,null,speech,true,'liveEngineerFeedbackEnabled');
+  if (speech) playLiveEvent(id,null,speech,true,'liveEngineerFeedbackEnabled',false,game);
 });
 
-lmu.onEngineerDamageAnnouncement?.(({damage}) => {
+lmu.onEngineerDamageAnnouncement?.(({game,damage}) => {
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled === false ||
-      (settings.engineerDamageAnnouncements !== true && !damage.overheating)) return;
-  playLiveEvent('damage-new',null,engineerInformationSpeech('damage',{damage}),true,'liveEngineerFeedbackEnabled');
+      (engineerEventProfile(game).engineerDamageAnnouncements !== true && !damage.overheating)) return;
+  playLiveEvent('damage-new',null,engineerInformationSpeech('damage',{damage}),true,'liveEngineerFeedbackEnabled',false,game);
 });
 
-const pendingEngineerAdjustments = new Map();
+const engineerAdjustments = new Map();
 const engineerSpokenControls = new Map([
   ['T C one','T C'], ['T C two, cut','T C cut'], ['T C three, slip','T C slip'],
   ['Front brake bias','Brake bias']
@@ -15536,7 +15543,6 @@ const engineerClickControls = new Set([
 const engineerBrakeControls = new Set(['Front brake bias','Electronic brake balance','Brake migration']);
 const brakeBiasPrecision = 10_000;
 const brakeBiasReading = value => Math.round(Number.parseFloat(value) * brakeBiasPrecision);
-let lastBrakeBiasStep, brakeBiasClickSize;
 
 function countBrakeBiasClicks(delta,step) {
   if (!Number.isSafeInteger(step) || step <= 0) return;
@@ -15546,14 +15552,14 @@ function countBrakeBiasClicks(delta,step) {
   if (clicks > 0 && Math.abs(Math.abs(delta) - clicks * step) <= tolerance) return clicks;
 }
 
-function observeBrakeBiasChange(value,previous) {
+function observeBrakeBiasChange(state,value,previous) {
   const magnitude = Math.abs(brakeBiasReading(value) - brakeBiasReading(previous));
   if (!Number.isSafeInteger(magnitude) || magnitude === 0) return;
-  if (brakeBiasClickSize && !countBrakeBiasClicks(magnitude,brakeBiasClickSize)) brakeBiasClickSize = undefined;
-  if (Math.abs(magnitude - lastBrakeBiasStep) <= 1 && (!brakeBiasClickSize || magnitude < brakeBiasClickSize - 1)) {
-    brakeBiasClickSize = Math.round((magnitude + lastBrakeBiasStep) / 2);
+  if (state.brakeBiasClickSize && !countBrakeBiasClicks(magnitude,state.brakeBiasClickSize)) state.brakeBiasClickSize = undefined;
+  if (Math.abs(magnitude - state.lastBrakeBiasStep) <= 1 && (!state.brakeBiasClickSize || magnitude < state.brakeBiasClickSize - 1)) {
+    state.brakeBiasClickSize = Math.round((magnitude + state.lastBrakeBiasStep) / 2);
   }
-  lastBrakeBiasStep = magnitude;
+  state.lastBrakeBiasStep = magnitude;
 }
 
 function engineerAdjustmentSpeech(control,{value,starting,previous,step},mode) {
@@ -15591,45 +15597,46 @@ function engineerAdjustmentSpeech(control,{value,starting,previous,step},mode) {
   return label + ', ' + value + '.';
 }
 
-let engineerAdjustmentTimer, engineerAdjustmentGame, engineerAdjustmentExpires;
-
-function flushEngineerAdjustments() {
+function flushEngineerAdjustments(game) {
+  const state = engineerAdjustments.get(game);
+  const profile = engineerEventProfile(game);
+  const {pending} = state;
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled === false ||
-      settings.engineerAdjustmentAnnouncements !== true || liveEngineerStates.get(engineerAdjustmentGame) !== 'driving' ||
-      Date.now() >= engineerAdjustmentExpires) {
-    pendingEngineerAdjustments.clear();
+      profile.engineerAdjustmentAnnouncements !== true || !['driving','pits'].includes(liveEngineerStates.get(game)) ||
+      Date.now() >= state.expires) {
+    pending.clear();
     return;
   }
   const grouped = new Map();
-  for (const [control,change] of pendingEngineerAdjustments) {
-    const speech = engineerAdjustmentSpeech(control,{...change,step:brakeBiasClickSize},settings.engineerAdjustmentMode);
-    if (!speech) continue;
+  for (const [control,change] of pending) {
     const id = liveAdjustmentEvent(control);
-    grouped.set(id,(grouped.get(id) ?? '') + ' ' + speech);
+    if (!liveEventEnabled(id,game) || liveEventPriority(id,game) === 'Silent') continue;
+    const speech = engineerAdjustmentSpeech(control,{...change,step:state.brakeBiasClickSize},profile.engineerAdjustmentMode);
+    if (speech) grouped.set(id,(grouped.get(id) ?? '') + ' ' + speech);
   }
-  pendingEngineerAdjustments.clear();
-  const enabled = [...grouped].filter(([id]) => liveEventEnabled(id) && liveEventPriority(id) !== 'Silent');
-  enabled.sort(([a],[b]) => liveEventRanks.indexOf(liveEventPriority(a)) - liveEventRanks.indexOf(liveEventPriority(b)));
-  if (enabled.length) playLiveEvent(enabled[0][0],null,enabled.map(([,text]) => text.trim()).join(' '),true,'liveEngineerFeedbackEnabled');
+  pending.clear();
+  const enabled = [...grouped].sort(([a],[b]) =>
+    liveEventRanks.indexOf(liveEventPriority(a,game)) - liveEventRanks.indexOf(liveEventPriority(b,game)));
+  if (enabled.length) playLiveEvent(enabled[0][0],null,enabled.map(([,text]) => text.trim()).join(' '),true,'liveEngineerFeedbackEnabled',false,game);
 }
 
 lmu.onEngineerAdjustmentAnnouncement?.(({game,changes,reset}) => {
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled === false ||
-      settings.engineerAdjustmentAnnouncements !== true) return;
-  if (reset || engineerAdjustmentGame !== game) {
-    pendingEngineerAdjustments.clear();
-    lastBrakeBiasStep = brakeBiasClickSize = undefined;
+      engineerEventProfile(game).engineerAdjustmentAnnouncements !== true) return;
+  let state = engineerAdjustments.get(game);
+  if (state) clearTimeout(state.timer);
+  if (!state || reset) {
+    state = {pending:new Map()};
+    engineerAdjustments.set(game,state);
   }
-  engineerAdjustmentGame = game;
   for (const {control,value,previous,starting} of changes) {
-    if (control === 'Front brake bias') observeBrakeBiasChange(value,previous);
-    const baseline = pendingEngineerAdjustments.get(control)?.previous ?? previous;
-    if (value === baseline) pendingEngineerAdjustments.delete(control);
-    else pendingEngineerAdjustments.set(control,{value,previous:baseline,starting});
+    if (control === 'Front brake bias') observeBrakeBiasChange(state,value,previous);
+    const baseline = state.pending.get(control)?.previous ?? previous;
+    if (value === baseline) state.pending.delete(control);
+    else state.pending.set(control,{value,previous:baseline,starting});
   }
-  clearTimeout(engineerAdjustmentTimer);
-  engineerAdjustmentExpires = Date.now() + 6000;
-  if (pendingEngineerAdjustments.size) engineerAdjustmentTimer = setTimeout(flushEngineerAdjustments,1100);
+  state.expires = Date.now() + 6000;
+  if (state.pending.size) state.timer = setTimeout(() => flushEngineerAdjustments(game),1100);
 });
 
 const engineerReadings = new Map();
@@ -15637,7 +15644,8 @@ lmu.onEngineerReading?.(({game,info}) => {
   if (info) engineerReadings.set(game,{info,at:Date.now()});
   else engineerReadings.delete(game);
 });
-let lapReportingOverride, controllerAudioGame;
+const lapReportingOverrides = new Map();
+let controllerAudioGame;
 lmu.onEngineerControllerContext?.(game => {
   if (controllerAudioGame === game) return;
   controllerAudioGame = game;
@@ -15653,14 +15661,15 @@ lmu.onEngineerControllerContext?.(game => {
   flushLiveEventSpeech();
 });
 lmu.onEngineerControllerAction?.(({action,game,info,sectorReporting,lapReportingOverride:override}) => {
-  lapReportingOverride = override;
+  if (override === undefined) lapReportingOverrides.delete(game);
+  else lapReportingOverrides.set(game,override);
   if (!action || game !== controllerAudioGame) return;
-  if (action === 'lap-toggle' && override === false) liveEventSpeechQueue.delete('last-lap');
-  if (action === 'sector-toggle') liveEventSpeechQueue.delete('sector-time');
+  if (action === 'lap-toggle' && override === false) liveEventSpeechQueue.delete(liveEventSpeechKey('last-lap',game));
+  if (action === 'sector-toggle') liveEventSpeechQueue.delete(liveEventSpeechKey('sector-time',game));
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
   const regenSpeech = liveRegenButtonSpeech.get(action);
   if (regenSpeech) {
-    playLiveEvent(liveEventRequests[action],null,regenSpeech,true,'liveEngineerFeedbackEnabled',true);
+    playLiveEvent(liveEventRequests[action],null,regenSpeech,true,'liveEngineerFeedbackEnabled',true,game);
     return;
   }
   const requested = Date.now();
@@ -15673,7 +15682,7 @@ lmu.onEngineerControllerAction?.(({action,game,info,sectorReporting,lapReporting
     const available = reading && now - reading.at < 3500 && liveEngineerStates.get(game) !== 'closed'
       ? reading.info : now - requested < 3500 ? info : undefined;
     return engineerInformationSpeech(action,action.startsWith('usage-') && available?.state !== 'driving' ? undefined : available);
-  },true,'liveEngineerFeedbackEnabled',true);
+  },true,'liveEngineerFeedbackEnabled',true,game);
 });
 
 async function refreshWindowsStartup(enabled) {
@@ -17964,7 +17973,7 @@ function openPanelWindow(key,title) {
   }
   return popup;
 }
-function engineerEventExample(id) {
+function engineerEventExample(id,game = liveEngineerSetupGame) {
   const request = Object.entries(liveEventRequests).find(([,event]) => event === id)?.[0];
   const regenSpeech = liveRegenButtonSpeech.get(request);
   if (regenSpeech) return regenSpeech;
@@ -17988,7 +17997,7 @@ function engineerEventExample(id) {
   };
   if (adjustments[id]) {
     const [control,value,starting,step] = adjustments[id];
-    return engineerAdjustmentSpeech(control,{value,starting,previous:starting,step},settings.engineerAdjustmentMode);
+    return engineerAdjustmentSpeech(control,{value,starting,previous:starting,step},engineerEventProfile(game).engineerAdjustmentMode);
   }
   if (id === 'last-lap') return 'Last lap, ' + spokenLapTime(102305) + '.';
   if (id === 'sector-time') return engineerStintSpeech(id,{sector:2,seconds:31.23});
@@ -18000,7 +18009,7 @@ function engineerEventExample(id) {
     seconds:kind === 'startup' ? 900 : 300,
     classPosition:3,position:7,resource:'virtual energy',lapsLeft:7.2,rangeLaps:5.4,key:'oil',value:116,hot:['front'],
     tyreLife:[.81,.70,.87,.91],tyreTemperatures:[91,115,97,91],damage:{zones:[],flatTyres:['Right rear']}
-  });
+  },game);
 }
 
 let stopEngineerExample;
@@ -18145,7 +18154,7 @@ function openLiveEngineerSetup(game) {
     try {
       showExampleStatus('Preparing example…');
       const voiceId = announcementVoice();
-      const audio = await lmu.speakLiveVoice?.(voiceId,engineerEventExample(id));
+      const audio = await lmu.speakLiveVoice?.(voiceId,engineerEventExample(id,liveEngineerSetupGame));
       if (cancelled) return;
       if (!audio) throw new Error('Voice unavailable');
       url = URL.createObjectURL(new Blob([audio],{type:'audio/wav'}));
@@ -18182,9 +18191,14 @@ function openLiveEngineerSetup(game) {
   };
   const engineerEvents = liveEventCatalogue.filter(([id]) =>
     id !== 'last-lap' && liveEventControls.has(id) && !liveEventIndependentAnnouncements.includes(id));
-  const lastLapDefault = () => settings.liveEventOverrides?.['last-lap']?.enabled === true;
-  const enabledInSetup = id => liveEventEnabled(id) ||
-    id === 'lap-toggle' && (lastLapDefault() || liveEventEnabled('last-lap'));
+  const setupOptions = () => engineerEventProfile(liveEngineerSetupGame);
+  const eventEnabled = id => liveEventEnabled(id,liveEngineerSetupGame);
+  const saveSetup = options => {
+    const game = liveEngineerSetupGame;
+    updateEngineerEventProfile(game,options);
+    void lmu.save({liveEngineerProfileUpdate:{game,options}}).catch(error => notifySystem(error.message,{error:true}));
+  };
+  const lastLapDefault = () => setupOptions().liveEventOverrides?.['last-lap']?.enabled === true;
   let enabledOnly = true;
   const eventScope = node('div',null,'actions live-event-scope');
   eventScope.setAttribute('role','group');
@@ -18231,72 +18245,82 @@ function openLiveEngineerSetup(game) {
     preset.replaceChildren();
     option(preset,'Choose a preset','');
     for (const key of Object.keys(liveEventPresets)) option(preset,key,'built:' + key);
-    for (const item of settings.liveEventCustomPresets ?? []) option(preset,item.name,'saved:' + item.name);
+    for (const item of setupOptions().liveEventCustomPresets ?? []) option(preset,item.name,'saved:' + item.name);
     if (selection && [...preset.options].some(item => item.value === selection)) preset.value = selection;
     remove.hidden = !preset.value.startsWith('saved:');
     confirmDelete.hidden = cancelDelete.hidden = true;
   }
   const captureOptions = () => ({
-    ...Object.fromEntries(Object.values(liveEventPreferenceKeys).map(key => [key,settings[key] === true])),
-    engineerPitFuel:settings.engineerPitFuel === true,
-    engineerAdjustmentAnnouncements:settings.engineerAdjustmentAnnouncements === true,
-    liveEventOverrides:{...settings.liveEventOverrides},
-    engineerAdjustmentMode:settings.engineerAdjustmentMode === 'actual' ? 'actual' : 'relative',
-    ...Object.fromEntries(Object.entries(engineerEventLimits).map(([key,{defaultValue}]) => [key,settings[key] ?? defaultValue])),
-    liveEngineerNearGapMs:liveEngineerNearGapMs(),
-    liveEngineerFullNames:settings.liveEngineerFullNames === true
+    ...Object.fromEntries(liveEngineerBooleanKeys.map(key => [key,setupOptions()[key] === true])),
+    liveEventOverrides:{...setupOptions().liveEventOverrides},
+    engineerAdjustmentMode:setupOptions().engineerAdjustmentMode === 'actual' ? 'actual' : 'relative',
+    ...Object.fromEntries(Object.entries(engineerEventLimits).map(([key,{defaultValue}]) => [key,setupOptions()[key] ?? defaultValue]))
   });
   const persist = async (updates,message) => {
-    const saved = await lmu.save(updates);
-    const confirmed = Object.fromEntries(Object.keys(updates).map(key => [key,saved[key]]));
-    Object.assign(settings,confirmed);
-    syncSimTelemetryOptions();
+    const game = liveEngineerSetupGame;
+    const revision = setupRevision;
+    const saved = await lmu.save({liveEngineerProfileUpdate:{game,options:updates}});
+    const confirmed = Object.fromEntries(Object.keys(updates).map(key => [key,saved.liveEngineerProfiles[game][key]]));
+    updateEngineerEventProfile(game,confirmed);
     const serialise = value => JSON.stringify(value,(_,entry) => entry && typeof entry === 'object' && !Array.isArray(entry)
       ? Object.fromEntries(Object.keys(entry).sort().map(key => [key,entry[key]])) : entry);
     if (serialise(confirmed) !== serialise(updates)) {
       throw new Error('These preset changes could not be saved.');
     }
-    presetStatus.textContent = message;
+    if (game === liveEngineerSetupGame) {
+      if (revision !== setupRevision) {
+        refreshPresets();
+        render();
+      }
+      presetStatus.textContent = message;
+    }
   };
-  const knownPreset = settings.liveEventPresetSelection;
   const presetExists = selection => typeof selection === 'string' &&
     (selection.startsWith('built:') ? Object.hasOwn(liveEventPresets,selection.slice(6)) :
-      selection.startsWith('saved:') && (settings.liveEventCustomPresets ?? []).some(item => item.name === selection.slice(6)));
-  const matchesMinimal = engineerEvents.every(([id]) => liveEventEnabled(id) === liveEventMinimal.includes(id)) &&
-    !lastLapDefault() && sectorReportingStartMode(settings.liveEventOverrides?.['sector-toggle']) === 'off' &&
-    settings.engineerAdjustmentMode !== 'actual' &&
-    Object.entries(engineerEventLimits).every(([key,{defaultValue}]) => (settings[key] ?? defaultValue) === defaultValue) &&
-    !engineerEvents.some(([id]) => settings.liveEventOverrides?.[id]?.priority);
-  let appliedSelection = presetExists(knownPreset) ? knownPreset : knownPreset === undefined && matchesMinimal ? 'built:Minimal' : '';
-  let presetEdited = settings.liveEventPresetEdited === true;
+      selection.startsWith('saved:') && (setupOptions().liveEventCustomPresets ?? []).some(item => item.name === selection.slice(6)));
+  const matchesMinimal = () => engineerEvents.filter(row => liveEventSupportsGame(row[4],liveEngineerSetupGame))
+    .every(([id]) => eventEnabled(id) === liveEventMinimal.includes(id)) &&
+    !lastLapDefault() && sectorReportingStartMode(setupOptions().liveEventOverrides?.['sector-toggle']) === 'off' &&
+    setupOptions().engineerAdjustmentMode !== 'actual' &&
+    Object.entries(engineerEventLimits).every(([key,{defaultValue}]) => (setupOptions()[key] ?? defaultValue) === defaultValue) &&
+    !Object.keys(setupOptions().liveEventOverrides ?? {}).some(id => setupOptions().liveEventOverrides[id].priority);
+  let appliedSelection, presetEdited, setupRevision = 0;
   function showActivePreset() {
     const name = appliedSelection.slice(appliedSelection.indexOf(':') + 1);
     activePreset.textContent = name ? name + (presetEdited ? ' · Customised' : ' · Active') : 'Custom settings';
   }
-  fillPresets(appliedSelection);
-  showActivePreset();
+  function refreshPresets() {
+    const knownPreset = setupOptions().liveEventPresetSelection;
+    appliedSelection = presetExists(knownPreset) ? knownPreset : knownPreset === undefined && matchesMinimal() ? 'built:Minimal' : '';
+    presetEdited = setupOptions().liveEventPresetEdited === true;
+    name.value = presetStatus.textContent = '';
+    preset.disabled = store.disabled = remove.disabled = confirmDelete.disabled = false;
+    fillPresets(appliedSelection);
+    showActivePreset();
+  }
+  refreshPresets();
   const markPresetEdited = () => {
     if (presetEdited) return;
     presetEdited = true;
-    save({liveEventPresetSelection:appliedSelection,liveEventPresetEdited:true});
+    saveSetup({liveEventPresetSelection:appliedSelection,liveEventPresetEdited:true});
     showActivePreset();
     presetStatus.textContent = 'Changes are active. Save as a preset to reuse them.';
   };
   function customPresetNameError(value) {
-    const presets = settings.liveEventCustomPresets ?? [];
+    const presets = setupOptions().liveEventCustomPresets ?? [];
     if (!value || [...Object.keys(liveEventPresets),...presets.map(item => item.name)].some(key => key.toLowerCase() === value.toLowerCase())) {
       return 'Enter a new preset name.';
     }
     return presets.length >= 30 ? 'Delete a custom preset to save another.' : '';
   }
   function saveCurrentPreset(value) {
-    const presets = settings.liveEventCustomPresets ?? [];
+    const presets = setupOptions().liveEventCustomPresets ?? [];
     return persist({liveEventCustomPresets:[...presets,{name:value,options:captureOptions()}],
       liveEventPresetSelection:'saved:' + value,liveEventPresetEdited:false},value + ' saved.');
   }
   function confirmPresetSwitch() {
     return new Promise(resolve => {
-      const dialog = node('dialog');
+      const dialog = node('dialog',null,'live-event-preset-dialog');
       dialog.setAttribute('aria-label','Save Changes to Preset?');
       const title = node('h2','Save Changes to Preset?');
       const description = node('p','Save your edited event settings as a custom preset before switching.','explanatory-text');
@@ -18337,6 +18361,7 @@ function openLiveEngineerSetup(game) {
     });
   }
   preset.onchange = async () => {
+    const revision = setupRevision;
     const selection = preset.value;
     presetStatus.textContent = '';
     remove.hidden = !selection.startsWith('saved:');
@@ -18347,12 +18372,14 @@ function openLiveEngineerSetup(game) {
     try {
       if (presetEdited) {
         const decision = await confirmPresetSwitch();
+        if (revision !== setupRevision) return;
         if (!decision.action) {
           fillPresets(appliedSelection);
           return;
         }
         if (decision.action === 'save') {
           await saveCurrentPreset(decision.name);
+          if (revision !== setupRevision) return;
           appliedSelection = 'saved:' + decision.name;
           presetEdited = false;
           showActivePreset();
@@ -18360,36 +18387,30 @@ function openLiveEngineerSetup(game) {
           fillPresets(selection);
         }
       }
-      const custom = selection.startsWith('saved:') && (settings.liveEventCustomPresets ?? []).find(item => item.name === presetName);
+      const custom = selection.startsWith('saved:') && (setupOptions().liveEventCustomPresets ?? []).find(item => item.name === presetName);
       const ids = selection.startsWith('built:') && liveEventPresets[presetName];
       if (!custom && !ids) throw new Error('Choose an available preset.');
-      const options = custom ? {engineerPitExitGreeting:true,...custom.options} : liveEventPresetSettings(ids);
-      delete options.liveEngineerNearGapMs;
-      delete options.liveEngineerFullNames;
-      options.liveEventOverrides = {...options.liveEventOverrides};
-      for (const id of liveEventIndependentAnnouncements) {
-        delete options[liveEventPreferenceKeys[id]];
-        const current = settings.liveEventOverrides?.[id];
-        if (current) options.liveEventOverrides[id] = current;
-        else delete options.liveEventOverrides[id];
-      }
+      const options = liveEngineerEventOptions(custom ? {engineerPitExitGreeting:true,...custom.options} : liveEventPresetSettings(ids));
       let message = presetName + ' applied.';
       if (settings.backgroundActivityMode !== 'driving-aware') message += ' Live Monitoring is off.';
       if (settings.liveEngineerFeedbackEnabled !== true) message += ' Live Engineer is off.';
       await persist({...options,liveEventPresetSelection:selection,liveEventPresetEdited:false},message);
+      if (revision !== setupRevision) return;
       appliedSelection = selection;
       presetEdited = false;
       showActivePreset();
       render();
     } catch (error) {
+      if (revision !== setupRevision) return;
       fillPresets(appliedSelection);
       presetStatus.textContent = error.message;
       render();
     } finally {
-      preset.disabled = store.disabled = remove.disabled = false;
+      if (revision === setupRevision) preset.disabled = store.disabled = remove.disabled = false;
     }
   };
   store.onclick = async () => {
+    const revision = setupRevision;
     const value = name.value.trim();
     const error = customPresetNameError(value);
     if (error) {
@@ -18400,15 +18421,17 @@ function openLiveEngineerSetup(game) {
     store.disabled = true;
     try {
       await saveCurrentPreset(value);
+      if (revision !== setupRevision) return;
       name.value = '';
       appliedSelection = 'saved:' + value;
       presetEdited = false;
       showActivePreset();
       fillPresets(appliedSelection);
     } catch (error) {
+      if (revision !== setupRevision) return;
       presetStatus.textContent = error.message;
     } finally {
-      store.disabled = false;
+      if (revision === setupRevision) store.disabled = false;
     }
   };
   remove.onclick = () => {
@@ -18418,21 +18441,24 @@ function openLiveEngineerSetup(game) {
   };
   cancelDelete.onclick = () => fillPresets(preset.value);
   confirmDelete.onclick = async () => {
+    const revision = setupRevision;
     confirmDelete.disabled = true;
     const selected = preset.value;
     try {
       const deletingActive = appliedSelection === selected;
       await persist({
-        liveEventCustomPresets:settings.liveEventCustomPresets.filter(item => selected !== 'saved:' + item.name),
+        liveEventCustomPresets:setupOptions().liveEventCustomPresets.filter(item => selected !== 'saved:' + item.name),
         ...(deletingActive ? {liveEventPresetSelection:'',liveEventPresetEdited:presetEdited} : {})
       },'Custom preset deleted.');
+      if (revision !== setupRevision) return;
       if (deletingActive) appliedSelection = '';
       showActivePreset();
       fillPresets(appliedSelection);
     } catch (error) {
+      if (revision !== setupRevision) return;
       presetStatus.textContent = error.message;
     } finally {
-      confirmDelete.disabled = false;
+      if (revision === setupRevision) confirmDelete.disabled = false;
     }
   };
   const navigation = node('div',null,'actions live-event-tabs');
@@ -18496,19 +18522,20 @@ function openLiveEngineerSetup(game) {
     if (!events.hidden) render();
   },doc);
   syncSimTelemetryOptions();
-  let visible = [];
-
   const render = () => {
     const previousScroll = scroller.scrollTop;
     const term = search.value.trim().toLowerCase();
-    visible = engineerEvents.filter(row =>
-      (!enabledOnly || enabledInSetup(row[0])) &&
-      (!group.value || row[1] === group.value) &&
-      liveEventSupportsGame(row[4],liveEngineerSetupGame) &&
-      (!triggerFilter.value || ['lap-toggle','sector-toggle'].includes(row[0]) ||
-        triggerFilter.value === (Object.values(liveEventRequests).includes(row[0]) ? 'Button' : 'Automatic')) &&
-      (!term || (row[0] === 'lap-toggle' && 'last lap time'.includes(term)) ||
-        row.slice(1).some(value => value.toLowerCase().includes(term))));
+    const gameText = value => typeof value === 'string' ? value : value[liveEngineerSetupGame];
+    const gameEvents = engineerEvents.filter(row => liveEventSupportsGame(row[4],liveEngineerSetupGame))
+      .map(([id,category,event,,,rank,trigger,variations]) =>
+        ({id,category,event:gameText(event),rank,trigger:gameText(trigger),variations:gameText(variations)}));
+    const visible = gameEvents.filter(({id,category,event,trigger,variations}) =>
+      (!enabledOnly || eventEnabled(id)) &&
+      (!group.value || category === group.value) &&
+      (!triggerFilter.value || ['lap-toggle','sector-toggle'].includes(id) ||
+        triggerFilter.value === (Object.values(liveEventRequests).includes(id) ? 'Button' : 'Automatic')) &&
+      (!term || (id === 'lap-toggle' && 'last lap time'.includes(term)) ||
+        [category,event,trigger,variations].some(value => value.toLowerCase().includes(term))));
     for (const body of [...table.tBodies]) body.remove();
     function configure(title, caption, choices, selected, onChange) {
       const details = node('details',null,'live-event-configure');
@@ -18529,7 +18556,7 @@ function openLiveEngineerSetup(game) {
       return label;
     }
     let category, body;
-    for (const [id,categoryName,event,eventStatus,sim,rank,trigger,variations] of visible) {
+    for (const {id,category:categoryName,event,rank,trigger,variations} of visible) {
       if (category !== categoryName) {
         category = categoryName;
         body = node('tbody');
@@ -18540,10 +18567,13 @@ function openLiveEngineerSetup(game) {
         if (category === 'In-car adjustments and energy systems') {
           label.append(configure('Configure In-Car Adjustments','In-Car Adjustment Announcement Style',[
             ['Clicks From Starting Value','relative'],['Actual Value','actual']
-          ],settings.engineerAdjustmentMode === 'actual' ? 'actual' : 'relative',value => {
-            clearTimeout(engineerAdjustmentTimer);
-            pendingEngineerAdjustments.clear();
-            save({engineerAdjustmentMode:value});
+          ],setupOptions().engineerAdjustmentMode === 'actual' ? 'actual' : 'relative',value => {
+            const adjustments = engineerAdjustments.get(liveEngineerSetupGame);
+            if (adjustments) {
+              clearTimeout(adjustments.timer);
+              adjustments.pending.clear();
+            }
+            saveSetup({engineerAdjustmentMode:value});
           }));
         }
         banner.append(label);
@@ -18557,41 +18587,36 @@ function openLiveEngineerSetup(game) {
       const eventName = lap ? 'Lap reporting' : sector ? 'Sector reporting mode' : event;
       const label = node('th',eventName);
       label.scope = 'row';
-      label.append(node('div',sim === 'Both' ? 'LMU and AC EVO' : sim === 'EVO' ? 'AC EVO' : sim,'live-event-game'));
       const controls = node('td');
       const toggle = node('input');
       toggle.type = 'checkbox';
-      toggle.checked = liveEventEnabled(id);
-      toggle.setAttribute('aria-label',lap ? 'Allow lap reporting button' : 'Enable ' + eventName);
-      if (lap) {
-        const buttonToggle = node('label',null,'live-event-button-toggle');
-        buttonToggle.append(toggle,doc.createTextNode(' Button'));
-        controls.append(buttonToggle);
-      } else controls.append(toggle);
+      toggle.checked = eventEnabled(id);
+      toggle.setAttribute('aria-label','Enable ' + eventName);
+      controls.append(toggle);
       toggle.onchange = () => {
+        if (lap && !toggle.checked) liveEventSpeechQueue.delete(liveEventSpeechKey('last-lap',liveEngineerSetupGame));
         markPresetEdited();
         const key = liveEventPreferenceKeys[id];
-        if (key) save({[key]:toggle.checked});
+        if (key) saveSetup({[key]:toggle.checked});
         else {
-          const updates = {liveEventOverrides:{...settings.liveEventOverrides,
-            [id]:{...settings.liveEventOverrides?.[id],enabled:toggle.checked}}};
-          if (toggle.checked && liveEventFuel.includes(id) && !settings.engineerPitFuel) {
+          const updates = {liveEventOverrides:{...setupOptions().liveEventOverrides,
+            [id]:{...setupOptions().liveEventOverrides?.[id],enabled:toggle.checked}}};
+          if (toggle.checked && liveEventFuel.includes(id) && !setupOptions().engineerPitFuel) {
             updates.engineerPitFuel = true;
             for (const sibling of liveEventFuel) if (sibling !== id) updates.liveEventOverrides[sibling] = {
               ...updates.liveEventOverrides[sibling],enabled:false
             };
           }
-          if (toggle.checked && liveEventAdjustments.includes(id) && !settings.engineerAdjustmentAnnouncements) {
+          if (toggle.checked && liveEventAdjustments.includes(id) && !setupOptions().engineerAdjustmentAnnouncements) {
             updates.engineerAdjustmentAnnouncements = true;
             for (const sibling of liveEventAdjustments) if (sibling !== id) updates.liveEventOverrides[sibling] = {
               ...updates.liveEventOverrides[sibling],enabled:false
             };
           }
-          save(updates);
+          saveSetup(updates);
         }
         syncSimTelemetryOptions();
-        for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
-        if (enabledOnly && !enabledInSetup(id)) {
+        if (enabledOnly && !eventEnabled(id)) {
           render();
           enabledEvents.focus({preventScroll:true});
         }
@@ -18600,22 +18625,22 @@ function openLiveEngineerSetup(game) {
       const requestAction = Object.keys(liveEventRequests).find(action => liveEventRequests[action] === id);
       const triggerCell = node('td');
       if (reporting) {
-        triggerCell.append(node('div',lap ? 'Reports each valid lap when on.' : trigger,'explanatory-text'));
+        triggerCell.append(node('div',lap ? 'Use a bound button to turn lap reporting on or off while driving.' : trigger,'explanatory-text'));
         const key = lap ? 'last-lap' : id;
-        const entry = settings.liveEventOverrides?.[key];
+        const entry = setupOptions().liveEventOverrides?.[key];
         const modes = lap ? [['Off','off'],['On','on']] :
           [['Off','off'],['Sector Times','times'],['Delta to PB','delta']];
         const selected = lap ? (entry?.enabled ? 'on' : 'off') : sectorReportingStartMode(entry);
-        triggerCell.append(settingChoice('Starts',modes,selected,value => {
-          const start = {...settings.liveEventOverrides?.[key]};
+        triggerCell.append(settingChoice(lap ? 'Report at start' : 'Starts',modes,selected,value => {
+          const start = {...setupOptions().liveEventOverrides?.[key]};
           if (lap) start.enabled = value === 'on';
           else {
             delete start.startEnabled;
             start.startMode = value;
-            liveEventSpeechQueue.delete('sector-time');
+            liveEventSpeechQueue.delete(liveEventSpeechKey('sector-time',liveEngineerSetupGame));
           }
-          save({liveEventOverrides:{...settings.liveEventOverrides,[key]:start}});
-          if (enabledOnly && !enabledInSetup(id)) {
+          saveSetup({liveEventOverrides:{...setupOptions().liveEventOverrides,[key]:start}});
+          if (enabledOnly && !eventEnabled(id)) {
             render();
             enabledEvents.focus({preventScroll:true});
           }
@@ -18657,13 +18682,13 @@ function openLiveEngineerSetup(game) {
         ['last-lap','Lap time priority','Normal'],[id,'Button confirmation priority','Normal']
       ] : [[id,reporting ? 'Button confirmation priority' : 'Priority',rank === 'On request' ? 'Normal' : rank]];
       for (const [eventId,caption,defaultPriority] of priorities) {
-        const custom = settings.liveEventOverrides?.[eventId]?.priority;
+        const custom = setupOptions().liveEventOverrides?.[eventId]?.priority;
         advanced.append(settingChoice(caption,[['Default · '+defaultPriority,''],...['Urgent','High','Normal','Silent'].map(level=>[level,level])],
           custom === 'On request' ? 'Normal' : custom ?? '',value => {
-            const entry = {...settings.liveEventOverrides?.[eventId]};
+            const entry = {...setupOptions().liveEventOverrides?.[eventId]};
             if (value) entry.priority = value;
             else delete entry.priority;
-            save({liveEventOverrides:{...settings.liveEventOverrides,[eventId]:entry}});
+            saveSetup({liveEventOverrides:{...setupOptions().liveEventOverrides,[eventId]:entry}});
           }));
       }
       if (reporting) {
@@ -18694,14 +18719,14 @@ function openLiveEngineerSetup(game) {
         const caption = temperature ? label + ' temperature limit' : label;
         const summary = 'Set ' + (temperature ? label.toLowerCase() + ' limit' : caption.toLowerCase());
         triggerCell.append(configure(summary,caption,limits,
-          String(settings[key] ?? defaultValue),value => save({[key]:Number(value)})));
+          String(setupOptions()[key] ?? defaultValue),value => saveSetup({[key]:Number(value)})));
       }
       row.append(label,controls,triggerCell,variationsCell);
       body.append(row);
     }
     count.classList.toggle('explanatory-text', !visible.length && enabledOnly);
     count.textContent = visible.length
-      ? 'Showing ' + visible.length + ' of ' + engineerEvents.length + ' events'
+      ? 'Showing ' + visible.length + ' of ' + gameEvents.length + ' events'
       : enabledOnly ? 'No matching enabled events. Choose All Events to see more.' : 'No matching events';
     scroller.scrollTop = previousScroll;
   };
@@ -18714,7 +18739,10 @@ function openLiveEngineerSetup(game) {
     if (liveEngineerSetupGame === game) return;
     stopEngineerExample?.();
     if (engineerControllerCapturing) void setEngineerControllerCapture(false);
+    setupRevision++;
+    doc.querySelector('.live-event-preset-dialog')?.close();
     liveEngineerSetupGame = game;
+    refreshPresets();
     title.textContent = doc.title = setupTitle(game);
     setControllerTest(false);
     panel.refreshSetupStatus();
@@ -18983,24 +19011,28 @@ announcementVoiceSelect.onchange = () => {
   void prepareAnnouncementVoice();
 };
 
-function liveEventEnabled(id) {
-  if (id === 'sector-time') return settings.liveEventOverrides?.['sector-toggle']?.enabled !== false;
-  if (id === 'last-lap' && lapReportingOverride !== undefined && settings.liveEventOverrides?.['lap-toggle']?.enabled !== false) return lapReportingOverride;
+function liveEventEnabled(id,game) {
+  const profile = liveEventIndependentAnnouncements.includes(id) ? settings : engineerEventProfile(game);
+  const overrides = profile.liveEventOverrides;
+  if (id === 'sector-time') return game === 'lmu' && overrides?.['sector-toggle']?.enabled !== false;
+  if (id === 'last-lap') return lapReportingEnabled(overrides,lapReportingOverrides.get(game));
   const key = liveEventPreferenceKeys[id];
-  if (key) return settings[key] === true;
-  if (liveEventFuel.includes(id) && settings.engineerPitFuel !== true) return false;
-  if (liveEventAdjustments.includes(id) && settings.engineerAdjustmentAnnouncements !== true) return false;
-  return settings.liveEventOverrides?.[id]?.enabled ?? (id === 'battery-low' || !liveEventNew.includes(id));
+  if (key) return profile[key] === true;
+  if (liveEventFuel.includes(id) && profile.engineerPitFuel !== true) return false;
+  if (liveEventAdjustments.includes(id) && profile.engineerAdjustmentAnnouncements !== true) return false;
+  return overrides?.[id]?.enabled ?? (id === 'battery-low' || !liveEventNew.includes(id));
 }
 
-function liveEventPriority(id) {
+function liveEventPriority(id,game) {
+  const profile = liveEventIndependentAnnouncements.includes(id) ? settings : engineerEventProfile(game);
   const suggested = liveEventCatalogue.find(row => row[0] === id)?.[5];
-  const priority = settings.liveEventOverrides?.[id]?.priority ?? suggested ?? 'Normal';
+  const priority = profile.liveEventOverrides?.[id]?.priority ?? suggested ?? 'Normal';
   if (priority === 'Silent / in-app') return 'Silent';
   return priority === 'On request' ? 'Normal' : priority;
 }
 
 const liveEventSpeechQueue = new Map();
+const liveEventSpeechKey = (id,game) => game ? game + ':' + id : id;
 const isCommunityRecordSpeech = event => event?.group === 'communityRecordAnnouncements';
 let liveRaceInProgress = false;
 const communityRecordsMuted = () => settings.muteCommunityRecordsDuringRaces === true && liveRaceInProgress;
@@ -19035,46 +19067,47 @@ function deferPlayingCommunityRecord() {
   liveEventSpeechTimer = setTimeout(flushLiveEventSpeech,125);
 }
 
-function playLiveEvent(id,filename,speech,named,group,controllerRequest = false) {
-  const rank = liveEventRanks.indexOf(liveEventPriority(id));
-  if (!liveEventEnabled(id) || rank < 0 || rank === liveEventRanks.indexOf('Silent')) return;
+function playLiveEvent(id,filename,speech,named,group,controllerRequest = false,game) {
+  const rank = liveEventRanks.indexOf(liveEventPriority(id,game));
+  if (!liveEventEnabled(id,game) || rank < 0 || rank === liveEventRanks.indexOf('Silent')) return;
   const now = Date.now();
-  const event = {id,filename,speech,named,group,controllerRequest};
+  const event = {id,game,filename,speech,named,group,controllerRequest};
   const record = isCommunityRecordSpeech(event);
   const timeReminder = id === 'time-reminders' || id === 'startup-time';
   event.expires = now + (record || timeReminder ? 20000 : rank === 0 ? 2500 : rank === 1 ? 4000 : 6500);
   if (record && communityRecordsMuted()) return;
   if (record || id === 'pit-exit-greeting') event.readyAt = now + 250;
   if (id === 'pit-exit-greeting' && !liveEngineerAudioIdle() && !isCommunityRecordSpeech(playingLiveEvent)) return;
-  liveEventSpeechQueue.set(id,event);
+  liveEventSpeechQueue.set(liveEventSpeechKey(id,game),event);
   flushLiveEventSpeech();
 }
 
 function flushLiveEventSpeech() {
   clearTimeout(liveEventSpeechTimer);
   const now = Date.now();
-  for (const [id,event] of liveEventSpeechQueue) {
-    if (event.expires <= now || !liveEventEnabled(id) || liveEventPriority(id) === 'Silent' ||
+  for (const [key,event] of liveEventSpeechQueue) {
+    if (event.expires <= now || !liveEventEnabled(event.id,event.game) || liveEventPriority(event.id,event.game) === 'Silent' ||
         settings[event.group] === false || settings.backgroundActivityMode !== 'driving-aware' ||
-        (event.controllerRequest && !controllerAudioGame) ||
-        (isCommunityRecordSpeech(event) && communityRecordsMuted())) liveEventSpeechQueue.delete(id);
+        (event.controllerRequest && controllerAudioGame !== event.game) ||
+        (isCommunityRecordSpeech(event) && communityRecordsMuted())) liveEventSpeechQueue.delete(key);
   }
-  if ([...liveEventSpeechQueue.values()].some(event =>
-      event.id !== 'pit-exit-greeting' && event.group === 'liveEngineerFeedbackEnabled')) {
-    liveEventSpeechQueue.delete('pit-exit-greeting');
+  for (const event of liveEventSpeechQueue.values()) {
+    if (event.id !== 'pit-exit-greeting' && event.group === 'liveEngineerFeedbackEnabled') {
+      liveEventSpeechQueue.delete(liveEventSpeechKey('pit-exit-greeting',event.game));
+    }
   }
   const event = [...liveEventSpeechQueue.values()].sort((a,b) =>
     Number(isCommunityRecordSpeech(a)) - Number(isCommunityRecordSpeech(b)) ||
-    liveEventRanks.indexOf(liveEventPriority(a.id)) - liveEventRanks.indexOf(liveEventPriority(b.id)))[0];
+    liveEventRanks.indexOf(liveEventPriority(a.id,a.game)) - liveEventRanks.indexOf(liveEventPriority(b.id,b.game)))[0];
   if (!event) return;
   const record = isCommunityRecordSpeech(event);
-  const priority = liveEventRanks.indexOf(liveEventPriority(event.id));
+  const priority = liveEventRanks.indexOf(liveEventPriority(event.id,event.game));
   if (!record) deferPlayingCommunityRecord();
   const canPlay = event.id === 'pit-exit-greeting' && now < event.readyAt ? false : record
     ? now >= event.readyAt && liveEngineerAudioIdle()
     : liveEngineerAudioIdle() || (priority === 0 && currentLiveEventPriority > 0);
   if (canPlay) {
-    liveEventSpeechQueue.delete(event.id);
+    liveEventSpeechQueue.delete(liveEventSpeechKey(event.id,event.game));
     if (priority === 0) simTelemetryVoice?.pause();
     void playSimTelemetryAnnouncement(event.filename,typeof event.speech === 'function' ? event.speech() : event.speech,event.named,event.group,priority,event).catch(() => {});
   }
@@ -19098,9 +19131,9 @@ let liveSpeechGroup;
 async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', text = 'New telemetry available.', named = false, group, priority = Infinity, event) {
   const available = () => (!group || settings[group] !== false) &&
     (!isCommunityRecordSpeech(event) || !communityRecordsMuted()) && (!event ||
-    (!event.controllerRequest || controllerAudioGame) &&
+    (!event.controllerRequest || controllerAudioGame === event.game) &&
     Date.now() < event.expires && settings.backgroundActivityMode === 'driving-aware' &&
-    liveEventEnabled(event.id) && liveEventPriority(event.id) !== 'Silent');
+    liveEventEnabled(event.id,event.game) && liveEventPriority(event.id,event.game) !== 'Silent');
   if (!available()) return;
   stopEngineerExample?.();
   liveSpeechGroup = group;
@@ -19603,12 +19636,12 @@ lmu.onSimTelemetryLap?.(lap => {
       liveLmuSectorBests.set(key,{time,sectors:lap.sectors,gameVersion:lap.gameVersion});
     }
   }
-  if (settings.liveEngineerFeedbackEnabled === true && liveEventEnabled('last-lap') && gameEnabled(game) &&
+  if (settings.liveEngineerFeedbackEnabled === true && liveEventEnabled('last-lap',game) && gameEnabled(game) &&
       Number.isFinite(liveEngineerLapMs(timeMs))) {
     const spokenLap = JSON.stringify([lap.session,lap.number,timeMs,lap.driver,lap.layout]);
     if (liveEngineerLastSpokenLaps.get(game) !== spokenLap) {
       liveEngineerLastSpokenLaps.set(game,spokenLap);
-      playLiveEvent('last-lap',null,'Last lap, ' + spokenLapTime(timeMs) + '.',true,'liveEngineerFeedbackEnabled');
+      playLiveEvent('last-lap',null,'Last lap, ' + spokenLapTime(timeMs) + '.',true,'liveEngineerFeedbackEnabled',false,game);
     }
   }
   const driver = normaliseDriverName(lap.driver);
