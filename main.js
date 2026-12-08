@@ -746,6 +746,9 @@ const liveSettingsDefaults = {
   liveEngineerFullNames:false,
   simTelemetryAnnouncement:true,
   announcementVoice:'english',
+  simTelemetrySpeechSpeed:100,
+  simTelemetrySpeechPitch:0,
+  simTelemetryRadioTone:false,
   simTelemetryVolume:100,
   simTelemetryAudioOutput:''
 };
@@ -3330,6 +3333,15 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (Number.isInteger(changes.simTelemetryVolume) && changes.simTelemetryVolume >= 0 && changes.simTelemetryVolume <= 100) {
       config.simTelemetryVolume = changes.simTelemetryVolume;
+    }
+    if ([80,90,100,110,120].includes(changes.simTelemetrySpeechSpeed)) {
+      config.simTelemetrySpeechSpeed = changes.simTelemetrySpeechSpeed;
+    }
+    if ([-2,0,2].includes(changes.simTelemetrySpeechPitch)) {
+      config.simTelemetrySpeechPitch = changes.simTelemetrySpeechPitch;
+    }
+    if (typeof changes.simTelemetryRadioTone === 'boolean') {
+      config.simTelemetryRadioTone = changes.simTelemetryRadioTone;
     }
     if (typeof changes.simTelemetryAudioOutput === 'string' && changes.simTelemetryAudioOutput.length <= 256) {
       config.simTelemetryAudioOutput = changes.simTelemetryAudioOutput;

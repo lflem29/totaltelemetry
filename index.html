@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.057</title>
+<title>Total Telemetry · v1.5.058</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1168,8 +1168,8 @@
       <h3 id="friend-pb-title">Friends’ Personal Bests</h3>
       <label class="check"><input id="live-engineer" type="checkbox"> Announce When I Beat a Friend’s PB</label>
       <label class="check"><input id="live-engineer-friend-beats" type="checkbox"> Announce When a Friend Beats My PB</label>
-      <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
     </div>
+    <label class="check"><input id="live-engineer-full-names" type="checkbox"> Use Friends’ Full Names</label>
     <div class="community-record-option-with-help">
       <label class="check"><input id="mute-community-records-during-races" type="checkbox" aria-describedby="mute-community-records-during-races-help"> Mute Community Record Announcements During Races</label>
       <p id="mute-community-records-during-races-help" class="explanatory-text">Skip personal best and friends’ record announcements during a race, including pit stops.</p>
@@ -1222,6 +1222,7 @@
       <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU</button>
       <button id="settings-tab-evo" type="button" role="tab" aria-controls="settings-panel-evo" aria-selected="false" tabindex="-1" hidden>AC EVO</button>
       <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1" hidden>Live Information</button>
+      <button id="settings-tab-audio" type="button" role="tab" aria-controls="settings-panel-audio" aria-selected="false" tabindex="-1" hidden>Audio</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
       <button id="settings-tab-about" type="button" role="tab" aria-controls="settings-panel-about" aria-selected="false" tabindex="-1">About</button>
@@ -1573,33 +1574,67 @@
           </div>
         </div>
       </section>
-      <section class="settings-section" aria-labelledby="live-audio-title">
-        <h3 id="live-audio-title">Audio</h3>
-        <fieldset id="sim-telemetry-audio" class="appearance-settings" aria-label="Live Announcement Audio">
-          <div class="live-audio-voice">
-            <label for="announcement-voice">Voice</label>
-            <select id="announcement-voice" aria-describedby="announcement-voice-status">
-              <option value="scottish">Scottish Female</option>
-              <option value="english">English Female</option>
-              <option value="american">American Male</option>
-              <option value="northern">Northern English Male</option>
-            </select>
-            <p id="announcement-voice-status" role="status" class="explanatory-text">Voices download on first use, then work offline.</p>
+    </div>
+    <div id="settings-panel-audio" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-audio" tabindex="0" hidden>
+      <p id="announcement-audio-help" class="explanatory-text" hidden></p>
+      <fieldset id="sim-telemetry-audio" aria-label="Live Announcement Audio">
+        <section class="audio-settings-card" aria-labelledby="announcement-voice-title">
+          <h3 id="announcement-voice-title">Live Announcement Voice</h3>
+          <div class="audio-voice-test">
+            <div class="live-audio-choice">
+              <label for="announcement-voice">Voice</label>
+              <select id="announcement-voice" aria-describedby="announcement-voice-status">
+                <option value="scottish">Scottish Female</option>
+                <option value="english">English Female</option>
+                <option value="american">American Male</option>
+                <option value="northern">Northern English Male</option>
+                <option value="jenny">Irish Female</option>
+              </select>
+            </div>
+            <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Voice</button>
+          </div>
+          <p id="announcement-voice-status" role="status" class="explanatory-text">Voices download on first use, then work offline.</p>
+          <p id="live-engineer-test-status" role="status"></p>
+          <div class="audio-voice-adjustments">
+            <div class="live-audio-choice">
+              <label for="announcement-speed">Speech Speed</label>
+              <select id="announcement-speed">
+                <option value="80">80% · Slower</option>
+                <option value="90">90%</option>
+                <option value="100" selected>100% · Normal</option>
+                <option value="110">110%</option>
+                <option value="120">120% · Faster</option>
+              </select>
+            </div>
+            <div class="live-audio-choice">
+              <label for="announcement-pitch">Pitch</label>
+              <select id="announcement-pitch">
+                <option value="-2">Deeper</option>
+                <option value="0" selected>Normal</option>
+                <option value="2">Brighter</option>
+              </select>
+            </div>
+            <div class="live-audio-choice">
+              <label for="announcement-tone">Tone</label>
+              <select id="announcement-tone">
+                <option value="natural">Natural</option>
+                <option value="radio">Radio</option>
+              </select>
+            </div>
+          </div>
+        </section>
+        <section class="audio-settings-card" aria-labelledby="announcement-output-title">
+          <h3 id="announcement-output-title">Playback</h3>
+          <div class="live-audio-choice">
+            <label for="sim-telemetry-output">Output Device</label>
+            <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
           </div>
           <div class="appearance-range-setting">
             <label for="sim-telemetry-volume">Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>
             <input id="sim-telemetry-volume" type="range" min="0" max="100" value="100">
           </div>
-          <div class="live-audio-output">
-            <label for="sim-telemetry-output">Output device</label>
-            <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
-          </div>
-          <div class="actions live-audio-tests">
-            <button id="live-engineer-test" type="button" class="button-secondary" data-ui-icon="play">Test Voice</button>
-          </div>
-        </fieldset>
-        <p id="live-engineer-test-status" role="status"></p>
-      </section>
+        </section>
+      </fieldset>
     </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
       <section class="settings-section" aria-labelledby="settings-sharing-title">
@@ -1695,6 +1730,10 @@
           <li>Max F</li>
           <li>Joshua F</li>
         </ul>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-voice-credits-title">
+        <h3 id="settings-voice-credits-title">Voice Credits</h3>
+        <a href="https://github.com/dioco-group/jenny-tts-dataset">Irish Female voice by Jenny (Dioco)</a>
       </section>
       <section class="settings-section" aria-labelledby="settings-map-data-title">
         <h3 id="settings-map-data-title">Track Map Data</h3>

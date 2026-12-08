@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.057';
+  const version = '1.5.058';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -417,6 +417,8 @@ async function main() {
       assert.equal(await focusWindow.isVisible(),false);
       await page.locator('#settings-tab-live').click();
       await announcement.check();
+      await page.locator('#settings-tab-audio').click();
+      const audioPanel = page.getByRole('tabpanel',{name:'Audio',exact:true});
       const volume = page.locator('#sim-telemetry-volume');
       assert.equal(await volume.inputValue(),'100');
       assert.equal(await page.locator('#sim-telemetry-output').inputValue(),'');
@@ -424,18 +426,19 @@ async function main() {
       await page.waitForFunction(async () => (await lmu.settings()).simTelemetryVolume === 35);
       const voices = page.locator('#announcement-voice');
       assert.equal(await voices.inputValue(),'english');
-      for (const voice of ['scottish','english','american','northern']) {
+      for (const voice of ['scottish','english','american','northern','jenny']) {
         await voices.selectOption(voice);
         await page.waitForFunction(async voice => (await lmu.settings()).announcementVoice === voice,voice);
         await page.waitForFunction(() => $('announcement-voice-status').textContent === 'Voice ready for offline playback.',
           null,{timeout:195_000});
-        await live.getByRole('button',{name:'Test Voice',exact:true}).click();
+        await audioPanel.getByRole('button',{name:'Test Voice',exact:true}).click();
         await page.waitForFunction(() => simTelemetryVoice?.src.startsWith('blob:') &&
           !simTelemetryVoice.paused && simTelemetryVoice.volume === .35);
         await page.evaluate(() => simTelemetryVoice.pause());
         console.log('Verified named announcement playback with the ' + voice + ' voice.');
       }
       await voices.selectOption('scottish');
+      await page.locator('#settings-tab-live').click();
       await announcement.uncheck();
       await page.locator('#settings-tab-display').click();
       assert.equal(await closeToTray.isDisabled(),false);

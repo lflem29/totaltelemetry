@@ -1037,6 +1037,7 @@ function settingsFields() {
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
   $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
+  $('settings-tab-audio').hidden = settings.simTelemetryBetaAvailable !== true;
   for (const [id,key] of Object.entries(liveEngineerOptions)) communityRecordOption(id).checked = settings[key] === true;
   communityRecordOption('live-engineer-near-gap').value = liveEngineerNearGapMs();
   communityRecordOption('mute-community-records-during-races').checked = settings.muteCommunityRecordsDuringRaces === true;
@@ -1047,10 +1048,13 @@ function settingsFields() {
   $('sim-telemetry-announcement').checked = settings.simTelemetryAnnouncement === true;
   $('sim-telemetry-focus-window').checked = settings.simTelemetryFocusWindow === true;
   $('announcement-voice').value = announcementVoice();
+  $('announcement-speed').value = simTelemetrySpeechSpeed();
+  $('announcement-pitch').value = simTelemetrySpeechPitch();
+  $('announcement-tone').value = settings.simTelemetryRadioTone === true ? 'radio' : 'natural';
   syncSimTelemetryOptions();
   $('sim-telemetry-volume').value = simTelemetryAnnouncementVolume();
   updateSimTelemetryVolume();
-  if (!$('settings-panel-live').hidden) void refreshSimTelemetryOutputs();
+  if (!$('settings-panel-audio').hidden) void refreshSimTelemetryOutputs();
   updateGameSelector();
   $('keep-popouts-above-main').checked = settings.keepPopoutsAboveMain !== false;
   $('show-all-tooltips').checked = settings.showAllTooltips === true;
@@ -1361,8 +1365,7 @@ bindTabs('settings-tabs',() => {
     if (panel.controls[0].parentElement !== panel[game]) panel[game].append(...panel.controls);
   }
   renderTelemetryData();
-  const live = $('settings-panel-live');
-  if (!live.hidden) void refreshSimTelemetryOutputs();
+  if (!$('settings-panel-audio').hidden) void refreshSimTelemetryOutputs();
   if (['settings-tab-folders','settings-tab-evo'].some(id => $(id).getAttribute('aria-selected') === 'true')) {
     void refreshSettingsFolderStatus(game);
     if ($('folders').open) void refreshTelemetryFolderSizes(game);
@@ -1515,7 +1518,7 @@ function setupQuantity(label) {
   const match = /^(Index |[BPR])?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[+-]?\.\d+)\s*(?:([a-z°%]+(?:\/[a-z]+)?)|(:)\s*\d+(?:\.\d+)?)?(?:\s*\([^()]+\))?$/i.exec(label);
   if (!match) return;
   const [,prefix,value,unit,ratio] = match;
-  const suffix = ratio || unit === '%' ? 'pp' : unit ?? (prefix ? 'step' : '');
+  const suffix = ratio || unit === '%' ? 'pp' : unit ?? '';
   return {value:Number(value.replaceAll(',','')),scale:((prefix ?? '') + (ratio || unit || '')).toLowerCase(),suffix};
 }
 
@@ -1526,7 +1529,7 @@ function setupDifference(before,after) {
   if (!a || !b || a.scale !== b.scale || !Number.isFinite(a.value) || !Number.isFinite(b.value)) return 'Changed';
   const difference = Number((b.value-a.value).toFixed(6));
   if (!difference) return 'Changed';
-  const suffix = a.suffix === 'step' && Math.abs(difference) !== 1 ? 'steps' : a.suffix;
+  const {suffix} = a;
   return (difference > 0 ? '+' : '−') + Math.abs(difference) + (suffix ? ' ' + suffix : '');
 }
 
@@ -15179,7 +15182,12 @@ function syncSimTelemetryOptions() {
   disabledRecords.hidden = watching && announcementsEnabled;
   disabledRecords.textContent = !watching ? 'Turn on Live Monitoring to use record announcements.' :
     'Enable Live Community Record Announcements in Live Information to change these options.';
-  $('sim-telemetry-audio').disabled = !watching || (!announcementsEnabled && !engineerEnabled && settings.simTelemetryAnnouncement !== true);
+  const audioEnabled = watching && (announcementsEnabled || engineerEnabled || settings.simTelemetryAnnouncement === true);
+  $('sim-telemetry-audio').disabled = !audioEnabled;
+  $('announcement-audio-help').hidden = audioEnabled;
+  $('announcement-audio-help').textContent = watching
+    ? 'Turn on an announcement in Live Information to use these controls.'
+    : 'Enable Live Monitoring in Live Information to use these controls.';
   updateLiveMonitoringStatus(watching);
   const evoLiveSharingAvailable = gameEnabled('evo') && settings.simTelemetryBetaAvailable === true;
   communityRecordOption('community-record-sharing-link').hidden = !evoLiveSharingAvailable;
@@ -18236,10 +18244,11 @@ function openLiveEngineerSetup(game) {
       showExampleStatus('');
     };
     stopEngineerExample = stop;
-    const play = async source => {
+    const play = async (source,rate) => {
       if (cancelled) return;
       voice = new Audio(source);
       voice.volume = simTelemetryAnnouncementVolume() / 100;
+      voice.playbackRate = rate;
       const output = settings.simTelemetryAudioOutput;
       if (output && canSelectSimTelemetryOutput) {
         try { await voice.setSinkId(output); }
@@ -18255,9 +18264,11 @@ function openLiveEngineerSetup(game) {
       const audio = await lmu.speakLiveVoice?.(voiceId,engineerEventExample(id,liveEngineerSetupGame));
       if (cancelled) return;
       if (!audio) throw new Error('Voice unavailable');
-      url = URL.createObjectURL(new Blob([audio],{type:'audio/wav'}));
+      const {clip,rate} = await prepareAnnouncementAudio(undefined,audio);
+      if (cancelled) return;
+      url = URL.createObjectURL(clip);
       showExampleStatus('Playing ' + event + '…');
-      await play(url);
+      await play(url,rate);
       if (!cancelled) {
         if (voice.ended) stop();
         else voice.addEventListener('ended',stop,{once:true});
@@ -19039,7 +19050,7 @@ const canSelectSimTelemetryOutput = Boolean(simTelemetryMediaDevices?.enumerateD
 let simTelemetryOutputRequest = 0;
 
 function announcementVoice() {
-  return ['english','american','northern'].includes(settings.announcementVoice) ? settings.announcementVoice : 'scottish';
+  return ['english','american','northern','jenny'].includes(settings.announcementVoice) ? settings.announcementVoice : 'scottish';
 }
 
 function prepareAnnouncementVoice() {
@@ -19064,6 +19075,75 @@ function prepareAnnouncementVoice() {
 function simTelemetryAnnouncementVolume() {
   const volume = settings.simTelemetryVolume;
   return Number.isInteger(volume) && volume >= 0 && volume <= 100 ? volume : 100;
+}
+
+function simTelemetrySpeechSpeed() {
+  const speed = settings.simTelemetrySpeechSpeed;
+  return [80,90,100,110,120].includes(speed) ? speed : 100;
+}
+
+function simTelemetrySpeechPitch() {
+  const pitch = settings.simTelemetrySpeechPitch;
+  return [-2,0,2].includes(pitch) ? pitch : 0;
+}
+
+async function prepareAnnouncementAudio(filename,audio) {
+  const rate = simTelemetrySpeechSpeed() / 100;
+  const semitones = simTelemetrySpeechPitch();
+  const radio = settings.simTelemetryRadioTone === true;
+  const clip = audio ? new Blob([audio],{type:'audio/wav'}) : undefined;
+  if ((!semitones && !radio) || (!clip && !filename)) return {clip,rate};
+  try {
+    const decoder = new OfflineAudioContext(1,1,24000);
+    const bytes = clip ? await clip.arrayBuffer() : await fetch(filename).then(response => response.arrayBuffer());
+    const input = await decoder.decodeAudioData(bytes);
+    const pitch = 2 ** (semitones / 12);
+    const context = new OfflineAudioContext(1,Math.ceil(input.length / pitch),input.sampleRate);
+    const speech = context.createBufferSource();
+    speech.buffer = input;
+    speech.playbackRate.value = pitch;
+    if (radio) {
+      const highPass = context.createBiquadFilter();
+      highPass.type = 'highpass';
+      highPass.frequency.value = 350;
+      const lowPass = context.createBiquadFilter();
+      lowPass.type = 'lowpass';
+      lowPass.frequency.value = 3200;
+      speech.connect(highPass).connect(lowPass).connect(context.destination);
+    } else {
+      speech.connect(context.destination);
+    }
+    speech.start();
+    const output = await context.startRendering();
+    // Media playback preserves the new pitch while restoring the selected pace.
+    return {clip:announcementWav(output),rate:rate / pitch};
+  } catch {
+    return {clip,rate};
+  }
+}
+
+function announcementWav(buffer) {
+  const samples = buffer.getChannelData(0);
+  const dataSize = samples.length * 2;
+  const bytes = new DataView(new ArrayBuffer(44 + dataSize));
+  bytes.setUint32(0,0x52494646); // RIFF
+  bytes.setUint32(4,36 + dataSize,true);
+  bytes.setUint32(8,0x57415645); // WAVE
+  bytes.setUint32(12,0x666d7420); // fmt
+  bytes.setUint32(16,16,true);
+  bytes.setUint16(20,1,true); // PCM
+  bytes.setUint16(22,1,true); // mono
+  bytes.setUint32(24,buffer.sampleRate,true);
+  bytes.setUint32(28,buffer.sampleRate * 2,true);
+  bytes.setUint16(32,2,true);
+  bytes.setUint16(34,16,true); // bits per sample
+  bytes.setUint32(36,0x64617461); // data
+  bytes.setUint32(40,dataSize,true);
+  for (let index = 0; index < samples.length; index++) {
+    const sample = Math.max(-1,Math.min(1,samples[index]));
+    bytes.setInt16(44 + index * 2,sample * 32767,true);
+  }
+  return new Blob([bytes],{type:'audio/wav'});
 }
 
 function updateSimTelemetryVolume() {
@@ -19098,6 +19178,9 @@ async function refreshSimTelemetryOutputs() {
 
 simTelemetryVolumeInput.oninput = updateSimTelemetryVolume;
 simTelemetryVolumeInput.onchange = () => save({simTelemetryVolume:simTelemetryVolumeInput.valueAsNumber});
+$('announcement-speed').onchange = ({target}) => save({simTelemetrySpeechSpeed:Number(target.value)});
+$('announcement-pitch').onchange = ({target}) => save({simTelemetrySpeechPitch:Number(target.value)});
+$('announcement-tone').onchange = ({target}) => save({simTelemetryRadioTone:target.value === 'radio'});
 simTelemetryOutputSelect.onchange = () => save({simTelemetryAudioOutput:simTelemetryOutputSelect.value});
 simTelemetryMediaDevices?.addEventListener('devicechange',refreshSimTelemetryOutputs);
 
@@ -19246,12 +19329,15 @@ async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', te
       try { audio = await lmu.speakLiveVoice(id,text); } catch {}
     }
     if (request !== simTelemetrySpeechRequest || !available()) return;
+    const {clip,rate} = await prepareAnnouncementAudio(filename,audio);
+    if (request !== simTelemetrySpeechRequest || !available()) return;
     simTelemetryVoice?.pause();
     if (simTelemetryVoiceUrl) URL.revokeObjectURL(simTelemetryVoiceUrl);
-    simTelemetryVoiceUrl = audio ? URL.createObjectURL(new Blob([audio],{type:'audio/wav'})) : undefined;
+    simTelemetryVoiceUrl = clip ? URL.createObjectURL(clip) : undefined;
     if (!audio && !filename) throw new Error('The announcement voice is unavailable.');
     const voice = simTelemetryVoice = new Audio(simTelemetryVoiceUrl ?? filename);
     voice.volume = simTelemetryAnnouncementVolume() / 100;
+    voice.playbackRate = rate;
     const output = settings.simTelemetryAudioOutput;
     if (output && canSelectSimTelemetryOutput) {
       try {

@@ -341,20 +341,39 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #new-telemetry-game-detection{flex-wrap:wrap}
 #live-engineer-options{display:grid;justify-items:start;gap:8px;min-width:0;max-width:100%;border:0;margin:0;padding:0}
 #live-engineer-options:disabled{opacity:.55}
-#sim-telemetry-audio{border:0;min-width:0;max-width:100%;margin:4px 0 6px;padding:0}
-#sim-telemetry-audio{align-items:start;gap:14px 26px}
-#sim-telemetry-audio :is(.live-audio-voice,.live-audio-output){display:grid;gap:6px;min-width:0;max-width:100%}
-#sim-telemetry-audio label{display:grid;gap:6px;font-weight:620;color:var(--fg)}
-#sim-telemetry-audio select{width:100%}
-#sim-telemetry-audio #announcement-voice-status{font-size:.76rem;color:var(--muted);margin:0}
-#sim-telemetry-audio .appearance-range-setting{grid-template-columns:minmax(0,170px) auto;justify-items:start;gap:6px 8px;max-width:100%}
+#announcement-audio-help{margin:0 0 12px;color:var(--muted)}
+#sim-telemetry-audio{
+  display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:stretch;gap:12px;
+  border:0;min-width:0;margin:0;padding:0
+}
+.audio-settings-card{
+  display:grid;align-content:start;gap:12px;min-width:0;padding:16px;
+  background:var(--raised);border:1px solid var(--rule);border-radius:var(--interface-radius)
+}
+.audio-settings-card h3{font-size:calc(18.2px * var(--text-scale));margin:0}
+.audio-voice-test{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+.audio-voice-test button{justify-content:center;min-height:2.2rem}
+.audio-voice-adjustments{
+  display:grid;grid-template-columns:minmax(0,1.35fr) repeat(2,minmax(0,1fr));gap:10px;
+  border-top:1px solid var(--rule);padding-top:12px
+}
+#sim-telemetry-audio .live-audio-choice{display:grid;align-content:start;gap:6px;min-width:0}
+#sim-telemetry-audio label{font-weight:620;color:var(--fg)}
+#sim-telemetry-audio select{width:100%;min-width:0;text-overflow:ellipsis}
+#announcement-voice-status,#live-engineer-test-status{font-size:.82rem;margin:0;color:var(--muted)}
+#announcement-voice-status.status-error{color:var(--warning,#ff8787)}
+#sim-telemetry-audio .appearance-range-setting{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
 #sim-telemetry-audio .appearance-range-setting label{grid-column:1/-1}
-#sim-telemetry-volume{grid-column:1;grid-row:2;width:100%;min-width:0;align-self:center;margin:0}
-#sim-telemetry-volume-value{grid-column:2;grid-row:2;min-height:2.15rem;display:grid;align-items:center;white-space:nowrap}
-#sim-telemetry-output{max-width:min(100%,26em);text-overflow:ellipsis}
+#sim-telemetry-volume{grid-column:1;grid-row:2;width:100%;min-width:0;margin:0}
+#sim-telemetry-volume-value{grid-column:2;grid-row:2;font-variant-numeric:tabular-nums;min-height:2rem;display:grid;align-items:center}
 #sim-telemetry-focus-option:has(input:disabled){opacity:.55}
-#sim-telemetry-audio .live-audio-tests{flex:0 0 100%;min-width:0;flex-wrap:wrap;gap:8px}
-.live-audio-tests button{max-inline-size:100%;white-space:normal;text-align:start}
+@media(max-width:760px){
+  #sim-telemetry-audio{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:440px){
+  .audio-voice-test,.audio-voice-adjustments{grid-template-columns:minmax(0,1fr)}
+  .audio-voice-test button{justify-self:start}
+}
 #settings-sounds .actions{flex-wrap:wrap;gap:8px 16px}
 #live-engineer-test-status.status-error,#notification-chime-test-status.status-error{color:var(--warning,#ff8787)}
 .sim-telemetry-games{display:grid;gap:5px;margin:0;font-size:.86rem}

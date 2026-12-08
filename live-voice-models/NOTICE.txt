@@ -17,6 +17,10 @@ dataset is released under CC BY-SA 4.0.
 https://www.openslr.org/83/
 https://creativecommons.org/licenses/by-sa/4.0/
 
+Irish Female is Jenny (Dioco), using the Piper jenny_dioco model.
+The Jenny TTS Dataset permits commercial use with attribution.
+https://github.com/dioco-group/jenny-tts-dataset
+
 https://creativecommons.org/licenses/by/4.0/
 https://creativecommons.org/publicdomain/zero/1.0/
 
