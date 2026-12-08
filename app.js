@@ -15515,18 +15515,24 @@ const engineerClickControls = new Set([
 const engineerBrakeControls = new Set(['Front brake bias','Electronic brake balance','Brake migration']);
 const brakeBiasPrecision = 10_000;
 const brakeBiasReading = value => Math.round(Number.parseFloat(value) * brakeBiasPrecision);
-let lastBrakeBiasChange, brakeBiasClickSize;
+let lastBrakeBiasStep, brakeBiasClickSize;
+
+function countBrakeBiasClicks(delta,step) {
+  if (!Number.isSafeInteger(step) || step <= 0) return;
+  const clicks = Math.round(Math.abs(delta) / step);
+  // Both the current setting and the learned step are rounded in the telemetry.
+  const tolerance = Math.min(step / 4,clicks + 1);
+  if (clicks > 0 && Math.abs(Math.abs(delta) - clicks * step) <= tolerance) return clicks;
+}
 
 function observeBrakeBiasChange(value,previous) {
-  const delta = brakeBiasReading(value) - brakeBiasReading(previous);
-  if (!Number.isSafeInteger(delta) || delta === 0) return;
-  const magnitude = Math.abs(delta);
-  if (brakeBiasClickSize && magnitude % brakeBiasClickSize !== 0) brakeBiasClickSize = undefined;
-  // A repeatable change in opposite directions is stronger evidence of the step than a single jump.
-  if (delta === -lastBrakeBiasChange && (!brakeBiasClickSize || magnitude < brakeBiasClickSize)) {
-    brakeBiasClickSize = magnitude;
+  const magnitude = Math.abs(brakeBiasReading(value) - brakeBiasReading(previous));
+  if (!Number.isSafeInteger(magnitude) || magnitude === 0) return;
+  if (brakeBiasClickSize && !countBrakeBiasClicks(magnitude,brakeBiasClickSize)) brakeBiasClickSize = undefined;
+  if (Math.abs(magnitude - lastBrakeBiasStep) <= 1 && (!brakeBiasClickSize || magnitude < brakeBiasClickSize - 1)) {
+    brakeBiasClickSize = Math.round((magnitude + lastBrakeBiasStep) / 2);
   }
-  lastBrakeBiasChange = delta;
+  lastBrakeBiasStep = magnitude;
 }
 
 function engineerAdjustmentSpeech(control,{value,starting,previous,step},mode) {
@@ -15535,11 +15541,14 @@ function engineerAdjustmentSpeech(control,{value,starting,previous,step},mode) {
   if (engineerBrakeControls.has(control)) {
     const baseline = mode === 'relative' ? starting ?? previous : previous;
     const bias = control === 'Front brake bias';
-    const delta = bias ? brakeBiasReading(value) - brakeBiasReading(baseline) : Number(value) - Number(baseline);
+    const current = bias ? brakeBiasReading(value) : Number(value);
+    if (bias && current === brakeBiasReading(starting)) return label + ', back at the starting position.';
+    const delta = current - (bias ? brakeBiasReading(baseline) : Number(baseline));
     if (!Number.isFinite(delta)) return;
-    if (delta === 0) return label + ', default setting.';
-    const direction = delta > 0 ? 'front' : 'rear';
-    const clicks = Math.abs(delta) / (bias ? step : 1);
+    if (delta === 0) return label + (bias ? ', back at the starting position.' : ', default setting.');
+    const front = control === 'Brake migration' ? delta < 0 : delta > 0;
+    const direction = front ? 'front' : 'rear';
+    const clicks = bias ? countBrakeBiasClicks(delta,step) : Math.abs(delta);
     const amount = clicks === 1 ? ' one click' : Number.isSafeInteger(clicks) ? ' ' + clicks + ' clicks' : '';
     return label + ', ' + direction + amount + '.';
   }
@@ -15588,7 +15597,7 @@ lmu.onEngineerAdjustmentAnnouncement?.(({game,changes,reset}) => {
       settings.engineerAdjustmentAnnouncements !== true) return;
   if (reset || engineerAdjustmentGame !== game) {
     pendingEngineerAdjustments.clear();
-    lastBrakeBiasChange = brakeBiasClickSize = undefined;
+    lastBrakeBiasStep = brakeBiasClickSize = undefined;
   }
   engineerAdjustmentGame = game;
   for (const {control,value,previous,starting} of changes) {
@@ -17943,7 +17952,7 @@ function engineerEventExample(id) {
   }
   const adjustments = {
     traction:['T C one','5','4'],abs:['A B S','4','3'],'brake-bias':['Front brake bias','52.2 percent','52 percent',2000],
-    'engine-map':['Motor map','Race','Safety Car'],'regen-map':['Regen level','150 kilowatts','100 kilowatts'],
+    'engine-map':['Motor map','Race','Safety Car'],'regen-map':['Energy deployment map','3','2'],
     'chassis-adjustment':['Brake migration','3','2'],'electronics-toggle':['Energy overtake mode','on','off']
   };
   if (adjustments[id]) {
@@ -19023,7 +19032,7 @@ function liveAdjustmentEvent(control) {
   if (control === 'A B S') return 'abs';
   if (control.toLowerCase().includes('bias') || control === 'Electronic brake balance') return 'brake-bias';
   if (['Motor map','Engine map','Turbo setting'].includes(control)) return 'engine-map';
-  if (['Regen level','Energy deployment map','Energy recharge map'].includes(control)) return 'regen-map';
+  if (['Energy deployment map','Energy recharge map'].includes(control)) return 'regen-map';
   if (['Energy heat charging','Energy overtake mode','Performance mode'].includes(control)) return 'electronics-toggle';
   return 'chassis-adjustment';
 }

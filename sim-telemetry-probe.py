@@ -40,7 +40,6 @@ LMU_SCORING_VEHICLE_SIZE = 584
 LMU_TELEMETRY = 128464
 LMU_TELEMETRY_VEHICLES = LMU_TELEMETRY + 4
 LMU_TELEMETRY_VEHICLE_SIZE = 1888
-LMU_REGEN_LEVEL = 768
 LMU_TELEMETRY_CLASS = 826
 LMU_WHEELS = 848
 LMU_WHEEL_SIZE = 260
@@ -581,7 +580,6 @@ class LmuStintRange:
         self.used = []
         self.ve = False
         self.last_used = None
-        self.regen_level = None
 
     def update(self, scope, number, fuel, energy, driving, valid):
         if self.scope != scope:
@@ -919,7 +917,6 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
             info['classPosition'] = 1 + sum(0 < data[row + 199] < place and
                                             text(data, row + 200, 32).casefold() == category for row in others)
     fuel = energy = None
-    hybrid_motor_state = regen_level = None
     telem_count, index, has_vehicle = data[LMU_TELEMETRY:LMU_TELEMETRY + 3]
     if has_vehicle and index < telem_count <= LMU_MAX_VEHICLES:
         telem = LMU_TELEMETRY_VEHICLES + index * LMU_TELEMETRY_VEHICLE_SIZE
@@ -931,12 +928,8 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
             # LMU's wheel wear field is the fraction of tread remaining.
             info['tyreLife'] = [measured(f64(data, wheel + 152), 0, 1) for wheel in wheels]
             car_class = text(data, car + 200, 32).casefold()
-            if 'hypercar' in car_class:
-                hybrid_motor_state = data[telem + 744]
-                if hybrid_motor_state in (1, 2, 3):
-                    info['batteryCharge'] = measured(f64(data, telem + 704), 0, 1)
-                if hybrid_motor_state in (1, 2):
-                    regen_level = measured(struct.unpack_from('<f', data, telem + LMU_REGEN_LEVEL)[0], 0, 1000)
+            if 'hypercar' in car_class and data[telem + 744] in (1, 2, 3):
+                info['batteryCharge'] = measured(f64(data, telem + 704), 0, 1)
             ignition = data[telem + 619]
             info['ignition'] = ignition in (1, 2) if ignition in (0, 1, 2) else None
             info['damage'] = lmu_damage_report(data, telem)
@@ -950,12 +943,6 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
             if 0 < place < count:
                 info['gapBehind'] = measured(struct.unpack_from('<f', data, telem + 792)[0], 0.01, 600)
     info.update(stint.update(scope, number, fuel, energy, state == 'driving', data[car + 506] == 2))
-    # Keep the last level measured outside active regeneration so braking cannot announce power fluctuations.
-    if hybrid_motor_state != 3:
-        stint.regen_level = regen_level
-    if stint.regen_level is not None:
-        level = f'{stint.regen_level:.1f}'.rstrip('0').rstrip('.')
-        info['adjustments']['Regen level'] = level + ' kilowatts'
     stint.clock = clock
     return info
 

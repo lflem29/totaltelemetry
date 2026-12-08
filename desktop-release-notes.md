@@ -1,9 +1,6 @@
-## Total Telemetry 1.5.051
+## Total Telemetry 1.5.052
 
-- Apply Hide Sessions with No Timed Laps to AC EVO My Sessions. Sessions with official lap times and entries in Favourites Only remain available.
-- Let dropdowns use the available window space before scrolling.
-- Call LMU traction control settings TC, TC Cut and TC Slip.
-- Say front or rear for brake bias and brake migration, with click counts when the adjustment step is available.
-- Announce regen level changes for supported LMU hybrid hypercars.
-- Use Motor Map and show Race or Safety Car for LMU GT3, LMP2 and LMP3 cars that expose both maps. Setups uses the same names.
-- Say the local time without a city name or AM and PM.
+- Use the settled brake bias after leaving the garage as the starting position. Announce when you return to it in either announcement mode.
+- Detect brake-bias clicks from repeated changes in either direction and account for telemetry rounding.
+- Correct front and rear callouts for LMU brake migration.
+- Keep LMU regen changes silent until the selected level is available in live telemetry. The Live Engineer catalogue shows the supported AC EVO energy map callouts.

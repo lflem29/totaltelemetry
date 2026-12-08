@@ -2303,7 +2303,14 @@ if (primaryInstance) app.whenReady().then(async () => {
             !(Number.isFinite(info?.clock) && info.clock < previous.clock - 1) &&
             !(Number.isFinite(info?.seconds) && info.seconds > previous.seconds + 10);
           const startingValues = sameScope ? previousReading.startingValues : new Map();
+          const brakeBias = 'Front brake bias';
+          const inGarage = info?.state === 'garage';
+          if (inGarage) startingValues.delete(brakeBias);
+          const liveBiasReadings = sameScope && ['pits','driving'].includes(info?.state) &&
+            ['pits','driving'].includes(previous.state);
           for (const [control,value] of Object.entries(info?.adjustments ?? {})) {
+            // The first live sample can still carry the previous setup's bias.
+            if (control === brakeBias && (!liveBiasReadings || previous.adjustments?.[control] !== value)) continue;
             if (!startingValues.has(control)) startingValues.set(control,value);
           }
           if (info) engineerInfo.set(game,{info,at:Date.now(),scope,startingValues});
@@ -2319,10 +2326,11 @@ if (primaryInstance) app.whenReady().then(async () => {
           if (config.liveEngineerFeedbackEnabled === true && config.engineerAdjustmentAnnouncements === true) {
             const changes = sameScope && info?.state === 'driving' && previous?.state === 'driving' &&
               info.adjustments && previous.adjustments ? Object.entries(info.adjustments).flatMap(([control,value]) =>
-                Object.hasOwn(previous.adjustments,control) && previous.adjustments[control] !== value
+                startingValues.has(control) && Object.hasOwn(previous.adjustments,control) && previous.adjustments[control] !== value
                   ? [{control,value,previous:previous.adjustments[control],starting:startingValues.get(control)}] : []) : [];
-            if (changes.length || (!sameScope && previous)) {
-              sendSimTelemetry('engineer-adjustment-announcement',{game,changes,reset:!sameScope});
+            const reset = !sameScope || (inGarage && previous?.state !== 'garage');
+            if (changes.length || (reset && previous)) {
+              sendSimTelemetry('engineer-adjustment-announcement',{game,changes,reset});
             }
           }
           if (config.liveEngineerFeedbackEnabled === true) {
