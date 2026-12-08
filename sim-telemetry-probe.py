@@ -10,7 +10,7 @@ from statistics import median
 import sys
 import threading
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 
 SIM_EXECUTABLES = {'le mans ultimate.exe': 'lmu', 'assettocorsaevo.exe': 'evo'}
@@ -526,6 +526,157 @@ def windows_foreground_game():
     return read
 
 
+DIRECTINPUT_BUTTONS = 128
+DIRECTINPUT_HATS = 4
+
+
+def directinput_button(offset, value):
+    hat_bytes = DIRECTINPUT_HATS * 4
+    if hat_bytes <= offset < hat_bytes + DIRECTINPUT_BUTTONS:
+        return offset - hat_bytes + 1 if value & 0x80 else None
+    if 0 <= offset < hat_bytes and offset % 4 == 0:
+        direction = pov_button(value)
+        if direction is not None:
+            return DIRECTINPUT_BUTTONS + 1 + offset // 4 * 8 + direction - 33
+    return None
+
+
+class DirectInputControllers:
+    """Read buffered button and hat events from Windows game controllers."""
+    def __init__(self):
+        class DeviceInstance(ctypes.Structure):
+            _fields_ = [('size', wintypes.DWORD), ('instance', ctypes.c_ubyte * 16),
+                        ('product', ctypes.c_ubyte * 16), ('type', wintypes.DWORD),
+                        ('name', wintypes.WCHAR * 260), ('product_name', wintypes.WCHAR * 260),
+                        ('force_feedback', ctypes.c_ubyte * 16), ('usage_page', wintypes.WORD),
+                        ('usage', wintypes.WORD)]
+
+        class ObjectFormat(ctypes.Structure):
+            _fields_ = [('guid', ctypes.c_void_p), ('offset', wintypes.DWORD),
+                        ('type', wintypes.DWORD), ('flags', wintypes.DWORD)]
+
+        class DataFormat(ctypes.Structure):
+            _fields_ = [('size', wintypes.DWORD), ('object_size', wintypes.DWORD),
+                        ('flags', wintypes.DWORD), ('data_size', wintypes.DWORD),
+                        ('count', wintypes.DWORD), ('objects', ctypes.POINTER(ObjectFormat))]
+
+        class Event(ctypes.Structure):
+            _fields_ = [(key, wintypes.DWORD) for key in ('offset', 'value', 'time', 'sequence')] + [
+                ('application_data', ctypes.c_size_t)]
+
+        class Message(wintypes.MSG):
+            _fields_ = [('private', wintypes.DWORD)]
+
+        self.enum_callback = ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.POINTER(DeviceInstance), ctypes.c_void_p)
+        self.devices = {}
+        self.input = ctypes.c_void_p()
+        self.events = (Event * 64)()
+        self.message = Message()
+        self.state_size = DIRECTINPUT_HATS * 4 + DIRECTINPUT_BUTTONS
+        # DIDFT_OPTIONAL | DIDFT_ANYINSTANCE, with POVs followed by the button bytes.
+        flags = 0x80ffff00
+        formats = [ObjectFormat(None, i * 4, flags | 0x10, 0) for i in range(DIRECTINPUT_HATS)]
+        formats.extend(ObjectFormat(None, DIRECTINPUT_HATS * 4 + i, flags | 0x0c, 0)
+                       for i in range(DIRECTINPUT_BUTTONS))
+        self.formats = (ObjectFormat * len(formats))(*formats)
+        self.format = DataFormat(ctypes.sizeof(DataFormat), ctypes.sizeof(ObjectFormat),
+                                 1, self.state_size, len(formats), self.formats)
+
+        kernel = ctypes.WinDLL('kernel32')
+        kernel.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        kernel.GetModuleHandleW.restype = wintypes.HMODULE
+        instance = kernel.GetModuleHandleW(None)
+        direct_input = ctypes.WinDLL('dinput8')
+        direct_input.DirectInput8Create.argtypes = [wintypes.HINSTANCE, wintypes.DWORD,
+                                                   ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        direct_input.DirectInput8Create.restype = ctypes.c_int32
+        interface = (ctypes.c_ubyte * 16).from_buffer_copy(UUID('bf798031-483a-4da2-aa99-5d64ed369700').bytes_le)
+        if direct_input.DirectInput8Create(instance, 0x0800, interface, ctypes.byref(self.input), None) < 0:
+            raise OSError('DirectInput could not be initialized')
+
+        self.user = ctypes.WinDLL('user32')
+        self.user.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                                             wintypes.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                             wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, ctypes.c_void_p]
+        self.user.CreateWindowExW.restype = wintypes.HWND
+        self.user.PeekMessageW.argtypes = [ctypes.POINTER(Message), wintypes.HWND, wintypes.UINT,
+                                          wintypes.UINT, wintypes.UINT]
+        self.user.DispatchMessageW.argtypes = [ctypes.POINTER(Message)]
+        self.user.DispatchMessageW.restype = ctypes.c_ssize_t
+        self.window = self.user.CreateWindowExW(0, 'STATIC', '', 0x80000000, 0, 0, 0, 0,
+                                              None, None, instance, None)
+        if not self.window:
+            self.method(self.input, 2)()  # Release
+            raise OSError('DirectInput requires a window')
+
+    @staticmethod
+    def method(handle, index, *arguments):
+        table = ctypes.cast(handle, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+        function = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, *arguments)(table[index])
+        return lambda *values: function(handle, *values)
+
+    def scan(self):
+        attached = {}
+
+        @self.enum_callback
+        def device_found(pointer, _context):
+            instance = pointer.contents
+            device = 'directinput:' + bytes(instance.instance).hex()
+            name = (instance.name.strip() or instance.product_name.strip() or 'Controller')[:32]
+            attached[device] = (name, bytes(instance.instance))
+            return True
+
+        enum_devices = self.method(self.input, 4, wintypes.DWORD, self.enum_callback, ctypes.c_void_p, wintypes.DWORD)
+        if enum_devices(4, device_found, None, 1) < 0:  # DI8DEVCLASS_GAMECTRL, DIEDFL_ATTACHEDONLY
+            return
+        for device in self.devices.keys() - attached.keys():
+            handle, *_ = self.devices.pop(device)
+            self.method(handle, 8)()  # Unacquire
+            self.method(handle, 2)()  # Release
+        for device, (name, guid) in attached.items():
+            if device not in self.devices:
+                self.open(device, name, guid)
+
+    def open(self, device, name, guid):
+        handle = ctypes.c_void_p()
+        instance = (ctypes.c_ubyte * 16).from_buffer_copy(guid)
+        create = self.method(self.input, 3, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p)
+        if create(instance, ctypes.byref(handle), None) < 0:
+            return
+        set_format = self.method(handle, 11, ctypes.c_void_p)
+        set_cooperative_level = self.method(handle, 13, wintypes.HWND, wintypes.DWORD)
+        set_property = self.method(handle, 6, ctypes.c_void_p, ctypes.c_void_p)
+        buffer_size = (wintypes.DWORD * 5)(20, 16, 0, 0, len(self.events))  # DIPROPDWORD
+        if (set_format(ctypes.byref(self.format)) < 0 or
+                set_cooperative_level(self.window, 0x0a) < 0 or  # DISCL_BACKGROUND | DISCL_NONEXCLUSIVE
+                set_property(1, buffer_size) < 0):  # DIPROP_BUFFERSIZE
+            self.method(handle, 2)()
+            return
+        acquire = self.method(handle, 7)
+        acquire()
+        poll = self.method(handle, 25)
+        read = self.method(handle, 10, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD), wintypes.DWORD)
+        self.devices[device] = (handle, name, acquire, poll, read, {})
+
+    def inputs(self):
+        while self.user.PeekMessageW(ctypes.byref(self.message), self.window, 0, 0, 1):
+            self.user.DispatchMessageW(ctypes.byref(self.message))
+        for device, (_, name, acquire, poll, read, previous) in self.devices.items():
+            poll()
+            count = wintypes.DWORD(len(self.events))
+            if read(ctypes.sizeof(self.events._type_), self.events, ctypes.byref(count), 0) < 0:
+                previous.clear()
+                acquire()
+                continue
+            for event in self.events[:count.value]:
+                button = directinput_button(event.offset, event.value)
+                if button is None:
+                    previous.pop(event.offset, None)
+                elif previous.get(event.offset) != button:
+                    previous[event.offset] = button
+                    yield {'device': device, 'name': name, 'button': button}
+
+
 def controller_buttons():
     """Read button edges from Windows joystick devices, including wheels and gamepads."""
     class JoyInfo(ctypes.Structure):
@@ -544,6 +695,11 @@ def controller_buttons():
     devices = {}
     previous = {}
     next_scan = 0
+    try:
+        direct_input = DirectInputControllers()
+    except OSError:
+        direct_input = None
+    reported_devices = None
     foreground_game = windows_foreground_game()
     last_game = object()
     while True:
@@ -562,6 +718,13 @@ def controller_buttons():
             devices = found
             previous = {slot: value for slot, value in previous.items()
                         if slot in devices and devices[slot][0] == value[0]}
+            if direct_input is not None:
+                direct_input.scan()
+            choices = [{'device': device, 'name': details[1]}
+                       for device, details in direct_input.devices.items()] if direct_input else []
+            if choices != reported_devices:
+                print(json.dumps({'controllerDevices': choices}), flush=True)
+                reported_devices = choices
             next_scan = now + 1
         for slot, (device, name, capabilities) in devices.items():
             flags = 0x80  # JOY_RETURNBUTTONS
@@ -583,6 +746,9 @@ def controller_buttons():
                 pressed ^= bit
             if direction is not None and direction != prior[2]:
                 print(json.dumps({'device': device, 'name': name, 'button': direction}), flush=True)
+        if direct_input is not None:
+            for press in direct_input.inputs():
+                print(json.dumps(press), flush=True)
         time.sleep(0.014)
 
 

@@ -183,6 +183,7 @@ function liveEngineerProfileWithChanges(profile,changes) {
   return next;
 }
 
+const directInputController = device => typeof device === 'string' && /^directinput:[a-f0-9]{32}$/.test(device);
 const controllerButtonKey = ({device,button}) => JSON.stringify([device,button]);
 
 function rememberControllerButtonNames(names,bindings) {
@@ -196,4 +197,4 @@ function rememberControllerButtonNames(names,bindings) {
   }
   return remembered;
 }
-if (typeof module !== 'undefined') module.exports = {controllerButtonKey,rememberControllerButtonNames,controllerActionSupportsGame,liveEngineerGames,lapReportingEnabled,sectorReportingModes,sectorReportingStartMode,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,liveEventIndependentAnnouncements,liveEngineerBooleanKeys,liveEngineerProfileWithChanges,validLiveEventOverrides,validLiveEventPresets};
+if (typeof module !== 'undefined') module.exports = {directInputController,controllerButtonKey,rememberControllerButtonNames,controllerActionSupportsGame,liveEngineerGames,lapReportingEnabled,sectorReportingModes,sectorReportingStartMode,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,liveEventIndependentAnnouncements,liveEngineerBooleanKeys,liveEngineerProfileWithChanges,validLiveEventOverrides,validLiveEventPresets};

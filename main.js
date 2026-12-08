@@ -1,4 +1,4 @@
-const {controllerButtonKey,rememberControllerButtonNames,controllerActionSupportsGame,liveEngineerGames,lapReportingEnabled,sectorReportingModes,sectorReportingStartMode,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,liveEventIndependentAnnouncements,liveEngineerBooleanKeys,liveEngineerProfileWithChanges} = require('./live-event-catalogue');
+const {directInputController,controllerButtonKey,rememberControllerButtonNames,controllerActionSupportsGame,liveEngineerGames,lapReportingEnabled,sectorReportingModes,sectorReportingStartMode,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,liveEventIndependentAnnouncements,liveEngineerBooleanKeys,liveEngineerProfileWithChanges} = require('./live-event-catalogue');
 const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
@@ -708,7 +708,7 @@ function validControllerBindings(bindings,game) {
     isSettingsObject(binding) && typeof binding.device === 'string' && binding.device.length > 0 &&
     binding.device.length <= 100 && typeof binding.name === 'string' && binding.name.length <= 32 &&
     (binding.label === undefined || typeof binding.label === 'string' && binding.label.length <= 40) &&
-    Number.isInteger(binding.button) && binding.button >= 1 && binding.button <= 40 &&
+    Number.isInteger(binding.button) && binding.button >= 1 && binding.button <= (directInputController(binding.device) ? 160 : 40) &&
     (binding.single === '' || controllerActionSupportsGame(binding.single,game)) &&
     (binding.double === '' || controllerActionSupportsGame(binding.double,game))) &&
     new Set(bindings.map(controllerButtonKey)).size === bindings.length;
@@ -2010,7 +2010,8 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   let stopControllerProbe, controllerCaptureTimer, testingControllerInputs = false, observingControllerInputs = false;
-  let foregroundControllerGame, controllerSetupGame, controllerAudioGame;
+  let foregroundControllerGame, controllerSetupGame, controllerAudioGame, controllerCaptureDevice;
+  let controllerDevices = [];
   const engineerInfo = new Map();
   const damageAnnouncements = createDamageAnnouncements((game,damage) => {
     if (!quitting && config.backgroundActivityMode === 'driving-aware' &&
@@ -2065,7 +2066,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   function refreshControllerProbe() {
     const bindings = enabledGames().flatMap(game => config.engineerControllerProfiles[game].bindings);
     const needed = simTelemetryBetaAvailable && !quitting && !closingWindow &&
-      (controllerCaptureTimer || testingControllerInputs || observingControllerInputs && bindings.length || (config.backgroundActivityMode === 'driving-aware' &&
+      (controllerCaptureTimer || testingControllerInputs || observingControllerInputs || (config.backgroundActivityMode === 'driving-aware' &&
         config.liveEngineerFeedbackEnabled !== false && bindings.some(binding => binding.single || binding.double)));
     simMonitor?.setBrakeSampling?.(config.liveEngineerFeedbackEnabled === true &&
       config.backgroundActivityMode === 'driving-aware' &&
@@ -2077,6 +2078,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!needed) {
       const stop = stopControllerProbe;
       stopControllerProbe = undefined;
+      controllerDevices = [];
       foregroundControllerGame = undefined;
       stop?.();
       controllerGestures.cancel();
@@ -2089,10 +2091,16 @@ if (primaryInstance) app.whenReady().then(async () => {
           syncControllerAudioContext();
           return;
         }
+        if (Array.isArray(press.controllerDevices)) {
+          controllerDevices = press.controllerDevices.filter(item =>
+            directInputController(item?.device) && typeof item.name === 'string' && item.name.length <= 32);
+          if (observingControllerInputs) sendSimTelemetry('engineer-controller-devices',controllerDevices);
+          return;
+        }
         const {device,name,button} = press;
         if (!validControllerBindings([{device,name,button,single:'range',double:''}],'lmu')) return;
         if (controllerCaptureTimer) {
-          endControllerCapture({device,name,button});
+          if (!controllerCaptureDevice || controllerCaptureDevice === device) endControllerCapture({device,name,button});
           return;
         }
         const game = syncControllerAudioContext();
@@ -2106,14 +2114,15 @@ if (primaryInstance) app.whenReady().then(async () => {
       },() => {
         if (stopControllerProbe !== stop) return;
         stopControllerProbe = undefined;
+        controllerDevices = [];
         foregroundControllerGame = undefined;
         stop();
         controllerGestures.cancel();
         syncControllerAudioContext();
-        if (controllerCaptureTimer) {
-          clearTimeout(controllerCaptureTimer);
-          controllerCaptureTimer = undefined;
-        }
+        clearTimeout(controllerCaptureTimer);
+        controllerCaptureTimer = undefined;
+        controllerCaptureDevice = undefined;
+        if (observingControllerInputs) sendSimTelemetry('engineer-controller-devices',controllerDevices);
         sendSimTelemetry('engineer-controller-capture',{error:'Could not read Windows controller buttons.'});
       });
     }
@@ -2122,6 +2131,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   function endControllerCapture(result) {
     clearTimeout(controllerCaptureTimer);
     controllerCaptureTimer = undefined;
+    controllerCaptureDevice = undefined;
     if (result) sendSimTelemetry('engineer-controller-capture',result);
     refreshControllerProbe();
   }
@@ -2131,17 +2141,22 @@ if (primaryInstance) app.whenReady().then(async () => {
     testingControllerInputs = enabled === true;
     observingControllerInputs = observe === true;
     controllerSetupGame = observingControllerInputs && enabledGames().includes(game) ? game : undefined;
+    if (observingControllerInputs) sendSimTelemetry('engineer-controller-devices',controllerDevices);
     controllerGestures.cancel();
     syncControllerAudioContext();
     refreshControllerProbe();
     return true;
   });
-  ipcMain.handle('engineer-controller-capture',({sender,senderFrame},armed) => {
+  ipcMain.handle('engineer-controller-capture',({sender,senderFrame},armed,device) => {
     if (!simTelemetryBetaAvailable || sender !== win.webContents || senderFrame !== sender.mainFrame) return false;
+    if (device && !directInputController(device)) return false;
     endControllerCapture();
     if (armed === true) {
       controllerGestures.cancel();
-      controllerCaptureTimer = setTimeout(() => endControllerCapture({error:'No controller button or POV direction was detected.'}),20_000);
+      controllerCaptureDevice = device;
+      const error = device ? 'No input from the selected controller. Check that it is connected and sending button presses.' :
+        'No controller button or POV direction was detected.';
+      controllerCaptureTimer = setTimeout(() => endControllerCapture({error}),20_000);
       refreshControllerProbe();
     }
     return true;

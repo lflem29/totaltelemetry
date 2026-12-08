@@ -15188,9 +15188,27 @@ let liveEngineerSetupGame = 'lmu';
 let engineerControllerCapturing = false;
 let engineerControllerCaptureRequest = 0;
 
-function engineerControllerInputName({name,button,label}) {
+const engineerControllerSource = controllerBindingElement('engineer-controller-source');
+
+lmu.onEngineerControllerDevices?.(devices => {
+  const selected = engineerControllerSource.value;
+  const previousName = engineerControllerSource.selectedOptions[0]?.textContent;
+  engineerControllerSource.replaceChildren();
+  option(engineerControllerSource,'Automatic','');
+  for (const {device,name} of devices) option(engineerControllerSource,name,device);
+  if (selected && !devices.some(({device}) => device === selected)) {
+    option(engineerControllerSource,previousName.replace(/ · Disconnected$/,'') + ' · Disconnected',selected);
+  }
+  engineerControllerSource.value = selected;
+});
+
+function engineerControllerInputName({device,name,button,label}) {
   const directions = ['Up','Up Right','Right','Down Right','Down','Down Left','Left','Up Left'];
-  const physical = name + ' · ' + (button <= 32 ? 'Button ' + button : 'POV ' + directions[button - 33]);
+  const buttonCount = directInputController(device) ? 128 : 32;
+  const hatDirection = button - buttonCount - 1;
+  const hat = Math.floor(hatDirection / 8) + 1;
+  const physical = name + ' · ' + (button <= buttonCount ? 'Button ' + button :
+    (hat === 1 ? 'POV ' : 'POV ' + hat + ' ') + directions[hatDirection % 8]);
   return label ? label + ' · ' + physical : physical;
 }
 
@@ -15274,17 +15292,21 @@ async function setEngineerControllerCapture(armed, action = 'range') {
   const request = ++engineerControllerCaptureRequest;
   engineerControllerCapturing = armed;
   engineerControllerCaptureAction = action;
+  engineerControllerSource.disabled = armed;
   controllerBindingElement('engineer-controller-add').textContent = armed ? 'Cancel Capture' : 'Add Binding';
   const title = engineerControllerActions.find(([value]) => value === action)?.[1];
+  const device = engineerControllerSource.value;
+  const source = device ? engineerControllerSource.selectedOptions[0].textContent : 'your wheel or controller';
   controllerBindingElement('engineer-controller-status').textContent = armed
-    ? 'Binding ' + title + '. Press a button or move a POV hat on your wheel or controller.'
+    ? 'Binding ' + title + '. Press a button or move a POV hat on ' + source + '.'
     : '';
   try {
-    if (await lmu.captureEngineerController(armed) || request !== engineerControllerCaptureRequest) return;
+    if (await lmu.captureEngineerController(armed,device) || request !== engineerControllerCaptureRequest) return;
   } catch {
     if (request !== engineerControllerCaptureRequest) return;
   }
   engineerControllerCapturing = false;
+  engineerControllerSource.disabled = false;
   controllerBindingElement('engineer-controller-add').textContent = 'Add Binding';
   controllerBindingElement('engineer-controller-status').textContent = 'Could not start controller capture.';
 }
@@ -15294,6 +15316,7 @@ lmu.onEngineerControllerCapture?.(result => {
   if (!engineerControllerCapturing) return;
   engineerControllerCaptureRequest++;
   engineerControllerCapturing = false;
+  engineerControllerSource.disabled = false;
   controllerBindingElement('engineer-controller-add').textContent = 'Add Binding';
   const status = controllerBindingElement('engineer-controller-status');
   if (result.error) {
@@ -18060,6 +18083,7 @@ function openLiveEngineerSetup(game) {
   setControllerTest(false);
   panel.showEngineerControllerPress = press => {
     const testing = testButton.getAttribute('aria-pressed') === 'true';
+    if (testing && engineerControllerSource.value && press.device !== engineerControllerSource.value) return;
     const binding = engineerControllerProfile().bindings.find(item =>
       item.device === press.device && item.button === press.button);
     const assignments = binding ? [['single','Single press'],['double','Double tap']].flatMap(([field,label]) => {

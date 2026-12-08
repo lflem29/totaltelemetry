@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.054</title>
+<title>Total Telemetry · v1.5.055</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1185,7 +1185,12 @@
     <h3 id="engineer-controller-title">Controller Bindings</h3>
     <button id="engineer-controller-add" type="button" class="button-secondary">Add Binding</button>
   </div>
-  <p class="explanatory-text">Choose Add Binding, then press a button or move a POV hat. Pick an action for a single press or a double tap within 300 ms. Use Unbound to clear either assignment.</p>
+  <label for="engineer-controller-source">Input device</label>
+  <select id="engineer-controller-source">
+    <option value="">Automatic</option>
+  </select>
+  <p class="explanatory-text">Choose Add Binding, then press a button or move a POV hat. For SimHub Control Mapper, select your Arduino bridge or virtual controller before adding the binding.</p>
+  <p class="explanatory-text">Pick an action for a single press or a double tap within 300 ms. Use Unbound to clear either assignment.</p>
   <p id="engineer-controller-status" role="status"></p>
   <div id="engineer-controller-table" class="table-wrap" hidden>
     <table aria-label="Controller Bindings">
