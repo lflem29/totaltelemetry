@@ -637,6 +637,14 @@ async function main() {
       await page.locator('#session-row-action').selectOption('load');
       await page.locator('#folders').evaluate(dialog => dialog.close());
       await page.locator('#evo-sessions-title').click();
+      assert.equal(await page.locator('#evo-session-rows tr').count(),0);
+      await page.locator('#settings-button').click();
+      await page.locator('#settings-tab-general').click();
+      const hideUntimed = page.locator('#ignore-zero-lap-sessions');
+      assert.equal(await hideUntimed.isChecked(),true);
+      await hideUntimed.uncheck();
+      await page.waitForFunction(async () => (await lmu.settings()).ignoreZeroLapSessions === false);
+      await page.locator('#folders').evaluate(dialog => dialog.close());
       await page.locator('#evo-session-rows tr').waitFor();
       await page.locator('#evo-session-filters select[name=track]').selectOption('Road Atlanta');
       assert.equal(await page.locator('#evo-session-rows tr').count(),1);
