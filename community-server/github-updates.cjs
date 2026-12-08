@@ -7,7 +7,8 @@ const {Transform} = require('node:stream');
 const {pipeline} = require('node:stream/promises');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
-const {installerPattern, publicInstallerPattern, maxInstallerBytes, supportsDesktopUpdate} = require('./server.cjs');
+const {installerPattern, betaInstallerPattern, publicInstallerPattern, publicBetaInstallerPattern,
+  maxInstallerBytes, supportsDesktopUpdate} = require('./server.cjs');
 
 const repository = 'lflem29/totaltelemetrytpr';
 const publicRepository = 'lflem29/totaltelemetry';
@@ -76,16 +77,17 @@ async function unpackServerRelease(release,archive,root,signal,report,expand,edi
 function createReleasePuller(directory, request = fetch, expand = expandWindowsZip, serverVersion = require('./package.json').version, publicEdition = false) {
   const edition = publicEdition ? 'Public' : 'TPR';
   const api = 'https://api.github.com/repos/' + (publicEdition ? publicRepository : repository);
-  const desktopTag = publicEdition ? /^v(\d{1,9}\.\d{1,9}\.\d{1,9})$/ : /^tpr-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/;
+  const desktopTag = publicEdition ? /^v(\d{1,9}\.\d{1,9}\.\d{1,9})(-beta)?$/ : /^tpr-v(\d{1,9}\.\d{1,9}\.\d{1,9})(-beta)?$/;
   const serverTag = publicEdition ? /^community-server-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/ : /^community-server-tpr-v(\d{1,9}\.\d{1,9}\.\d{1,9})$/;
   const desktopAsset = publicEdition ? publicInstallerPattern : installerPattern;
+  const betaDesktopAsset = publicEdition ? publicBetaInstallerPattern : betaInstallerPattern;
   const desktopLabel = edition + ' Desktop';
-  let cached, cachedServer, etag, cachedToken, retryAfter = 0;
+  let cached, cachedBeta, cachedServer, etag, cachedToken, retryAfter = 0;
 
   return async function pull(token, signal, report, {autoDownload = true, onServerRelease, serverDownload} = {}) {
     if (cachedToken !== token) {
       cachedToken = token;
-      cached = cachedServer = etag = undefined;
+      cached = cachedBeta = cachedServer = etag = undefined;
       retryAfter = 0;
     }
     if (serverDownload?.extractRoot) {
@@ -123,15 +125,20 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
         throw new Error('GitHub release check returned HTTP ' + releases.status + '. Check repository access.');
       }
       const published = await releases.json();
-      cached = published.flatMap(release => {
-        const version = desktopTag.exec(release.tag_name)?.[1];
-        if (!version || release.draft || release.prerelease || (publicEdition && compare(version,'1.4.40') < 0)) return [];
+      const desktopReleases = published.flatMap(release => {
+        const tag = desktopTag.exec(release.tag_name);
+        if (!tag || release.draft || Boolean(tag[2]) !== Boolean(release.prerelease)) return [];
+        const version = tag[1];
+        if (publicEdition && compare(version,'1.4.40') < 0) return [];
+        const beta = Boolean(tag[2]);
         return release.assets.flatMap(asset => {
-          const match = desktopAsset.exec(asset.name);
+          const match = (beta ? betaDesktopAsset : desktopAsset).exec(asset.name);
           return match?.[1] === version && asset.state === 'uploaded' ?
-            [{version,minimumServerVersion:match[2] ?? '1.4.5',asset,body:release.body ?? ''}] : [];
+            [{version,minimumServerVersion:match[2] ?? '1.4.5',asset,body:release.body ?? '',tag:release.tag_name,beta}] : [];
         });
-      }).sort((a,b) => compare(b.version,a.version) || compare(b.minimumServerVersion,a.minimumServerVersion))[0];
+      }).sort((a,b) => compare(b.version,a.version) || compare(b.minimumServerVersion,a.minimumServerVersion));
+      cached = desktopReleases.find(release => !release.beta);
+      cachedBeta = desktopReleases.find(release => release.beta && (!cached || compare(release.version,cached.version) > 0));
       cachedServer = published.flatMap(release => {
         const version = serverTag.exec(release.tag_name)?.[1];
         if (!version || release.draft || release.prerelease) return [];
@@ -148,19 +155,25 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       return downloadRelease(cachedServer,serverDownload.directory,'Community Server');
     }
     if (!autoDownload) return 'GitHub release check complete.';
-    if (!cached) return publicEdition ? 'No published Public desktop installer with update support was found.' : 'No published TPR desktop installer with a server version requirement was found.';
+    if (!cached && !cachedBeta) return publicEdition ? 'No published Public desktop installer with update support was found.' : 'No published TPR desktop installer with a server version requirement was found.';
+    const results = [];
+    if (cached) results.push(await stageDesktop(cached,desktopLabel,desktopAsset,edition + ' Updates'));
+    if (cachedBeta) results.push(await stageDesktop(cachedBeta,desktopLabel + ' Beta',betaDesktopAsset,edition + ' Beta Updates'));
+    return results.join(' ');
 
-    const {version,minimumServerVersion} = cached;
-    if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
-      return 'Update the Community Server to v' + minimumServerVersion + ' before staging ' + desktopLabel + ' ' + version + '.';
+    async function stageDesktop(release,label,pattern,updatesLabel) {
+      const {version,minimumServerVersion} = release;
+      if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
+        return 'Update the Community Server to v' + minimumServerVersion + ' before staging ' + label + ' ' + version + '.';
+      }
+      await fs.promises.mkdir(directory,{recursive:true});
+      const entries = await fs.promises.readdir(directory,{withFileTypes:true});
+      if (entries.some(entry => {
+        const installed = pattern.exec(entry.name)?.[1];
+        return entry.isFile() && installed && (entry.name === release.asset.name || compare(installed,version) > 0);
+      })) return updatesLabel + ' already has version ' + version + ' or newer.';
+      return downloadRelease(release,directory,label);
     }
-    await fs.promises.mkdir(directory,{recursive:true});
-    const entries = await fs.promises.readdir(directory,{withFileTypes:true});
-    if (entries.some(entry => {
-      const installed = desktopAsset.exec(entry.name)?.[1];
-      return entry.isFile() && installed && (entry.name === cached.asset.name || compare(installed,version) > 0);
-    })) return edition + ' Updates already has version ' + version + ' or newer.';
-    return downloadRelease(cached,directory,desktopLabel);
 
     async function downloadRelease(release,target,label) {
       const {version,asset} = release;
@@ -168,7 +181,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       const finalPath = path.join(target,asset.name);
       const alreadyExists = label === 'Community Server'
         ? asset.name + ' is already in Downloads.'
-        : desktopLabel + ' ' + version + ' is already in the updates folder.';
+        : label + ' ' + version + ' is already in the updates folder.';
       if (await storedPath(finalPath)) {
         if (label === 'Community Server') await verifyServerZip(release,finalPath,signal);
         return alreadyExists;
@@ -189,7 +202,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
           return alreadyExists;
         }
         return label === 'Community Server' ? 'Saved ' + asset.name + ' to Downloads.'
-          : desktopLabel + ' ' + version + ' verified and ready for clients.';
+          : label + ' ' + version + ' verified and ready for clients.';
       } catch (error) {
         if (idle.signal.aborted && !signal.aborted) throw idle.signal.reason;
         throw error;
@@ -211,7 +224,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
         lastReport = Date.now();
       };
       reportProgress();
-      const tag = label === 'Community Server' ? 'community-server-v' + version : 'v' + version;
+      const tag = release.tag ?? ('community-server-v' + version);
       const url = publicEdition && !token
         ? 'https://github.com/' + publicRepository + '/releases/download/' + tag + '/' + encodeURIComponent(asset.name)
         : api + '/releases/assets/' + asset.id;

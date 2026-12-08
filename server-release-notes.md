@@ -1,4 +1,6 @@
-## Total Telemetry Community Server 1.5.1
+## Total Telemetry Community Server 1.5.2
 
-- Relays provisional AC EVO lap times between opted-in Total Telemetry drivers whose cars appear in each other’s session. Total Telemetry Desktop 1.5.028 or later can use these times for live friend PB announcements.
-- Provisional lap times expire when clients leave or stop updating. Official PBs continue to come from synced results.
+- Mirrors and serves beta desktop installers for Total Telemetry 1.5.059 or newer when Receive Beta Updates is enabled.
+- Existing stable update checks continue to offer stable installers.
+
+Stop the running Community Server, then extract the new Windows ZIP and open the server executable. Your existing user data and shared storage settings carry over.

@@ -20,7 +20,7 @@ if [[ "$APP_KIND" == desktop ]]; then
 else
   unzip -q baseline -d win
   app=win/resources/app
-  for file in app.js main.cjs preload.cjs index.html style.css server.cjs; do
+  for file in app.js main.cjs preload.cjs index.html style.css server.cjs github-updates.cjs; do
     cp "community-server/$file" "$app/"
   done
   [[ -f "win/$product.exe" && -f win/resources/caddy/caddy.exe ]]
@@ -39,7 +39,7 @@ if (!tpr) {
   assert.ok(!manifest.defaultDiscordWebhook && !manifest.defaultTrophyDiscordWebhook);
 }
 const source = JSON.parse(fs.readFileSync(kind === 'server' ? 'community-server/package.json' : 'package.json','utf8'));
-assert.equal(source.version, kind === 'server' ? '1.5.1' : '1.5.0');
+assert.equal(source.version, kind === 'server' ? '1.5.2' : '1.5.0');
 manifest.version = source.version;
 if (kind === 'desktop') manifest.evoBetaBuild = source.evoBetaBuild === true;
 fs.writeFileSync(filename,JSON.stringify(manifest,null,2) + '\n');
