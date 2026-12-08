@@ -341,7 +341,8 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #new-telemetry-game-detection{flex-wrap:wrap}
 #live-engineer-options{display:grid;justify-items:start;gap:8px;min-width:0;max-width:100%;border:0;margin:0;padding:0}
 #live-engineer-options:disabled{opacity:.55}
-#announcement-audio-help{margin:0 0 12px;color:var(--muted)}
+#settings-panel-audio{display:grid;gap:12px}
+#announcement-audio-help{margin:0;color:var(--muted)}
 #sim-telemetry-audio{
   display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:stretch;gap:12px;
   border:0;min-width:0;margin:0;padding:0
@@ -375,6 +376,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
   .audio-voice-test button{justify-self:start}
 }
 #settings-sounds .actions{flex-wrap:wrap;gap:8px 16px}
+#settings-sounds p{margin:0}
 #live-engineer-test-status.status-error,#notification-chime-test-status.status-error{color:var(--warning,#ff8787)}
 .sim-telemetry-games{display:grid;gap:5px;margin:0;font-size:.86rem}
 .sim-telemetry-games>div{display:grid;grid-template-columns:5.5em minmax(0,1fr);column-gap:8px}

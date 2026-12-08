@@ -723,6 +723,12 @@ $('evo-schedule-retry').onclick = () => {
   $('evo-schedule-retry').hidden = true;
   syncScheduleView();
 };
+$('schedule-refresh').onclick = () => {
+  const evo = isEvoWorkspace();
+  const retry = $(evo ? 'evo-schedule-retry' : 'schedule-retry');
+  if (!retry.hidden) retry.click();
+  else void lmu.refreshSchedule(evo ? 'evo' : 'lmu').catch(console.warn);
+};
 if (lmu.showSchedule) {
   const scheduleLayout = new ResizeObserver(syncScheduleView);
   scheduleLayout.observe(document.querySelector('.masthead'));
@@ -1007,6 +1013,7 @@ function applyAppearance() {
 function settingsFields() {
   $('desktop-update-source-row').hidden = !settings.publicDesktopEdition;
   $('desktop-update-source').value = settings.desktopUpdateSource ?? 'community';
+  $('desktop-beta-updates').checked = settings.desktopBetaUpdates === true;
   $('settings-updates').hidden = !settings.desktopUpdatesSupported;
   $('settings-installed-version').textContent = document.title.split(' · ')[0] +
     (settings.appVersion ? ' ' + settings.appVersion : '');
@@ -1037,7 +1044,7 @@ function settingsFields() {
   $('telemetry-graph-scroll-speed').value = settings.telemetryGraphScrollPercent ?? defaultTelemetryGraphScrollPercent;
   $('session-row-action').value = settings.sessionRowAction ?? 'load';
   $('settings-tab-live').hidden = settings.simTelemetryBetaAvailable !== true;
-  $('settings-tab-audio').hidden = settings.simTelemetryBetaAvailable !== true;
+  $('sim-telemetry-audio').hidden = settings.simTelemetryBetaAvailable !== true;
   for (const [id,key] of Object.entries(liveEngineerOptions)) communityRecordOption(id).checked = settings[key] === true;
   communityRecordOption('live-engineer-near-gap').value = liveEngineerNearGapMs();
   communityRecordOption('mute-community-records-during-races').checked = settings.muteCommunityRecordsDuringRaces === true;
@@ -14795,7 +14802,7 @@ function initHeaderCarAnimation() {
   const brand = header.querySelector('.brand');
   const lmuNav = trophyButton.parentElement;
   const evoNav = $('evo-tabs');
-  const zoom = $('schedule-zoom');
+  const websiteControls = $('schedule-zoom');
   const car = $('header-race-car');
   const statusControls = $('server-connection').parentElement;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -14817,13 +14824,13 @@ function initHeaderCarAnimation() {
   function positionLane() {
     const nav = isEvoWorkspace() ? evoNav : lmuNav;
     const navEnd = nav.lastElementChild.getBoundingClientRect();
-    const zoomBounds = zoom.hidden ? null : zoom.getBoundingClientRect();
+    const websiteBounds = websiteControls.hidden ? null : websiteControls.getBoundingClientRect();
     const statusBounds = statusControls.querySelector('button:not([hidden])').getBoundingClientRect();
     const headerBounds = header.getBoundingClientRect();
     const middle = (statusBounds.top + statusBounds.bottom) / 2;
     const end = statusBounds.left - 10;
-    let start = Math.max(navEnd.right,zoomBounds?.right ?? 0) + 10;
-    if (!zoomBounds && (middle <= navEnd.top || middle >= navEnd.bottom)) {
+    let start = Math.max(navEnd.right,websiteBounds?.right ?? 0) + 10;
+    if (!websiteBounds && (middle <= navEnd.top || middle >= navEnd.bottom)) {
       const brandBounds = brand.getBoundingClientRect();
       const aboveStatus = Math.max(nav.getBoundingClientRect().bottom,brandBounds.bottom);
       // When the header wraps, use the empty space to the left of the status buttons.
@@ -14974,7 +14981,7 @@ function initHeaderCarAnimation() {
     const awaitingGrid = stage && stage !== 'grid';
     if (awaitingGrid ? width < minimumGridWidth : lane.style.width !== previousWidth) resetSchedule();
   });
-  for (const control of [header,brand,lmuNav,evoNav,zoom,...statusControls.children]) layoutObserver.observe(control);
+  for (const control of [header,brand,lmuNav,evoNav,websiteControls,...statusControls.children]) layoutObserver.observe(control);
   schedulePass();
   return {
     reset:resetSchedule,
@@ -15184,7 +15191,7 @@ function syncSimTelemetryOptions() {
     'Enable Live Community Record Announcements in Live Information to change these options.';
   const audioEnabled = watching && (announcementsEnabled || engineerEnabled || settings.simTelemetryAnnouncement === true);
   $('sim-telemetry-audio').disabled = !audioEnabled;
-  $('announcement-audio-help').hidden = audioEnabled;
+  $('announcement-audio-help').hidden = settings.simTelemetryBetaAvailable !== true || audioEnabled;
   $('announcement-audio-help').textContent = watching
     ? 'Turn on an announcement in Live Information to use these controls.'
     : 'Enable Live Monitoring in Live Information to use these controls.';
@@ -17233,6 +17240,12 @@ const installUpdateButton = $('install-tpr-update');
 const cancelUpdateButton = $('cancel-tpr-update');
 const updateAvailableButton = $('tpr-update-available');
 const downloadUpdatesOption = $('download-desktop-updates');
+const updateSourceOption = $('desktop-update-source');
+const betaUpdatesOption = $('desktop-beta-updates');
+
+function disableUpdateChannelControls(disabled) {
+  updateSourceOption.disabled = betaUpdatesOption.disabled = disabled;
+}
 
 function canDownloadUpdatesInBackground() {
   return settings.downloadDesktopUpdatesInBackground === true && windowFocus !== 'background' && !simTelemetryDriving;
@@ -17256,15 +17269,16 @@ function renderDesktopUpdate(source = settings.desktopUpdateSource ?? 'community
   installUpdateButton.hidden = !availableUpdate;
   installUpdateButton.textContent = 'Install and Restart';
   const edition = settings.publicDesktopEdition ? 'Total Telemetry' : 'TPR Edition';
+  const release = availableUpdate && (edition + ' ' + availableUpdate.version + (availableUpdate.channel === 'beta' ? ' Beta' : ''));
   updateStatus.textContent = availableUpdate
-    ? edition + ' ' + availableUpdate.version + (ready ? ' is ready to install.' : ' is ready to download.')
+    ? release + (ready ? ' is ready to install.' : ' is ready to download.')
     : source === 'github' ? 'No newer installer is available on GitHub.'
       : settings.communityConfigured ? 'No newer installer is available from the configured Community Server.'
         : 'Connect a Community Server to check for updates.';
   renderRecordNotifications();
   if (ready) {
     const version = availableUpdate.version;
-    addRecordNotification('desktop-update-ready-' + version,edition + ' ' + version + ' is ready to install.',
+    addRecordNotification('desktop-update-ready-' + version,release + ' is ready to install.',
       {desktopUpdateVersion:version});
   }
 }
@@ -17278,7 +17292,7 @@ async function downloadBackgroundDesktopUpdate(update) {
   renderDesktopUpdateButton('Downloading update · 0%','0%');
   updateStatus.textContent = 'Downloading update…';
   try {
-    const result = await lmu.downloadTprUpdate(update.version,update.source);
+    const result = await lmu.downloadTprUpdate(update.version,update.source,update.channel);
     if (result?.ready) {
       update.ready = true;
       renderDesktopUpdate();
@@ -17304,7 +17318,7 @@ async function checkTprUpdate(interactive = false, resume = false) {
       ((updateDialog.open && !resume) || !automaticBackgroundWorkAllowed()))) return;
   const source = settings.desktopUpdateSource ?? 'community';
   updateInProgress = true;
-  $('desktop-update-source').disabled = true;
+  disableUpdateChannelControls(true);
   installUpdateButton.hidden = true;
   let finishLoading = interactive ? beginLoad('check-update','Checking for updates') : undefined;
   if (interactive) {
@@ -17332,7 +17346,7 @@ async function checkTprUpdate(interactive = false, resume = false) {
     if (interactive) updateStatus.textContent = error.message.replace(/^Error invoking remote method 'tpr-update': (Error: )?/,'');
   } finally {
     updateInProgress = false;
-    $('desktop-update-source').disabled = false;
+    disableUpdateChannelControls(false);
     finishLoading?.();
     if (resumeUpdateOnFocus) {
       resumeUpdateOnFocus = false;
@@ -17358,25 +17372,28 @@ downloadUpdatesOption.onchange = async () => {
   }
 };
 
-$('desktop-update-source').onchange = async ({target}) => {
-  const source = target.value;
-  target.disabled = true;
+async function changeDesktopUpdateChannel(change) {
+  disableUpdateChannelControls(true);
   updateInProgress = true;
   try {
-    const updated = await lmu.save({desktopUpdateSource:source});
+    const updated = await lmu.save(change);
     settings.desktopUpdateSource = updated.desktopUpdateSource;
+    settings.desktopBetaUpdates = updated.desktopBetaUpdates;
     availableUpdate = undefined;
     lastAnnouncedUpdateVersion = cancelledBackgroundUpdate = undefined;
     renderDesktopUpdate();
   } catch (error) {
     notifySystem(error.message,{error:true});
   } finally {
-    target.value = settings.desktopUpdateSource ?? 'community';
-    target.disabled = false;
+    updateSourceOption.value = settings.desktopUpdateSource ?? 'community';
+    betaUpdatesOption.checked = settings.desktopBetaUpdates === true;
+    disableUpdateChannelControls(false);
     updateInProgress = false;
   }
   void checkTprUpdate();
-};
+}
+updateSourceOption.onchange = () => changeDesktopUpdateChannel({desktopUpdateSource:updateSourceOption.value});
+betaUpdatesOption.onchange = () => changeDesktopUpdateChannel({desktopBetaUpdates:betaUpdatesOption.checked});
 
 function openDesktopUpdateDialog() {
   if (availableUpdate) {
@@ -17390,7 +17407,7 @@ lmu.onTprUpdateNotice?.(openDesktopUpdateDialog);
 installUpdateButton.onclick = async () => {
   if (!availableUpdate || updateInProgress) return;
   updateInProgress = true;
-  $('desktop-update-source').disabled = true;
+  disableUpdateChannelControls(true);
   installUpdateButton.disabled = true;
   cancelUpdateButton.textContent = availableUpdate.ready ? 'Cancel' : 'Cancel Download';
   cancelUpdateButton.hidden = false;
@@ -17399,7 +17416,7 @@ installUpdateButton.onclick = async () => {
   else renderDesktopUpdateButton('Downloading update · 0%','0%');
   updateStatus.textContent = availableUpdate.ready ? 'Verifying the installer…' : 'Downloading update…';
   try {
-    const result = await lmu.installTprUpdate(availableUpdate.version,availableUpdate.source);
+    const result = await lmu.installTprUpdate(availableUpdate.version,availableUpdate.source,availableUpdate.channel);
     if (result?.cancelled) {
       updateStatus.textContent = availableUpdate.ready ? 'Installation cancelled.' : 'Download cancelled.';
       installUpdateButton.textContent = availableUpdate.ready ? 'Install and Restart' : 'Retry Download';
@@ -17414,7 +17431,7 @@ installUpdateButton.onclick = async () => {
   } finally {
     updateInProgress = false;
     renderDesktopUpdateButton();
-    $('desktop-update-source').disabled = false;
+    disableUpdateChannelControls(false);
     installUpdateButton.disabled = false;
     cancelUpdateButton.hidden = true;
   }

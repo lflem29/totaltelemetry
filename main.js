@@ -1105,7 +1105,8 @@ function publicSettings() {
     downloadDesktopUpdatesInBackground:config.downloadDesktopUpdatesInBackground !== false,
     discordWebhookConfigured:Boolean(discordWebhookEncrypted ?? defaultDiscordWebhook),
     communityConfigured:Boolean(communityKeyEncrypted || communityUsesBundledKey),
-    communityOwnerConfigured:Boolean(communityOwnerEncrypted), desktopUpdateSource:desktopUpdateSource(), desktopUpdatesSupported:desktopUpdatesSupported(), publicDesktopEdition:app.getName() === publicProduct};
+    communityOwnerConfigured:Boolean(communityOwnerEncrypted), desktopUpdateSource:desktopUpdateSource(),
+    desktopBetaUpdates:config.desktopBetaUpdates === true, desktopUpdatesSupported:desktopUpdatesSupported(), publicDesktopEdition:app.getName() === publicProduct};
 }
 
 async function writeSetupCopy(filename,bytes) {
@@ -1616,13 +1617,20 @@ function desktopUpdateSource() {
 function communityUpdateEndpoint() {
   return app.getName() === publicProduct ? '/v1/public-updates' : '/v1/tpr-updates';
 }
+function desktopUpdateFilename(version,channel) {
+  const prefix = app.getName() === publicProduct ? 'Total-Telemetry-' : 'Total-Telemetry-TPR-Edition-';
+  return prefix + version + (channel === 'beta' ? '-Beta' : '') + '-Setup.exe';
+}
+function allowedDesktopUpdateChannel(channel,allowBeta) {
+  return channel === undefined || (channel === 'beta' && allowBeta);
+}
 const ttGithubRepository = 'lflem29/totaltelemetry';
 let cachedGithubUpdate;
-let githubUpdateCheckedAt = 0;
 
-async function availableGithubUpdate(signal) {
+async function availableGithubUpdate(signal,allowBeta = false) {
   const timeout = AbortSignal.timeout(20_000);
-  const response = await fetch('https://api.github.com/repos/' + ttGithubRepository + '/releases/latest',{
+  const releasesPath = allowBeta ? '/releases?per_page=30' : '/releases/latest';
+  const response = await fetch('https://api.github.com/repos/' + ttGithubRepository + releasesPath,{
     headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'Total-Telemetry'},
     redirect:'error',signal:signal ? AbortSignal.any([signal,timeout]) : timeout
   });
@@ -1634,38 +1642,44 @@ async function availableGithubUpdate(signal) {
     }
     throw new Error('GitHub could not check for updates (HTTP ' + response.status + ').');
   }
-  const release = JSON.parse((await readCommunityBody(response,512 * 1024)).toString('utf8'));
-  const version = typeof release?.tag_name === 'string' && release.tag_name.startsWith('v')
-    ? release.tag_name.slice(1) : '';
-  if (release?.draft || release?.prerelease || !updateVersionPattern.test(version) ||
-      meetsMinimumGameVersion(app.getVersion(),version)) return null;
-  const filename = 'Total-Telemetry-' + version + '-Setup.exe';
-  const asset = Array.isArray(release.assets) && release.assets.find(item => item?.name === filename && item.state === 'uploaded');
-  if (!asset) return null;
+  const data = JSON.parse((await readCommunityBody(response,allowBeta ? 2 * 1024 * 1024 : 512 * 1024)).toString('utf8'));
+  const releases = allowBeta && Array.isArray(data) ? data : [data];
+  const newest = releases.flatMap(release => {
+    const match = /^v(\d{1,9}\.\d{1,9}\.\d{1,9})(-beta)?$/.exec(release?.tag_name ?? '');
+    if (!match || release.draft || Boolean(match[2]) !== Boolean(release.prerelease) ||
+        (!allowBeta && match[2]) || meetsMinimumGameVersion(app.getVersion(),match[1])) return [];
+    const version = match[1];
+    const channel = match[2] ? 'beta' : undefined;
+    const filename = desktopUpdateFilename(version,channel);
+    const asset = Array.isArray(release.assets) && release.assets.find(item => item?.name === filename && item.state === 'uploaded');
+    return asset ? [{release,version,channel,filename,asset}] : [];
+  }).sort((a,b) => b.version.localeCompare(a.version,'en',{numeric:true}) || Number(Boolean(a.channel)) - Number(Boolean(b.channel)))[0];
+  if (!newest) return null;
+  const {release,version,channel,filename,asset} = newest;
   const sha256 = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest)?.[1] ??
     /^SHA-256:[ \t]*`?([a-f0-9]{64})`?[ \t]*$/im.exec(release.body ?? '')?.[1];
   if (!sha256 || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > maxUpdateSize) {
     throw new Error('The GitHub release is missing valid installer verification details.');
   }
-  return {version,filename,sha256:sha256.toLowerCase(),size:asset.size};
+  return {version,filename,sha256:sha256.toLowerCase(),size:asset.size,...(channel && {channel})};
 }
 
-function checkGithubDesktopUpdate() {
+function checkGithubDesktopUpdate(allowBeta) {
   const now = Date.now();
   // Focus and background timers can both request checks. Share those requests on GitHub’s anonymous quota.
-  if (!cachedGithubUpdate || now - githubUpdateCheckedAt >= 120_000) {
-    githubUpdateCheckedAt = now;
-    const check = availableGithubUpdate().catch(error => {
-      if (cachedGithubUpdate === check) cachedGithubUpdate = undefined;
+  if (!cachedGithubUpdate || cachedGithubUpdate.allowBeta !== allowBeta || now - cachedGithubUpdate.checkedAt >= 120_000) {
+    const check = availableGithubUpdate(undefined,allowBeta).catch(error => {
+      if (cachedGithubUpdate?.check === check) cachedGithubUpdate = undefined;
       throw error;
     });
-    cachedGithubUpdate = check;
+    cachedGithubUpdate = {check,allowBeta,checkedAt:now};
   }
-  return cachedGithubUpdate;
+  return cachedGithubUpdate.check;
 }
 
 async function fetchGithubInstaller(update,signal,headers) {
-  const url = 'https://github.com/' + ttGithubRepository + '/releases/download/v' + update.version + '/' + update.filename;
+  const tag = 'v' + update.version + (update.channel === 'beta' ? '-beta' : '');
+  const url = 'https://github.com/' + ttGithubRepository + '/releases/download/' + tag + '/' + update.filename;
   const response = await fetch(url,{redirect:'manual',signal,headers});
   if (![301,302,303,307,308].includes(response.status)) return response;
   const location = response.headers.get('location');
@@ -1687,10 +1701,11 @@ function requireCompatibleUpdateServer(serverVersion,minimum) {
   }
 }
 
-async function availableCommunityUpdate(server,signal) {
+async function availableCommunityUpdate(server,signal,allowBeta = false) {
   if (!trustedUpdateTransport(server)) throw new Error('Use HTTPS in Community Server settings to check for remote updates.');
   const timeout = AbortSignal.timeout(20_000);
-  const response = await fetch(server.origin + communityUpdateEndpoint(),{
+  const endpoint = communityUpdateEndpoint() + (allowBeta ? '?channel=beta' : '');
+  const response = await fetch(server.origin + endpoint,{
     headers:{Authorization:'Bearer ' + server.token},redirect:'error',signal:signal ? AbortSignal.any([signal,timeout]) : timeout
   });
   if (!response.ok) {
@@ -1706,7 +1721,8 @@ async function availableCommunityUpdate(server,signal) {
     return null;
   }
   if (!updateVersionPattern.test(update?.version ?? '') ||
-      update.filename !== (app.getName() === publicProduct ? 'Total-Telemetry-' : 'Total-Telemetry-TPR-Edition-') + update.version + '-Setup.exe' ||
+      !allowedDesktopUpdateChannel(update.channel,allowBeta) ||
+      update.filename !== desktopUpdateFilename(update.version,update.channel) ||
       !/^[a-f0-9]{64}$/.test(update.sha256 ?? '') ||
       !Number.isSafeInteger(update.size) || update.size <= 0 || update.size > maxUpdateSize) {
     throw new Error('The Community Server returned invalid update information.');
@@ -1737,7 +1753,8 @@ async function downloadDesktopUpdate(server,update,installer,progress,signal,res
     let downloaded = existing?.size ?? 0;
     if (downloaded >= update.size) downloaded = 0;
     const range = downloaded ? {Range:'bytes=' + downloaded + '-'} : {};
-    const response = server ? await fetch(server.origin + communityUpdateEndpoint() + '/' + update.filename,{
+    const updatePath = communityUpdateEndpoint() + '/' + update.filename + (update.channel === 'beta' ? '?channel=beta' : '');
+    const response = server ? await fetch(server.origin + updatePath,{
       headers:{Authorization:'Bearer ' + server.token,...range},redirect:'error',signal:downloadSignal
     }) : await fetchGithubInstaller(update,downloadSignal,range);
     // Servers that ignore Range send the whole installer with status 200.
@@ -1831,10 +1848,10 @@ async function launchDesktopUpdate(installer,directory,update,progress,signal) {
 
 function validStagedDesktopUpdate(entry) {
   const update = entry?.update;
-  const product = app.getName() === publicProduct ? 'Total-Telemetry-' : 'Total-Telemetry-TPR-Edition-';
   return ['community','github'].includes(entry?.source) && typeof entry.origin === 'string' &&
     updateVersionPattern.test(update?.version ?? '') && !meetsMinimumGameVersion(app.getVersion(),update.version) &&
-    update.filename === product + update.version + '-Setup.exe' &&
+    allowedDesktopUpdateChannel(update.channel,config.desktopBetaUpdates === true) &&
+    update.filename === desktopUpdateFilename(update.version,update.channel) &&
     /^[a-f0-9]{64}$/.test(update.sha256 ?? '') &&
     Number.isSafeInteger(update.size) && update.size > 0 && update.size <= maxUpdateSize;
 }
@@ -2885,6 +2902,12 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
   win.on('closed', closeSchedule);
   win.webContents.on('did-start-navigation', closeSchedule);
+  ipcMain.handle('refresh-schedule', ({sender,senderFrame}, game) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        game !== scheduleGame || !scheduleRequested || !scheduleReady || !scheduleView) return;
+    const contents = scheduleView.webContents;
+    if (!contents.isDestroyed() && !contents.isLoadingMainFrame()) contents.reload();
+  });
   ipcMain.handle('show-schedule', async ({sender, senderFrame}, top, game = 'lmu', keepBackdrop = false, backdropReady = false) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
         !['lmu','evo'].includes(game) || (game === 'evo' && evoBetaBuild !== true)) return;
@@ -3068,6 +3091,7 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   function stagedMatches(source,origin,update) {
     return stagedUpdate?.source === source && stagedUpdate.origin === origin &&
+      stagedUpdate.update.channel === update.channel &&
       stagedUpdate.update.version === update.version && stagedUpdate.update.sha256 === update.sha256 &&
       stagedUpdate.update.size === update.size;
   }
@@ -3089,7 +3113,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   win.once('closed',() => activeUpdate?.controller?.abort());
-  ipcMain.handle('tpr-update',async ({sender,senderFrame}, action, expectedVersion, expectedSource) => {
+  ipcMain.handle('tpr-update',async ({sender,senderFrame}, action, expectedVersion, expectedSource, expectedChannel = 'stable') => {
     if (sender !== win.webContents || senderFrame !== sender.mainFrame || !desktopUpdatesSupported()) return null;
     if (action === 'cancel') {
       if (!activeUpdate?.controller) return false;
@@ -3097,6 +3121,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       return true;
     }
     const source = desktopUpdateSource();
+    const allowBeta = config.desktopBetaUpdates === true;
     const github = source === 'github';
     if (!github && !publicSettings().communityConfigured) {
       if (action === 'check') return null;
@@ -3105,7 +3130,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     const server = github ? null : configuredCommunity();
     const origin = server?.origin ?? 'https://github.com';
     if (action === 'check') {
-      const update = await (github ? checkGithubDesktopUpdate() : availableCommunityUpdate(server));
+      const update = await (github ? checkGithubDesktopUpdate(allowBeta) : availableCommunityUpdate(server,undefined,allowBeta));
+      if ((config.desktopBetaUpdates === true) !== allowBeta) return null;
       return update && {...update,ready:stagedMatches(source,origin,update)};
     }
     if (action !== 'install' && action !== 'download') return null;
@@ -3122,8 +3148,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     };
     try {
       await updateCacheReady;
-      const update = await (github ? availableGithubUpdate(controller.signal) : availableCommunityUpdate(server,controller.signal));
-      if (!update || update.version !== expectedVersion) throw new Error('The available update changed. Check for updates again.');
+      const update = await (github ? availableGithubUpdate(controller.signal,allowBeta) : availableCommunityUpdate(server,controller.signal,allowBeta));
+      if (!update || update.version !== expectedVersion || (update.channel ?? 'stable') !== expectedChannel) {
+        throw new Error('The available update changed. Check for updates again.');
+      }
       const cached = stagedMatches(source,origin,update) && stagedInstallerPath(update);
       if (background) {
         if (cached && await verifyStagedDesktopInstaller(cached,update,controller.signal)) return {ready:true};
@@ -3151,7 +3179,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         }
         await pruneStagedDesktopUpdates(update.sha256);
         if (!controller.signal.aborted) {
-          try { showDesktopUpdateNotice(update.version); } catch { /* Keep the verified installer available in the app. */ }
+          try { showDesktopUpdateNotice(update.version + (update.channel === 'beta' ? ' Beta' : '')); } catch { /* Keep the verified installer available in the app. */ }
         }
         return {ready:true};
       }
@@ -3348,6 +3376,11 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (app.getName() === publicProduct && ['community','github'].includes(changes.desktopUpdateSource)) {
       config.desktopUpdateSource = changes.desktopUpdateSource;
+    }
+    if (typeof changes.desktopBetaUpdates === 'boolean' && changes.desktopBetaUpdates !== (config.desktopBetaUpdates === true)) {
+      config.desktopBetaUpdates = changes.desktopBetaUpdates;
+      activeUpdate?.controller?.abort();
+      if (!config.desktopBetaUpdates && stagedUpdate?.update.channel === 'beta') desktopUpdateNotice?.close();
     }
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
     if (typeof changes.showAllTooltips === 'boolean') config.showAllTooltips = changes.showAllTooltips;

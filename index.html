@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.058</title>
+<title>Total Telemetry · v1.5.059</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -41,10 +41,11 @@
       <button type="button" data-evo-tab="setups" data-ui-icon="sliders" aria-pressed="false" aria-controls="setups">Setups</button>
       <button type="button" class="icon-button" data-evo-tab="schedule" aria-pressed="false" aria-controls="evo-schedule"><img src="acevo-icon.png" alt="" width="16" height="16">acevo.gg</button>
     </nav>
-    <div id="schedule-zoom" class="segmented-control" role="group" aria-label="Website zoom" hidden>
+    <div id="schedule-zoom" class="segmented-control" role="group" aria-label="Website controls" hidden>
       <button id="schedule-zoom-out" class="button-secondary" type="button" aria-label="Zoom out" title="Zoom out">−</button>
       <button id="schedule-zoom-reset" class="button-secondary" type="button" aria-label="Reset website zoom to 100%" title="Reset website zoom to 100%">100%</button>
       <button id="schedule-zoom-in" class="button-secondary" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+      <button id="schedule-refresh" class="button-secondary" type="button" data-ui-icon="update" aria-label="Refresh page" title="Refresh page"></button>
     </div>
   </div>
   <div class="head-right"><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden><span class="icon-button-label"><span class="update-button-text">Update</span></span></button><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path class="server-sync-arrows" d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/><path class="server-disconnected-mark" d="M6.5 6.5l11 11m0-11-11 11" stroke-width="2.8"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
@@ -1222,7 +1223,7 @@
       <button id="settings-tab-folders" type="button" role="tab" aria-controls="settings-panel-folders" aria-selected="false" tabindex="-1">LMU</button>
       <button id="settings-tab-evo" type="button" role="tab" aria-controls="settings-panel-evo" aria-selected="false" tabindex="-1" hidden>AC EVO</button>
       <button id="settings-tab-live" type="button" role="tab" aria-controls="settings-panel-live" aria-selected="false" tabindex="-1" hidden>Live Information</button>
-      <button id="settings-tab-audio" type="button" role="tab" aria-controls="settings-panel-audio" aria-selected="false" tabindex="-1" hidden>Audio</button>
+      <button id="settings-tab-audio" type="button" role="tab" aria-controls="settings-panel-audio" aria-selected="false" tabindex="-1">Audio</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
       <button id="settings-tab-about" type="button" role="tab" aria-controls="settings-panel-about" aria-selected="false" tabindex="-1">About</button>
@@ -1577,7 +1578,7 @@
     </div>
     <div id="settings-panel-audio" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-audio" tabindex="0" hidden>
       <p id="announcement-audio-help" class="explanatory-text" hidden></p>
-      <fieldset id="sim-telemetry-audio" aria-label="Live Announcement Audio">
+      <fieldset id="sim-telemetry-audio" aria-label="Live Announcement Audio" hidden>
         <section class="audio-settings-card" aria-labelledby="announcement-voice-title">
           <h3 id="announcement-voice-title">Live Announcement Voice</h3>
           <div class="audio-voice-test">
@@ -1635,6 +1636,15 @@
           </div>
         </section>
       </fieldset>
+      <section id="settings-sounds" class="audio-settings-card" aria-labelledby="settings-sounds-title">
+        <h3 id="settings-sounds-title">Sounds</h3>
+        <div class="actions">
+          <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help" checked> Notification Sound</label>
+          <button id="notification-chime-test" type="button" class="button-secondary" data-ui-icon="play">Test Chime</button>
+        </div>
+        <p id="notification-sound-help" class="explanatory-text">Plays a chime for lap requests, record alerts, and system notices using your default audio device.</p>
+        <p id="notification-chime-test-status" role="status"></p>
+      </section>
     </div>
     <div id="settings-panel-sharing" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sharing" tabindex="0" hidden>
       <section class="settings-section" aria-labelledby="settings-sharing-title">
@@ -1689,20 +1699,15 @@
         <p id="background-activity-help" class="explanatory-text"></p>
         <button id="performance-live-monitoring" class="button-secondary" type="button">Go to Live Monitoring</button>
       </section>
-      <section id="settings-sounds" class="settings-section" aria-labelledby="settings-sounds-title">
-        <h3 id="settings-sounds-title">Sounds</h3>
-        <div class="actions">
-          <label class="check"><input id="notification-sound" type="checkbox" aria-describedby="notification-sound-help" checked> Notification Sound</label>
-          <button id="notification-chime-test" type="button" class="button-secondary" data-ui-icon="play">Test Chime</button>
-        </div>
-        <p id="notification-sound-help" class="explanatory-text">Plays a chime for lap requests, record alerts, and system notices using your default audio device.</p>
-        <p id="notification-chime-test-status" role="status"></p>
-      </section>
       <section class="settings-section" aria-labelledby="settings-updates-title" id="settings-updates" hidden>
         <h3 id="settings-updates-title">Updates</h3>
         <label id="desktop-update-source-row" hidden>Update Source
           <select id="desktop-update-source"><option value="community">Community Server</option><option value="github">GitHub</option></select>
         </label>
+        <div class="settings-option">
+          <label class="check"><input id="desktop-beta-updates" type="checkbox" aria-describedby="desktop-beta-updates-help"> Receive Beta Updates</label>
+          <p id="desktop-beta-updates-help" class="explanatory-text">Get early builds for testing. Turning this off resumes stable updates when a newer stable version is available.</p>
+        </div>
         <div class="settings-option">
           <label class="check"><input id="download-desktop-updates" type="checkbox" aria-describedby="download-desktop-updates-help" checked> Download Updates Automatically</label>
           <p id="download-desktop-updates-help" class="explanatory-text">Automatically download updates from your selected source.<br>

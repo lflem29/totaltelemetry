@@ -1,6 +1,5 @@
-## Total Telemetry 1.5.058
+## Total Telemetry 1.5.059
 
-- Settings has a dedicated Audio tab for live announcement voice, speech speed, pitch, radio tone, output device, and volume.
-- Irish Female joins the offline voice options. The voice downloads on first use, and Jenny (Dioco) is credited in Settings → About.
-- Use Friends’ Full Names appears above Mute Community Record Announcements During Races in Record Options.
-- Setup comparisons show signed adjustment counts such as +1 or −3, while measurements keep their units.
+- Notification Sound and Test Chime are under Settings → Audio.
+- RaceControl and acevo.gg have a Refresh control beside the zoom buttons. It reloads the current page at the selected zoom, and the pixel race stays clear of the browser controls.
+- Receive Beta Updates is available under Settings → System and starts off. Community Server 1.5.2 supports delivering beta installers to opted-in desktops.

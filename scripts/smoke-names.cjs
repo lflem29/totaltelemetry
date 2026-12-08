@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.058';
+  const version = '1.5.059';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -338,12 +338,16 @@ async function main() {
       }
       await page.waitForFunction(async () => await lmu.windowsStartup() === false);
       await page.locator('#settings-tab-system').click();
+      assert.equal(await page.getByRole('checkbox',{name:'Receive Beta Updates',exact:true}).isChecked(),false);
       const backgroundUpdates = page.getByRole('checkbox',{name:'Download Updates Automatically',exact:true});
       assert.equal(await backgroundUpdates.isChecked(),true);
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === true);
       await backgroundUpdates.uncheck();
       await page.waitForFunction(async () => (await lmu.settings()).downloadDesktopUpdatesInBackground === false);
-      const sounds = page.getByRole('region',{name:'Sounds',exact:true});
+      assert.equal(await page.locator('#settings-panel-system #settings-sounds').count(),0);
+      await page.locator('#settings-tab-audio').click();
+      const audioPanel = page.getByRole('tabpanel',{name:'Audio',exact:true});
+      const sounds = audioPanel.getByRole('region',{name:'Sounds',exact:true});
       assert.equal(await sounds.getByRole('checkbox',{name:'Notification Sound',exact:true}).isChecked(),true);
       await page.evaluate(() => {
         const play = HTMLMediaElement.prototype.play;
@@ -368,7 +372,6 @@ async function main() {
       const live = page.getByRole('tabpanel',{name:'Live Information',exact:true});
       assert.equal(await live.getByLabel('Voice',{exact:true}).count(),0);
       await page.locator('#settings-tab-audio').click();
-      const audioPanel = page.getByRole('tabpanel',{name:'Audio',exact:true});
       const voicePicker = audioPanel.getByLabel('Voice',{exact:true});
       assert.equal(await voicePicker.isVisible(),true);
       assert.equal(await voicePicker.isDisabled(),true);

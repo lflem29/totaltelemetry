@@ -1019,6 +1019,9 @@ const releaseVersionPattern = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 const installerPattern = /^Total-Telemetry-TPR-Edition-(\d{1,9}\.\d{1,9}\.\d{1,9})-Requires-Server-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
 const installerRequestPattern = /^Total-Telemetry-TPR-Edition-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
 const publicInstallerPattern = /^Total-Telemetry-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
+const betaInstallerPattern = /^Total-Telemetry-TPR-Edition-(\d{1,9}\.\d{1,9}\.\d{1,9})-Beta-Requires-Server-(\d{1,9}\.\d{1,9}\.\d{1,9})-Setup\.exe$/;
+const betaInstallerRequestPattern = /^Total-Telemetry-TPR-Edition-(\d{1,9}\.\d{1,9}\.\d{1,9})-Beta-Setup\.exe$/;
+const publicBetaInstallerPattern = /^Total-Telemetry-(\d{1,9}\.\d{1,9}\.\d{1,9})-Beta-Setup\.exe$/;
 const maxInstallerBytes = 1024 * 1024 * 1024;
 const compareReleaseVersions = (a,b) => a.localeCompare(b,'en',{numeric:true});
 const supportsDesktopUpdate = (serverVersion,minimum) =>
@@ -1027,24 +1030,32 @@ const supportsDesktopUpdate = (serverVersion,minimum) =>
 
 function desktopUpdates(directory,serverVersion,publicEdition = false) {
   const sourcePattern = publicEdition ? publicInstallerPattern : installerPattern;
+  const betaSourcePattern = publicEdition ? publicBetaInstallerPattern : betaInstallerPattern;
   const requestPattern = publicEdition ? publicInstallerPattern : installerRequestPattern;
+  const betaRequestPattern = publicEdition ? publicBetaInstallerPattern : betaInstallerRequestPattern;
   const prefix = publicEdition ? 'Total-Telemetry' : 'Total-Telemetry-TPR-Edition';
-  let cached;
-  return async (response, filename) => {
-    const requestedVersion = filename && requestPattern.exec(filename)?.[1];
-    if (filename && !requestedVersion) return reply(response,404,{error:'Update unavailable.'});
+  const filenameFor = (version,beta) => prefix + '-' + version + (beta ? '-Beta' : '') + '-Setup.exe';
+  const cached = new Map();
+  return async (response, filename, allowBeta) => {
+    if (filename && !requestPattern.test(filename) && !(allowBeta && betaRequestPattern.test(filename))) {
+      return reply(response,404,{error:'Update unavailable.'});
+    }
     const entries = await files.readdir(directory,{withFileTypes:true});
     const releases = entries.flatMap(entry => {
-      const match = sourcePattern.exec(entry.name);
-      if (!match || !entry.isFile() || (requestedVersion && match[1] !== requestedVersion)) return [];
+      if (!entry.isFile()) return [];
+      const stable = sourcePattern.exec(entry.name);
+      const match = stable ?? (allowBeta ? betaSourcePattern.exec(entry.name) : null);
+      if (!match) return [];
       const [,version,minimumServerVersion = '1.4.0'] = match;
-      return [{sourceName:entry.name,version,minimumServerVersion}];
+      const beta = !stable;
+      if (filename && filename !== filenameFor(version,beta)) return [];
+      return [{sourceName:entry.name,version,minimumServerVersion,beta}];
     });
     releases.sort((a,b) => compareReleaseVersions(b.version,a.version) ||
-      compareReleaseVersions(b.minimumServerVersion,a.minimumServerVersion));
+      Number(a.beta) - Number(b.beta) || compareReleaseVersions(b.minimumServerVersion,a.minimumServerVersion));
     const latest = releases[0];
     if (!latest) return filename ? reply(response,404,{error:'Update unavailable.'}) : reply(response,200,{update:null,serverVersion});
-    const {sourceName,version,minimumServerVersion} = latest;
+    const {sourceName,version,minimumServerVersion,beta} = latest;
     if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
       const blocked = {version,minimumServerVersion};
       return filename ? reply(response,409,{blocked,serverVersion}) : reply(response,200,{update:null,blocked,serverVersion});
@@ -1062,7 +1073,8 @@ function desktopUpdates(directory,serverVersion,publicEdition = false) {
       return pipeline(fs.createReadStream(source),response);
     }
     const key = JSON.stringify([sourceName,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs]);
-    if (cached?.key !== key) {
+    let entry = cached.get(beta);
+    if (entry?.key !== key) {
       const digest = (async () => {
         const hash = createHash('sha256');
         for await (const chunk of fs.createReadStream(source)) hash.update(chunk);
@@ -1072,13 +1084,14 @@ function desktopUpdates(directory,serverVersion,publicEdition = false) {
         }
         return hash.digest('hex');
       })();
-      const entry = {key,digest};
-      cached = entry;
-      void digest.catch(() => { if (cached === entry) cached = undefined; });
+      const pending = {key,digest};
+      entry = pending;
+      cached.set(beta,pending);
+      void digest.catch(() => { if (cached.get(beta) === pending) cached.delete(beta); });
     }
     return reply(response,200,{serverVersion,update:{
-      version,minimumServerVersion,filename:prefix + '-' + version + '-Setup.exe',
-      size:stat.size,sha256:await cached.digest
+      version,minimumServerVersion,filename:filenameFor(version,beta),
+      size:stat.size,sha256:await entry.digest,...(beta && {channel:'beta'})
     }});
   };
 }
@@ -1092,11 +1105,11 @@ async function serve(request, response, {root, setupRoot, evoSetupRoot, evoLapRo
   const url = new URL(request.url, 'http://localhost');
   const updateRoute = /^\/v1\/tpr-updates(?:\/([^/]+))?$/.exec(url.pathname);
   if (serveUpdates && updateRoute && request.method === 'GET') {
-    return serveUpdates(response,updateRoute[1]);
+    return serveUpdates(response,updateRoute[1],url.searchParams.get('channel') === 'beta');
   }
   const publicUpdateRoute = /^\/v1\/public-updates(?:\/([^/]+))?$/.exec(url.pathname);
   if (servePublicUpdates && publicUpdateRoute && request.method === 'GET') {
-    return servePublicUpdates(response,publicUpdateRoute[1]);
+    return servePublicUpdates(response,publicUpdateRoute[1],url.searchParams.get('channel') === 'beta');
   }
   const recordOwnerRoute = /^\/v1\/track-records\/owner(?:\/(remove|revoke)\/([a-f0-9-]{36}|[a-f0-9]{64}))?$/.exec(url.pathname);
   if (recordOwnerRoute && request.method === (recordOwnerRoute[1] ? 'DELETE' : 'GET')) {
@@ -1284,7 +1297,8 @@ async function sharedLapSummary(directory,onError = console.error,game = 'lmu') 
     drivers:[...drivers.values()].sort((a,b) => a.name.localeCompare(b.name))};
 }
 
-module.exports = {trophyEventTypes,trophyEvents,trophyDiscordEmbeds,createCommunityServer,sharedLapSummary,installerPattern,publicInstallerPattern,maxInstallerBytes,supportsDesktopUpdate};
+module.exports = {trophyEventTypes,trophyEvents,trophyDiscordEmbeds,createCommunityServer,sharedLapSummary,
+  installerPattern,publicInstallerPattern,betaInstallerPattern,publicBetaInstallerPattern,maxInstallerBytes,supportsDesktopUpdate};
 
 if (require.main === module) {
   const host = process.env.TT_COMMUNITY_BIND || '127.0.0.1';

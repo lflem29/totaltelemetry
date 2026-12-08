@@ -5,6 +5,7 @@ ipcRenderer.on('taskbar-overlap', (_, overlap) => {
 contextBridge.exposeInMainWorld('lmu', {
   focusPanel: key => ipcRenderer.invoke('focus-panel', key),
   setScheduleZoom: (game, percent) => ipcRenderer.invoke('set-schedule-zoom', game, percent),
+  refreshSchedule: game => ipcRenderer.invoke('refresh-schedule', game),
   showSchedule: (top, game, keepBackdrop, backdropReady) => ipcRenderer.invoke('show-schedule', top, game, keepBackdrop, backdropReady),
   dockPanel: key => ipcRenderer.invoke('dock-panel', key),
   onWindowFocus: callback => { ipcRenderer.on('window-focus', (_, focus) => callback(focus)); },
@@ -48,8 +49,8 @@ contextBridge.exposeInMainWorld('lmu', {
   exportTelemetrySegments: ids => ipcRenderer.invoke('export-telemetry-segments', ids),
   confirmPrimaryDriver: name => ipcRenderer.invoke('confirm-primary-driver',name),
   checkTprUpdate: () => ipcRenderer.invoke('tpr-update','check'),
-  downloadTprUpdate: (version,source) => ipcRenderer.invoke('tpr-update','download',version,source),
-  installTprUpdate: (version,source) => ipcRenderer.invoke('tpr-update','install',version,source),
+  downloadTprUpdate: (version,source,channel) => ipcRenderer.invoke('tpr-update','download',version,source,channel),
+  installTprUpdate: (version,source,channel) => ipcRenderer.invoke('tpr-update','install',version,source,channel),
   cancelTprUpdate: () => ipcRenderer.invoke('tpr-update','cancel'),
   onTprUpdateProgress: callback => ipcRenderer.on('tpr-update-progress',(_,percent,stage) => callback(percent,stage)),
   onTprUpdateNotice: callback => ipcRenderer.on('tpr-update-notice',() => callback()),
