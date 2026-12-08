@@ -1,7 +1,9 @@
-## Total Telemetry 1.5.050
+## Total Telemetry 1.5.051
 
-- Pick up LMU recordings and results when local files change, with a safety scan for missed events and quicker retries for recordings still being written.
-- Update only the affected traces when switching Smooth Traces in Aero Platform or Suspension Visualiser.
-- Use the AC EVO car drawing when a GT or prototype has no matching artwork, and improve how the wheels and bodies move separately in LMU car profiles.
-- Make settings switches with longer descriptions easier to scan.
-- Remove unused stint comparison and AC EVO library code.
+- Apply Hide Sessions with No Timed Laps to AC EVO My Sessions. Sessions with official lap times and entries in Favourites Only remain available.
+- Let dropdowns use the available window space before scrolling.
+- Call LMU traction control settings TC, TC Cut and TC Slip.
+- Say front or rear for brake bias and brake migration, with click counts when the adjustment step is available.
+- Announce regen level changes for supported LMU hybrid hypercars.
+- Use Motor Map and show Race or Safety Car for LMU GT3, LMP2 and LMP3 cars that expose both maps. Setups uses the same names.
+- Say the local time without a city name or AM and PM.

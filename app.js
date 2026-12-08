@@ -1388,6 +1388,8 @@ const setupElectronics = [
   ['TC Power Cut','CONTROLS.TCPowerCutMapSetting'],
   ['TC Slip Angle','CONTROLS.TCSlipAngleMapSetting']
 ];
+const twoMotorMapClasses = new Set(['GT3','LMP2','LMP3']);
+const setupMotorMapKey = 'ENGINE.EngineMixtureSetting';
 const setupBrakeBias = ['Brake Bias','CONTROLS.RearBrakeSetting'];
 const setupAbs = ['ABS','CONTROLS.AntilockBrakeSystemMapSetting'];
 const setupRearWing = ['Rear Wing','REARWING.RWSetting'];
@@ -1494,6 +1496,11 @@ $('setup-comparison-picker').onchange = ({target}) => {
 function setupDisplayValue(setup,id,compound) {
   const field = setup?.fields[id];
   if (!field) return;
+  if (id === setupMotorMapKey && twoMotorMapClasses.has(setupVehicle(setup).carClass)) {
+    if (/^safety[ -]?car$/i.test(field.label)) return 'Safety Car';
+    if (/^race$/i.test(field.label)) return 'Race';
+    if (/^(?:Index )?\d+$/.test(field.label)) return ['Safety Car','Race'][Number(field.index)] ?? field.label;
+  }
   if (compound) {
     return setupVehicle(setup).carClass === 'GT3' ? 'Medium' : field.label.replace(/^\d+(?:[.,]\d+)?\s*%\s*/,'');
   }
@@ -1693,11 +1700,12 @@ function renderSetupValues(workspace, loadedSetup, comparisonSetup, notesLabels 
   const energy = hasVirtualEnergy ? setupEnergy.filter(([,id]) => setups.some(setup =>
     setup?.fields[id] && setup.fields[id].label !== 'N/A')) : [['Fuel Carried','GENERAL.FuelSetting']];
   const energyTitle = hasVirtualEnergy ? 'Virtual Energy' : 'Fuel';
+  const motorMapLabel = twoMotorMapClasses.has(setupVehicle(loadedSetup).carClass) ? 'Motor Map' : 'Engine Mixture';
   const render = (section,...cards) => renderSetupSection(workspace,section,...cards);
   render('basic',setupColumn(card(energyTitle,energy.filter(([label]) => label !== 'Fuel Ratio')),
     card('Aero',[setupRearWing])),card('Electronics',[setupBrakeBias,setupAbs,...setupElectronics]));
   render('powertrain',setupColumn(card('Engine',[...energy,
-    ['Rev Limiter','ENGINE.RevLimitSetting'],['Engine Mixture','ENGINE.EngineMixtureSetting'],
+    ['Rev Limiter','ENGINE.RevLimitSetting'],[motorMapLabel,setupMotorMapKey],
     ['Water Radiator Cover','BODYAERO.WaterRadiatorSetting'],['Oil Radiator Cover','BODYAERO.OilRadiatorSetting']]),
   card('Electronics',[...setupElectronics,['Regen Level','ENGINE.RegenerationMapSetting'],['Electric Motor Map','ENGINE.ElectricMotorMapSetting']])),
   setupColumn(card('Differential',[
@@ -14967,6 +14975,7 @@ $('recent-session-filters').addEventListener('change', event => {
 $('ignore-zero-lap-sessions').onchange = ({target}) => {
   save({ignoreZeroLapSessions:target.checked});
   renderLibrary({resetRecentSessions:true});
+  if (isEvoWorkspace()) renderEvoLibrary();
 };
 $('imported-lap-filters').addEventListener('change', renderComparisonLaps);
 $('reset-imported-lap-filters').onclick = () => {
@@ -15324,10 +15333,11 @@ function engineerInformationSpeech(action,info) {
       return duration.join(' and ') + ' remaining.';
     }
     case 'session-clock': {
-      const clock = new Intl.DateTimeFormat('en',{hour:'numeric',minute:'2-digit',hour12:true});
-      const zone = clock.resolvedOptions().timeZone;
-      const city = zone?.includes('/') && !zone.startsWith('Etc/') ? zone.split('/').at(-1).replaceAll('_',' ') : '';
-      const local = clock.format().replace(':',' ') + (city ? ' in ' + city : '') + '.';
+      const now = new Date();
+      const hour = now.getHours() % 12 || 12;
+      const minute = now.getMinutes();
+      const time = minute === 0 ? ' o clock' : (minute < 10 ? ' oh ' : ' ') + minute;
+      const local = 'Local time, ' + hour + time + '.';
       return (Number.isFinite(info.seconds) ? engineerInformationSpeech('time-left',info) + ' ' : '') + local;
     }
     case 'lap-toggle':
@@ -15491,16 +15501,50 @@ lmu.onEngineerDamageAnnouncement?.(({damage}) => {
 });
 
 const pendingEngineerAdjustments = new Map();
+const engineerSpokenControls = new Map([
+  ['T C one','T C'], ['T C two, cut','T C cut'], ['T C three, slip','T C slip'],
+  ['Front brake bias','Brake bias']
+]);
 const engineerClickControls = new Set([
-  'T C one','T C two, cut','T C three, slip','A B S','Motor map','Brake migration',
+  'T C one','T C two, cut','T C three, slip','A B S','Motor map',
   'Front anti-roll bar','Rear anti-roll bar','Traction control','Traction control cut','Stability control',
-  'Electronic brake balance','Engine map','Energy deployment map','Differential power','Differential coast',
+  'Engine map','Energy deployment map','Differential power','Differential coast',
   'Front bump damping','Front rebound damping','Rear bump damping','Rear rebound damping','Performance mode'
 ]);
 
-function engineerAdjustmentSpeech(control,{value,starting},mode) {
+const engineerBrakeControls = new Set(['Front brake bias','Electronic brake balance','Brake migration']);
+const brakeBiasPrecision = 10_000;
+const brakeBiasReading = value => Math.round(Number.parseFloat(value) * brakeBiasPrecision);
+let lastBrakeBiasChange, brakeBiasClickSize;
+
+function observeBrakeBiasChange(value,previous) {
+  const delta = brakeBiasReading(value) - brakeBiasReading(previous);
+  if (!Number.isSafeInteger(delta) || delta === 0) return;
+  const magnitude = Math.abs(delta);
+  if (brakeBiasClickSize && magnitude % brakeBiasClickSize !== 0) brakeBiasClickSize = undefined;
+  // A repeatable change in opposite directions is stronger evidence of the step than a single jump.
+  if (delta === -lastBrakeBiasChange && (!brakeBiasClickSize || magnitude < brakeBiasClickSize)) {
+    brakeBiasClickSize = magnitude;
+  }
+  lastBrakeBiasChange = delta;
+}
+
+function engineerAdjustmentSpeech(control,{value,starting,previous,step},mode) {
+  const label = engineerSpokenControls.get(control) ?? control;
+  if (control === 'Motor map' && (value === 'Race' || value === 'Safety Car')) return label + ', ' + value + '.';
+  if (engineerBrakeControls.has(control)) {
+    const baseline = mode === 'relative' ? starting ?? previous : previous;
+    const bias = control === 'Front brake bias';
+    const delta = bias ? brakeBiasReading(value) - brakeBiasReading(baseline) : Number(value) - Number(baseline);
+    if (!Number.isFinite(delta)) return;
+    if (delta === 0) return label + ', default setting.';
+    const direction = delta > 0 ? 'front' : 'rear';
+    const clicks = Math.abs(delta) / (bias ? step : 1);
+    const amount = clicks === 1 ? ' one click' : Number.isSafeInteger(clicks) ? ' ' + clicks + ' clicks' : '';
+    return label + ', ' + direction + amount + '.';
+  }
   if (mode === 'relative' && starting !== undefined) {
-    if (value === starting) return control + ', default setting.';
+    if (value === starting) return label + ', default setting.';
     const reading = /^(-?\d+(?:\.\d+)?)( percent)?$/;
     const current = reading.exec(value);
     const initial = reading.exec(starting);
@@ -15509,12 +15553,12 @@ function engineerAdjustmentSpeech(control,{value,starting},mode) {
       const distance = Math.round(Math.abs(offset) * 100) / 100;
       if (distance) {
         const unit = current[2] ? ' percentage points' : engineerClickControls.has(control) ? ' clicks' : '';
-        return control + ', ' + (offset > 0 ? 'up ' : 'down ') +
+        return label + ', ' + (offset > 0 ? 'up ' : 'down ') +
           (unit === ' clicks' && distance === 1 ? 'one click' : distance + unit) + '.';
       }
     }
   }
-  return control + ', ' + value + '.';
+  return label + ', ' + value + '.';
 }
 
 let engineerAdjustmentTimer, engineerAdjustmentGame, engineerAdjustmentExpires;
@@ -15528,8 +15572,10 @@ function flushEngineerAdjustments() {
   }
   const grouped = new Map();
   for (const [control,change] of pendingEngineerAdjustments) {
+    const speech = engineerAdjustmentSpeech(control,{...change,step:brakeBiasClickSize},settings.engineerAdjustmentMode);
+    if (!speech) continue;
     const id = liveAdjustmentEvent(control);
-    grouped.set(id,(grouped.get(id) ?? '') + ' ' + engineerAdjustmentSpeech(control,change,settings.engineerAdjustmentMode));
+    grouped.set(id,(grouped.get(id) ?? '') + ' ' + speech);
   }
   pendingEngineerAdjustments.clear();
   const enabled = [...grouped].filter(([id]) => liveEventEnabled(id) && liveEventPriority(id) !== 'Silent');
@@ -15540,9 +15586,13 @@ function flushEngineerAdjustments() {
 lmu.onEngineerAdjustmentAnnouncement?.(({game,changes,reset}) => {
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled === false ||
       settings.engineerAdjustmentAnnouncements !== true) return;
-  if (reset || engineerAdjustmentGame !== game) pendingEngineerAdjustments.clear();
+  if (reset || engineerAdjustmentGame !== game) {
+    pendingEngineerAdjustments.clear();
+    lastBrakeBiasChange = brakeBiasClickSize = undefined;
+  }
   engineerAdjustmentGame = game;
   for (const {control,value,previous,starting} of changes) {
+    if (control === 'Front brake bias') observeBrakeBiasChange(value,previous);
     const baseline = pendingEngineerAdjustments.get(control)?.previous ?? previous;
     if (value === baseline) pendingEngineerAdjustments.delete(control);
     else pendingEngineerAdjustments.set(control,{value,previous:baseline,starting});
@@ -16253,7 +16303,7 @@ function evoRecordingRow(recording, result, driver) {
     action(label,'summary','session-open-results',openResults,
       resultsOnly ? label : label + ' · Possible Telemetry Match');
   }
-  const timed = resultsOnly ? [] : evoViewerSession(recording).laps.filter(entry => entry.time);
+  const timed = resultsOnly ? [] : evoRecordingLaps(recording).filter(entry => entry.time);
   const reference = node('td',undefined,'session-comparison');
   reference.append(resultsOnly ? '—' : evoReferenceButton(recording));
   const car = recording.car || driver?.car_name;
@@ -16321,8 +16371,17 @@ function renderEvoSessions(recordings, results) {
   const resultFor = entry => entry.kind === 'results' ? entry : resultMatches.get(entry.id);
   const primaryDriver = normaliseDriverName(settings.evoDriver);
   const resultDrivers = new Map(results.map(result => [result.id,evoResultsDriver(result,primaryDriver)]));
+  const driverFor = entry => {
+    const driver = resultDrivers.get(resultFor(entry)?.id);
+    const sameCar = !entry.car || carNameKey(entry.car) === carNameKey(driver?.car_name);
+    const sameDriver = !entry.driver || normaliseDriverName(entry.driver) === normaliseDriverName(evoDriverName(driver));
+    return sameCar && sameDriver ? driver : undefined;
+  };
+  const hasTimedLap = entry => evoResultSeconds(driverFor(entry)?.best_lap) > 0 ||
+    (entry.kind === 'recording' && evoRecordingLaps(entry).some(item => item.time > 0));
   const favourites = new Set(settings.evoFavouriteSessions ?? []);
   const favouritesOnly = showEvoFavourites();
+  const ignoreZeroLapSessions = settings.ignoreZeroLapSessions !== false;
   const importedRecordings = recordings.filter(recording => recording.manualImport ?? !recording.sourceStamp);
   const linkedResults = new Set([...resultMatches.values()].map(result => result?.id));
   const recent = [...recordings.filter(recording => !recording.singleLapArchive),...results.filter(result => !linkedResults.has(result.id))]
@@ -16349,6 +16408,7 @@ function renderEvoSessions(recordings, results) {
     referenceFilter.parentElement.hidden = !selected?.evoId;
     const matches = filtered.filter(entry => {
       if (useFavourites) return favourites.has(entry.id);
+      if (!imported && ignoreZeroLapSessions && !hasTimedLap(entry)) return false;
       if (!compatibleOnly) return true;
       if (entry.kind !== 'recording') return false;
       const candidate = evoViewerSession(entry);
@@ -16361,10 +16421,7 @@ function renderEvoSessions(recordings, results) {
     body.replaceChildren(...matches.map(entry => {
       const result = resultFor(entry);
       if (imported) return evoImportedLapRow(entry,result);
-      const driver = resultDrivers.get(result?.id);
-      const sameCar = !entry.car || carNameKey(entry.car) === carNameKey(driver?.car_name);
-      const sameDriver = !entry.driver || normaliseDriverName(entry.driver) === normaliseDriverName(evoDriverName(driver));
-      return evoRecordingRow(entry,result,sameCar && sameDriver ? driver : undefined);
+      return evoRecordingRow(entry,result,driverFor(entry));
     }));
     $(imported ? 'evo-imported-table' : 'evo-session-wrap').hidden = !matches.length;
     $(imported ? 'evo-imported-guide' : 'evo-load-guide').hidden = !matches.length;
@@ -16728,14 +16785,17 @@ function evoReferenceSession(path) {
   const entry = evoEntries.find(recording => recording.kind === 'recording' && 'evo:'+recording.id === path);
   return entry && evoViewerSession(entry);
 }
-function evoViewerSession(recording) {
-  const laps = recording.intervals.map(([start,end],id) => {
+function evoRecordingLaps(recording) {
+  return recording.intervals.map(([start,end],id) => {
     const duration = end - start;
     const complete = id > 0 || Boolean(recording.communityId || recording.singleLapArchive);
     const time = complete && Number.isFinite(duration) && duration > 0 ? duration : null;
     return {id,number:id || (complete ? 1 : null),start:0,end:duration,kind:complete ? 'complete' : 'Recording',
       time,validity:time === null ? 'untimed' : 'unconfirmed',sectors:[null,null,null]};
   });
+}
+function evoViewerSession(recording) {
+  const laps = evoRecordingLaps(recording);
   const result = recording.communityId || recording.singleLapArchive ? null : evoMatchingResult(recording,evoEntries.filter(entry => entry.kind === 'results'));
   const matching = result?.drivers.filter(row => carNameKey(row.car_name) === carNameKey(recording.car)
     && (!(recording.driver || settings.evoDriver) || normaliseDriverName(evoDriverName(row)) ===
@@ -17882,13 +17942,13 @@ function engineerEventExample(id) {
     });
   }
   const adjustments = {
-    traction:['T C one','5','4'],abs:['A B S','4','3'],'brake-bias':['Brake bias','52 percent','51 percent'],
-    'engine-map':['Engine map','3','2'],'regen-map':['Energy deployment map','2','3'],
-    'chassis-adjustment':['Front anti-roll bar','3','2'],'electronics-toggle':['Energy overtake mode','on','off']
+    traction:['T C one','5','4'],abs:['A B S','4','3'],'brake-bias':['Front brake bias','52.2 percent','52 percent',2000],
+    'engine-map':['Motor map','Race','Safety Car'],'regen-map':['Regen level','150 kilowatts','100 kilowatts'],
+    'chassis-adjustment':['Brake migration','3','2'],'electronics-toggle':['Energy overtake mode','on','off']
   };
   if (adjustments[id]) {
-    const [control,value,starting] = adjustments[id];
-    return engineerAdjustmentSpeech(control,{value,starting},settings.engineerAdjustmentMode);
+    const [control,value,starting,step] = adjustments[id];
+    return engineerAdjustmentSpeech(control,{value,starting,previous:starting,step},settings.engineerAdjustmentMode);
   }
   if (id === 'last-lap') return 'Last lap, ' + spokenLapTime(102305) + '.';
   if (id === 'sector-time') return engineerStintSpeech(id,{sector:2,seconds:31.23});
@@ -18963,7 +19023,7 @@ function liveAdjustmentEvent(control) {
   if (control === 'A B S') return 'abs';
   if (control.toLowerCase().includes('bias') || control === 'Electronic brake balance') return 'brake-bias';
   if (['Motor map','Engine map','Turbo setting'].includes(control)) return 'engine-map';
-  if (['Energy deployment map','Energy recharge map'].includes(control)) return 'regen-map';
+  if (['Regen level','Energy deployment map','Energy recharge map'].includes(control)) return 'regen-map';
   if (['Energy heat charging','Energy overtake mode','Performance mode'].includes(control)) return 'electronics-toggle';
   return 'chassis-adjustment';
 }

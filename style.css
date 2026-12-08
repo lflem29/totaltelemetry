@@ -632,7 +632,7 @@ main{min-width:0;grid-area:2/1}
 #reference-select :is(option .reference-selected-text,selectedcontent .reference-option-detail){display:none}
 #reference-select::picker(select){inset-inline:auto anchor(end)}
 :is(#lap-select,#reference-select,#car-select)::picker(select){
-  width:max-content;min-width:anchor-size(width);max-width:min(32rem,calc(100vw - 24px));max-height:min(24rem,50dvh)
+  width:max-content;min-width:anchor-size(width);max-width:min(32rem,calc(100vw - 24px))
 }
 #reference-select option{padding:5px 8px;white-space:normal;overflow-wrap:anywhere}
 .lap-history > h1{text-align:center;overflow-wrap:anywhere}
@@ -1886,7 +1886,6 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
   select:not([multiple],[size]) > button {color:inherit}
   select:not([multiple],[size])::picker(select) {
     max-inline-size:calc(100vw - 24px);
-    max-block-size:min(24rem,65dvh);
     margin-block:4px;
     padding:max(4px,calc(var(--button-radius) * .25));
     overflow:auto;
