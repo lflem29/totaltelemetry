@@ -427,6 +427,7 @@ def normalize(value):
 CAR_CLASSES = {
     'gte': 'GTE', 'lmgte': 'GTE',
     'gt3': 'GT3', 'lmgt3': 'GT3',
+    'ic': 'IC', 'innovative': 'IC',
     'lmp3': 'LMP3', 'lmp3elms': 'LMP3', 'elmslmp3': 'LMP3',
     'lmp2': 'LMP2', 'lmp2wec': 'LMP2', 'weclmp2': 'LMP2',
     'lmp2elms': 'LMP2', 'elmslmp2': 'LMP2', 'lmp2elmsspec': 'LMP2',

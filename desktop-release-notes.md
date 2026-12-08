@@ -1,4 +1,3 @@
-## Total Telemetry 1.5.060
+## Total Telemetry 1.5.061
 
-- LMU Results identify LMP2 WEC and LMP2 ELMS separately, including for drivers with telemetry recording disabled. LMP2 laps without a confirmed class stay out of the leaderboards.
-- Easy Points and Closest Chance show the friend count on its own line.
+- Adds the grey IC badge for LMU's Innovative class and recognises IC and Innovative in Results, including when telemetry recording is disabled.

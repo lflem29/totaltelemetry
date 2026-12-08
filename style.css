@@ -1195,6 +1195,7 @@ button{text-transform:capitalize}
 }
 .record-class-badge[data-class="lmp3"]{--class-colour:#51266d}
 .record-class-badge[data-class="hypercar"]{--class-colour:#be1e24}
+.record-class-badge[data-class="ic"]{--class-colour:#595959}
 #records-table .record-notification-target{
   background:color-mix(in srgb,var(--accent) 12%,var(--panel));
   outline:2px solid var(--accent);outline-offset:-2px;scroll-margin-block-start:42px

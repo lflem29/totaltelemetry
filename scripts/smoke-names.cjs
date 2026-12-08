@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.060';
+  const version = '1.5.061';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -87,6 +87,17 @@ async function main() {
       await page.waitForFunction(() => document.activeElement?.id === 'live-monitoring-enabled');
       await page.locator('#folders').getByRole('button',{name:'Close',exact:true}).click();
       assert.equal(await page.locator('#colour-scheme-prompt').count(),0);
+      const icBadge = await page.evaluate(() => {
+        const camaro = {model:'Chevrolet Camaro ZL1',carClass:'IC'};
+        const badge = recordClassBadge(camaro);
+        document.body.append(badge);
+        try {
+          return [badge.textContent,badge.dataset.tooltip,getComputedStyle(badge).backgroundColor,carProfileRow(camaro)];
+        } finally {
+          badge.remove();
+        }
+      });
+      assert.deepEqual(icBadge,['IC','Innovative','rgb(89, 89, 89)',34]);
     }
     if (server) {
       await page.locator('#start:enabled').waitFor();

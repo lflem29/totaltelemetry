@@ -821,7 +821,7 @@ function setView(name, recordScope) {
     if (location && !$(id).hidden) $(id).scrollTo(...location);
   }
 }
-const carClasses = ['GTE', 'GT3', 'LMP3', 'LMP2', 'Hypercar'];
+const carClasses = ['GTE', 'GT3', 'LMP3', 'LMP2', 'Hypercar', 'IC'];
 const temperatureThresholds = [
   ['tyres', 'Tyres', 90], ['brakes', 'Brakes', 701],
   ['oil', 'Engine oil', 110], ['water', 'Engine water', 100]
@@ -3129,7 +3129,9 @@ function recordClassLabel({carClass,lmp2Variant}) {
 function recordClassBadge(session, label = recordClassLabel(session)) {
   if (session.evoId) return evoClassBadge(session.evoClass,session.car);
   if (!carClasses.includes(session.carClass)) return;
-  return classBadge(label);
+  const badge = classBadge(label);
+  if (label === 'IC') badge.dataset.tooltip = 'Innovative';
+  return badge;
 }
 
 function classBadge(label) {
@@ -19414,7 +19416,7 @@ const liveTrackKey = value => String(value ?? '').normalize('NFD').toLowerCase()
 const liveEvoCarKey = value => liveTrackKey(String(value ?? '').replace(/^ks[_ -]/i,''));
 const liveLmuClasses = new Map(Object.entries({
   hyper:'Hypercar', hypercar:'Hypercar', lmh:'Hypercar', lmdh:'Hypercar',
-  gt3:'GT3', lmgt3:'GT3', gte:'GTE', lmgte:'GTE',
+  gt3:'GT3', lmgt3:'GT3', gte:'GTE', lmgte:'GTE', ic:'IC', innovative:'IC',
   lmp2wec:'LMP2 WEC', weclmp2:'LMP2 WEC',
   lmp2elms:'LMP2 ELMS', elmslmp2:'LMP2 ELMS', lmp2elmsspec:'LMP2 ELMS',
   lmp3:'LMP3', lmp3elms:'LMP3', elmslmp3:'LMP3'
