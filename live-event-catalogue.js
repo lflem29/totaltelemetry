@@ -8,7 +8,7 @@ const liveEventCatalogue = [
   ["laps-request", "Session and lap flow", "Estimated laps left", "Live", "Both", "On request", "Bound input with race distance or enough timing data for an estimate.", "Reads the estimated laps remaining, rounded up to whole laps, when available."],
   ["final-lap", "Session and lap flow", "Final lap", "Live", "Both", "Normal", "LMU lap count reaches final scheduled lap, or EVO supplies its final-lap flag.", "Says “This is your final lap.”"],
   ["lap-toggle", "Lap pace and records", "Lap reporting toggle", "Live", "Both", "On request", "Press the bound input to turn last-lap calls on or off.", "Says “I will report your lap times” when on and “No more lap times” when off."],
-  ["sector-toggle", "Lap pace and records", "Sector reporting toggle", "Live", "LMU", "On request", "Press the bound input to turn sector calls on or off.", "Says “I will report your sector times” when on and “No more sector times” when off. Reads each timed sector when enabled."],
+  ["sector-toggle", "Lap pace and records", "Sector reporting mode", "Live", "LMU", "On request", "Press the bound button to cycle through Off, Sector Times, and Delta to PB.", "Delta to PB compares each completed sector with the same sector from your personal-best lap when its splits are available."],
   ["own-pb", "Lap pace and records", "New personal best", "Live", "Both", "Normal", "Valid completed lap beats an eligible personal best.", "Says how much faster you were than your previous eligible PB."],
   ["near-own", "Lap pace and records", "Near personal best", "Live", "Both", "Normal", "Valid lap matches or falls within the configured gap to your PB.", "Match or time off. Shared threshold of 0.5 to 5 seconds."],
   ["friend-pb", "Lap pace and records", "Beat a friend’s PB", "Live", "Both", "Normal", "Valid lap overtakes a friend’s eligible benchmark in the same contest.", "Says whose PB you beat and by how much. When you pass multiple friends, announces your standing or that you beat several records."],
@@ -21,7 +21,7 @@ const liveEventCatalogue = [
   ["race-gaps", "Position, traffic and flags", "Race gaps on request", "Live", "Both", "On request", "Bound input with available timing ahead or behind.", "Read gaps ahead and behind. Separate from class-specific comparison buttons."],
   ["race-range", "Fuel, Virtual Energy and pits", "Fuel or Virtual Energy range", "Live", "Both", "Normal", "At 25%, 50% and 75% of the race.", "Estimated laps of fuel or Virtual Energy remaining."],
   ["last-usage", "Fuel, Virtual Energy and pits", "Last-lap usage", "Live", "Both", "On request", "Press the bound input after completing a clean lap.", "Your fuel or Virtual Energy use on the last measured lap."],
-  ["battery-low", "Fuel, Virtual Energy and pits", "Hypercar battery low", "Live", "LMU", "Normal", "Hybrid battery state of charge falls below 10%.", "Says “State of charge below 10%.”"],
+  ["battery-low", "Fuel, Virtual Energy and pits", "Hypercar battery low", "Live", "LMU", "Normal", "Hybrid battery charge falls below the threshold. The default is 25%.", "Reads the battery charge threshold."],
   ["fuel-range", "Fuel, Virtual Energy and pits", "Fuel or VE range on request", "Live", "Both", "On request", "Bound input with fuel or Virtual Energy data.", "Estimated laps remaining."],
   ["fuel-pit", "Fuel, Virtual Energy and pits", "Pit this lap for fuel or VE", "Live", "Both", "Urgent", "Estimated usable range cannot finish the current lap plus one more.", "“Pit this lap. You are almost out of fuel.” Uses VE for the range estimate when available. Avoid warning on a confirmed final lap."],
   ["box-box", "Fuel, Virtual Energy and pits", "Pit approach reminder", "Live", "Both", "Urgent", "Pit approach detected while short on range, or 90% lap fallback.", "“Box, box, box.” At most once per lap."],
@@ -46,6 +46,8 @@ const liveEventCatalogue = [
   ["abs", "In-car adjustments and energy systems", "ABS level", "Live", "Both", "Normal", "Reported ABS setting changes and settles.", "Actual level or relative clicks. Say when it returns to its starting value."],
   ["brake-bias", "In-car adjustments and energy systems", "Brake bias", "Live", "Both", "Normal", "Front bias or electronic brake balance changes and settles.", "Says front or rear. Click counts use the reported level or a step learned from repeatable bias changes."],
   ["engine-map", "In-car adjustments and energy systems", "Motor or engine map", "Live", "Both", "Normal", "An exposed map setting changes and settles.", "Race or Safety Car on LMU GT3, LMP2 and LMP3 cars with both maps. AC EVO engine map and turbo setting."],
+  ["regen-increase", "In-car adjustments and energy systems", "Increase regen", "Live", "LMU", "On request", "Bind the same button you use to increase regen in LMU.", "Says “Regen increased” when you press the button."],
+  ["regen-decrease", "In-car adjustments and energy systems", "Decrease regen", "Live", "LMU", "On request", "Bind the same button you use to decrease regen in LMU.", "Says “Regen decreased” when you press the button."],
   ["regen-map", "In-car adjustments and energy systems", "Energy deployment and recharge maps", "Live", "EVO", "Normal", "An energy deployment or recharge map changes and settles.", "Uses the level reported by AC EVO."],
   ["chassis-adjustment", "In-car adjustments and energy systems", "Chassis and braking adjustments", "Live", "Both", "Normal", "Supported brake migration, anti-roll, damping or differential setting changes.", "LMU brake migration and anti-roll bars. AC EVO differential and damper settings."],
   ["electronics-toggle", "In-car adjustments and energy systems", "Electronic modes and toggles", "Live", "EVO", "Normal", "A supported toggle or electronic mode changes.", "Energy heat charging, energy overtake and performance mode."],
@@ -58,6 +60,7 @@ const liveEventCatalogue = [
   ["sync-error", "Telemetry, sharing and app events", "Server sync or upload warning", "Live", "App", "Silent / in-app", "The app encounters an actionable sharing or sync problem.", "Shows an in-app warning."],
 ];
 const engineerEventLimits = {
+  engineerBatteryLowPercent:{label:'Battery charge threshold',min:1,max:100,defaultValue:25,step:1,unit:'percent'},
   engineerCoolantLimit:{label:'Coolant',min:110,max:120,defaultValue:115,step:1},
   engineerOilLimit:{label:'Oil',min:110,max:120,defaultValue:115,step:1},
   engineerBrakeWarmLimit:{label:'Brake warm-up temperature',min:100,max:600,defaultValue:300,step:10},
@@ -79,19 +82,33 @@ const liveEventPreferenceKeys = {
 };
 const liveEventFuel = ['fuel-pit','box-box'];
 const liveEventAdjustments = ['traction','abs','brake-bias','engine-map','regen-map','chassis-adjustment','electronics-toggle'];
+const liveRegenButtonSpeech = new Map([
+  ['regen-increase','Regen increased.'],
+  ['regen-decrease','Regen decreased.']
+]);
 const liveEventRequests = {
+  'regen-increase':'regen-increase','regen-decrease':'regen-decrease',
   'laps-left':'laps-request',gaps:'race-gaps',range:'fuel-range',
   'usage-leader':'usage-leader','usage-ahead':'usage-ahead','usage-behind':'usage-behind',
   'session-clock':'session-clock','last-usage':'last-usage','sector-toggle':'sector-toggle','lap-toggle':'lap-toggle',
   'tyre-wear':'tyre-wear','tyre-temperatures':'tyre-temperatures',damage:'damage-report','engine-temperatures':'engine-temps','braking-temperatures':'brake-peaks'
 };
+const liveEngineerGameLabels = {lmu:'LMU',evo:'AC EVO'};
+const liveEngineerGames = Object.keys(liveEngineerGameLabels);
+const liveEventSupportsGame = (sim,game) => sim === 'Both' || sim === (game === 'evo' ? 'EVO' : 'LMU');
+const controllerActionSims = new Map(liveEventCatalogue.map(([id,,,,sim]) => [id,sim]));
+const controllerActionSupportsGame = (action,game) => typeof action === 'string' && Object.hasOwn(liveEventRequests,action) &&
+  liveEventSupportsGame(controllerActionSims.get(liveEventRequests[action]),game);
+const sectorReportingModes = ['off','times','delta'];
+const sectorReportingStartMode = entry => sectorReportingModes.includes(entry?.startMode)
+  ? entry.startMode : entry?.startEnabled === true ? 'times' : 'off';
 const liveEventNew = ['last-lap','invalid-lap','fuel-threshold','race-laps','race-range',
   'battery-low','engine-temp-warning','brake-temp-warning','brake-warmup','tyre-temp-warning','tyre-warmup','tyre-flat'];
 const liveEventRanks = ['Urgent','High','On request','Normal','Silent'];
 const liveEventControls = new Set([
   ...Object.keys(liveEventPreferenceKeys),...liveEventFuel,...liveEventAdjustments,...Object.values(liveEventRequests),...liveEventNew
 ]);
-const liveEventMinimal = ['pit-exit-greeting','final-lap','overheat','fuel-pit','box-box',...Object.values(liveEventRequests)];
+const liveEventMinimal = ['pit-exit-greeting','final-lap','overheat','fuel-pit','box-box','battery-low',...Object.values(liveEventRequests)];
 const liveEventIndependentAnnouncements = ['own-pb','near-own','friend-pb','near-friend','friend-beats','new-telemetry'];
 const liveEventPresets = {
   Minimal:liveEventMinimal,
@@ -113,7 +130,8 @@ function validLiveEventOverrides(value) {
   return value && typeof value === 'object' && !Array.isArray(value) &&
     Object.entries(value).every(([id,entry]) => liveEventControls.has(id) && entry && typeof entry === 'object' &&
       Object.keys(entry).every(key => key === 'enabled' && typeof entry.enabled === 'boolean' || key === 'priority' && liveEventRanks.includes(entry.priority) ||
-        key === 'startEnabled' && id === 'sector-toggle' && typeof entry.startEnabled === 'boolean'));
+        id === 'sector-toggle' && (key === 'startEnabled' && typeof entry.startEnabled === 'boolean' ||
+          key === 'startMode' && sectorReportingModes.includes(entry.startMode))));
 }
 function validLiveEventPresets(value) {
   return Array.isArray(value) && value.length <= 30 && value.every(entry =>
@@ -145,4 +163,4 @@ function rememberControllerButtonNames(names,bindings) {
   }
   return remembered;
 }
-if (typeof module !== 'undefined') module.exports = {controllerButtonKey,rememberControllerButtonNames,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};
+if (typeof module !== 'undefined') module.exports = {controllerButtonKey,rememberControllerButtonNames,controllerActionSupportsGame,liveEngineerGames,sectorReportingModes,sectorReportingStartMode,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,validLiveEventOverrides,validLiveEventPresets};

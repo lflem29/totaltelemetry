@@ -105,6 +105,15 @@ def lmu_lap_sample(data, state):
     if car is None or data[car + 197] != 0 or data[car + 198] or data[car + 507]:
         return None
     layout = text(data, LMU_SCORING, 64)
+    sample = lmu_scoring_lap(data, car, layout, lmu_car_class(data, car), f64(data, LMU_SCORING + 68))
+    if sample is not None:
+        first, second, lap = (f64(data, car + offset) for offset in (152, 160, 168))
+        if 0 < first < second < lap:
+            sample['sectors'] = (first, second - first, lap - second)
+    return sample
+
+
+def lmu_car_class(data, car):
     category = text(data, car + 200, 32)
     count, index, has_vehicle = data[LMU_TELEMETRY:LMU_TELEMETRY + 3]
     if has_vehicle and index < count <= LMU_MAX_VEHICLES:
@@ -115,7 +124,7 @@ def lmu_lap_sample(data, state):
                 category = 'LMP2 ELMS'
             elif vehicle_class == 3 and category.casefold() == 'lmp2':
                 category = 'LMP2 WEC'
-    return lmu_scoring_lap(data, car, layout, category, f64(data, LMU_SCORING + 68))
+    return category
 
 
 def lmu_scoring_lap(data, car, layout, category, clock):
@@ -329,7 +338,7 @@ class LiveLapTracker:
                     return None
             elif not evo_completed_lap(start, sample):
                 return None
-        return {key: sample[key] for key in ('track', 'layout', 'driver', 'car', 'carClass', 'gameVersion', 'number')
+        return {key: sample[key] for key in ('track', 'layout', 'driver', 'car', 'carClass', 'gameVersion', 'number', 'sectors')
                 if key in sample} | {'timeMs': last, 'session': self.session, 'previousBestMs': start['best']}
 
 
@@ -904,6 +913,7 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
 
     info['raceFinished'] = data[car + 103] == 1
     info['lapValid'] = data[car + 506] == 2
+    info['sectorLap'] = {'game': 'lmu', 'layout': layout, 'driver': scope[3], 'carClass': lmu_car_class(data, car)}
     if race_usage is not None:
         info['usageComparison'] = race_usage.update(data, car, count, clock)
     info.update(lap=number, progress=progress, clock=clock if math.isfinite(clock) else None,

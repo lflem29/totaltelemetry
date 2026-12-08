@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.052</title>
+<title>Total Telemetry · v1.5.053</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1185,7 +1185,7 @@
     <h3 id="engineer-controller-title">Controller Bindings</h3>
     <button id="engineer-controller-add" type="button" class="button-secondary">Add Binding</button>
   </div>
-  <p class="explanatory-text">Choose Add Binding, then press a button or move a POV hat. Pick a report for a single press and, optionally, a second report for a double tap within 300 ms.</p>
+  <p class="explanatory-text">Choose Add Binding, then press a button or move a POV hat. Pick an action for a single press or a double tap within 300 ms. Use Unbound to clear either assignment.</p>
   <p id="engineer-controller-status" role="status"></p>
   <div id="engineer-controller-table" class="table-wrap" hidden>
     <table aria-label="Controller Bindings">
@@ -1557,11 +1557,12 @@
           <p id="live-announcements-description" class="explanatory-text">An engineer will talk to you while driving to tell you when you are close to, have beaten or have been beaten by your friends.</p>
         </div>
         <div class="settings-option">
-          <div class="actions">
-            <label class="check"><input id="live-engineer-feedback-enabled" type="checkbox" aria-describedby="live-engineer-description"> Live Engineer</label>
-            <button id="open-live-event-catalogue" type="button" class="button-secondary" data-ui-icon="pop">Live Engineer Setup</button>
+          <label class="check"><input id="live-engineer-feedback-enabled" type="checkbox" aria-describedby="live-engineer-description"> Live Engineer</label>
+          <p id="live-engineer-description" class="explanatory-text">Hear vehicle and race updates while driving. Each game has its own controller bindings.</p>
+          <div class="actions live-engineer-setup-actions" role="group" aria-label="Live Engineer setup by game">
+            <button id="open-live-event-catalogue" type="button" class="button-secondary" data-ui-icon="pop" data-live-engineer-setup="lmu">LMU Setup</button>
+            <button id="open-live-event-catalogue-evo" type="button" class="button-secondary" data-ui-icon="pop" data-live-engineer-setup="evo">AC EVO Setup</button>
           </div>
-          <p id="live-engineer-description" class="explanatory-text">An engineer that will talk to you to provide genuinely useful vehicle and race information.</p>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="live-audio-title">

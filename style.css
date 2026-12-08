@@ -312,6 +312,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #settings-panels [aria-labelledby="live-controls-title"] .check{color:var(--fg);font-size:1rem;font-weight:650}
 [aria-labelledby="live-controls-title"] .actions{flex-wrap:wrap;gap:7px 12px}
 [aria-labelledby="live-controls-title"] .settings-option p{margin:4px 0 0;padding-inline-start:calc(1rem + 8px);color:var(--muted);font-size:.86rem}
+.live-engineer-setup-actions{margin:6px 0 0;margin-inline-start:calc(1rem + 8px)}
 [aria-labelledby="live-controls-title"] .button-secondary{max-width:100%;white-space:normal;text-align:start}
 #welcome-background-activity{max-inline-size:100%}
 #live-monitoring-settings{

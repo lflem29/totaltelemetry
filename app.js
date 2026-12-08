@@ -14543,8 +14543,9 @@ async function promptForLiveEngineerIntro() {
     $('settings-button').click();
     if ($('folders').open) {
       $('settings-tab-live').click();
-      if (settings.backgroundActivityMode === 'driving-aware') $('open-live-event-catalogue').focus();
-      else $('live-monitoring-enabled').focus();
+      if (settings.backgroundActivityMode === 'driving-aware') {
+        $(isEvoWorkspace() ? 'open-live-event-catalogue-evo' : 'open-live-event-catalogue').focus();
+      } else $('live-monitoring-enabled').focus();
     }
   }
 }
@@ -15177,11 +15178,13 @@ const engineerControllerActions = [
   ['damage','Damage Report'],
   ['engine-temperatures','Engine Temperatures'],
   ['braking-temperatures','Last Heavy Braking Temperatures'],
+  ['regen-increase','Regen Increased'],['regen-decrease','Regen Decreased'],
   ['session-clock','Session Time and Local Clock'],['last-usage','Last-Lap Usage'],
-  ['sector-toggle','Toggle Sector Reporting'],['lap-toggle','Toggle Lap Reporting'],['tyre-wear','Tyre Wear'],['tyre-temperatures','Tyre Temperatures']
+  ['sector-toggle','Cycle Sector Reporting'],['lap-toggle','Toggle Lap Reporting'],['tyre-wear','Tyre Wear'],['tyre-temperatures','Tyre Temperatures']
 ];
 const engineerControllerPanel = $('engineer-controller-section');
 const controllerBindingElement = id => engineerControllerPanel.querySelector('#' + id);
+let liveEngineerSetupGame = 'lmu';
 let engineerControllerCapturing = false;
 let engineerControllerCaptureRequest = 0;
 
@@ -15191,14 +15194,18 @@ function engineerControllerInputName({name,button,label}) {
   return label ? label + ' · ' + physical : physical;
 }
 
+function engineerControllerProfile() {
+  return settings.engineerControllerProfiles?.[liveEngineerSetupGame] ?? {bindings:[],buttonNames:{}};
+}
+
 function saveEngineerControllerBindings(bindings) {
-  settings.engineerControllerButtonNames = rememberControllerButtonNames(settings.engineerControllerButtonNames,
-    [...(settings.engineerControllerBindings ?? []),...bindings]);
-  save({engineerControllerBindings:bindings});
+  const previous = engineerControllerProfile();
+  const buttonNames = rememberControllerButtonNames(previous.buttonNames,[...previous.bindings,...bindings]);
+  save({engineerControllerProfiles:{...settings.engineerControllerProfiles,[liveEngineerSetupGame]:{bindings,buttonNames}}});
 }
 
 function renderEngineerControllerBindings() {
-  const bindings = settings.engineerControllerBindings ?? [];
+  const bindings = engineerControllerProfile().bindings;
   const table = controllerBindingElement('engineer-controller-table');
   table.hidden = bindings.length === 0;
   const rows = controllerBindingElement('engineer-controller-rows');
@@ -15215,7 +15222,7 @@ function renderEngineerControllerBindings() {
     nickname.setAttribute('aria-label','Name for ' + name);
     nickname.onchange = () => {
       nickname.value = nickname.value.trim();
-      saveEngineerControllerBindings((settings.engineerControllerBindings ?? []).map(item =>
+      saveEngineerControllerBindings(engineerControllerProfile().bindings.map(item =>
         item.device === binding.device && item.button === binding.button ? {...item,label:nickname.value} : item));
     };
     nickname.onkeydown = event => { if (event.key === 'Enter') nickname.blur(); };
@@ -15225,19 +15232,15 @@ function renderEngineerControllerBindings() {
       const cell = node('td');
       const select = node('select');
       select.setAttribute('aria-label',label + ' for ' + name);
-      if (field === 'double' || !binding.single) {
-        option(select,'None','');
-        select.options[0].disabled = !binding.single;
+      option(select,'Unbound','');
+      for (const [value,title] of engineerControllerActions) {
+        if (controllerActionSupportsGame(value,liveEngineerSetupGame)) option(select,title,value);
       }
-      for (const [value,title] of engineerControllerActions) option(select,title,value);
       select.value = binding[field];
       select.onchange = () => {
-        saveEngineerControllerBindings((settings.engineerControllerBindings ?? []).map(item =>
+        saveEngineerControllerBindings(engineerControllerProfile().bindings.map(item =>
           item.device === binding.device && item.button === binding.button
             ? {...item,[field]:select.value} : item));
-        if (field === 'single' && !binding.single) {
-          row.querySelector('select[aria-label^="Double Tap"]').options[0].disabled = false;
-        }
       };
       cell.append(select);
       row.append(cell);
@@ -15247,7 +15250,7 @@ function renderEngineerControllerBindings() {
     remove.type = 'button';
     remove.setAttribute('aria-label','Remove ' + name);
     remove.onclick = () => {
-      saveEngineerControllerBindings((settings.engineerControllerBindings ?? []).filter(item =>
+      saveEngineerControllerBindings(engineerControllerProfile().bindings.filter(item =>
         item.device !== binding.device || item.button !== binding.button));
       renderEngineerControllerBindings();
       controllerBindingElement('engineer-controller-add').focus();
@@ -15289,22 +15292,26 @@ lmu.onEngineerControllerCapture?.(result => {
     status.textContent = result.error;
     return;
   }
-  const bindings = settings.engineerControllerBindings ?? [];
-  if (bindings.some(item => item.device === result.device && item.button === result.button)) {
+  const bindings = engineerControllerProfile().bindings;
+  const existing = bindings.findIndex(item => item.device === result.device && item.button === result.button);
+  if (existing !== -1 && (bindings[existing].single || bindings[existing].double)) {
     status.textContent = engineerControllerInputName(result) + ' is already bound.';
     return;
   }
-  if (bindings.length >= 64) {
+  if (existing === -1 && bindings.length >= 64) {
     status.textContent = 'Remove a binding before adding another.';
     return;
   }
-  const label = settings.engineerControllerButtonNames?.[controllerButtonKey(result)];
+  const label = engineerControllerProfile().buttonNames[controllerButtonKey(result)];
   const binding = {device:result.device,name:result.name,button:result.button,label,
     single:engineerControllerCaptureAction,double:''};
-  saveEngineerControllerBindings([...bindings,binding]);
-  status.textContent = engineerControllerInputName(binding) + ' added.';
+  const index = existing === -1 ? bindings.length : existing;
+  const updated = bindings.slice();
+  updated[index] = binding;
+  saveEngineerControllerBindings(updated);
+  status.textContent = engineerControllerInputName(binding) + ' bound.';
   renderEngineerControllerBindings();
-  controllerBindingElement('engineer-controller-rows').lastElementChild?.querySelector('select')?.focus();
+  controllerBindingElement('engineer-controller-rows').children[index]?.querySelector('select')?.focus();
 });
 
 function engineerTemperatureSpeech(value) {
@@ -15343,7 +15350,7 @@ function engineerInformationSpeech(action,info) {
     case 'lap-toggle':
       return info.lapReporting ? "I will report your lap times." : 'No more lap times.';
     case 'sector-toggle':
-      return info.sectorReporting ? "I will report your sector times." : 'No more sector times.';
+      return ({times:'Sector times.',delta:'Sector deltas to your personal best.'})[info.sectorReporting] ?? 'Sector reporting off.';
     case 'laps-left': {
       const whole = Math.ceil(laps);
       return Number.isFinite(whole) ? whole + (whole === 1 ? ' lap remaining.' : ' laps remaining.') : unavailable;
@@ -15458,9 +15465,24 @@ function engineerWorstTyre(values,heat,label = 'hot') {
   return heat ? corner + ' tyre ' + label + ', ' + engineerTemperatureSpeech(value) + '.' :
     corner + ' tyre, ' + Math.round(value * 100) + ' percent remaining.';
 }
+function engineerSectorSpeech(info) {
+  const label = 'Sector ' + info.sector + ', ';
+  if (info.mode !== 'delta') return label + spokenLapTime(info.seconds * 1000) + '.';
+  const split = liveEngineerPbSector(info.lap,info.sector);
+  if (!Number.isFinite(split)) return;
+  const difference = Math.round((info.seconds - split) * 1000);
+  if (!difference) return label + 'matched your personal best.';
+  const gap = Math.abs(difference);
+  const amount = gap < 9950 ? liveEngineerNearGapSpeech(gap) : spokenLapTime(gap);
+  return label + amount + (difference < 0 ? ' faster' : ' slower') + ' than your personal best.';
+}
+
 function engineerStintSpeech(kind,info) {
+  if (kind === 'sector-time') return engineerSectorSpeech(info);
   const remaining = engineerInformationSpeech('time-left',info);
   const session = /^qualif/i.test(info.sessionType) ? 'Qualifying' : info.sessionType;
+  const batteryLimit = Number.isFinite(info.limit) ? Math.round(info.limit * 100) :
+    settings.engineerBatteryLowPercent ?? engineerEventLimits.engineerBatteryLowPercent.defaultValue;
   return {
     'pit-exit-greeting':"Radio check. Ive got you.",
     'invalid-lap':"Lap invalidated.",
@@ -15469,13 +15491,12 @@ function engineerStintSpeech(kind,info) {
     'race-range':engineerInformationSpeech('range',info),
     'overheat':'Engine overheating.',
     'tyre-flat':engineerInformationSpeech('damage',info),
-    'battery-low':'State of charge below ten percent.',
+    'battery-low':'Battery charge below ' + batteryLimit + ' percent.',
     'engine-temp-warning':(info.key === 'oil' ? 'Oil' : 'Coolant') + ' temperature high, ' + engineerTemperatureSpeech(info.value) + '.',
     'brake-temp-warning':info.hot?.map(axle => (axle === 'front' ? 'Front' : 'Rear') + ' brake temperatures high.').join(' '),
     'brake-warmup':'Brakes up to temperature.',
     'tyre-warmup':'Tyres up to temperature.',
     'tyre-temp-warning':engineerWorstTyre(info.tyreTemperatures,true),
-    'sector-time':'Sector ' + info.sector + ', ' + spokenLapTime(info.seconds * 1000) + '.',
     startup:session + '. ' + remaining,
     time:(info.halfway ? 'Halfway through the session. ' : '') + remaining,
     final:'This is your final lap.',
@@ -15542,10 +15563,10 @@ function engineerAdjustmentSpeech(control,{value,starting,previous,step},mode) {
     const baseline = mode === 'relative' ? starting ?? previous : previous;
     const bias = control === 'Front brake bias';
     const current = bias ? brakeBiasReading(value) : Number(value);
-    if (bias && current === brakeBiasReading(starting)) return label + ', back at the starting position.';
+    if (bias && current === brakeBiasReading(starting)) return label + ', back to default position.';
     const delta = current - (bias ? brakeBiasReading(baseline) : Number(baseline));
     if (!Number.isFinite(delta)) return;
-    if (delta === 0) return label + (bias ? ', back at the starting position.' : ', default setting.');
+    if (delta === 0) return label + (bias ? ', back to default position.' : ', default setting.');
     const front = control === 'Brake migration' ? delta < 0 : delta > 0;
     const direction = front ? 'front' : 'rear';
     const clicks = bias ? countBrakeBiasClicks(delta,step) : Math.abs(delta);
@@ -15616,10 +15637,13 @@ lmu.onEngineerReading?.(({game,info}) => {
   if (info) engineerReadings.set(game,{info,at:Date.now()});
   else engineerReadings.delete(game);
 });
-let lapReportingOverride, controllerAudioAllowed = false;
-lmu.onEngineerControllerContext?.(allowed => {
-  controllerAudioAllowed = allowed === true;
-  if (controllerAudioAllowed) return;
+let lapReportingOverride, controllerAudioGame;
+lmu.onEngineerControllerContext?.(game => {
+  if (controllerAudioGame === game) return;
+  controllerAudioGame = game;
+  for (const [id,event] of liveEventSpeechQueue) {
+    if (event.controllerRequest) liveEventSpeechQueue.delete(id);
+  }
   if (playingLiveEvent?.controllerRequest) {
     simTelemetrySpeechRequest++;
     simTelemetrySpeechPending = false;
@@ -15628,28 +15652,27 @@ lmu.onEngineerControllerContext?.(allowed => {
   }
   flushLiveEventSpeech();
 });
-lmu.onEngineerControllerAction?.(({action,games,sectorReporting,lapReportingOverride:override}) => {
+lmu.onEngineerControllerAction?.(({action,game,info,sectorReporting,lapReportingOverride:override}) => {
   lapReportingOverride = override;
-  if (!action) return;
+  if (!action || game !== controllerAudioGame) return;
   if (action === 'lap-toggle' && override === false) liveEventSpeechQueue.delete('last-lap');
-  if (action === 'sector-toggle' && !sectorReporting) liveEventSpeechQueue.delete('sector-time');
+  if (action === 'sector-toggle') liveEventSpeechQueue.delete('sector-time');
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
+  const regenSpeech = liveRegenButtonSpeech.get(action);
+  if (regenSpeech) {
+    playLiveEvent(liveEventRequests[action],null,regenSpeech,true,'liveEngineerFeedbackEnabled',true);
+    return;
+  }
   const requested = Date.now();
   playLiveEvent(liveEventRequests[action],null,() => {
     if (action === 'sector-toggle' || action === 'lap-toggle') {
       return engineerInformationSpeech(action,{sectorReporting,lapReporting:override});
     }
-    const available = new Map(Date.now() - requested < 3500 ? games.map(({game,info}) => [game,info]) : []);
-    for (const [game,reading] of engineerReadings) {
-      if (Date.now() - reading.at < 3500 && liveEngineerStates.get(game) !== 'closed') available.set(game,reading.info);
-    }
-    const comparison = action.startsWith('usage-');
-    if (comparison) return engineerInformationSpeech(action,available.get('lmu')?.state === 'driving' ? available.get('lmu') : undefined);
-    const preferred = isEvoWorkspace() ? 'evo' : 'lmu';
-    const other = preferred === 'evo' ? 'lmu' : 'evo';
-    const info = [available.get(preferred),available.get(other)].find(entry => entry?.state === 'driving') ??
-      available.get(preferred) ?? available.get(other);
-    return engineerInformationSpeech(action,info);
+    const reading = engineerReadings.get(game);
+    const now = Date.now();
+    const available = reading && now - reading.at < 3500 && liveEngineerStates.get(game) !== 'closed'
+      ? reading.info : now - requested < 3500 ? info : undefined;
+    return engineerInformationSpeech(action,action.startsWith('usage-') && available?.state !== 'driving' ? undefined : available);
   },true,'liveEngineerFeedbackEnabled',true);
 });
 
@@ -15829,6 +15852,12 @@ function updateGameSelector({startup = false} = {}) {
     tab.hidden = !enabled;
   }
   updateGameSettings();
+  for (const button of document.querySelectorAll('[data-live-engineer-setup]')) {
+    button.hidden = !gameEnabled(button.dataset.liveEngineerSetup);
+  }
+  if (!gameEnabled(liveEngineerSetupGame)) {
+    popoutWindows.get('events')?.document.querySelector('.live-event-catalogue')?.selectGame(lmuEnabled ? 'lmu' : 'evo');
+  }
   if (startup) {
     const {game,page} = launchDestination();
     rememberGame(game);
@@ -17937,6 +17966,8 @@ function openPanelWindow(key,title) {
 }
 function engineerEventExample(id) {
   const request = Object.entries(liveEventRequests).find(([,event]) => event === id)?.[0];
+  const regenSpeech = liveRegenButtonSpeech.get(request);
+  if (regenSpeech) return regenSpeech;
   const damage = {zones:[{location:'front splitter',level:1}]};
   if (request) {
     return engineerInformationSpeech(request,{
@@ -17946,7 +17977,7 @@ function engineerEventExample(id) {
         ahead:{ownUsage:0.073,rivalUsage:0.068,resource:'virtual energy',delta:0.005,gapSeconds:1.2},
         behind:{ownUsage:0.073,rivalUsage:0.068,resource:'virtual energy',delta:-0.005,gapSeconds:2.4}
       },
-      damage,seconds:900,lastUsage:0.073,sectorReporting:true,lapReporting:true,tyreLife:[.81,.76,.87,.91],
+      damage,seconds:900,lastUsage:0.073,sectorReporting:'times',lapReporting:true,tyreLife:[.81,.76,.87,.91],
       tyreTemperatures:[80,92,83,85],temperatures:{coolant:95,oil:105},brakingTemperatures:{front:705,rear:610}
     });
   }
@@ -17973,14 +18004,18 @@ function engineerEventExample(id) {
 }
 
 let stopEngineerExample;
-$('open-live-event-catalogue').onclick = () => {
+function openLiveEngineerSetup(game) {
+  if (!gameEnabled(game)) return;
   const existing = popoutWindows.get('events');
   if (existing && !existing.closed) {
+    existing.document.querySelector('.live-event-catalogue')?.selectGame(game);
     focusPanelPopout('events',existing);
     return;
   }
-  const popup = openPanelWindow('events','Live Engineer Setup');
+  const setupTitle = game => liveEngineerGameLabels[game] + ' Live Engineer Setup';
+  const popup = openPanelWindow('events',setupTitle(game));
   if (!popup) return;
+  liveEngineerSetupGame = game;
   popoutWindows.set('events',popup);
   popup.addEventListener('beforeunload',() => {
     setControllerTest(false,false);
@@ -18010,13 +18045,13 @@ $('open-live-event-catalogue').onclick = () => {
     testStatus.title = testStatus.textContent;
     clearTimeout(controllerFlashTimer);
     clearControllerHighlight();
-    void lmu.testEngineerController?.(enabled,observe).catch(() => {});
+    void lmu.testEngineerController?.(enabled,observe,liveEngineerSetupGame).catch(() => {});
   }
   testButton.onclick = () => setControllerTest(testButton.getAttribute('aria-pressed') !== 'true');
-  void lmu.testEngineerController?.(false,true).catch(() => {});
+  setControllerTest(false);
   panel.showEngineerControllerPress = press => {
     const testing = testButton.getAttribute('aria-pressed') === 'true';
-    const binding = (settings.engineerControllerBindings ?? []).find(item =>
+    const binding = engineerControllerProfile().bindings.find(item =>
       item.device === press.device && item.button === press.button);
     const assignments = binding ? [['single','Single press'],['double','Double tap']].flatMap(([field,label]) => {
       const title = engineerControllerActions.find(([id]) => id === binding[field])?.[1];
@@ -18040,7 +18075,7 @@ $('open-live-event-catalogue').onclick = () => {
   panel.setAttribute('aria-labelledby','live-event-title');
   const toolbar = node('header',null,'live-event-toolbar');
   const heading = node('div',null,'live-event-heading');
-  const title = node('h1','Live Engineer Setup');
+  const title = node('h1',setupTitle(game));
   title.id = 'live-event-title';
   const close = node('button','Close','button-secondary');
   close.onclick = () => closePanelPopout('events');
@@ -18061,8 +18096,7 @@ $('open-live-event-catalogue').onclick = () => {
     const watching = settings.backgroundActivityMode === 'driving-aware';
     const engineer = settings.liveEngineerFeedbackEnabled === true;
     const available = liveMonitoringState !== 'unavailable';
-    const readingGame = ['lmu','evo'].some(game =>
-      gameEnabled(game) && ['driving','garage','pits'].includes($('sim-telemetry-'+game+'-row').dataset.state));
+    const readingGame = ['driving','garage','pits'].includes($('sim-telemetry-'+liveEngineerSetupGame+'-row').dataset.state);
     const status = !watching ? 'Turn on Live Monitoring to hear announcements.' :
       !engineer ? 'Turn on Live Engineer to hear these events.' :
       !available ? 'Live Monitoring is unavailable.' : !readingGame
@@ -18169,7 +18203,6 @@ $('open-live-event-catalogue').onclick = () => {
     eventScope.append(button);
   }
   const group = selectFilter('Group',new Set(engineerEvents.map(row => row[1])));
-  const game = selectFilter('Game',['LMU','EVO']);
   const triggerFilter = selectFilter('Trigger',['Automatic','Button']);
   const count = node('p');
   count.setAttribute('role','status');
@@ -18230,7 +18263,7 @@ $('open-live-event-catalogue').onclick = () => {
     (selection.startsWith('built:') ? Object.hasOwn(liveEventPresets,selection.slice(6)) :
       selection.startsWith('saved:') && (settings.liveEventCustomPresets ?? []).some(item => item.name === selection.slice(6)));
   const matchesMinimal = engineerEvents.every(([id]) => liveEventEnabled(id) === liveEventMinimal.includes(id)) &&
-    !lastLapDefault() && settings.liveEventOverrides?.['sector-toggle']?.startEnabled !== true &&
+    !lastLapDefault() && sectorReportingStartMode(settings.liveEventOverrides?.['sector-toggle']) === 'off' &&
     settings.engineerAdjustmentMode !== 'actual' &&
     Object.entries(engineerEventLimits).every(([key,{defaultValue}]) => (settings[key] ?? defaultValue) === defaultValue) &&
     !engineerEvents.some(([id]) => settings.liveEventOverrides?.[id]?.priority);
@@ -18471,7 +18504,7 @@ $('open-live-event-catalogue').onclick = () => {
     visible = engineerEvents.filter(row =>
       (!enabledOnly || enabledInSetup(row[0])) &&
       (!group.value || row[1] === group.value) &&
-      (!game.value || row[4] === game.value || row[4] === 'Both') &&
+      liveEventSupportsGame(row[4],liveEngineerSetupGame) &&
       (!triggerFilter.value || ['lap-toggle','sector-toggle'].includes(row[0]) ||
         triggerFilter.value === (Object.values(liveEventRequests).includes(row[0]) ? 'Button' : 'Automatic')) &&
       (!term || (row[0] === 'lap-toggle' && 'last lap time'.includes(term)) ||
@@ -18521,7 +18554,7 @@ $('open-live-event-catalogue').onclick = () => {
       const lap = id === 'lap-toggle';
       const sector = id === 'sector-toggle';
       const reporting = lap || sector;
-      const eventName = lap ? 'Lap reporting' : sector ? 'Sector reporting' : event;
+      const eventName = lap ? 'Lap reporting' : sector ? 'Sector reporting mode' : event;
       const label = node('th',eventName);
       label.scope = 'row';
       label.append(node('div',sim === 'Both' ? 'LMU and AC EVO' : sim === 'EVO' ? 'AC EVO' : sim,'live-event-game'));
@@ -18567,22 +18600,29 @@ $('open-live-event-catalogue').onclick = () => {
       const requestAction = Object.keys(liveEventRequests).find(action => liveEventRequests[action] === id);
       const triggerCell = node('td');
       if (reporting) {
-        triggerCell.append(node('div',lap ? 'Reports each valid lap when on.' : 'Reports each timed sector when on.','explanatory-text'));
+        triggerCell.append(node('div',lap ? 'Reports each valid lap when on.' : trigger,'explanatory-text'));
         const key = lap ? 'last-lap' : id;
-        const flag = lap ? 'enabled' : 'startEnabled';
-        triggerCell.append(settingChoice('Starts', [['Off','off'],['On','on']],
-          settings.liveEventOverrides?.[key]?.[flag] === true ? 'on' : 'off',value => {
-            save({liveEventOverrides:{...settings.liveEventOverrides,[key]:{
-              ...settings.liveEventOverrides?.[key],[flag]:value === 'on'
-            }}});
-            if (enabledOnly && !enabledInSetup(id)) {
-              render();
-              enabledEvents.focus({preventScroll:true});
-            }
-          }));
+        const entry = settings.liveEventOverrides?.[key];
+        const modes = lap ? [['Off','off'],['On','on']] :
+          [['Off','off'],['Sector Times','times'],['Delta to PB','delta']];
+        const selected = lap ? (entry?.enabled ? 'on' : 'off') : sectorReportingStartMode(entry);
+        triggerCell.append(settingChoice('Starts',modes,selected,value => {
+          const start = {...settings.liveEventOverrides?.[key]};
+          if (lap) start.enabled = value === 'on';
+          else {
+            delete start.startEnabled;
+            start.startMode = value;
+            liveEventSpeechQueue.delete('sector-time');
+          }
+          save({liveEventOverrides:{...settings.liveEventOverrides,[key]:start}});
+          if (enabledOnly && !enabledInSetup(id)) {
+            render();
+            enabledEvents.focus({preventScroll:true});
+          }
+        }));
       } else triggerCell.append(node('strong',requestAction ? 'Button' : 'Automatic'),node('div',trigger,'explanatory-text'));
       if (requestAction) {
-        const bindings = (settings.engineerControllerBindings ?? []).flatMap(binding =>
+        const bindings = engineerControllerProfile().bindings.flatMap(binding =>
           [['single','Single press'],['double','Double tap']].filter(([field]) => binding[field] === requestAction)
             .map(([,press]) => ({binding,press})));
         for (const {binding,press} of bindings) {
@@ -18605,7 +18645,7 @@ $('open-live-event-catalogue').onclick = () => {
       }
       const variationsCell = node('td');
       variationsCell.append(node('span',lap ? 'Reads the time of each completed valid lap.' :
-        sector ? 'Reads each timed sector.' : variations,'explanatory-text'));
+        variations,'explanatory-text'));
       const preview = node('button','Play Example','button-secondary');
       preview.type = 'button';
       preview.setAttribute('aria-label','Play example for ' + eventName);
@@ -18634,6 +18674,7 @@ $('open-live-event-catalogue').onclick = () => {
       }
       variationsCell.append(advanced);
       const eventLimits = {
+        'battery-low':['engineerBatteryLowPercent'],
         'engine-temp-warning':['engineerCoolantLimit','engineerOilLimit'],
         'brake-temp-warning':['engineerBrakeLimit'],
         'brake-warmup':['engineerBrakeWarmLimit','engineerBrakeWarmSeconds'],
@@ -18645,12 +18686,13 @@ $('open-live-event-catalogue').onclick = () => {
         const limits = Array.from({length:(max - min) / step + 1},(_,index) => {
           const value = min + index * step;
           const imperial = usingImperial('temperature');
-          const display = unit === 'seconds' ? value + (value === 1 ? ' second' : ' seconds') :
-            imperial ? Math.round(value * 1.8 + 32) + ' °F' : value + ' °C';
+          const display = unit === 'percent' ? value + '%' : unit === 'seconds' ?
+            value + (value === 1 ? ' second' : ' seconds') : imperial ? Math.round(value * 1.8 + 32) + ' °F' : value + ' °C';
           return [display,String(value)];
         });
-        const caption = id === 'brake-warmup' ? label : label + ' temperature limit';
-        const summary = 'Set ' + (id === 'brake-warmup' ? caption.toLowerCase() : label.toLowerCase() + ' limit');
+        const temperature = !unit && id !== 'brake-warmup';
+        const caption = temperature ? label + ' temperature limit' : label;
+        const summary = 'Set ' + (temperature ? label.toLowerCase() + ' limit' : caption.toLowerCase());
         triggerCell.append(configure(summary,caption,limits,
           String(settings[key] ?? defaultValue),value => save({[key]:Number(value)})));
       }
@@ -18667,10 +18709,24 @@ $('open-live-event-catalogue').onclick = () => {
   panel.refreshTemperatureUnit = render;
   panel.refreshSetupStatus();
   search.addEventListener('input',render);
-  for (const field of [group,game,triggerFilter]) field.addEventListener('change',render);
+  for (const field of [group,triggerFilter]) field.addEventListener('change',render);
+  panel.selectGame = game => {
+    if (liveEngineerSetupGame === game) return;
+    stopEngineerExample?.();
+    if (engineerControllerCapturing) void setEngineerControllerCapture(false);
+    liveEngineerSetupGame = game;
+    title.textContent = doc.title = setupTitle(game);
+    setControllerTest(false);
+    panel.refreshSetupStatus();
+    if (!engineerControllerPanel.hidden) renderEngineerControllerBindings();
+    render();
+  };
   render();
   search.focus();
-};
+}
+for (const button of document.querySelectorAll('[data-live-engineer-setup]')) {
+  button.onclick = () => openLiveEngineerSetup(button.dataset.liveEngineerSetup);
+}
 
 lmu.onEngineerControllerPress?.(press => {
   popoutWindows.get('events')?.document.querySelector('.live-event-catalogue')?.showEngineerControllerPress?.(press);
@@ -18928,12 +18984,13 @@ announcementVoiceSelect.onchange = () => {
 };
 
 function liveEventEnabled(id) {
+  if (id === 'sector-time') return settings.liveEventOverrides?.['sector-toggle']?.enabled !== false;
   if (id === 'last-lap' && lapReportingOverride !== undefined && settings.liveEventOverrides?.['lap-toggle']?.enabled !== false) return lapReportingOverride;
   const key = liveEventPreferenceKeys[id];
   if (key) return settings[key] === true;
   if (liveEventFuel.includes(id) && settings.engineerPitFuel !== true) return false;
   if (liveEventAdjustments.includes(id) && settings.engineerAdjustmentAnnouncements !== true) return false;
-  return settings.liveEventOverrides?.[id]?.enabled ?? !liveEventNew.includes(id);
+  return settings.liveEventOverrides?.[id]?.enabled ?? (id === 'battery-low' || !liveEventNew.includes(id));
 }
 
 function liveEventPriority(id) {
@@ -18999,7 +19056,7 @@ function flushLiveEventSpeech() {
   for (const [id,event] of liveEventSpeechQueue) {
     if (event.expires <= now || !liveEventEnabled(id) || liveEventPriority(id) === 'Silent' ||
         settings[event.group] === false || settings.backgroundActivityMode !== 'driving-aware' ||
-        (event.controllerRequest && !controllerAudioAllowed) ||
+        (event.controllerRequest && !controllerAudioGame) ||
         (isCommunityRecordSpeech(event) && communityRecordsMuted())) liveEventSpeechQueue.delete(id);
   }
   if ([...liveEventSpeechQueue.values()].some(event =>
@@ -19041,7 +19098,7 @@ let liveSpeechGroup;
 async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', text = 'New telemetry available.', named = false, group, priority = Infinity, event) {
   const available = () => (!group || settings[group] !== false) &&
     (!isCommunityRecordSpeech(event) || !communityRecordsMuted()) && (!event ||
-    (!event.controllerRequest || controllerAudioAllowed) &&
+    (!event.controllerRequest || controllerAudioGame) &&
     Date.now() < event.expires && settings.backgroundActivityMode === 'driving-aware' &&
     liveEventEnabled(event.id) && liveEventPriority(event.id) !== 'Silent');
   if (!available()) return;
@@ -19186,7 +19243,7 @@ function liveEngineerLmuRecords() {
   if (cached?.sessions === sessions && cached.results === resultRecords && cached.driver === driver) return cached.records;
   const records = localRecordCandidates().map(({session,bestLap,dimensions}) => ({
     track:dimensions[0], layout:dimensions[1], carClass:session.carClass, lmp2Variant:session.lmp2Variant,
-    time:bestLap.time, validity:bestLap.validity, driver:session.driver, gameVersion:session.gameVersion,
+    time:bestLap.time, sectors:bestLap.sectors, validity:bestLap.validity, driver:session.driver, gameVersion:session.gameVersion,
   }));
   liveEngineerLmuHistory = {driver,sessions,results:resultRecords,records};
   return records;
@@ -19340,10 +19397,43 @@ function liveEngineerOfficial(record) {
   return record.validity === 'official' && Number.isFinite(record.time) && record.time > 0;
 }
 
-function liveEngineerOwnHistory(lap,driver,records) {
+function liveEngineerOwnRecord(lap,driver,records) {
   const contest = liveEngineerContest(lap,records.filter(record =>
     liveEngineerOfficial(record) && normaliseDriverName(record.driver) === driver));
-  return contest?.entries.reduce((best,record) => Math.min(best,Math.round(record.time * 1000)),Infinity) ?? Infinity;
+  return contest?.entries.reduce((best,record) => !best || record.time < best.time ? record : best,undefined);
+}
+
+function liveEngineerOwnHistory(lap,driver,records) {
+  const record = liveEngineerOwnRecord(lap,driver,records);
+  return record ? Math.round(record.time * 1000) : Infinity;
+}
+
+const liveLmuSectorBests = new Map();
+function liveLmuSectorKey(lap) {
+  const driver = normaliseDriverName(lap?.driver);
+  const layout = liveTrackKey(lap?.layout);
+  const category = liveLmuClasses.get(liveTrackKey(lap?.carClass));
+  if (driver && layout && category) return JSON.stringify([driver,layout,category]);
+}
+
+function liveEngineerPbSector(lap,sector) {
+  const key = liveLmuSectorKey(lap);
+  if (!key) return;
+  const driver = normaliseDriverName(lap.driver);
+  const snapshot = liveEngineerSnapshots.get('lmu');
+  const community = snapshot?.driver === driver && snapshot?.generation === friendConnectionGeneration
+    ? liveEngineerCommunity('lmu',snapshot) : undefined;
+  const minimum = community?.minimumGameVersion;
+  const records = [...liveEngineerLmuRecords(),...(community?.records ?? [])].filter(record =>
+    liveEngineerMeetsCutoff('lmu',liveEngineerRecordStamp('lmu',record),minimum));
+  const recorded = liveEngineerOwnRecord(lap,driver,records);
+  const live = liveLmuSectorBests.get(key);
+  const eligibleLive = live && liveEngineerMeetsCutoff('lmu',liveEngineerRecordStamp('lmu',live),minimum);
+  const useLive = eligibleLive && (!recorded || live.time < recorded.time ||
+    (live.time === recorded.time && Number.isFinite(live.sectors?.[sector - 1])));
+  const best = useLive ? live : recorded;
+  const split = best?.sectors?.[sector - 1];
+  if (Number.isFinite(split) && split > 0) return split;
 }
 
 function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords,sessionBest) {
@@ -19506,6 +19596,13 @@ lmu.onSimTelemetryRivals?.(({game,run,rivals}) => {
 
 lmu.onSimTelemetryLap?.(lap => {
   const {game,timeMs} = lap;
+  if (game === 'lmu' && Number.isFinite(liveEngineerLapMs(timeMs))) {
+    const key = liveLmuSectorKey(lap);
+    const time = timeMs / 1000;
+    if (key && time < (liveLmuSectorBests.get(key)?.time ?? Infinity)) {
+      liveLmuSectorBests.set(key,{time,sectors:lap.sectors,gameVersion:lap.gameVersion});
+    }
+  }
   if (settings.liveEngineerFeedbackEnabled === true && liveEventEnabled('last-lap') && gameEnabled(game) &&
       Number.isFinite(liveEngineerLapMs(timeMs))) {
     const spokenLap = JSON.stringify([lap.session,lap.number,timeMs,lap.driver,lap.layout]);

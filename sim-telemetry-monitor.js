@@ -3,6 +3,7 @@ const {randomUUID} = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {createInterface} = require('node:readline');
+const {engineerEventLimits} = require('./live-event-catalogue');
 
 const stintEndStates = new Set(['pits','garage','finished','idle','disconnected','closed']);
 const retryDelay = 1500;
@@ -338,7 +339,7 @@ function createStintAnnouncements(onAnnouncement) {
       }
       const previous = session.info;
       session.info = info;
-      const requested = id => preferences.liveEventOverrides?.[id]?.enabled === true;
+      const requested = id => preferences.liveEventOverrides?.[id]?.enabled ?? (id === 'battery-low');
       if (info.state === 'driving' && previous?.state === 'driving') {
         if (requested('invalid-lap') && info.lap === previous.lap && Number.isFinite(info.lap) &&
             previous.lapValid === true && info.lapValid === false && session.invalidLap !== info.lap) {
@@ -420,20 +421,22 @@ function createStintAnnouncements(onAnnouncement) {
         session.brakesWarmAt = undefined;
       }
       if (driving) {
+        const batteryLimit = (preferences.engineerBatteryLowPercent ?? engineerEventLimits.engineerBatteryLowPercent.defaultValue) / 100;
         for (const [key,value,limit] of [
           ['coolant',info.temperatures?.coolant,preferences.engineerCoolantLimit ?? 115],
           ['oil',info.temperatures?.oil,preferences.engineerOilLimit ?? 115],
-          ['battery',info.batteryCharge,.1]
+          ['battery',game === 'lmu' ? info.batteryCharge : undefined,batteryLimit]
         ]) {
           if (!Number.isFinite(value)) continue;
           const active = key === 'battery' ? value < limit : value >= limit;
-          const recovered = key === 'battery' ? value >= limit + .01 : value < limit - 2;
+          const recovered = key === 'battery' ? value >= Math.min(1,limit + .01) : value < limit - 2;
           if (recovered) session.warnings.delete(key);
           if (!active || session.warnings.has(key)) continue;
           const id = key === 'battery' ? 'battery-low' : 'engine-temp-warning';
           if (!requested(id)) continue;
           session.warnings.add(key);
-          if (!info.temperatures?.overheating || key === 'battery') onAnnouncement(id,{key,value});
+          if (key === 'battery') onAnnouncement(id,{key,value,limit});
+          else if (!info.temperatures?.overheating) onAnnouncement(id,{key,value});
         }
         const brake = info.brakingTemperatures;
         if (brake && brake.zone !== session.brakeZone) {
@@ -459,11 +462,13 @@ function createStintAnnouncements(onAnnouncement) {
             onAnnouncement('tyre-temp-warning',info);
           }
         }
-        if (preferences.engineerSectorReporting && previous?.state === 'driving' && previous.sector !== info.sector &&
-            Number.isInteger(previous?.sector) && Number.isFinite(info.sectorSeconds) &&
-            info.sector === previous.sector % 3 + 1 &&
-            info.lap === previous.lap + (previous.sector === 3 ? 1 : 0)) {
-          onAnnouncement('sector-time',{sector:previous.sector,seconds:info.sectorSeconds});
+        const sectorMode = preferences.engineerSectorReporting;
+        if ((sectorMode === 'times' || sectorMode === 'delta') && previous?.state === 'driving' &&
+            previous.sector >= 1 && previous.sector <= 3 && Number.isInteger(previous.sector) &&
+            info.sector === previous.sector % 3 + 1 && Number.isFinite(info.sectorSeconds) &&
+            info.lap === previous.lap + (previous.sector === 3 ? 1 : 0) &&
+            (sectorMode === 'times' || (previous.lapValid === true && (previous.sector === 3 || info.lapValid === true)))) {
+          onAnnouncement('sector-time',{sector:previous.sector,seconds:info.sectorSeconds,mode:sectorMode,lap:info.sectorLap});
         }
       } else if (info.state === 'garage') {
         session.tyresWarm = session.tyresHot = false;
