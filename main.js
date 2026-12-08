@@ -889,10 +889,14 @@ async function indexSourcesKey({telemetry,secondaryTelemetry,results}) {
   }
 }
 
-async function telemetryStamp(filename) {
+async function telemetryFileStat(filename) {
   const stat = await fs.promises.lstat(filename,{bigint:true});
   if (!stat.isFile()) throw new Error('Not a regular telemetry file.');
-  return fileSignature(stat);
+  return stat;
+}
+
+async function telemetryStamp(filename) {
+  return fileSignature(await telemetryFileStat(filename));
 }
 
 async function telemetryJournal(filename) {
@@ -908,18 +912,24 @@ async function checkTelemetryWal(filename) {
   if (await telemetryJournal(filename)) throw new Error('This recording has an active database journal.');
 }
 
-async function moveTelemetryFile(source, destination) {
+async function telemetryMoveDestination(destination) {
+  try {
+    return await telemetryFileStat(destination);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
+async function moveTelemetryFile(source, destination, plan) {
   await checkTelemetryWal(source);
   const stamp = await telemetryStamp(source);
+  if (plan && plan.sourceStamp !== stamp) throw new Error('The source recording changed after the move was reviewed.');
+  const original = await telemetryMoveDestination(destination);
+  let existing = original && fileSignature(original);
+  if (plan && plan.destinationStamp !== existing) throw new Error('The destination changed after the move was reviewed.');
   const hash = await telemetryDigest(source);
   const temp = destination + '.' + randomUUID() + '.tt-moving';
   try {
-    let existing;
-    try {
-      existing = await telemetryStamp(destination);
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
     if (existing === undefined) {
       await fs.promises.copyFile(source,temp,fs.constants.COPYFILE_EXCL);
       if (await telemetryDigest(temp) !== hash || await telemetryStamp(source) !== stamp) {
@@ -1321,6 +1331,34 @@ function catalogSetup(document, root) {
   const track = components.length > 1 ? components[0] : undefined;
   return {id:setupFileId(document.filename),filename:path.basename(document.filename),model:document.model,vehicleClass:document.vehicleClass,track,
     folder:components.slice(0,-1).join(' / ')};
+}
+
+async function measureTelemetryFolder(root) {
+  let bytes = 0;
+  const pending = [root];
+  while (pending.length) {
+    const folder = pending.pop();
+    let entries;
+    try {
+      entries = await fs.promises.readdir(folder,{withFileTypes:true});
+    } catch (error) {
+      if (folder !== root && error.code === 'ENOENT') continue;
+      throw error;
+    }
+    for (const entry of entries) {
+      const filename = path.join(folder,entry.name);
+      if (entry.isDirectory()) pending.push(filename);
+      else if (entry.isFile()) {
+        try {
+          const stat = await fs.promises.lstat(filename);
+          if (stat.isFile()) bytes += stat.size;
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+      }
+    }
+  }
+  return bytes;
 }
 
 async function scanSetupDirectory(root) {
@@ -3893,6 +3931,25 @@ if (primaryInstance) app.whenReady().then(async () => {
     }));
     return Object.fromEntries(status);
   });
+  const pendingTelemetryFolderSizes = new Map();
+  ipcMain.handle('telemetry-folder-sizes', async ({sender,senderFrame},game) => {
+    if (sender !== win.webContents || senderFrame !== sender.mainFrame || !enabledGames().includes(game)) return null;
+    let folders;
+    if (game === 'lmu') {
+      folders = {telemetry:config.telemetry,secondaryTelemetry:config.secondaryTelemetry};
+    } else {
+      const {motec} = await resolveEvoFolders(config.evoFolders,config.evoFolder);
+      folders = {motec};
+    }
+    return Object.fromEntries(await Promise.all(Object.entries(folders).filter(([,folder]) => folder).map(async ([key,folder]) => {
+      let measurement = pendingTelemetryFolderSizes.get(folder);
+      if (!measurement) {
+        measurement = measureTelemetryFolder(folder).catch(() => null).finally(() => pendingTelemetryFolderSizes.delete(folder));
+        pendingTelemetryFolderSizes.set(folder,measurement);
+      }
+      return [key,{path:folder,bytes:await measurement}];
+    })));
+  });
   ipcMain.handle('open-game-folder', async ({sender,senderFrame}, game, type) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame) return;
     let folder;
@@ -3981,37 +4038,68 @@ if (primaryInstance) app.whenReady().then(async () => {
       const sourceFolder = await fs.promises.realpath(telemetry);
       const targetFolder = await fs.promises.realpath(secondaryTelemetry);
       if (path.relative(sourceFolder,targetFolder) === '') throw new Error('Choose two different folders.');
-      if (!(await fs.promises.stat(targetFolder)).isDirectory()) throw new Error('The secondary folder is unavailable.');
-      const files = (await fs.promises.readdir(sourceFolder,{withFileTypes:true}))
-        .filter(entry => entry.isFile() && path.extname(entry.name).toLowerCase() === '.duckdb');
-      if (!files.length) return {moved:[],issues:[],cancelled:false};
-      for (const [message,detail,button] of [
-        ['Move All Telemetry Recordings?', files.length + ' recordings will be moved from:\n' + telemetry +
-          '\n\nTo:\n' + secondaryTelemetry, 'Continue'],
-        ['Confirm Recording Move', 'Close Le Mans Ultimate before moving recordings. Each original is removed after its copy is verified. Recordings with conflicting filenames stay in the main folder.', 'Move Recordings']
+      const [sourceDirectory,targetDirectory] = await Promise.all([
+        fs.promises.stat(sourceFolder,{bigint:true}),fs.promises.stat(targetFolder,{bigint:true})
+      ]);
+      if (!targetDirectory.isDirectory()) throw new Error('The secondary folder is unavailable.');
+      const sameDrive = sourceDirectory.dev === targetDirectory.dev;
+      const entries = await fs.promises.readdir(sourceFolder,{withFileTypes:true});
+      const files = [], issues = [], moved = [];
+      let bytes = 0n, freeBytes = 0n;
+      for (const entry of entries) {
+        if (!entry.isFile() || path.extname(entry.name).toLowerCase() !== '.duckdb') continue;
+        const source = path.join(telemetry,entry.name), destination = path.join(secondaryTelemetry,entry.name);
+        try {
+          await Promise.all([checkTelemetryWal(source),checkTelemetryWal(destination)]);
+          const [original,existing] = await Promise.all([telemetryFileStat(source),telemetryMoveDestination(destination)]);
+          if (existing) {
+            if (original.size !== existing.size || await telemetryDigest(source) !== await telemetryDigest(destination)) {
+              throw new Error('The destination contains a different recording with the same name.');
+            }
+          }
+          files.push({source,destination,name:entry.name,sourceStamp:fileSignature(original),
+            destinationStamp:existing && fileSignature(existing)});
+          bytes += original.size;
+          // Moving within a drive uses the same space unless a verified copy is already there.
+          if (original.nlink === 1n && (!sameDrive || existing)) freeBytes += original.blocks * 512n;
+        } catch (error) {
+          issues.push(entry.name + ': ' + error.message);
+        }
+      }
+      if (!files.length) return {moved,issues,cancelled:false};
+      const telemetryMove = {count:files.length,bytes:Number(bytes),freeBytes:Number(freeBytes),sameDrive,skipped:issues.length};
+      for (const [title,detail,action] of [
+        ['Move Telemetry Recordings?', 'From ' + telemetry + '\nTo ' + secondaryTelemetry, 'Continue'],
+        ['Confirm Recording Move', 'Close Le Mans Ultimate before moving recordings. Each original is removed after its copy is verified.', 'Move Recordings']
       ]) {
-        if (!await askRendererConfirmation({title:message,detail,action:button})) {
+        if (!await askRendererConfirmation({title,detail,action,telemetryMove})) {
           return {moved:[],issues:[],cancelled:true};
         }
       }
       generation++;
       await activeScan?.catch(() => {});
-      const moved = [], issues = [];
+      const [currentSource,currentTarget] = await Promise.all([
+        fs.promises.realpath(telemetry),fs.promises.realpath(secondaryTelemetry)
+      ]);
+      if (path.relative(sourceFolder,currentSource) || path.relative(targetFolder,currentTarget)) {
+        throw new Error('A telemetry folder changed after the move was reviewed.');
+      }
       const progress = (completed,filename) => {
         if (!sender.isDestroyed()) sender.send('telemetry-move-progress',{completed,total:files.length,filename});
       };
-      for (const [index,entry] of files.entries()) {
+      const skipped = issues.length;
+      for (const [index,file] of files.entries()) {
         if (sender.isDestroyed()) break;
-        progress(index,entry.name);
-        const source = path.join(telemetry,entry.name), destination = path.join(secondaryTelemetry,entry.name);
+        const {source,destination,name} = file;
+        progress(index,name);
         try {
-          await moveTelemetryFile(source,destination);
+          await moveTelemetryFile(source,destination,file);
           moved.push({source,destination});
         } catch (error) {
-          issues.push(entry.name + ': ' + error.message);
+          issues.push(name + ': ' + error.message);
         }
       }
-      progress(moved.length + issues.length,'');
+      progress(moved.length + issues.length - skipped,'');
       return {moved,issues,cancelled:false};
     } finally {
       movingTelemetry = false;

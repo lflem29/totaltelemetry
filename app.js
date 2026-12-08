@@ -1058,7 +1058,9 @@ function settingsFields() {
   $('lock-window-1080p').checked = settings.lockWindow1080p === true;
   $('racing-line-spread').value = racingLineSpread();
   for (const type of ['telemetry','secondaryTelemetry','results','setups']) {
-    $(type + '-path').textContent = (type === 'setups' ? settings.lmuSetupsFolder : settings[type]) || 'Folder not set';
+    const folder = (type === 'setups' ? settings.lmuSetupsFolder : settings[type]) || '';
+    $(type + '-path').textContent = folder || 'Folder not set';
+    renderTelemetryFolderSize('lmu',type,folder);
   }
   const hasSecondaryTelemetry = Boolean(settings.secondaryTelemetry);
   $('choose-secondary-telemetry').hidden = hasSecondaryTelemetry;
@@ -1363,6 +1365,7 @@ bindTabs('settings-tabs',() => {
   if (!live.hidden) void refreshSimTelemetryOutputs();
   if (['settings-tab-folders','settings-tab-evo'].some(id => $(id).getAttribute('aria-selected') === 'true')) {
     void refreshSettingsFolderStatus(game);
+    if ($('folders').open) void refreshTelemetryFolderSizes(game);
   }
   syncSimTelemetryOptions();
   if (!$('settings-panel-general').hidden) void refreshWindowsStartup();
@@ -2301,7 +2304,7 @@ function referenceUnavailableReason(session, hasTelemetry, isCurrentLap = false)
   return '';
 }
 
-function confirmInApp(owner, {title,detail,action}) {
+function confirmInApp(owner, {title,detail,action,telemetryMove}) {
   if (!owner.defaultView || owner.querySelector('#app-confirmation[open]')) return Promise.resolve(false);
   const dialog = owner.createElement('dialog');
   dialog.id = 'app-confirmation';
@@ -2322,7 +2325,27 @@ function confirmInApp(owner, {title,detail,action}) {
     confirm.value = 'confirm';
     form.append(confirm);
   }
-  dialog.append(heading,message,form);
+  dialog.append(heading);
+  if (telemetryMove) {
+    const {count,bytes,freeBytes,sameDrive,skipped} = telemetryMove;
+    const summary = node('p',`${count.toLocaleString()} ${count === 1 ? 'recording' : 'recordings'} to move · ${formatTelemetryFolderSize(bytes)}`);
+    summary.id = 'app-confirmation-summary';
+    const space = sameDrive && freeBytes === 0
+      ? 'Both folders are on the same drive. Estimated space freed is 0 B.'
+      : `About ${formatTelemetryFolderSize(freeBytes)} will be freed on the primary drive.`;
+    const estimate = node('p',space);
+    estimate.id = 'app-confirmation-space';
+    dialog.append(summary,estimate);
+    const describedBy = [summary.id,estimate.id];
+    if (skipped) {
+      const excluded = node('p',`${skipped.toLocaleString()} ${skipped === 1 ? 'recording will be left' : 'recordings will be left'} in the primary folder.`);
+      excluded.id = 'app-confirmation-skipped';
+      dialog.append(excluded);
+      describedBy.push(excluded.id);
+    }
+    dialog.setAttribute('aria-describedby',[...describedBy,message.id].join(' '));
+  }
+  dialog.append(message,form);
   owner.body.append(dialog);
   return new Promise(resolve => {
     const win = owner.defaultView;
@@ -17015,7 +17038,9 @@ async function refreshEvoFolder({kind,reset = false,manual = Boolean(kind)} = {}
     }
     finishSessionList();
     for (const key of ['motec','results','setups']) {
-      $('evo-folder-'+key).textContent = result.detected?.[key] || 'Folder not set';
+      const folder = result.detected?.[key] || '';
+      $('evo-folder-'+key).textContent = folder || 'Folder not set';
+      renderTelemetryFolderSize('evo',key,folder);
     }
     void refreshSettingsFolderStatus('evo');
     renderEvoDriverSettings();
@@ -17507,6 +17532,7 @@ const telemetryMoveProgress = $('telemetry-move-progress');
 const telemetryMoveStatus = $('telemetry-move-status');
 const telemetryMoveIssues = $('telemetry-move-issues');
 lmu.onTelemetryMoveProgress?.(({completed,total,filename}) => {
+  if (!movingTelemetry) return;
   telemetryMoveProgress.max = total;
   telemetryMoveProgress.value = completed;
   telemetryMoveProgress.hidden = false;
@@ -17517,12 +17543,15 @@ $('move-telemetry').onclick = async () => {
   if (movingTelemetry || choosingLmuFolder) return;
   movingTelemetry = true;
   syncTelemetryMaintenanceButtons();
-  telemetryMoveStatus.textContent = '';
+  telemetryMoveStatus.textContent = 'Checking recordings…';
   telemetryMoveIssues.replaceChildren();
   telemetryMoveIssues.hidden = true;
   try {
     const {moved,issues,cancelled} = await lmu.moveTelemetry();
-    if (cancelled) return;
+    if (cancelled) {
+      telemetryMoveStatus.textContent = '';
+      return;
+    }
     const paths = new Map(moved.map(({source,destination}) => [source,destination]));
     for (const destination of paths.values()) seenTelemetry.add(destination);
     const bookmarks = settings.telemetryBookmarks ?? [];
@@ -17577,6 +17606,45 @@ async function cleanUpFailedImports() {
   }
 }
 for (const button of failedImportCleanupButtons) button.onclick = cleanUpFailedImports;
+const telemetryFolderSizes = new Map();
+const telemetryFolderSizeKeys = {lmu:['telemetry','secondaryTelemetry'],evo:['motec']};
+
+function formatTelemetryFolderSize(bytes) {
+  const units = ['B','KB','MB','GB','TB','PB'];
+  let unit = 0;
+  while (bytes >= 1000 && unit < units.length - 1) {
+    bytes /= 1000;
+    unit++;
+  }
+  return bytes.toLocaleString(undefined,{maximumFractionDigits:1}) + ' ' + units[unit];
+}
+
+function renderTelemetryFolderSize(game,key,folder) {
+  const output = $(game+'-'+key+'-folder-size');
+  if (!output) return;
+  if (folder !== undefined) output.dataset.path = folder;
+  const path = output.dataset.path;
+  output.hidden = !path;
+  if (!path) return;
+  const request = telemetryFolderSizes.get(game);
+  const result = request?.folders?.[key];
+  output.lastElementChild.textContent = request?.pending ? 'Checking…' :
+    request?.folders === null ? 'Unavailable' :
+    result?.path !== path ? 'Not checked' :
+    result.bytes === null ? 'Unavailable' : formatTelemetryFolderSize(result.bytes);
+}
+
+async function refreshTelemetryFolderSizes(game) {
+  const keys = telemetryFolderSizeKeys[game];
+  const request = {pending:true};
+  telemetryFolderSizes.set(game,request);
+  for (const key of keys) renderTelemetryFolderSize(game,key);
+  request.folders = await lmu.telemetryFolderSizes(game).catch(() => null);
+  request.pending = false;
+  if (telemetryFolderSizes.get(game) !== request) return;
+  for (const key of keys) renderTelemetryFolderSize(game,key);
+}
+
 const settingsFolderStatusRequests = new Map();
 async function refreshSettingsFolderStatus(game) {
   if (!lmu.settingsFolderStatus) return;
@@ -17587,6 +17655,7 @@ async function refreshSettingsFolderStatus(game) {
     if (!folders || settingsFolderStatusRequests.get(game) !== request) return;
     for (const [type,{path,source}] of Object.entries(folders)) {
       $(game === 'lmu' ? type + '-path' : 'evo-folder-' + type).textContent = path || 'Folder not set';
+      renderTelemetryFolderSize(game,type,path);
       $(game+'-'+type+'-folder-state').textContent = ({
         manual:'Manually selected',detected:'Automatically detected',configured:'Saved location',missing:'Folder missing'
       })[source] ?? '';
@@ -17612,7 +17681,12 @@ for (const id of ['settings-button','empty-folders']) $(id).onclick = () => {
   else if (document.documentElement.hasAttribute('data-active-evo')) $('settings-tab-evo').click();
   renderTelemetryData();
   $('folders').showModal();
-  if ($('settings-tab-folders').getAttribute('aria-selected') === 'true') void refreshSettingsFolderStatus('lmu');
+  if ($('settings-tab-folders').getAttribute('aria-selected') === 'true') {
+    void refreshSettingsFolderStatus('lmu');
+    void refreshTelemetryFolderSizes('lmu');
+  } else if ($('settings-tab-evo').getAttribute('aria-selected') === 'true') {
+    void refreshTelemetryFolderSizes('evo');
+  }
   resetSettingsScroll();
 };
 for (const button of document.querySelectorAll('[data-folder]')) button.onclick = async () => {

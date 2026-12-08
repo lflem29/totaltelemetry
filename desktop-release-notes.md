@@ -1,4 +1,5 @@
-## Total Telemetry 1.5.056
+## Total Telemetry 1.5.057
 
-- Live Engineer reads AC EVO in-car adjustments while driving through the pit lane or sitting in the pit box.
-- Added a brake-bias fallback for when AC EVO provides the value through physics telemetry in the pits.
+- Game Settings show folder sizes for primary and secondary LMU telemetry and AC EVO MoTeC. Sizes refresh when entering the corresponding game settings tab.
+- Move Telemetry shows the eligible recording count, total file size and estimated space freed on the primary drive before confirmation.
+- Active recordings and filename conflicts stay in the primary folder and are excluded from the move estimate.

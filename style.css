@@ -384,6 +384,12 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 .game-folder-settings .folder-item p{margin:2px 0;color:var(--muted)}
 :is(#settings-panel-folders,#settings-panel-evo,#settings-panel-sharing) .actions{flex-wrap:wrap}
 .folder-row-actions{justify-content:end}
+.folder-size{
+  display:inline-flex;align-items:baseline;gap:7px;padding:6px 9px;
+  border:1px solid var(--rule);border-radius:var(--button-radius);background:var(--raised);
+  font-variant-numeric:tabular-nums;white-space:nowrap
+}
+.folder-size small{color:var(--muted)}
 .folder-change-trigger::after{content:" ▾";margin-inline-start:4px;color:var(--muted)}
 .folder-change-menu{
   position:fixed;inset:auto;position-area:block-end span-inline-start;position-try-fallbacks:flip-block,flip-inline;
