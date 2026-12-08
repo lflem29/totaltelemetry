@@ -451,12 +451,14 @@ function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, 
       gameVersion:session.gameVersion, recorded:recordedTrackRecordDate(session)
     };
     for (const [key,value] of Object.entries(fields)) fields[key] = String(value ?? '').trim().slice(0,160);
-    if (fields.carClass === 'LMP2' && session.lmp2Variant === 'ELMS') {
-      if (!supportsLmp2Variants) {
+    if (fields.carClass === 'LMP2') {
+      const variant = session.lmp2Variant;
+      if (!['WEC','ELMS'].includes(variant)) continue;
+      if (variant === 'ELMS' && !supportsLmp2Variants) {
         if (eligibility) eligibility.elmsRequiresServerUpdate = true;
         continue;
       }
-      fields.lmp2Variant = 'ELMS';
+      if (supportsLmp2Variants) fields.lmp2Variant = variant;
     }
     if (!fields.driver || !fields.track || !fields.layout || !fields.car || !fields.recorded) continue;
     const laps = officialTimedLaps(session);
@@ -534,7 +536,8 @@ async function refreshTrackRecords() {
   const unsent = () => {
     if (!identity || config.trackRecordClientId !== identity.client || !shareTrackRecords() || !catalogCurrent()) return [];
     eligibility = {excludedSessions:0,eligibleRecords:0};
-    const records = localTrackRecords(state.minimumGameVersion,eligibility,capabilities.resultOnlyTrackRecords === true,supportsLmp2Variants);
+    const records = localTrackRecords(state.minimumGameVersion,eligibility,capabilities.resultOnlyTrackRecords === true,
+      supportsLmp2Variants);
     eligibility.eligibleRecords = records.size;
     return [...records].filter(([key,record]) => {
       const sent = state.sent.get(key);

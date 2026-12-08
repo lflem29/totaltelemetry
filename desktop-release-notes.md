@@ -1,5 +1,4 @@
-## Total Telemetry 1.5.059
+## Total Telemetry 1.5.060
 
-- Notification Sound and Test Chime are under Settings → Audio.
-- RaceControl and acevo.gg have a Refresh control beside the zoom buttons. It reloads the current page at the selected zoom, and the pixel race stays clear of the browser controls.
-- Receive Beta Updates is available under Settings → System and starts off. Community Server 1.5.2 supports delivering beta installers to opted-in desktops.
+- LMU Results identify LMP2 WEC and LMP2 ELMS separately, including for drivers with telemetry recording disabled. LMP2 laps without a confirmed class stay out of the leaderboards.
+- Easy Points and Closest Chance show the friend count on its own line.

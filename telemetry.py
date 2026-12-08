@@ -398,6 +398,7 @@ def read_results(path, root=None):
                     swaps.append((name, int(first), int(last)))
             drivers.append(dict(driver=driver.findtext('Name', ''), car=driver.findtext('VehName', ''), swaps=swaps,
                                 model=driver.findtext('CarType', ''), carClass=driver.findtext('CarClass', ''),
+                                carCategory=driver.findtext('Category', ''),
                                 stage=stage.tag, laps=laps, human=driver.findtext('isPlayer') != '0',
                                 qualifyingPosition=driver.findtext('ClassPosition') if stage.tag.lower().startswith('qual') else None,
                                 raceResult={key: numeric(driver.findtext(tag)) for key, tag in {
@@ -446,6 +447,22 @@ def lmp2_variant(value):
     return ''
 
 
+def results_lmp2_variant(raw_class, category):
+    if car_class(raw_class) != 'LMP2':
+        return ''
+    explicit = lmp2_variant(raw_class)
+    if explicit:
+        return explicit
+    variants = set()
+    for label in category.split(','):
+        label = label.strip()
+        series = re.fullmatch(r'(?:FIA\s+)?(WEC|ELMS)(?:\s+\d{4})?', label, re.IGNORECASE)
+        variant = series[1].upper() if series else lmp2_variant(label)
+        if variant:
+            variants.add(variant)
+    return next(iter(variants)) if len(variants) == 1 else ''
+
+
 def session_model(car):
     # These LMU liveries use team names in DuckDB's CarName field.
     known_liveries = {
@@ -467,7 +484,7 @@ def race_gaps(drivers, *, include_class_positions=False):
     for driver in drivers:
         crossings = []
         category = car_class(driver['carClass']) or driver['carClass'].strip()
-        variant = (lmp2_variant(driver['carClass']) or 'WEC') if category == 'LMP2' else ''
+        variant = results_lmp2_variant(driver['carClass'], driver.get('carCategory', ''))
         for lap, next_lap in zip(driver['laps'], driver['laps'][1:] + [None]):
             number, start, duration = lap['number'], lap['et'], lap['time']
             if number < 0 or (number == 0 and not include_class_positions) or start is None:
@@ -617,7 +634,8 @@ def correlate(recording, results):
         else:
             lap.update(time=None, validity='no official time')
     match = dict(path=result['path'], stage=driver['stage'], resultDriver=driver['driver'], model=driver['model'], carClass=driver['carClass'], gameVersion=result['gameVersion'], event=tuple(result['event']),
-                 qualifyingPosition=driver['qualifyingPosition'])
+                 qualifyingPosition=driver['qualifyingPosition'],
+                 lmp2Variant=results_lmp2_variant(driver['carClass'], driver.get('carCategory', '')))
     if recording['session'].lower().startswith('race'):
         match['raceGaps'] = race_gaps(row for row in result['drivers'] if row['stage'] == driver['stage'])
     return match
@@ -671,7 +689,7 @@ def cached_index_data(data, parser, filename):
         and isinstance(data.get('drivers'), list)
         and all(isinstance(driver, dict)
                 and {'raceResult', 'human', 'swaps', 'qualifyingPosition'} <= driver.keys()
-                and all(isinstance(driver.get(key), str) for key in ('driver', 'car', 'model', 'stage', 'carClass'))
+                and all(isinstance(driver.get(key), str) for key in ('driver', 'car', 'model', 'stage', 'carClass', 'carCategory'))
                 and (driver['raceResult'] is None or isinstance(driver['raceResult'], dict))
                 and isinstance(driver['swaps'], list)
                 and all(isinstance(swap, list) and len(swap) == 3 and isinstance(swap[0], str)
@@ -712,6 +730,7 @@ def event_history(results, recordings, matches, primary_driver, previous_driver,
             times = [lap['time'] for lap in driver['laps'] if lap['time'] and lap['time'] > 0 and not lap['pit']]
             race = driver['raceResult'] or {}
             category = car_class(driver['carClass'])
+            variant = results_lmp2_variant(driver['carClass'], driver['carCategory'])
             event = dict(
                 path=result['path'], filename=Path(result['path']).name, session=stage,
                 recorded=result['recorded'], gameVersion=result['gameVersion'],
@@ -719,7 +738,7 @@ def event_history(results, recordings, matches, primary_driver, previous_driver,
                 trackLayout=result['track'], driver=recording['driver'] if recording else driver['driver'],
                 resultsDriver=driver['driver'], car=driver['car'],
                 model=driver['model'].strip() or known_models.get(normalize(driver['car'])) or session_model(driver['car']),
-                carClass=category, lmp2Variant=(lmp2_variant(driver['carClass']) or 'WEC') if category == 'LMP2' else '',
+                carClass=category, lmp2Variant=variant,
                 best=race.get('best') or min(times, default=None), timed=len(times),
                 hasOfficialTimedLap=any(lap['number'] > 0 and not lap['pit'] and lap['time'] and 0 < lap['time'] <= 86400
                                         for lap in driver['laps']),
@@ -765,7 +784,7 @@ def event_results_details(payload):
         entry = {key: driver[key] for key in ('driver', 'car', 'model', 'carClass', 'laps', 'swaps')}
         category = car_class(driver['carClass'])
         entry['category'] = category
-        entry['lmp2Variant'] = lmp2_variant(driver['carClass'])
+        entry['lmp2Variant'] = results_lmp2_variant(driver['carClass'], driver['carCategory'])
         entry['fields'] = {child.tag: child.text.strip() for child in element if child.tag != 'Lap'
                            and len(child) == 0 and child.text and child.text.strip()}
         for lap, source in zip(entry['laps'], element.findall('Lap')):
@@ -830,7 +849,9 @@ def results_track_records(results, recordings, primary_driver):
                 continue
             best = min(timed, key=lambda lap: lap['time'])
             category = car_class(driver['carClass'])
-            variant = lmp2_variant(driver['carClass']) or ('WEC' if category == 'LMP2' else '')
+            variant = results_lmp2_variant(driver['carClass'], driver['carCategory'])
+            if category == 'LMP2' and not variant:
+                continue
             key = (track, layout, normalize(name), model, category, variant, result['gameVersion'])
             if key in records and records[key]['laps'][0]['time'] <= best['time']:
                 continue
@@ -939,10 +960,8 @@ def index(payload):
             item['raceGaps'] = match['raceGaps']
         item['model'] = ((match['model'].strip() if match else '') or
                          known_models.get(normalize(item['car'])) or session_model(item['car']))
-        item['lmp2Variant'] = lmp2_variant(item['carClass']) or lmp2_variant(match['carClass'] if match else '')
+        item['lmp2Variant'] = match['lmp2Variant'] if match else lmp2_variant(item['carClass'])
         item['carClass'] = car_class(item['carClass']) or car_class(match['carClass'] if match else '')
-        if item['carClass'] == 'LMP2' and not item['lmp2Variant']:
-            item['lmp2Variant'] = 'WEC'
         item['gameVersion'] = item['gameVersion'] or (match['gameVersion'] if match else '')
         times = [lap['time'] for lap in item['laps'] if lap['time']]
         item['best'] = min(times, default=None)
@@ -1036,8 +1055,9 @@ def results_distance(payload):
                     car = (driver.findtext('CarType') or driver.findtext('VehName') or '').strip()
                     raw_class = driver.findtext('CarClass', '')
                     category = car_class(raw_class)
-                    if category == 'LMP2':
-                        category += ' ' + (lmp2_variant(raw_class) or 'WEC')
+                    variant = results_lmp2_variant(raw_class, driver.findtext('Category', ''))
+                    if variant:
+                        category += ' ' + variant
                     lap_rows = driver.findall('Lap')
                     count = lap_count(driver.findtext('Laps'))
                     if driver.find('Laps') is None:
@@ -1606,7 +1626,7 @@ def import_comparison_lap(payload):
     variant = ''
     if category == 'LMP2':
         saved_variant = first_metadata.get('lmp2_variant')
-        variant = saved_variant if saved_variant in ('WEC', 'ELMS') else lmp2_variant(raw_class) or 'WEC'
+        variant = saved_variant if saved_variant in ('WEC', 'ELMS') else lmp2_variant(raw_class)
     result = {'track':track, 'car':car, 'driver':first_metadata.get('driver') or '', 'carClass':category,
               'lmp2Variant':variant,
               'trackName':first_metadata.get('track_name') or track, 'trackLayout':first_metadata.get('track_layout') or track,

@@ -3118,8 +3118,12 @@ function recordDimensions(session) {
   return recordFields.map(([, , read]) => read(session) || 'Unknown');
 }
 
+function recordHasKnownClassVariant({carClass,lmp2Variant}) {
+  return carClass?.toUpperCase() !== 'LMP2' || ['WEC','ELMS'].includes(lmp2Variant);
+}
+
 function recordClassLabel({carClass,lmp2Variant}) {
-  return carClass === 'LMP2' ? (lmp2Variant === 'ELMS' ? 'LMP2 ELMS' : 'LMP2 WEC') : carClass;
+  return carClass?.toUpperCase() === 'LMP2' && ['WEC','ELMS'].includes(lmp2Variant) ? 'LMP2 ' + lmp2Variant : carClass;
 }
 
 function recordClassBadge(session, label = recordClassLabel(session)) {
@@ -3921,6 +3925,7 @@ function localRecordCandidates() {
   const available = [...sessions,...resultRecords];
   const recordings = driver ? available.filter(session => normaliseDriverName(session.driver) === driver) : available;
   return recordings.flatMap(session => {
+    if (!recordHasKnownClassVariant(session)) return [];
     const bestLap = fastestValidLap(session);
     return bestLap ? [{session,bestLap,dimensions:recordDimensions(session)}] : [];
   });
@@ -3983,10 +3988,11 @@ const trophyButton = $('open-trophy-standings');
 trophyButton.prepend(trophyIcon());
 $('evo-tabs').querySelector('[data-evo-tab=trophies]').prepend(trophyIcon());
 
-function calculateTrophyStandings(records, ownKey) {
+function calculateTrophyStandings(records, ownKey, game = 'lmu') {
   const contests = new Map();
   for (const record of records) {
-    if (record.validity !== 'official' || !Number.isFinite(record.time) || record.time <= 0 ||
+    if ((game === 'lmu' && !recordHasKnownClassVariant(record)) ||
+        record.validity !== 'official' || !Number.isFinite(record.time) || record.time <= 0 ||
         ![record.track,record.layout,record.driver].every(value => typeof value === 'string' && value.trim())) continue;
     const key = friendContestKey(record);
     if (!contests.has(key)) contests.set(key,new Map());
@@ -4267,15 +4273,16 @@ function showTrophyStandings({ownKey,standing,chance,trackTrophies,easyPoints,ac
   $('trophy-close-card').hidden = !chance;
   if (chance) {
     const {record,gap,medal} = chance;
-    $('trophy-close-contest').replaceChildren(trophyLocation(record), ' · ',
+    $('trophy-close-contest').replaceChildren(trophyLocation(record));
+    $('trophy-close-gap').replaceChildren(
       node('span',number(gap,3) + ' s off ' + trophyMedals[medal].name,timeDeltaClass(gap)));
     $('trophy-view-contest').onclick = () => viewTrophyContest(record);
   }
   $('trophy-easy-card').hidden = !easyPoints;
   if (easyPoints) {
     const {record,driverCount} = easyPoints;
-    const description = driverCount === 1 ? '1 Friend Has Registered a Lap' : '2 Friends Have Registered Laps';
-    $('trophy-easy-contest').replaceChildren(trophyLocation(record),' · ',description);
+    $('trophy-easy-contest').replaceChildren(trophyLocation(record));
+    $('trophy-easy-friends').textContent = driverCount === 1 ? '1 Friend Has Registered a Lap' : '2 Friends Have Registered Laps';
     $('trophy-view-easy-contest').onclick = () => viewTrophyContest(record);
   }
 }
@@ -4527,8 +4534,9 @@ function recordTimingCell(milliseconds, benchmark, index) {
 function renderRecords(lastSession) {
   recordsRefreshPending = false;
   const restoreNotifiedFocus = document.activeElement?.classList.contains('record-notification-target');
-  const lastDimensions = lastSession && recordDimensions(lastSession);
   const evo = isEvoWorkspace();
+  const lastDimensions = lastSession && recordDimensions(lastSession);
+  if (lastDimensions && !evo && !recordHasKnownClassVariant(lastSession)) lastDimensions[2] = '';
   const game = evo ? 'evo' : 'lmu';
   const primaryDriver = evo ? settings.evoDriver : settings.primaryDriver;
   const snapshot = activeTrophySnapshot();
@@ -4543,6 +4551,7 @@ function renderRecords(lastSession) {
   }
   if (snapshot?.ownKey === normaliseDriverName(primaryDriver) && snapshot) {
     for (const record of snapshot.ownSharedRecords) {
+      if (!evo && !recordHasKnownClassVariant(record)) continue;
       const session = {...record,trackName:record.track,trackLayout:record.layout,trackLayoutVersion:record.layoutVersion};
       const bestLap = {time:record.time,sectors:record.sectors,validity:record.validity};
       candidates.push({session,bestLap,dimensions:recordDimensions(session),ownShared:true});
@@ -4555,7 +4564,8 @@ function renderRecords(lastSession) {
     const primary = normaliseDriverName(primaryDriver);
     const verified = new Set(activeFriends.filter(record => record.requestable).map(friendDriverContestKey));
     for (const friend of activeFriends) {
-      if ((primary && normaliseDriverName(friend.driver) === primary) ||
+      if ((!evo && !recordHasKnownClassVariant(friend)) ||
+          (primary && normaliseDriverName(friend.driver) === primary) ||
           (!friend.requestable && !friend.resultOnly && verified.has(friendDriverContestKey(friend)))) continue;
       const session = {...friend,trackName:friend.track,trackLayout:friend.layout,trackLayoutVersion:friend.layoutVersion};
       const bestLap = {time:friend.time,sectors:friend.sectors,validity:friend.validity};
@@ -15859,7 +15869,7 @@ async function refreshEvoRecords(force = false) {
       evoRecordsAfter = Date.now() + 30_000;
       evoSharedRecords = records;
       const ownKey = normaliseDriverName(settings.evoDriver);
-      const {activityContests,...standings} = calculateTrophyStandings(records,ownKey);
+      const {activityContests,...standings} = calculateTrophyStandings(records,ownKey,'evo');
       evoTrophySnapshot = {generation:connection,minimumRecordedDate,ownKey,...standings,activityContests,
         ownSharedRecords:records.filter(record => ownKey && normaliseDriverName(record.driver) === ownKey),
         activity:updateTrophyActivity(activityContests,'evo',minimumRecordedDate ?? '')};
@@ -19405,7 +19415,7 @@ const liveEvoCarKey = value => liveTrackKey(String(value ?? '').replace(/^ks[_ -
 const liveLmuClasses = new Map(Object.entries({
   hyper:'Hypercar', hypercar:'Hypercar', lmh:'Hypercar', lmdh:'Hypercar',
   gt3:'GT3', lmgt3:'GT3', gte:'GTE', lmgte:'GTE',
-  lmp2:'LMP2 WEC', lmp2wec:'LMP2 WEC', weclmp2:'LMP2 WEC',
+  lmp2wec:'LMP2 WEC', weclmp2:'LMP2 WEC',
   lmp2elms:'LMP2 ELMS', elmslmp2:'LMP2 ELMS', lmp2elmsspec:'LMP2 ELMS',
   lmp3:'LMP3', lmp3elms:'LMP3', elmslmp3:'LMP3'
 }));
