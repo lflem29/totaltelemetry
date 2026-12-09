@@ -1,0 +1,100 @@
+name: Build and test the standard Windows desktop 1.5.071
+on:
+  push:
+    branches: [build-desktop-15071]
+    paths-ignore:
+      - '.github/workflows/build-desktop-15071.yml'
+      - '.github/workflows/upload-desktop-15071.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'lflem29/totaltelemetry'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APP_KIND: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build from verified Windows runtimes
+        run: bash scripts/package-names.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Total-Telemetry-1.5.071-Windows-test-build
+          path: packages/*
+          if-no-files-found: error
+          retention-days: 1
+  smoke:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      APP_KIND: desktop
+      EDITION: public
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Total-Telemetry-1.5.071-Windows-test-build
+          path: packages
+      - name: Verify the installer checksum
+        shell: bash
+        run: cd packages && sha256sum -c desktop.sha256
+      - name: Install the package on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-Item 'packages/Total-Telemetry-1.5.071-Setup.exe'
+          if ($installer.VersionInfo.FileVersion -ne '1.5.071') { throw 'Unexpected installer version metadata.' }
+          $previous = Join-Path $env:RUNNER_TEMP 'previous-setup.exe'
+          gh release download 'v1.5.070' --repo $env:GITHUB_REPOSITORY --pattern 'Total-Telemetry-1.5.070-Setup.exe' --output $previous
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the previous installer.' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $previous).Hash -ne '863d2d1b7a9ff0269d66ba4e9ab5e73abdcca3a705028df42159e146b3059c83') { throw 'Previous installer checksum mismatch.' }
+          $previousProcess = Start-Process -FilePath $previous -ArgumentList '/S' -PassThru -Wait
+          if ($previousProcess.ExitCode -ne 0) { throw "Previous installer failed with exit code $($previousProcess.ExitCode)." }
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs/Total Telemetry'
+          $manifest = Join-Path $folder 'resources/app/package.json'
+          if ((Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).version -ne '1.5.070') { throw 'Upgrade baseline version mismatch.' }
+          $marker = Join-Path $folder 'upgrade-test-note.txt'
+          Set-Content -LiteralPath $marker -Value 'Preserve this local file during upgrade.'
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)." }
+          if ((Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).version -ne '1.5.071') { throw 'Upgrade result version mismatch.' }
+          if ((Get-Content -LiteralPath $marker) -ne 'Preserve this local file during upgrade.') { throw 'Upgrade did not preserve a local file.' }
+          if (Test-Path -LiteralPath "$folder.tt-upgrade") { throw 'Upgrade staging was left behind.' }
+          $pak = Join-Path $folder 'chrome_100_percent.pak'
+          $lock = [System.IO.File]::Open($pak, 'Open', 'Read', 'None')
+          try {
+            $blocked = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru -Wait
+            if ($blocked.ExitCode -ne 1) { throw "Setup did not reject a locked application file. Exit code $($blocked.ExitCode)." }
+          } finally {
+            $lock.Dispose()
+          }
+          $python = Join-Path $folder 'resources/app/runtime/python.exe'
+          & $python -c "import duckdb; assert duckdb.sql('SELECT 42').fetchall() == [(42,)]"
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled telemetry backend failed.' }
+          & $python scripts/lmp2-results-only-test.py (Join-Path $folder 'resources/app')
+          if ($LASTEXITCODE -ne 0) { throw 'Results-only LMP2 classification failed.' }
+          & $python scripts/lmu-ic-results-test.py (Join-Path $folder 'resources/app')
+          if ($LASTEXITCODE -ne 0) { throw 'Results-only IC classification failed.' }
+          & $python scripts/live-pb-timing-test.py (Join-Path $folder 'resources/app')
+          if ($LASTEXITCODE -ne 0) { throw 'Live PB timing regression failed.' }
+          & $python scripts/lmu-index-recovery-test.py (Join-Path $folder 'resources/app')
+          if ($LASTEXITCODE -ne 0) { throw 'Telemetry indexing recovery failed.' }
+          $probe = Join-Path $folder 'resources/app/sim-telemetry-probe.py'
+          & $python -c "import runpy, sys; probe = runpy.run_path(sys.argv[1]); devices = probe['DirectInputControllers'](); devices.scan(); list(devices.inputs()); print('DirectInput probe initialized and polled successfully')" $probe
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled DirectInput probe failed.' }
+          $exe = Join-Path $folder 'Total Telemetry.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Desktop executable is missing.' }
+          "TT_RELEASE_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Exercise the packaged app on Windows
+        shell: bash
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.56.1
+          node scripts/smoke-names.cjs

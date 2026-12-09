@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.070';
+  const version = '1.5.071';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -61,6 +61,14 @@ async function main() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     if (!server) {
+      const windowMinimum = await app.evaluate(({BrowserWindow,screen}) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        const {workArea} = screen.getDisplayMatching(win.getBounds());
+        return {actual:win.getMinimumSize(), expected:[
+          Math.min(workArea.width,1920),Math.min(workArea.height,1080)
+        ]};
+      });
+      assert.deepEqual(windowMinimum.actual,windowMinimum.expected);
       const iconPath = path.join(path.dirname(exe),'total-telemetry-icon.ico');
       const iconDifference = await app.evaluate(async ({app,nativeImage},{exe,iconPath}) => {
         const actual = await app.getFileIcon(exe,{size:'normal'});
@@ -96,7 +104,7 @@ async function main() {
         const image = button.locator('img[src="ignition-button.webp"]');
         await image.waitFor();
         assert.equal(await image.evaluate(async image => { await image.decode(); return image.naturalWidth; }),176);
-        assert.equal(await button.getAttribute('data-tooltip'),name);
+        assert.equal(await button.getAttribute('data-tooltip'),null);
         await button.click();
         await page.locator('#launch-sim:enabled').waitFor();
         assert.deepEqual(await app.evaluate(()=>globalThis.testSteamLaunches.slice(-1)),[url]);

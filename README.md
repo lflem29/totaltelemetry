@@ -4,6 +4,8 @@ Total Telemetry is a Windows desktop app for reviewing Le Mans Ultimate sessions
 
 ## Install and set up
 
+Use a display with a resolution of 1920 × 1080 or higher. The minimum main window size accounts for display scaling and the space taken by the taskbar.
+
 1. On Windows 11 x64, download the desktop setup executable for your edition and run it. Open Total Telemetry from the Start menu. The installer includes the Python runtime used to read recordings. [Public releases](https://github.com/lflem29/totaltelemetry/releases) · [TPR releases for authorised members](https://github.com/lflem29/totaltelemetrytpr/releases)
 2. In Le Mans Ultimate, open **Gameplay Settings**, turn on **Automatically Record Telemetry**, and drive a session with timed laps.
 3. On first launch, Total Telemetry checks the default Steam installation. If your Steam library is elsewhere, open **Settings → LMU & Driver → Game Folders → Choose LMU installation** and select the Le Mans Ultimate installation or its `UserData` folder. You can also choose the Telemetry and Session Results folders individually.

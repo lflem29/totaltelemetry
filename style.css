@@ -176,8 +176,8 @@ body:has(dialog:modal) #header-car-lane,body:has(#loading-screen:not([hidden])) 
 .masthead-actions nav{flex-wrap:wrap;min-width:0;gap:6px}
 .masthead-actions nav button{text-transform:uppercase}
 .masthead-actions:has(#schedule-zoom:not([hidden])){column-gap:16px}
-#schedule-zoom button{min-width:32px;min-height:32px;padding:3px 7px;font-size:calc(18px * var(--text-scale));line-height:1}
-#schedule-zoom #schedule-zoom-reset{font-size:calc(14px * var(--text-scale));font-variant-numeric:tabular-nums}
+#schedule-zoom button{min-width:32px;min-height:32px;padding:3px 4px;font-size:calc(18px * var(--text-scale));line-height:1}
+#schedule-zoom :is(#schedule-zoom-reset,#schedule-focus){font-size:calc(14px * var(--text-scale));font-variant-numeric:tabular-nums}
 #schedule-menu-backdrop{position:fixed;left:0;z-index:2;pointer-events:none;object-fit:fill}
 :root[data-active-evo] main > #schedule-menu-backdrop:not([hidden]){display:block}
 #schedule{grid-area:2/1;z-index:1;padding:1rem 26px;background:var(--bg)}
@@ -671,6 +671,7 @@ main{min-width:0;grid-area:2/1}
 .lap-history > h1{text-align:center;overflow-wrap:anywhere}
 #track > .record-class-badge{margin-inline-start:.55em;vertical-align:middle}
 .chart-plot{position:relative}
+.chart-plot > canvas:focus-visible{outline-offset:-2px}
 #reference-trace-status{
   position:absolute;inset-block-start:calc(12px * var(--text-scale) + 6px);
   inset-inline-end:calc(30px * var(--text-scale) + 6px);
@@ -2402,6 +2403,11 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
   block-size:var(--cleanup-row-height);padding:7px 0;border-top:1px solid transparent}
 .telemetry-cleanup-files li + li{border-top-color:var(--rule)}
 .telemetry-cleanup-files li > *{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.failed-import-review{max-block-size:16em;overflow:auto;margin:12px 0;padding:0 10px;list-style:none;
+  border:1px solid var(--rule);border-radius:var(--button-radius)}
+.failed-import-review li{display:grid;gap:3px;padding:7px 0;overflow-wrap:anywhere}
+.failed-import-review li + li{border-top:1px solid var(--rule)}
+.failed-import-review li > span{white-space:pre-line}
 
 #trophy-header-medals{margin-inline-start:auto;justify-content:flex-end}
 

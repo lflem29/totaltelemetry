@@ -209,11 +209,12 @@ def inspect(path):
         names = {row[0] for row in con.execute('SHOW TABLES').fetchall()}
         metadata = dict(records(con, 'metadata'))
         clocks = con.execute('SELECT first(value ORDER BY rowid), last(value ORDER BY rowid) FROM "GPS Time"').fetchone()
-        start, end = clocks
+        start, end = map(finite, clocks)
         if start is None or end is None:
-            raise ValueError('Recording has no GPS clock')
+            raise ValueError('Recording has no usable GPS clock')
         crossings = events(con, names, 'Lap')
-        times = events(con, names, 'Lap Time')
+        times = [(ts, value) for ts, value in events(con, names, 'Lap Time')
+                 if finite(ts) is not None and finite(value) is not None]
         pits = events(con, names, 'In Pits')
         sector_events = [
             dict(events(con, names, channel)) for channel in ('Last Sector1', 'Last Sector2')
@@ -902,17 +903,23 @@ def index(payload):
             if (not isinstance(entry, dict) or entry.get('stamp') != stamp or
                     not cached_index_data(entry.get('data'), parser, key)):
                 entry = dict(stamp=stamp, data=parser(path))
-            cached[key] = entry
-            # Correlation augments a copy, leaving the cached telemetry as read.
+            # Validate each file here. Correlation augments a copy of the cached telemetry.
+            serialized = json.dumps(entry['data'], allow_nan=False)
             if parser is inspect:
-                return {**json.loads(json.dumps(entry['data'])), 'recordingStamp': f'{stamp[0]}:{stamp[1]}',
+                data = {**json.loads(serialized), 'recordingStamp': f'{stamp[0]}:{stamp[1]}',
                         'recordingRevision': json.dumps(stamp, separators=(',', ':'))}
-            return {**entry['data'], 'resultsRevision': ':'.join(map(str, stamp))}
-        except (OSError, ValueError, duckdb.Error, ET.ParseError) as exc:
+            else:
+                data = {**entry['data'], 'resultsRevision': ':'.join(map(str, stamp))}
+            cached[key] = entry
+            return data
+        except (OSError, ValueError, TypeError, OverflowError, duckdb.Error, ET.ParseError) as exc:
+            kind = 'telemetry' if parser is inspect else 'results'
             errors.append(f'{path.name}: {exc}')
-            unreadable['telemetry' if parser is inspect else 'results'] += 1
+            unreadable[kind] += 1
             if stats is not None and not isinstance(exc, OSError):
-                failed_imports.append(dict(path=key, size=str(stats.st_size), modified=str(stats.st_mtime_ns)))
+                failed_imports.append(dict(path=key, stamp=':'.join(map(str, index_file_stamp(stats))),
+                                           size=str(stats.st_size), modified=str(stats.st_mtime_ns),
+                                           kind=kind, reason=str(exc).strip()))
             return None
 
     results = [data for path in directory(payload.get('results'), '.xml') if (data := load(path, read_results))]
@@ -975,8 +982,12 @@ def index(payload):
         prior = item
     if cached != previous:
         temporary = cache_path.with_suffix('.tmp')
-        temporary.write_text(json.dumps(cached, allow_nan=False), encoding='utf8')
-        os.replace(temporary, cache_path)
+        try:
+            temporary.write_text(json.dumps(cached, allow_nan=False), encoding='utf8')
+            os.replace(temporary, cache_path)
+        except OSError:
+            # The cache is optional even when the index was read successfully.
+            pass
     return dict(sessions=sorted(items, key=lambda x: x['recorded'], reverse=True), errors=errors, failedImports=failed_imports,
                 unreadable=unreadable,
                 resultEvents=event_history(results, items, matches, payload.get('primaryDriver'), payload.get('previousStatsDriver'), known_models),

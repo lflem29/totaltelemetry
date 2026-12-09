@@ -1,5 +1,5 @@
 const {directInputController,controllerButtonKey,rememberControllerButtonNames,controllerActionSupportsGame,liveEngineerGames,lapReportingEnabled,sectorReportingModes,sectorReportingStartMode,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,liveEventIndependentAnnouncements,liveEngineerBooleanKeys,liveEngineerProfileWithChanges} = require('./live-event-catalogue');
-const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification} = require('electron');
+const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification, webContents} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {randomUUID, randomBytes, createHash, createHmac} = require('node:crypto');
@@ -195,15 +195,22 @@ async function communityFetch(server, route, options = {}, endpoint = '/v1/laps'
     route.startsWith('/upload/') || options.method === 'POST' ? 'Uploading Lap' :
     /^\/(download\/)?[a-f0-9-]{36,64}$/.test(route) ? 'Downloading Lap' : 'Checking Community Laps';
   const transferStep = endpoint.endsWith('/requests') && /^\/(upload|download)\//.test(route);
+  const signal = options.signal;
+  signal?.throwIfAborted();
   emitCommunityActivity({id,action,state:'busy',transferStep});
   try {
+    const timeout = AbortSignal.timeout(recordSync ? 10_000 : 120_000);
     const response = await fetch(server.origin + endpoint + route, {
       ...options, headers:{...options.headers, Authorization:'Bearer ' + server.token},
-      signal:AbortSignal.timeout(recordSync ? 10_000 : 120_000), redirect:'error'
-    }).catch(() => { throw new Error('Could not reach the community server. Check its address, port and HTTPS setting.'); });
+      signal:signal ? AbortSignal.any([signal,timeout]) : timeout, redirect:'error'
+    }).catch(() => {
+      signal?.throwIfAborted();
+      throw new Error('Could not reach the community server. Check its address, port and HTTPS setting.');
+    });
+    signal?.throwIfAborted();
     const activity = {id,action,status:response.status,transferStep};
     if (response.ok) {
-      if (response.body) communityResponses.set(response,activity);
+      if (response.body) communityResponses.set(response,{activity,signal});
       else emitCommunityActivity({...activity,state:'connected'});
       return response;
     }
@@ -226,7 +233,7 @@ async function communityFetch(server, route, options = {}, endpoint = '/v1/laps'
       'This lap ZIP exceeds the community server’s 32 MiB limit.');
     throw new Error('The community server could not complete the request (HTTP ' + response.status + ').');
   } catch (error) {
-    emitCommunityActivity({id,action,state:'error',message:error.message,transferStep});
+    emitCommunityActivity({id,action,state:signal?.aborted ? 'cancelled' : 'error',message:error.message,transferStep});
     throw error;
   }
 }
@@ -234,10 +241,12 @@ function communityProgress(sender, operation, stage, received, total) {
   if (!sender.isDestroyed()) sender.send('community-progress', {operation, stage, received, total});
 }
 function finishCommunityResponse(response,error) {
-  const activity = communityResponses.get(response);
-  if (!activity) return;
+  const pending = communityResponses.get(response);
+  if (!pending) return;
   communityResponses.delete(response);
-  emitCommunityActivity(error ? {...activity,state:'error',message:error.message} : {...activity,state:'connected'});
+  const {activity,signal} = pending;
+  if (signal?.aborted) emitCommunityActivity({...activity,state:'cancelled'});
+  else emitCommunityActivity(error ? {...activity,state:'error',message:error.message} : {...activity,state:'connected'});
 }
 
 async function discardCommunityBody(response) {
@@ -442,6 +451,10 @@ function officialTimedLaps(session) {
     lap.time > 0 && lap.time <= 86400 && lap.validity === 'official');
 }
 
+function favouriteSessionKey(session, driver = session.driver) {
+  return JSON.stringify([session.filename || session.path,session.recorded,session.session,driver]);
+}
+
 function telemetryCleanupGroup(session) {
   const dimensions = [session.trackName || session.track,session.trackLayout || session.track,
     session.model || session.car].map(driverIdentity);
@@ -499,11 +512,23 @@ function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, 
 
 let trackRecordSyncState;
 let trackRecordSyncRequest;
+let recordSyncConnection = new AbortController();
+
+function resetRecordSyncConnection() {
+  const previous = recordSyncConnection;
+  recordSyncConnection = new AbortController();
+  trackRecordSyncState = undefined;
+  trackRecordSyncRequest = undefined;
+  previous.abort();
+}
 
 function syncTrackRecords() {
   if (trackRecordSyncRequest) return trackRecordSyncRequest;
-  trackRecordSyncRequest = refreshTrackRecords().finally(() => { trackRecordSyncRequest = undefined; });
-  return trackRecordSyncRequest;
+  const request = refreshTrackRecords(recordSyncConnection.signal).finally(() => {
+    if (trackRecordSyncRequest === request) trackRecordSyncRequest = undefined;
+  });
+  trackRecordSyncRequest = request;
+  return request;
 }
 
 async function withdrawnTelemetryKeys() {
@@ -518,7 +543,7 @@ async function withdrawnTelemetryKeys() {
   return !movingTelemetry && indexedTelemetryGeneration === generation ? [...missing] : [];
 }
 
-async function refreshTrackRecords() {
+async function refreshTrackRecords(signal) {
   if (!publicSettings().communityConfigured) {
     trackRecordSyncState = undefined;
     return {records:[],minimumGameVersion:null};
@@ -528,8 +553,9 @@ async function refreshTrackRecords() {
     trackRecordSyncState = {...server, sent:new Map(), received:new Map(), withdrawn:new Set(), epoch:null,cursor:0};
   }
   const state = trackRecordSyncState;
-  const capabilities = await communityFetch(server,'',{method:'GET'},'/v1/track-records').then(async response =>
+  const capabilities = await communityFetch(server,'',{method:'GET',signal},'/v1/track-records').then(async response =>
     JSON.parse((await readCommunityBody(response,8192)).toString('utf8')));
+  signal.throwIfAborted();
   const serverVersion = typeof capabilities.serverVersion === 'string' &&
     /^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(capabilities.serverVersion) ? capabilities.serverVersion : '';
   const privateRequestsAvailable = capabilities.privateRecordProtocol === 1;
@@ -567,12 +593,14 @@ async function refreshTrackRecords() {
     if (!catalogCurrent()) pendingWithdrawals.length = 0;
     const batch = pending.splice(0,200);
     const unavailableLapKeys = pendingWithdrawals.splice(0,200);
+    signal.throwIfAborted();
     const response = await communityFetch(server,'',{
-      method:'POST',headers:{'Content-Type':'application/json'},
+      method:'POST',signal,headers:{'Content-Type':'application/json'},
       body:JSON.stringify({client:identity?.client ?? null,secret:identity?.secret,driver:identity && config.primaryDriver,epoch:state.epoch,cursor:state.cursor,
         records:batch.map(([,record]) => record),...(unavailableLapKeys.length && {unavailableLapKeys})})
     },'/v1/track-records');
     const data = JSON.parse((await readCommunityBody(response,1024*1024)).toString('utf8'));
+    signal.throwIfAborted();
     if (trackRecordSyncState !== state) return {records:[],minimumGameVersion:null};
     if (typeof data.epoch !== 'string' || !Number.isSafeInteger(data.cursor) || data.cursor < 0 ||
         !Array.isArray(data.records) || (data.more && data.epoch === state.epoch && data.cursor <= state.cursor)) {
@@ -982,6 +1010,7 @@ async function moveTelemetryFile(source, destination, plan) {
     }
     await checkTelemetryWal(source);
     if (await telemetryStamp(source) !== stamp) throw new Error('The source recording changed during the move.');
+    prepareTelemetryNoteMove(source,destination,stamp,existing);
     await fs.promises.unlink(source);
   } finally {
     await fs.promises.unlink(temp).catch(() => {});
@@ -993,6 +1022,9 @@ let failedImports = [];
 let generation = 0;
 let indexedTelemetryGeneration;
 let configPath;
+let lastSavedSettingsText;
+let settingsRecoveryNotice;
+let settingsFileUnreadable = false;
 const lmuFolderWatchers = new Map();
 let watchTimer;
 
@@ -1040,10 +1072,117 @@ function watchFolders(win, windowFocus, recordingChanged) {
   }
 }
 
-function save(values = config) {
-  const temporary = configPath + '.tmp';
-  fs.writeFileSync(temporary, JSON.stringify(values, null, 2));
-  fs.renameSync(temporary, configPath);
+function readSettingsDocument(filename) {
+  const text = fs.readFileSync(filename,'utf8');
+  const values = JSON.parse(text);
+  if (!isSettingsObject(values)) throw new Error('Settings must contain a JSON object.');
+  return {text,values};
+}
+
+function readSavedSettings() {
+  let preserved;
+  try {
+    const {text,values} = readSettingsDocument(configPath);
+    lastSavedSettingsText = text;
+    return values;
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      if (error.code) settingsFileUnreadable = true;
+      else {
+        const filename = 'settings-unreadable-' + randomUUID() + '.json';
+        try {
+          fs.renameSync(configPath,path.join(path.dirname(configPath),filename));
+          preserved = filename;
+        } catch {
+          settingsFileUnreadable = true;
+        }
+      }
+    }
+  }
+  let restored;
+  try {
+    const {text,values} = readSettingsDocument(configPath + '.bak');
+    lastSavedSettingsText = text;
+    restored = values;
+  } catch { /* A first launch or unreadable backup can use the built-in defaults. */ }
+  if (settingsFileUnreadable) {
+    settingsRecoveryNotice = restored
+      ? 'The settings file could not be opened. Backup settings are loaded and settings changes cannot be saved.'
+      : 'The settings file could not be opened. Default settings are loaded and settings changes cannot be saved.';
+  } else if (restored || preserved) {
+    const recovery = restored ? 'Settings were restored from backup.' : 'Default settings were loaded.';
+    settingsRecoveryNotice = preserved ? recovery + ' The previous file was saved as ' + preserved + '.' : recovery;
+  }
+  return restored;
+}
+
+function writeSettingsDocument(filename, text, flush = false) {
+  const temporary = filename + '.tmp';
+  fs.writeFileSync(temporary,text,{flush});
+  fs.renameSync(temporary,filename);
+}
+
+function save(values = config, flush = false) {
+  if (settingsFileUnreadable) throw new Error('Settings could not be saved. Check access to the settings file.');
+  const text = JSON.stringify(values,null,2);
+  const backup = configPath + '.bak';
+  if (text !== lastSavedSettingsText || !fs.existsSync(configPath)) {
+    try { writeSettingsDocument(backup,lastSavedSettingsText ?? text,flush); }
+    catch (error) { console.warn('Could not write the settings backup:',error.code); }
+    writeSettingsDocument(configPath,text,flush);
+    lastSavedSettingsText = text;
+  } else if (!fs.existsSync(backup)) {
+    writeSettingsDocument(backup,text);
+  }
+}
+
+function prepareTelemetryNoteMove(source,destination,sourceStamp,destinationStamp) {
+  if (!(config.telemetryBookmarks ?? []).some(note => note.path === source || note.reference?.path === source)) return;
+  if (config.pendingTelemetryNoteMove) throw new Error('An earlier move still has note paths to recover.');
+  // Save the intent before deleting the source so a restart can finish the note update.
+  const [sourceDevice,sourceInode] = sourceStamp.split(':');
+  const [destinationDevice,destinationInode] = destinationStamp.split(':');
+  const next = {...config,pendingTelemetryNoteMove:{source,destination,
+    sourceIdentity:sourceDevice + ':' + sourceInode,destinationIdentity:destinationDevice + ':' + destinationInode}};
+  save(next,true);
+  config = next;
+}
+
+function finishTelemetryNoteMove(moved) {
+  const {pendingTelemetryNoteMove,...next} = config;
+  if (!pendingTelemetryNoteMove) return;
+  if (moved) {
+    const {source,destination} = pendingTelemetryNoteMove;
+    next.telemetryBookmarks = (config.telemetryBookmarks ?? []).map(note => {
+      if (note.path !== source && note.reference?.path !== source) return note;
+      const bookmark = {...note,path:note.path === source ? destination : note.path};
+      if (note.reference?.path === source) bookmark.reference = {...note.reference,path:destination};
+      return bookmark;
+    });
+  }
+  save(next,true);
+  config = next;
+}
+
+function recoverTelemetryNoteMove() {
+  const pending = config.pendingTelemetryNoteMove;
+  if (!pending) return;
+  const {source,destination,sourceIdentity,destinationIdentity} = pending;
+  if (!source || !destination || typeof sourceIdentity !== 'string' || typeof destinationIdentity !== 'string') return;
+  const identity = stat => stat.dev + ':' + stat.ino;
+  let original;
+  try { original = fs.lstatSync(source,{bigint:true}); }
+  catch (error) { if (error.code !== 'ENOENT') return; }
+  if (original?.isFile() && identity(original) === sourceIdentity) {
+    finishTelemetryNoteMove(false);
+    return;
+  }
+  // A disconnected primary drive makes an absent source ambiguous.
+  try {
+    const copy = fs.lstatSync(destination,{bigint:true});
+    if (!fs.statSync(path.dirname(source)).isDirectory() || !copy.isFile() || identity(copy) !== destinationIdentity) return;
+  } catch { return; }
+  finishTelemetryNoteMove(true);
 }
 const settingsFileFormat = 'total-telemetry-settings';
 function isSettingsObject(value) {
@@ -1116,7 +1255,7 @@ function enabledGames() {
 
 function publicSettings() {
   const {evoRecordIdentity,evoShareTrackRecords,discordWebhookEncrypted, platinumWebhookEncrypted, platinumWebhookSince, communityKeyEncrypted, communityOwnerEncrypted, trackRecordClientId, trackRecordSecretEncrypted,
-    previousRecordDriver, trackRecordDriverProfiles, ...preferences} = config;
+    previousRecordDriver, trackRecordDriverProfiles, pendingTelemetryNoteMove, ...preferences} = config;
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
   return {...preferences,
@@ -1503,12 +1642,26 @@ function maximizedTaskbarOverlap(content, display, primary, displays) {
   return Math.max(0,Math.min(bottom(content),bottom(bounds)) - usableBottom);
 }
 
+function layout1080pLimits(workArea, scaleFactor = 1) {
+  return {
+    width:Math.min(workArea.width,Math.floor(1920 / scaleFactor)),
+    height:Math.min(workArea.height,Math.floor(1080 / scaleFactor))
+  };
+}
+
 function windowPlacement(key, width, height, minWidth, minHeight) {
-  const saved = savedWindowPlacement(key)?.bounds;
+  const bounds = savedWindowPlacement(key)?.bounds;
+  const saved = bounds && ['x', 'y', 'width', 'height'].every(field => Number.isFinite(bounds[field])) &&
+    bounds.width > 0 && bounds.height > 0 ? bounds : undefined;
+  const display = saved ? screen.getDisplayMatching(saved) : screen.getPrimaryDisplay();
+  if (key === 'main') {
+    ({width,height} = layout1080pLimits(display.workArea));
+    minWidth = width;
+    minHeight = height;
+  }
   const options = {width, height, minWidth, minHeight};
-  if (!saved || !['x', 'y', 'width', 'height'].every(field => Number.isFinite(saved[field])) ||
-      saved.width <= 0 || saved.height <= 0) return options;
-  const {workArea} = screen.getDisplayMatching(saved);
+  if (!saved) return options;
+  const {workArea} = display;
   options.width = Math.max(minWidth, Math.min(saved.width, workArea.width));
   options.height = Math.max(minHeight, Math.min(saved.height, workArea.height));
   options.x = Math.max(workArea.x, Math.min(saved.x, workArea.x + workArea.width - options.width));
@@ -1911,8 +2064,9 @@ if (primaryInstance) app.whenReady().then(async () => {
   configPath = path.join(app.getPath('userData'), 'settings.json');
   let migratedBackgroundActivity = false, removedPausedGreyscale = false, removedLapTimingAnnouncement = false, removedLiveEvents = false, splitLegacyAnnouncements = false;
   let migratedControllerProfiles = false, migratedEngineerProfiles = false;
-  try {
-    const {allowBackgroundActivity,simTelemetryBeta,greyscaleWhenPaused,liveEngineerLapTiming,liveAnnouncementsEnabled,...saved} = JSON.parse(fs.readFileSync(configPath,'utf8'));
+  const savedSettings = readSavedSettings();
+  if (savedSettings) {
+    const {allowBackgroundActivity,simTelemetryBeta,greyscaleWhenPaused,liveEngineerLapTiming,liveAnnouncementsEnabled,...saved} = savedSettings;
     removedPausedGreyscale = greyscaleWhenPaused !== undefined;
     removedLapTimingAnnouncement = liveEngineerLapTiming !== undefined;
     if (typeof liveAnnouncementsEnabled === 'boolean') {
@@ -1981,7 +2135,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     migratedBackgroundActivity = previousMode !== backgroundActivityMode ||
       allowBackgroundActivity !== undefined || simTelemetryBeta !== undefined;
     config = {...liveSettingsDefaults,...saved,backgroundActivityMode};
-  } catch {}
+  }
   const resetSessionRowAction = config.sessionRowDefaultVersion !== 1;
   if (resetSessionRowAction) {
     config.sessionRowAction = 'load';
@@ -2004,7 +2158,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     config.brakeThresholdDefaultsVersion = 1;
   }
   const savedCommunity = config.communityServer;
-  if (app.getName() === tprProduct && !config.tprHttpsDefaultsApplied) {
+  const applyTprDefaults = app.getName() === tprProduct && !config.tprHttpsDefaultsApplied;
+  if (applyTprDefaults) {
     const savedHost = savedCommunity?.host?.toLowerCase();
     const previousTprAddress = savedHost === originalCommunityServer.host.toLowerCase() ||
       savedHost === bundledCommunityServer.host.toLowerCase();
@@ -2012,11 +2167,20 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.communityServer = {...bundledCommunityServer};
     }
     config.tprHttpsDefaultsApplied = true;
-    save();
-  } else if (migratedBackgroundActivity || migratedControllerProfiles || migratedEngineerProfiles || removedPausedGreyscale || removedLapTimingAnnouncement || removedLiveEvents || splitLegacyAnnouncements || resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
-    save();
   }
-  const mainPlacement = () => windowPlacement('main', 1536, 980, 1024, 620);
+  try {
+    recoverTelemetryNoteMove();
+    if (applyTprDefaults || settingsRecoveryNotice || migratedBackgroundActivity || migratedControllerProfiles ||
+        migratedEngineerProfiles || removedPausedGreyscale || removedLapTimingAnnouncement || removedLiveEvents ||
+        splitLegacyAnnouncements || resetLegacyTextScale || resetBrakeThresholds || resetTelemetryOnly || resetSessionRowAction) {
+      save();
+    } else if (lastSavedSettingsText && !fs.existsSync(configPath + '.bak')) {
+      writeSettingsDocument(configPath + '.bak',lastSavedSettingsText);
+    }
+  } catch (error) {
+    if (!settingsRecoveryNotice) settingsRecoveryNotice = 'Settings could not be saved at startup. ' + error.message;
+  }
+  const mainPlacement = () => windowPlacement('main');
   const startMinimised = windowsStartupAvailable && process.argv.includes(startMinimisedArg);
   let waitingForStartupRestore = startMinimised;
   const win = new BrowserWindow({
@@ -2030,9 +2194,10 @@ if (primaryInstance) app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   const popouts = new Map();
   const hiddenPopouts = new Set();
-  let tray, simMonitor, monitorUnavailable;
+  let tray, simMonitor, monitorRetryTimer, monitorRetryDelay = 1000;
   const watchLmuFolders = () => watchFolders(win,windowFocus,() => simMonitor?.recordingChanged());
-  const liveVoice = createLiveVoice(path.join(app.getPath('userData'),'announcement-voices'));
+  const liveVoice = createLiveVoice(path.join(app.getPath('userData'),'announcement-voices'),
+    voice => sendSimTelemetry('live-voice-unavailable',voice));
   let quitting = false;
   let evoLivePresence, evoLiveConnection;
   let evoLiveQueue = Promise.resolve();
@@ -2388,7 +2553,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const driving = simMonitor?.driving() === true;
     pauseAutomaticUpdateIfNeeded();
     const managedGames = simMonitor?.managing() ?? [];
-    const status = monitorUnavailable ? 'unavailable' : driving ? 'driving' :
+    const status = monitorRetryTimer ? 'recovering' : driving ? 'driving' :
       managedGames.length ? 'checking' : simMonitor ? 'watching' : 'off';
     tray?.setImage(driving ? trayAssets.driving : trayAssets.normal);
     tray?.setToolTip(app.getName() + (driving ? ' · Driving' : ''));
@@ -2396,7 +2561,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const [lmuState,evoState] = ['lmu','evo'].map(game =>
       enabledGames().includes(game) ? simMonitor?.state(game) : undefined);
     for (const game of liveRaceGames) {
-      if (!simMonitor || monitorUnavailable || !enabledGames().includes(game) ||
+      if (!simMonitor || !enabledGames().includes(game) ||
           ['closed','idle','disconnected','unreadable'].includes(simMonitor.state(game))) liveRaceGames.delete(game);
     }
     const raceInProgress = liveRaceGames.size > 0;
@@ -2421,17 +2586,19 @@ if (primaryInstance) app.whenReady().then(async () => {
       tray = undefined;
     }
     if (!watching) {
+      clearTimeout(monitorRetryTimer);
+      monitorRetryTimer = undefined;
+      monitorRetryDelay = 1000;
       const previous = simMonitor;
       simMonitor = undefined;
       previous?.stop();
       engineerInfo.clear();
       damageAnnouncements.reset();
       stintAnnouncements.reset();
-      monitorUnavailable = undefined;
       updateEvoLivePresence(null);
-    } else if (!simMonitor) {
+    } else if (!simMonitor && !monitorRetryTimer) {
       let monitor;
-      monitorUnavailable = undefined;
+      const startedAt = Date.now();
       simMonitor = monitor = startSimTelemetryMonitor({
         python:path.join(__dirname,'runtime','python.exe'),
         enabled:game => enabledGames().includes(game),
@@ -2531,7 +2698,12 @@ if (primaryInstance) app.whenReady().then(async () => {
           if (simMonitor !== monitor) return;
           simMonitor = undefined;
           monitor.stop();
-          monitorUnavailable = true;
+          if (Date.now() - startedAt >= 30000) monitorRetryDelay = 1000;
+          monitorRetryTimer = setTimeout(() => {
+            monitorRetryTimer = undefined;
+            if (!closingWindow && !quitting && !win.isDestroyed()) configureSimTelemetry();
+          },monitorRetryDelay);
+          monitorRetryDelay = Math.min(30000,monitorRetryDelay * 2);
           damageAnnouncements.reset();
           stintAnnouncements.reset();
           engineerInfo.clear();
@@ -2705,19 +2877,27 @@ if (primaryInstance) app.whenReady().then(async () => {
       publishWindowFocus();
     });
   });
-  function layout1080pLimits(bounds) {
-    const {workArea,scaleFactor} = screen.getDisplayMatching(bounds);
-    return {
-      workArea,
-      width:Math.min(workArea.width,Math.floor(1920 / scaleFactor)),
-      height:Math.min(workArea.height,Math.floor(1080 / scaleFactor))
-    };
+  function updateMainWindowMinimum() {
+    if (config.lockWindow1080p === true || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+    const bounds = win.getBounds();
+    const {workArea} = screen.getDisplayMatching(bounds);
+    const {width:minWidth,height:minHeight} = layout1080pLimits(workArea);
+    const [previousWidth,previousHeight] = win.getMinimumSize();
+    if (minWidth !== previousWidth || minHeight !== previousHeight) win.setMinimumSize(minWidth,minHeight);
+    if (win.isMaximized() || (bounds.width >= minWidth && bounds.height >= minHeight)) return;
+    const width = Math.max(bounds.width,minWidth), height = Math.max(bounds.height,minHeight);
+    win.setBounds({
+      x:Math.max(workArea.x,Math.min(bounds.x,workArea.x + workArea.width - width)),
+      y:Math.max(workArea.y,Math.min(bounds.y,workArea.y + workArea.height - height)),
+      width,height
+    });
   }
 
   function fit1080pWindow() {
-    const {workArea,width,height} = layout1080pLimits(win.getBounds());
+    const {workArea,scaleFactor} = screen.getDisplayMatching(win.getBounds());
+    const {width,height} = layout1080pLimits(workArea,scaleFactor);
     if (win.isMaximized()) win.unmaximize();
-    win.setMinimumSize(Math.min(1024,width),Math.min(620,height));
+    win.setMinimumSize(width,height);
     win.setBounds({
       x:workArea.x + Math.floor((workArea.width - width) / 2),
       y:workArea.y + Math.floor((workArea.height - height) / 2),
@@ -2731,7 +2911,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (child.isDestroyed() || child.isMinimized()) return;
     if (child.isMaximized()) child.unmaximize();
     const bounds = child.getBounds();
-    const {workArea,width,height} = layout1080pLimits(bounds);
+    const {workArea,scaleFactor} = screen.getDisplayMatching(bounds);
+    const {width,height} = layout1080pLimits(workArea,scaleFactor);
     const [maxWidth,maxHeight] = child.getMaximumSize();
     if (maxWidth !== width || maxHeight !== height) {
       child.setMinimumSize(Math.min(popoutMinWidth,width),Math.min(popoutMinHeight,height));
@@ -2784,11 +2965,15 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
     win.minimize();
   }
-  screen.on('display-metrics-changed',fit1080pWindows);
-  screen.on('display-removed',fit1080pWindows);
-  win.on('closed', () => {
-    screen.removeListener('display-metrics-changed',fit1080pWindows);
-    screen.removeListener('display-removed',fit1080pWindows);
+  const displayEvents = ['display-metrics-changed','display-added','display-removed'];
+  const fitDesktopWindow = () => {
+    if (config.lockWindow1080p === true) fit1080pWindows();
+    else updateMainWindowMinimum();
+  };
+  for (const event of displayEvents) screen.on(event,fitDesktopWindow);
+  for (const event of ['move','restore','unmaximize','leave-full-screen']) win.on(event,updateMainWindowMinimum);
+  win.once('closed', () => {
+    for (const event of displayEvents) screen.off(event,fitDesktopWindow);
   });
   let closingWindow = false;
   win.on('close', event => {
@@ -2805,6 +2990,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       return;
     }
     closingWindow = true;
+    clearTimeout(monitorRetryTimer);
     endControllerCapture();
     damageAnnouncements.reset();
     stintAnnouncements.reset();
@@ -2922,6 +3108,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     evo:{url:new URL('https://acevo.gg/daily-races'),partition:'persist:evo-schedule',name:'EVO Daily Racing'}
   };
   const scheduleHistories = new Map();
+  const scheduleFailures = new Map();
   const scheduleZoom = {lmu:100,evo:100};
   ipcMain.handle('set-schedule-zoom', ({sender,senderFrame}, game, percent) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
@@ -2938,12 +3125,19 @@ if (primaryInstance) app.whenReady().then(async () => {
   function publishScheduleNavigation() {
     if (!scheduleGame || win.isDestroyed() || win.webContents.isDestroyed()) return;
     const contents = scheduleView?.webContents;
-    const available = scheduleReady && scheduleRequested && contents &&
-      !contents.isDestroyed() && !contents.isLoadingMainFrame();
+    const focusable = Boolean(scheduleReady && scheduleRequested && contents && !contents.isDestroyed() && !contents.isCrashed());
+    const available = focusable && !contents.isLoadingMainFrame();
     win.webContents.send('schedule-navigation',{game:scheduleGame,
       back:Boolean(available && contents.navigationHistory.canGoBack()),
-      forward:Boolean(available && contents.navigationHistory.canGoForward())
+      forward:Boolean(available && contents.navigationHistory.canGoForward()),focusable
     });
+  }
+
+  function restorableScheduleUrl(url,game) {
+    const destination = URL.parse(url);
+    if (destination?.origin === scheduleSources[game].url.origin && !destination.searchParams.has('code') &&
+        !destination.pathname.startsWith('/users/auth/') &&
+        !new URLSearchParams(destination.hash.slice(1)).has('access_token')) return destination.href;
   }
 
   function rememberScheduleHistory(contents,game) {
@@ -2952,12 +3146,10 @@ if (primaryInstance) app.whenReady().then(async () => {
     const entries = [];
     let index;
     for (const [position,{url,title}] of history.getAllEntries().entries()) {
-      const destination = URL.parse(url);
-      if (destination?.origin !== scheduleSources[game].url.origin || destination.searchParams.has('code') ||
-          destination.pathname.startsWith('/users/auth/') ||
-          new URLSearchParams(destination.hash.slice(1)).has('access_token')) continue;
+      const destination = restorableScheduleUrl(url,game);
+      if (!destination) continue;
       if (position <= active) index = entries.length;
-      entries.push({url:destination.href,title});
+      entries.push({url:destination,title});
     }
     if (index !== undefined) scheduleHistories.set(game,{entries,index});
   }
@@ -2974,8 +3166,26 @@ if (primaryInstance) app.whenReady().then(async () => {
     publishScheduleNavigation();
     if (!contents.isDestroyed()) contents.close();
   }
+  function failSchedule(contents,game,error,url) {
+    if (scheduleView?.webContents !== contents || win.isDestroyed() || win.webContents.isDestroyed()) return;
+    const focusRetry = webContents.getFocusedWebContents() === contents;
+    console.warn(scheduleSources[game].name + ' load failed:',error);
+    closeSchedule();
+    scheduleFailures.set(game,restorableScheduleUrl(url,game) ?? null);
+    if (focusRetry) win.webContents.focus();
+    win.webContents.send('schedule-failure',{game,focusRetry});
+  }
   win.on('closed', closeSchedule);
-  win.webContents.on('did-start-navigation', closeSchedule);
+  win.webContents.on('did-start-navigation', () => {
+    closeSchedule();
+    scheduleFailures.clear();
+  });
+  ipcMain.handle('focus-schedule', ({sender,senderFrame}, game) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        game !== scheduleGame || !scheduleRequested || !scheduleReady || !scheduleView) return;
+    const contents = scheduleView.webContents;
+    if (!contents.isDestroyed() && !contents.isCrashed()) contents.focus();
+  });
   ipcMain.handle('refresh-schedule', ({sender,senderFrame}, game) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
         game !== scheduleGame || !scheduleRequested || !scheduleReady || !scheduleView) return;
@@ -2992,7 +3202,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (direction === 'back' && history.canGoBack()) history.goBack();
     if (direction === 'forward' && history.canGoForward()) history.goForward();
   });
-  ipcMain.handle('show-schedule', async ({sender, senderFrame}, top, game = 'lmu', keepBackdrop = false, backdropReady = false) => {
+  ipcMain.handle('show-schedule', async ({sender, senderFrame}, top, game = 'lmu', keepBackdrop = false, backdropReady = false, retry = false) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
         !['lmu','evo'].includes(game) || (game === 'evo' && evoBetaBuild !== true)) return;
     if (top === false) {
@@ -3020,6 +3230,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       if (!backdrop) current?.setVisible(false);
       return backdrop;
     }
+    if (scheduleFailures.has(game) && retry !== true) return;
+    const retryUrl = scheduleFailures.get(game);
+    scheduleFailures.delete(game);
     scheduleSnapshot = undefined;
     const source = scheduleSources[game];
     scheduleRequested = true;
@@ -3040,6 +3253,21 @@ if (primaryInstance) app.whenReady().then(async () => {
       contents.on('did-finish-load', () => contents.setZoomFactor(scheduleZoom[game]/100));
       contents.on('did-navigate-in-page', (event,url,isMainFrame) => {
         if (isMainFrame) updateNavigation();
+      });
+      contents.on('did-fail-load', (_,code,description,url,isMainFrame) => {
+        if (isMainFrame && code !== -3) failSchedule(contents,game,description,url);
+      });
+      contents.on('render-process-gone', (_, {reason}) => {
+        failSchedule(contents,game,reason,contents.getURL());
+      });
+      contents.on('before-input-event', (event,input) => {
+        if (input.type !== 'keyDown' || input.isAutoRepeat || input.key !== 'F6' ||
+            input.alt || input.control || input.meta || input.shift ||
+            scheduleView?.webContents !== contents || !scheduleRequested ||
+            win.isDestroyed() || win.webContents.isDestroyed()) return;
+        event.preventDefault();
+        win.webContents.focus();
+        win.webContents.send('schedule-toolbar-focus',game);
       });
       contents.session.setPermissionCheckHandler(() => false);
       contents.session.setPermissionRequestHandler((_, __, callback) => callback(false));
@@ -3064,21 +3292,22 @@ if (primaryInstance) app.whenReady().then(async () => {
     publishScheduleNavigation();
     const current = scheduleView;
     if (!current.webContents.getURL() && !current.webContents.isLoadingMainFrame()) {
+      const retryTarget = retryUrl ?? source.url.href;
       try {
-        const history = scheduleHistories.get(game);
+        let history = scheduleHistories.get(game);
+        if (history && retryUrl && history.entries[history.index].url !== retryUrl) {
+          const entries = [...history.entries.slice(0,history.index + 1),{url:retryUrl,title:''}];
+          history = {entries,index:entries.length - 1};
+        }
         if (history) await current.webContents.navigationHistory.restore(history);
-        else await current.webContents.loadURL(source.url.href);
+        else await current.webContents.loadURL(retryTarget);
         if (scheduleView === current) {
           scheduleReady = true;
           current.setVisible(scheduleRequested);
           publishScheduleNavigation();
         }
       } catch (error) {
-        if (scheduleView !== current) return;
-        console.warn(source.name + ' load failed:', error.code ?? error.message);
-        closeSchedule();
-        scheduleHistories.delete(game);
-        throw new Error(source.name + ' could not be loaded.');
+        if (scheduleView === current) failSchedule(current.webContents,game,error.code ?? error.message,retryTarget);
       }
     }
   });
@@ -3097,7 +3326,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const child = popouts.get(key);
     if (child && !child.isDestroyed()) child.close();
   });
-  ipcMain.handle('settings', () => ({...publicSettings(), appVersion: app.getVersion()}));
+  ipcMain.handle('settings', () => ({...publicSettings(), appVersion: app.getVersion(), settingsRecoveryNotice}));
   const trackMapsDirectory = path.join(app.isPackaged ? process.resourcesPath : __dirname,'track-maps');
   const trackMapKey = value => value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'');
   let trackMapIndex, cornerCatalogue;
@@ -3972,6 +4201,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const retained = {...newLiveSettings(), communityServer, communityKeyEncrypted, discordWebhookEncrypted, tprHttpsDefaultsApplied, colourSchemePromptVersion, welcomeV13Seen,
       liveMonitoringIntroSeen:true,liveEngineerIntroSeen:true,requestedLapReadyResetAt:Date.now(),
       telemetryBookmarks:config.telemetryBookmarks,
+      pendingTelemetryNoteMove:config.pendingTelemetryNoteMove,
       deletedTelemetryRecordings:config.deletedTelemetryRecordings,
       trackRecordClientId,trackRecordSecretEncrypted,trackRecordDriverProfiles,previousRecordDriver:primaryDriver || previousRecordDriver};
     const wasLocked1080p = config.lockWindow1080p === true;
@@ -4179,6 +4409,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!telemetry || !secondaryTelemetry) throw new Error('Choose both telemetry folders first.');
     movingTelemetry = true;
     try {
+      recoverTelemetryNoteMove();
       const sourceFolder = await fs.promises.realpath(telemetry);
       const targetFolder = await fs.promises.realpath(secondaryTelemetry);
       if (path.relative(sourceFolder,targetFolder) === '') throw new Error('Choose two different folders.');
@@ -4210,14 +4441,15 @@ if (primaryInstance) app.whenReady().then(async () => {
           issues.push(entry.name + ': ' + error.message);
         }
       }
-      if (!files.length) return {moved,issues,cancelled:false};
+      const total = files.length + issues.length;
+      if (!files.length) return {moved,issues,total,cancelled:false,telemetryBookmarks:config.telemetryBookmarks};
       const telemetryMove = {count:files.length,bytes:Number(bytes),freeBytes:Number(freeBytes),sameDrive,skipped:issues.length};
       for (const [title,detail,action] of [
         ['Move Telemetry Recordings?', 'From ' + telemetry + '\nTo ' + secondaryTelemetry, 'Continue'],
         ['Confirm Recording Move', 'Close Le Mans Ultimate before moving recordings. Each original is removed after its copy is verified.', 'Move Recordings']
       ]) {
         if (!await askRendererConfirmation({title,detail,action,telemetryMove})) {
-          return {moved:[],issues:[],cancelled:true};
+          return {moved:[],issues:[],cancelled:true,telemetryBookmarks:config.telemetryBookmarks};
         }
       }
       generation++;
@@ -4231,20 +4463,32 @@ if (primaryInstance) app.whenReady().then(async () => {
       const progress = (completed,filename) => {
         if (!sender.isDestroyed()) sender.send('telemetry-move-progress',{completed,total:files.length,filename});
       };
-      const skipped = issues.length;
+      let completed = 0;
       for (const [index,file] of files.entries()) {
         if (sender.isDestroyed()) break;
         const {source,destination,name} = file;
         progress(index,name);
+        completed++;
+        const hadPendingNotes = Boolean(config.pendingTelemetryNoteMove);
         try {
           await moveTelemetryFile(source,destination,file);
-          moved.push({source,destination});
         } catch (error) {
           issues.push(name + ': ' + error.message);
+          if (!hadPendingNotes && config.pendingTelemetryNoteMove) {
+            try { recoverTelemetryNoteMove(); } catch { /* Retry from the saved move on restart. */ }
+          }
+          continue;
+        }
+        moved.push({source,destination});
+        if (!hadPendingNotes && config.pendingTelemetryNoteMove) {
+          try { finishTelemetryNoteMove(true); }
+          catch (error) {
+            issues.push(name + ': Recording moved. Note paths could not be saved and will be recovered. ' + error.message);
+          }
         }
       }
-      progress(moved.length + issues.length - skipped,'');
-      return {moved,issues,cancelled:false};
+      progress(completed,'');
+      return {moved,issues,total,cancelled:false,telemetryBookmarks:config.telemetryBookmarks};
     } finally {
       movingTelemetry = false;
     }
@@ -4351,7 +4595,10 @@ if (primaryInstance) app.whenReady().then(async () => {
       await activeScan?.catch(() => {});
       const sources = await indexSourcesKey(options);
       if (sources === undefined) throw new Error('Check that your telemetry and results folders are available.');
-      const {sessions} = await indexTelemetry(options);
+      const {sessions,resultEvents} = await indexTelemetry(options);
+      const favouriteResultPaths = new Set(resultEvents.filter(event => event.telemetryPath &&
+        (favouriteKeys.has(favouriteSessionKey(event)) || favouriteKeys.has(favouriteSessionKey(event,event.resultsDriver))))
+        .map(event => event.telemetryPath));
       const groups = new Map();
       for (const session of sessions) {
         if (driverIdentity(session.driver) !== driver) continue;
@@ -4378,8 +4625,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         const keepers = stable.filter(recording => recording.time === best);
         for (const recording of stable) {
           const {session,time} = recording;
-          const favourite = favouriteKeys.has(JSON.stringify([session.filename || session.path,
-            session.recorded,session.session,session.driver]));
+          const favourite = favouriteKeys.has(favouriteSessionKey(session)) || favouriteResultPaths.has(session.path);
           if (time === best || favourite || session.laps.some(lap => lap.kind === 'complete' &&
               lap.validity === 'unconfirmed' && lap.time > 0 && lap.time <= best)) continue;
           files.push({...recording,keepers});
@@ -4417,20 +4663,23 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!candidates.length) return {trashed:0,issues:[],cancelled:false};
     movingTelemetry = true;
     try {
+      const failedImportReview = candidates.map(file =>
+        ({name:path.basename(file.path),folder:path.dirname(file.path),kind:file.kind,reason:file.reason}));
       if (!await askRendererConfirmation({title:'Move Failed Imports to the Recycle Bin?',
-        detail:`${candidates.length} failed imports will be moved. Files that changed since the scan stay in their folders.`,
-        action:'Move to Recycle Bin'})) return {trashed:0,issues:[],cancelled:true};
+        detail:`${candidates.length.toLocaleString()} ${candidates.length === 1 ? 'file' : 'files'} will move to the Recycle Bin. Files that changed or now import successfully will stay in their folders.`,
+        action:'Move to Recycle Bin',failedImportReview})) return {trashed:0,issues:[],cancelled:true};
       generation++;
       await activeScan?.catch(() => {});
       const index = await indexTelemetry();
-      const stillFailing = new Set((index.failedImports ?? []).map(file => file.path));
+      const stillFailing = new Map((index.failedImports ?? []).map(file => [file.path,file.stamp]));
       const issues = [];
       let trashed = 0;
       for (const file of candidates) {
         try {
           if (!stillFailing.has(file.path)) throw new Error('The file is no longer a failed import.');
           const info = await fs.promises.lstat(file.path,{bigint:true});
-          if (!info.isFile() || info.size.toString() !== file.size || info.mtimeNs.toString() !== file.modified) {
+          if (!info.isFile() || stillFailing.get(file.path) !== file.stamp ||
+              info.size.toString() !== file.size || info.mtimeNs.toString() !== file.modified) {
             throw new Error('The file changed since the scan.');
           }
           if (path.extname(file.path).toLowerCase() === '.duckdb') await checkTelemetryWal(file.path);
@@ -4525,7 +4774,9 @@ if (primaryInstance) app.whenReady().then(async () => {
     const communityServer = {host:typeof host === 'string' ? host.trim() : '', port:Number(port), https:https === true};
     const origin = communityOrigin(communityServer);
     const next = {...config, communityServer};
-    const changedServer = communityOrigin(config.communityServer ?? bundledCommunityServer) !== origin;
+    let previous;
+    try { previous = configuredCommunity(); } catch { /* No usable previous connection. */ }
+    const changedServer = previous?.origin !== origin;
     if (changedServer) {
       delete next.communityKeyEncrypted;
       delete next.communityOwnerEncrypted;
@@ -4549,9 +4800,10 @@ if (primaryInstance) app.whenReady().then(async () => {
       }
       next.communityOwnerEncrypted = encrypt(ownerPassword);
     }
-    communityToken(communityServer, next.communityKeyEncrypted);
+    const token = communityToken(communityServer, next.communityKeyEncrypted);
     save(next);
     config = next;
+    if (changedServer || token !== previous?.token) resetRecordSyncConnection();
     reconcileEvoLiveTiming();
     return publicSettings();
   });
@@ -4575,17 +4827,17 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     return standings;
   });
-  async function readSharedRecordStandings(endpoint) {
-    const server = configuredCommunity();
+  async function readSharedRecordStandings(endpoint,server = configuredCommunity(),signal = recordSyncConnection.signal) {
     const records = new Map();
     let epoch = null, cursor = 0, minimumGameVersion = null, minimumRecordedDate = '';
     let more;
     do {
       const response = await communityFetch(server,'',{
-        method:'POST',headers:{'Content-Type':'application/json'},
+        method:'POST',signal,headers:{'Content-Type':'application/json'},
         body:JSON.stringify({client:null,epoch,cursor,records:[]})
       },endpoint);
       const page = JSON.parse((await readCommunityBody(response,1024*1024)).toString('utf8'));
+      signal.throwIfAborted();
       if (typeof page.epoch !== 'string' || !Number.isSafeInteger(page.cursor) || page.cursor < 0 ||
           !Array.isArray(page.records) || (page.more && page.epoch === epoch && page.cursor <= cursor)) {
         throw new Error('Invalid Track Records response.');
@@ -5139,24 +5391,28 @@ if (primaryInstance) app.whenReady().then(async () => {
     requireEvo(event);
     if (!publicSettings().communityConfigured) throw new Error('Connect a Community Server to see shared EVO records.');
     const endpoint = '/v1/evo/track-records';
-    let standings = await readSharedRecordStandings(endpoint);
+    const server = configuredCommunity();
+    const {signal} = recordSyncConnection;
+    let standings = await readSharedRecordStandings(endpoint,server,signal);
+    signal.throwIfAborted();
     const driver = config.evoDriver;
     if (shareTrackRecords() && enabledGames().includes('evo') && driver) {
-      const server = configuredCommunity();
       const candidates = evoTrackRecords(readEvoLibrary(),driver,standings.minimumRecordedDate);
       let identity;
       for (let offset = 0; offset < candidates.length; offset += 200) {
+        signal.throwIfAborted();
         if (!shareTrackRecords() || !enabledGames().includes('evo') || config.evoDriver !== driver) break;
         identity ??= evoTrackRecordIdentity();
         const response = await communityFetch(server,'',{
-          method:'POST',headers:{'Content-Type':'application/json'},
+          method:'POST',signal,headers:{'Content-Type':'application/json'},
           body:JSON.stringify({...identity,driver,epoch:null,cursor:0,
             records:candidates.slice(offset,offset+200)})
         },endpoint);
         await discardCommunityBody(response);
       }
-      if (identity) standings = await readSharedRecordStandings(endpoint);
+      if (identity) standings = await readSharedRecordStandings(endpoint,server,signal);
     }
+    signal.throwIfAborted();
     return {...standings,records:normalizeEvoSharedRecords(standings.records)};
   });
   function normalizeEvoSharedRecords(records) {

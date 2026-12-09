@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.070</title>
+<title>Total Telemetry · v1.5.071</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -20,8 +20,7 @@
         <button id="switch-evo" type="button" aria-pressed="false"><img class="game-logo" src="evo-game-logo.svg" alt="">Assetto Corsa EVO</button>
       </div>
     </details>
-    <button id="launch-sim" class="button-secondary" type="button" aria-label="Launch LMU"
-      data-tooltip="Launch LMU" data-tooltip-default hidden>
+    <button id="launch-sim" class="button-secondary" type="button" aria-label="Launch LMU" hidden>
       <img src="ignition-button.webp" width="44" height="44" alt="">
     </button>
     <span id="header-loading-status" class="header-activity-status" role="status"></span>
@@ -52,6 +51,7 @@
       <button id="schedule-back" class="button-secondary" type="button" data-ui-icon="chevronLeft" aria-label="Back" title="Back" disabled></button>
       <button id="schedule-forward" class="button-secondary" type="button" data-ui-icon="chevronRight" aria-label="Forward" title="Forward" disabled></button>
       <button id="schedule-refresh" class="button-secondary" type="button" data-ui-icon="update" aria-label="Refresh page" title="Refresh page"></button>
+      <button id="schedule-focus" class="button-secondary" type="button" aria-label="Focus website (F6)" aria-keyshortcuts="F6" title="Press F6 to switch between the website and toolbar" disabled>F6</button>
     </div>
   </div>
   <div class="head-right"><button id="tpr-update-available" data-ui-icon="update" type="button" aria-label="Update Available" hidden><span class="icon-button-label"><span class="update-button-text">Update</span></span></button><button id="server-connection" type="button" aria-haspopup="dialog" data-state="disconnected"><span class="server-light" aria-hidden="true"></span><span class="server-status-text"><span id="server-connection-label">Disconnected</span></span><svg class="server-sync-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path class="server-sync-arrows" d="M20 10a8 8 0 0 0-14.2-3L3 10m0-5v5h5m-4 4a8 8 0 0 0 14.2 3L21 14m0 5v-5h-5"/><path class="server-pause-mark" d="M9 5v14m6-14v14" stroke-width="3"/><path class="server-disconnected-mark" d="M6.5 6.5l11 11m0-11-11 11" stroke-width="2.8"/></svg></button><button id="notifications-button" data-ui-icon="bell" type="button" aria-haspopup="dialog"><span id="notification-count" aria-live="polite">No Notifications</span></button><button id="settings-button" data-ui-icon="settings">Settings</button></div>
@@ -923,7 +923,7 @@
                 <div class="segmented-control" role="group" aria-label="Track zoom">
                   <button id="track-zoom-in" type="button" disabled aria-label="Zoom in on track">+</button>
                   <button id="track-zoom-out" type="button" disabled aria-label="Zoom out on track">−</button>
-                  <button id="track-fit" data-ui-icon="fitTrack" type="button">Fit Track</button>
+                  <button id="track-fit" data-ui-icon="fitTrack" type="button" disabled>Fit Track</button>
                 </div>
                 <select id="track-camera-mode" aria-label="Track camera mode">
                   <option value="follow">Follow Car</option>
@@ -1656,7 +1656,8 @@
           <h3 id="announcement-output-title">Playback</h3>
           <div class="live-audio-choice">
             <label for="sim-telemetry-output">Output Device</label>
-            <select id="sim-telemetry-output"><option value="">Windows Default</option></select>
+            <select id="sim-telemetry-output" aria-describedby="announcement-output-status"><option value="">Windows Default</option></select>
+            <p id="announcement-output-status" class="explanatory-text" role="status" hidden>Using Windows Default until the saved device reconnects.</p>
           </div>
           <div class="appearance-range-setting">
             <label for="sim-telemetry-volume">Volume</label><output id="sim-telemetry-volume-value" for="sim-telemetry-volume">100%</output>

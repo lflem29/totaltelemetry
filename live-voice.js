@@ -42,7 +42,7 @@ async function verifiedModel(cache, id, signal) {
   }
 }
 
-function createLiveVoice(cache) {
+function createLiveVoice(cache,onUnavailable) {
   const runtime = path.join(__dirname,'runtime','python.exe');
   const available = () => fs.existsSync(runtime) && fs.existsSync(path.join(__dirname,'voice-runtime','piper','__init__.py'));
   let active;
@@ -54,6 +54,12 @@ function createLiveVoice(cache) {
     state.controller.abort();
     state.child?.kill();
     state.finish?.(null);
+  }
+
+  function workerFailed(state) {
+    if (active !== state) return;
+    stop();
+    if (state.loaded) onUnavailable?.(state.id);
   }
 
   async function launch(state) {
@@ -69,7 +75,7 @@ function createLiveVoice(cache) {
       function failed(error) {
         clearTimeout(readyTimer);
         lines.close();
-        if (active === state) stop();
+        workerFailed(state);
         reject(error);
       }
       child.once('error',failed);
@@ -112,9 +118,7 @@ function createLiveVoice(cache) {
     if (!state?.loaded || state.id !== id || state.finish || typeof text !== 'string' ||
         text.length > 160 || !text.trim()) return null;
     return new Promise(resolve => {
-      const timer = setTimeout(() => {
-        if (active === state) stop();
-      },speechTimeout);
+      const timer = setTimeout(() => workerFailed(state),speechTimeout);
       state.finish = audio => {
         clearTimeout(timer);
         state.finish = undefined;

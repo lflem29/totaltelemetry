@@ -645,6 +645,10 @@ const scheduleZoomButtons = [
   {button:$('schedule-zoom-in'),step:10,limit:160}
 ];
 function renderScheduleZoom(game) {
+  const reset = $('schedule-zoom-reset');
+  const percent = scheduleZoom[game] + '%';
+  reset.textContent = percent;
+  reset.setAttribute('aria-label','Reset website zoom to 100%. Current zoom ' + percent);
   for (const {button,limit} of scheduleZoomButtons) button.disabled = scheduleZoom[game] === limit;
 }
 for (const {button,step} of scheduleZoomButtons) {
@@ -656,8 +660,10 @@ for (const {button,step} of scheduleZoomButtons) {
   };
 }
 const scheduleNavigationButtons = {back:$('schedule-back'),forward:$('schedule-forward')};
+const scheduleFocusButton = $('schedule-focus');
 let scheduleNavigation = {};
 function renderScheduleNavigation(game) {
+  scheduleFocusButton.disabled = scheduleNavigation.game !== game || !scheduleNavigation.focusable;
   for (const [direction,button] of Object.entries(scheduleNavigationButtons)) {
     button.disabled = scheduleNavigation.game !== game || !scheduleNavigation[direction];
   }
@@ -669,8 +675,34 @@ lmu.onScheduleNavigation?.(state => {
 for (const [direction,button] of Object.entries(scheduleNavigationButtons)) {
   button.onclick = () => void lmu.navigateSchedule(isEvoWorkspace() ? 'evo' : 'lmu',direction).catch(console.warn);
 }
+scheduleFocusButton.onclick = () => void lmu.focusSchedule(isEvoWorkspace() ? 'evo' : 'lmu').catch(console.warn);
+lmu.onScheduleToolbarFocus?.(game => {
+  if (game === (isEvoWorkspace() ? 'evo' : 'lmu') && !$('schedule-zoom').hidden && !document.querySelector('dialog[open]')) {
+    scheduleFocusButton.focus({preventScroll:true});
+  }
+});
+document.addEventListener('keydown',event => {
+  if (event.defaultPrevented || event.repeat || event.key !== 'F6' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      $('schedule-zoom').hidden || scheduleFocusButton.disabled || $('game-selector').open || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  scheduleFocusButton.click();
+});
 
-function syncScheduleView() {
+function showScheduleFailure(game,focusRetry = false) {
+  const evo = game === 'evo';
+  const prefix = evo ? 'evo-' : '';
+  const retry = $(prefix+'schedule-retry');
+  $(prefix+'schedule-status').textContent = evo ? 'EVO Daily Racing could not be loaded.' : 'RaceControl could not be loaded.';
+  retry.hidden = false;
+  if (game !== (isEvoWorkspace() ? 'evo' : 'lmu') || $(prefix+'schedule').hidden) return;
+  const backdrop = $('schedule-menu-backdrop');
+  backdrop.hidden = true;
+  backdrop.removeAttribute('src');
+  if (focusRetry && !document.querySelector('dialog[open]')) retry.focus({preventScroll:true});
+}
+lmu.onScheduleFailure?.(({game,focusRetry}) => showScheduleFailure(game,focusRetry));
+
+function syncScheduleView({retryFailed = false} = {}) {
   if (!lmu.showSchedule) return;
   const evo = document.documentElement.hasAttribute('data-active-evo');
   const prefix = evo ? 'evo-' : '';
@@ -698,7 +730,7 @@ function syncScheduleView() {
   };
   const afterPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   if ((!keepBackdrop && !restoringLiveView) || backdrop.dataset.game !== backdropGame) clearBackdrop();
-  void lmu.showSchedule(top,backdropGame,keepBackdrop).then(async frame => {
+  void lmu.showSchedule(top,backdropGame,keepBackdrop,false,retryFailed).then(async frame => {
     if (presentation !== schedulePresentation) return;
     if (restoringLiveView) {
       await afterPaint();
@@ -723,25 +755,25 @@ function syncScheduleView() {
       await lmu.showSchedule(null,backdropGame,true,true);
     }
   }).catch(() => {
-    if (!Number.isInteger(top) || panel.hidden ||
+    if (presentation !== schedulePresentation || !Number.isInteger(top) || panel.hidden ||
         evo !== document.documentElement.hasAttribute('data-active-evo')) return;
-    clearBackdrop();
-    $(prefix+'schedule-status').textContent = evo ? 'EVO Daily Racing could not be loaded.' : 'RaceControl could not be loaded.';
-    retry.hidden = false;
+    showScheduleFailure(backdropGame);
   }).finally(() => finish?.());
 }
 function openSchedule() {
-  $('schedule-status').textContent = '';
-  $('schedule-retry').hidden = true;
-  if (lmu.showSchedule) finishScheduleLoading = beginLoad('schedule','Loading RaceControl','schedule');
+  if (lmu.showSchedule && $('schedule-retry').hidden) finishScheduleLoading = beginLoad('schedule','Loading RaceControl','schedule');
   setView('schedule');
 }
-$('schedule-tab').onclick = $('schedule-retry').onclick = openSchedule;
-$('evo-schedule-retry').onclick = () => {
-  $('evo-schedule-status').textContent = '';
-  $('evo-schedule-retry').hidden = true;
-  syncScheduleView();
-};
+$('schedule-tab').onclick = openSchedule;
+for (const prefix of ['','evo-']) {
+  const retry = $(prefix+'schedule-retry');
+  retry.onclick = () => {
+    if (document.activeElement === retry) $('schedule-refresh').focus();
+    $(prefix+'schedule-status').textContent = '';
+    retry.hidden = true;
+    syncScheduleView({retryFailed:true});
+  };
+}
 $('schedule-refresh').onclick = () => {
   const evo = isEvoWorkspace();
   const retry = $(evo ? 'evo-schedule-retry' : 'schedule-retry');
@@ -1324,6 +1356,8 @@ $('settings-confirm-driver').onclick = () => {
 $('distance-confirm-driver').onclick = () => {
   if (isEvoWorkspace()) {
     $('settings-button').click();
+    $('settings-tab-evo').click();
+    $('settings-tab-evo-folders').click();
     $('evo-primary-driver').focus();
   } else $('settings-confirm-driver').onclick();
 };
@@ -2333,7 +2367,7 @@ function referenceUnavailableReason(session, hasTelemetry, isCurrentLap = false)
   return '';
 }
 
-function confirmInApp(owner, {title,detail,action,telemetryMove,telemetryCleanup}) {
+function confirmInApp(owner, {title,detail,action,telemetryMove,telemetryCleanup,failedImportReview}) {
   if (!owner.defaultView || owner.querySelector('#app-confirmation[open]')) return Promise.resolve(false);
   const dialog = owner.createElement('dialog');
   dialog.id = 'app-confirmation';
@@ -2392,6 +2426,19 @@ function confirmInApp(owner, {title,detail,action,telemetryMove,telemetryCleanup
     summary.id = 'app-confirmation-space';
     dialog.setAttribute('aria-describedby',message.id + ' ' + summary.id);
     dialog.append(summary,list);
+  }
+  if (failedImportReview) {
+    const list = node('ul',undefined,'failed-import-review');
+    list.tabIndex = 0;
+    list.setAttribute('aria-label','Failed imports to move to the Recycle Bin');
+    for (const file of failedImportReview) {
+      const row = node('li');
+      const kind = file.kind === 'results' ? 'Results XML' : 'Telemetry recording';
+      row.append(node('strong',file.name),node('small',kind + ' · ' + file.folder,'muted'),
+        node('span',file.reason || 'The file could not be read.'));
+      list.append(row);
+    }
+    dialog.append(list);
   }
   dialog.append(form);
   owner.body.append(dialog);
@@ -2471,14 +2518,12 @@ function observeTooltips(owner) {
     fillTooltip(tooltip,trigger.dataset.tooltip,trigger.dataset.tooltipHeading,tooltipRows.get(trigger));
     position();
   };
-  const show = event => {
-    if (event.pointerType === 'touch' || event.buttons) return dismiss();
-    const candidate = event.target.closest?.('[data-tooltip]');
+  const show = (candidate, event) => {
     if (candidate === trigger) return;
     dismiss();
     if (!canShow(candidate)) return;
     trigger = candidate;
-    if (trigger.hasAttribute('data-tooltip-at-pointer')) setPointer(event);
+    if (event && trigger.hasAttribute('data-tooltip-at-pointer')) setPointer(event);
     tooltip = owner.createElement('div');
     tooltip.className = 'explanation-tooltip';
     tooltip.popover = 'manual';
@@ -2498,7 +2543,19 @@ function observeTooltips(owner) {
   function setPointer({clientX,clientY}) {
     pointer = {left:clientX,top:clientY,bottom:clientY,width:0};
   }
-  owner.addEventListener('pointerover',show,true);
+  owner.addEventListener('pointerover',event => {
+    if (event.pointerType === 'touch' || event.buttons) return dismiss();
+    show(event.target.closest?.('[data-tooltip]'),event);
+  },true);
+  owner.addEventListener('focusin',event => {
+    if (event.target.matches?.('.reference-explanation-trigger')) show(event.target);
+  });
+  owner.addEventListener('focusout',event => {
+    if (event.target === trigger) dismiss();
+  });
+  owner.addEventListener('keydown',event => {
+    if (event.key === 'Escape' && event.target === trigger && trigger.matches('.reference-explanation-trigger')) dismiss();
+  });
   owner.addEventListener('pointermove',event => {
     if (!pointer || event.buttons) return;
     setPointer(event);
@@ -2523,6 +2580,13 @@ function referenceControl(button, reason) {
   if (!reason) return button;
   button.disabled = true;
   const trigger = node('span',undefined,'reference-explanation-trigger');
+  trigger.tabIndex = 0;
+  trigger.dataset.focusAction = button.dataset.focusAction ?? button.className;
+  trigger.setAttribute('role','button');
+  trigger.setAttribute('aria-label',button.getAttribute('aria-label') || button.textContent.trim());
+  trigger.setAttribute('aria-disabled','true');
+  trigger.setAttribute('aria-description',reason);
+  button.setAttribute('aria-hidden','true');
   trigger.append(button);
   trigger.onclick = event => event.stopPropagation();
   bindExplanation(trigger,'Reference unavailable',reason);
@@ -2548,8 +2612,8 @@ function restoreTableFocusAfterUpdate(body, fallback) {
   return () => {
     const replacement = [...body.rows].find(item => item.dataset.focusKey === key);
     const cell = replacement?.cells[column];
-    const control = cell && [...cell.querySelectorAll('button:not([hidden]):not(:disabled)')]
-      .find(button => (button.dataset.focusAction ?? button.className) === action);
+    const control = cell && [...cell.querySelectorAll('button:not([hidden]):not(:disabled),.reference-explanation-trigger')]
+      .find(control => (control.dataset.focusAction ?? control.className) === action);
     (control ?? (replacement?.hasAttribute('tabindex') ? replacement : fallback)).focus({preventScroll:true});
   };
 }
@@ -2606,10 +2670,17 @@ function importedLapRemoveButton(entry,description,removeEntry,status) {
   return remove;
 }
 
+function importedLapReferenceUnavailable(entry) {
+  if (selected?.evoId) return 'Choose a lap from the loaded game.';
+  const timed = entry.lap?.kind === 'complete' && Number.isFinite(entry.lap.time) && entry.lap.time > 0;
+  return referenceUnavailableReason(entry,timed,selected?.path === entry.path);
+}
 function renderComparisonLaps() {
+  const body = $('comparison-lap-list');
+  const restoreFocus = restoreTableFocusAfterUpdate(body,$('comparison-laps-title'));
   const imported = [...(settings.comparisonLaps ?? [])].reverse();
   const entries = filterLibraryEntries('imported-lap-filters', imported).filter(entry =>
-    !compatibleReferencesOnly || entry.path === selected.path || matchesReferenceSession(entry));
+    !compatibleReferencesOnly || !importedLapReferenceUnavailable(entry));
   updateListFilterState($('imported-lap-filters'),$('reset-imported-lap-filters'),compatibleReferencesOnly);
   $('imported-laps-empty').textContent = !imported.length ? 'No saved laps yet.' :
     compatibleReferencesOnly ? noCompatibleReferences : 'No saved laps match these filters.';
@@ -2621,10 +2692,10 @@ function renderComparisonLaps() {
   setListCount('imported-list-count',entries.length,imported.length,'Lap');
   $('imported-laps-empty').hidden = Boolean(entries.length);
   positionListActions('imported',!entries.length);
-  $('comparison-lap-list').replaceChildren(...entries.map(entry => {
+  body.replaceChildren(...entries.map(entry => {
     const add = node('button', useAsReferenceLabel, 'reference-add');
     addButtonIcon(add, 'bookmark');
-    const unavailable = referenceUnavailableReason(entry,entry.lap.kind === 'complete',selected?.path === entry.path);
+    const unavailable = importedLapReferenceUnavailable(entry);
     add.type = 'button';
     add.setAttribute('aria-pressed', String(referenceSessionPath === entry.path));
     add.onclick = () => selectReferenceSession(entry.path);
@@ -2636,6 +2707,7 @@ function renderComparisonLaps() {
     return importedLapRow(entry,() => openImportedLap(entry,loadOnly ? 'library' : 'viewer'),
       referenceControl(add,unavailable),remove,loadOnly ? 'Load Session' : undefined);
   }));
+  restoreFocus();
 }
 
 function showLapTransfer(progress, status, stage, received, total) {
@@ -3112,13 +3184,17 @@ $('community-server-form').onsubmit = async event => {
     serverConnectionState = 'disconnected';
     serverConnectionFailed = false;
     serverSyncUntil = 0;
-    lastServerSync = null;
-    serverSyncError = false;
+    for (const health of Object.values(recordSyncHealth)) {
+      health.lastSuccess = null;
+      health.failed = false;
+    }
+    evoRecordsError = '';
     communityServerVersion = '';
     serverEvents.length = 0;
     renderServerStatus();
     refreshRecordsFromScan();
-    void refreshFriendRecords(true);
+    if (isEvoWorkspace()) void refreshEvoRecords(true);
+    else void refreshFriendRecords(true);
     settingsFields();
     key.value = owner.value = '';
     status.textContent = 'Community server settings saved.';
@@ -3271,8 +3347,10 @@ let serverConnectionState = 'disconnected';
 let serverConnectionFailed = false;
 let serverSyncUntil = 0;
 let serverStatusTimer;
-let lastServerSync = null;
-let serverSyncError = false;
+const recordSyncHealth = {
+  lmu:{lastSuccess:null,failed:false},
+  evo:{lastSuccess:null,failed:false}
+};
 let communityServerVersion = '';
 const importantServerActions = new Map([
   ['Sending Request','Telemetry Request Sent'],['Sending Response','Request Response Sent'],
@@ -3340,6 +3418,10 @@ lmu.onCommunityActivity?.(({id,action,state,status,message,transferStep}) => {
     if (backgroundSyncActions.has(action)) serverSyncUntil = performance.now() + 900;
   } else {
     serverOperations.delete(id);
+    if (state === 'cancelled') {
+      renderServerStatus();
+      return;
+    }
     if (state === 'connected' || status >= 200 && status < 300) {
       serverConnectionState = 'connected';
       serverConnectionFailed = false;
@@ -3362,14 +3444,22 @@ function logServerEvent(text, deduplicate = false) {
   serverEvents.length = Math.min(100,serverEvents.length);
   if ($('server-events-dialog').open) renderServerEvents();
 }
+function updateRecordSyncHealth(game,failed) {
+  const health = recordSyncHealth[game];
+  health.failed = failed;
+  if (!failed) health.lastSuccess = new Date();
+  if ($('server-events-dialog').open) renderServerEvents();
+}
+
 function renderServerEvents() {
-  const lastSync = lastServerSync ? 'Last successful sync at ' + lastServerSync.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) + '.' : '';
+  const {lastSuccess,failed} = recordSyncHealth[isEvoWorkspace() ? 'evo' : 'lmu'];
+  const lastSync = lastSuccess ? 'Last successful sync at ' + lastSuccess.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) + '.' : '';
   $('server-sync-health').textContent = !settings.communityConfigured ? 'Community Server is not configured.' :
-    serverSyncError ? ('Sync failed. Retrying automatically. ' + lastSync).trimEnd() :
+    failed ? ('Sync failed. Retrying automatically. ' + lastSync).trimEnd() :
     lastSync || 'Waiting for the first sync.';
   $('server-version-row').hidden = !settings.communityConfigured;
   $('connected-server-version').textContent = communityServerVersion ?
-    'v' + communityServerVersion : lastServerSync ? 'Not Reported' : 'Unavailable';
+    'v' + communityServerVersion : lastSuccess ? 'Not Reported' : 'Unavailable';
   $('server-events-empty').hidden = !!serverEvents.length;
   $('server-events').replaceChildren(...serverEvents.map(({time,text}) =>
     node('li',time.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) + ' · ' + text)));
@@ -3908,17 +3998,13 @@ async function refreshFriendRecords(changed = false) {
     const requests = lmu.trackRecordRequest ? await lmu.trackRecordRequest('list') : null;
     if (!gameEnabled('lmu') || generation !== friendConnectionGeneration) return;
     setTrackRecordSyncNotice(syncStatus);
-    lastServerSync = new Date();
-    serverSyncError = false;
+    updateRecordSyncHealth('lmu',false);
     void checkTprUpdate();
-    if ($('server-events-dialog').open) renderServerEvents();
     if (requests) await updateRecordRequests(requests);
   } catch (error) {
     if (generation === friendConnectionGeneration) {
-      const unreachable = isCommunityUnreachable(requestErrorText(error));
-      serverSyncError = !unreachable;
-      if ($('server-events-dialog').open) renderServerEvents();
-      if (unreachable) return;
+      updateRecordSyncHealth('lmu',true);
+      if (isCommunityUnreachable(requestErrorText(error))) return;
       setTrackRecordSyncNotice(error.message.includes('route is no longer available')
         ? 'Update the Community Server to sync Track Records.'
         : 'Friends’ records could not sync. Retrying automatically.');
@@ -5016,8 +5102,14 @@ recentSessionTable.addEventListener('scroll', () => {
 
 const favouriteSessionsFilter = $('show-favourite-sessions');
 const showFavouriteSessions = () => favouriteSessionsFilter.getAttribute('aria-pressed') === 'true';
-function favouriteSessionKey(session) {
-  return JSON.stringify([session.filename || session.path,session.recorded,session.session,session.driver]);
+function favouriteSessionKey(session, driver = session.driver) {
+  return JSON.stringify([session.filename || session.path,session.recorded,session.session,driver]);
+}
+
+function favouriteSessionKeys(session,event) {
+  const result = session.resultsOnly ? session : event?.telemetryPath === session.path ? event : undefined;
+  return result ? [favouriteSessionKey(result,result.resultsDriver),favouriteSessionKey(result),favouriteSessionKey(session)] :
+    [favouriteSessionKey(session)];
 }
 
 function renderLibrary({resetRecentSessions = false} = {}) {
@@ -5038,9 +5130,11 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   compatibleFilter.checked = compatibleOnly;
   compatibleFilter.disabled = favouritesOnly;
   const favouriteKeys = favouritesOnly ? new Set(settings.favouriteSessions ?? []) : null;
+  const linkedResults = favouritesOnly ? new Map(resultEvents.filter(event => event.telemetryPath)
+    .map(event => [event.telemetryPath,event])) : null;
   const matches = filterLibraryEntries('recent-session-filters', recentEntries).filter(session =>
     (!ignoreZeroLapSessions || session.timed !== 0) &&
-    (!favouriteKeys || favouriteKeys.has(favouriteSessionKey(session))) &&
+    (!favouriteKeys || favouriteSessionKeys(session,linkedResults.get(session.path)).some(key => favouriteKeys.has(key))) &&
     (!sessionType || session.session?.trim().toLowerCase().startsWith(sessionType)) &&
     (!compatibleOnly || isCompatibleReferenceRecording(session)));
   updateListFilterState($('recent-session-filters'),$('reset-library-filters'),favouritesOnly);
@@ -5232,7 +5326,8 @@ function sessionDateCell(recorded) {
   return timestamp;
 }
 
-function sessionFavouriteButton(setting,key,isFiltered,refresh,filterButton) {
+function sessionFavouriteButton(setting,keys,isFiltered,refresh,filterButton) {
+  const aliases = Array.isArray(keys) ? keys : [keys];
   const button = node('button',undefined,'button-secondary favourite-toggle session-favourite');
   addButtonIcon(button,'star');
   button.type = 'button';
@@ -5241,16 +5336,19 @@ function sessionFavouriteButton(setting,key,isFiltered,refresh,filterButton) {
     button.setAttribute('aria-pressed',String(active));
     button.dataset.tooltip = active ? 'Remove from Favourites' : 'Add to Favourites';
   };
-  update((settings[setting] ?? []).includes(key));
+  update(aliases.some(key => settings[setting]?.includes(key)));
   button.onclick = () => {
-    const keys = new Set(settings[setting] ?? []);
-    if (keys.has(key)) keys.delete(key);
-    else keys.add(key);
-    save({[setting]:[...keys]});
+    const favourites = new Set(settings[setting] ?? []);
+    const active = !aliases.some(key => favourites.has(key));
+    for (const key of aliases) {
+      if (active) favourites.add(key);
+      else favourites.delete(key);
+    }
+    save({[setting]:[...favourites]});
     if (isFiltered()) {
       refresh();
       filterButton.focus();
-    } else update(keys.has(key));
+    } else update(active);
   };
   return button;
 }
@@ -5333,7 +5431,7 @@ function recentSessionRow(session) {
   if (lmu.trashTelemetryRecording && session.recordingStamp) {
     actions.append(deleteSessionTelemetryButton(session,trackTitle));
   }
-  actions.append(sessionFavouriteButton('favouriteSessions',favouriteSessionKey(session),
+  actions.append(sessionFavouriteButton('favouriteSessions',favouriteSessionKeys(session,event),
     showFavouriteSessions,renderLibrary,favouriteSessionsFilter));
   actions.append(sessionDataButton(trackTitle,session.recorded,sessionDataChecks(session,event),() => {
     evoSessionData = undefined;
@@ -5806,7 +5904,7 @@ function compatibleLapPool() {
     .flatMap(session => session.laps.filter(item => item.kind === 'complete' &&
       (session.path !== selected.path || item.id !== lap.id)).map(lap => ({session, lap})))
     .concat(lap.kind === 'complete' && !selected.evoId ? (settings.comparisonLaps ?? [])
-      .filter(session => session.path !== selected.path && matchesReferenceSession(session))
+      .filter(session => !importedLapReferenceUnavailable(session))
       .map(session => ({session,lap:session.lap,imported:true})) : [])
     .sort((a,b) => Number(b.lap.validity === 'official') - Number(a.lap.validity === 'official') ||
       (a.lap.time ?? Infinity) - (b.lap.time ?? Infinity));
@@ -5962,6 +6060,7 @@ function resetLoadedTelemetry() {
   ready = referenceLoading = pinned = false;
   renderReferenceLoading();
   selected = lap = reference = primary = secondary = undefined;
+  updateTrackZoomButtons(false);
   renderSavedSegments();
   readoutRows = [];
   $('channel-list').replaceChildren(node('p','No lap loaded.'));
@@ -6433,6 +6532,8 @@ async function readPrimary(prefetchedChannels) {
   stop();
   primary = secondary = null;
   referenceLoading = false;
+  updateTrackZoomButtons(false);
+  renderSavedSegments();
   updateActiveLapComparison();
   renderSessionSummary();
   renderLoadedSessions();
@@ -9436,7 +9537,6 @@ function setTelemetryZoom(next) {
   }
   previousTrackCamera ??= {mode:trackCameraMode.value, camera:{...trackCamera}, override:trackCameraOverride};
   trackCameraMode.value = 'section';
-  updateTrackZoomButtons();
   trackCameraOverride = undefined;
 }
 function zoomToTelemetryRange(next, start = next[0]) {
@@ -11825,7 +11925,11 @@ function buildCharts() {
     headerEnd.append(exportActions);
     head.append(headerEnd);
     const canvas = node('canvas');
-    canvas.setAttribute('aria-label', title);
+    canvas.tabIndex = 0;
+    canvas.setAttribute('aria-label', title + ' chart');
+    canvas.setAttribute('aria-description',
+      'Use Left and Right to move the cursor, or Home and End to move to either end. ' +
+      'Enter locks or unlocks the cursor. Hold Shift while moving to select a range, then press Enter to zoom or Escape to cancel.');
     const resizer = node('button', undefined, 'resize');
     resizer.setAttribute('aria-label', 'Resize ' + title + ' chart. Use arrow keys.');
     const row = {key, edit, canvas, output, cache:null, group, hasSpeedTrace, cornerAnalysis, segmentAnalysis, deltaWidth, speed,
@@ -11879,6 +11983,52 @@ function buildCharts() {
       const f = Math.max(0,Math.min(1,(event.clientX - rect.left - left)/(right-left)));
       return range[0] + f*(range[1]-range[0]);
     }
+    function cancelKeyboardSelection() {
+      if (selection?.row !== row || !selection.keyboard) return;
+      selection = null;
+      scheduleRender(canvas.ownerDocument.defaultView);
+    }
+    canvas.addEventListener('blur',cancelKeyboardSelection);
+    canvas.addEventListener('keydown',event => {
+      if (!ready || event.altKey || event.ctrlKey || event.metaKey) return;
+      const keyboardSelection = selection?.row === row && selection.keyboard ? selection : null;
+      const [start,end] = range;
+      const current = keyboardSelection?.x ?? Math.max(start,Math.min(end,cursor));
+      const step = (end - start) / 100;
+      const next = {ArrowLeft:current - step,ArrowRight:current + step,Home:start,End:end}[event.key];
+      const sourceWindow = canvas.ownerDocument.defaultView;
+      if (Number.isFinite(next)) {
+        event.preventDefault();
+        stop();
+        const x = Math.max(start,Math.min(end,next));
+        if (event.shiftKey) {
+          selection = {row,initial:keyboardSelection?.initial ?? current,x,keyboard:true};
+          scheduleRender(sourceWindow);
+        } else {
+          cancelKeyboardSelection();
+          seek(x,false,sourceWindow);
+        }
+      } else if (event.key === 'Enter' && !event.repeat) {
+        event.preventDefault();
+        stop();
+        if (keyboardSelection) {
+          cancelKeyboardSelection();
+          if (Math.abs(keyboardSelection.initial - keyboardSelection.x) > .01) {
+            zoomToTelemetryRange([Math.min(keyboardSelection.initial,keyboardSelection.x),
+              Math.max(keyboardSelection.initial,keyboardSelection.x)]);
+          }
+        } else {
+          pinned = !pinned;
+          if (pinned) pinnedGraph = row.key;
+          seek(current,false,sourceWindow);
+          updatePin();
+        }
+      } else if (event.key === 'Escape' && keyboardSelection) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelKeyboardSelection();
+      }
+    });
     canvas.addEventListener('pointerenter', () => {
       row.hovering = true;
       scheduleRender();
@@ -11890,10 +12040,10 @@ function buildCharts() {
     canvas.addEventListener('pointermove', e => {
       const x = position(e);
       const sourceWindow = canvas.ownerDocument.defaultView;
-      if (selection?.row === row) {
+      if (selection?.row === row && !selection.keyboard) {
         selection.x = x;
         scheduleRender(sourceWindow);
-      } else if (!pinned && !playing) seek(x, false, sourceWindow);
+      } else if (!selection?.keyboard && !pinned && !playing) seek(x, false, sourceWindow);
     });
     canvas.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
@@ -11903,7 +12053,7 @@ function buildCharts() {
       scheduleRender(canvas.ownerDocument.defaultView);
     });
     canvas.addEventListener('pointerup', e => {
-      if (selection?.row !== row) return;
+      if (selection?.row !== row || selection.keyboard) return;
       const x = position(e);
       if (Math.abs(e.clientX - selection.screen) > 7 && Math.abs(x-selection.initial) > .01) {
         stop();
@@ -11919,7 +12069,7 @@ function buildCharts() {
       scheduleRender(canvas.ownerDocument.defaultView);
     });
     for (const event of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(event, () => {
-      if (selection?.row !== row) return;
+      if (selection?.row !== row || selection.keyboard) return;
       selection = null;
       scheduleRender(canvas.ownerDocument.defaultView);
     });
@@ -12658,7 +12808,7 @@ const trackPanel = $('track-location');
 const trackCameraMode = $('track-camera-mode');
 let previousTrackCamera;
 let trackCameraOverride;
-let evoTrackManualRange;
+let trackManualRange;
 new ResizeObserver(scheduleRender).observe(racingMap);
 const trackCamera = {zoom:1, x:0, y:0};
 const trackColours = {brake:'#ff4545', throttle:'#32e260'};
@@ -12667,7 +12817,6 @@ let trackDrag;
 function restoreTrackCamera() {
   if (!previousTrackCamera) return;
   trackCameraMode.value = previousTrackCamera.mode;
-  updateTrackZoomButtons();
   Object.assign(trackCamera, previousTrackCamera.camera);
   trackCameraOverride = previousTrackCamera.override;
   previousTrackCamera = undefined;
@@ -12677,7 +12826,7 @@ function fitTrack() {
   scheduleRender();
 }
 function zoomTrack(factor, x = racingMap.clientWidth / 2, y = racingMap.clientHeight / 2) {
-  if (selected?.evoId) evoTrackManualRange = range;
+  if (selected?.evoId || trackCameraMode.value === 'section') trackManualRange = range;
   if (trackCameraMode.value !== 'follow') trackCameraOverride = cursor;
   const zoom = Math.max(1, Math.min(80, trackCamera.zoom * factor));
   const ratio = zoom / trackCamera.zoom;
@@ -12690,11 +12839,13 @@ function zoomTrack(factor, x = racingMap.clientWidth / 2, y = racingMap.clientHe
 }
 function inspectTrackLocation(x, y) {
   if (!trackProjection) return;
-  const [a, b] = trackRoutes(trackCameraMode.value === 'section');
+  const evo = Boolean(selected?.evoId);
+  const [a,b] = evo
+    ? [primary?.trackMap?.lapDistancePoints ?? [],[]] : trackRoutes(trackCameraMode.value === 'section');
   const data = a.length > 1 ? primary : visibleReferenceLap();
   if (!data) return;
   const points = data === primary ? a : b;
-  let best = 30 ** 2, time;
+  let best = 30 ** 2, position;
   for (let i = 1; i < points.length; i++) {
     const [ax, ay] = trackProjection(points[i - 1]);
     const [bx, by] = trackProjection(points[i]);
@@ -12705,10 +12856,10 @@ function inspectTrackLocation(x, y) {
     const error = (x - ax - fraction * dx) ** 2 + (y - ay - fraction * dy) ** 2;
     if (error >= best) continue;
     best = error;
-    time = points[i - 1][2] + fraction * (points[i][2] - points[i - 1][2]);
+    position = points[i - 1][2] + fraction * (points[i][2] - points[i - 1][2]);
   }
-  if (time === undefined) return;
-  seek(graphPosition(data, time), false);
+  if (position === undefined) return;
+  seek(graphPosition(data,evo ? data.timeAt(position) : position),false);
   return true;
 }
 const telemetrySidebarViews = {
@@ -12943,7 +13094,7 @@ function measureSegmentTime(segment,data) {
   return Number.isFinite(time) && time > 0 ? time : undefined;
 }
 function viewSavedSegment(segment) {
-  if (!segment || !ready || !primary?.useDistance) return;
+  if (!segment || !ready || !primary?.useDistance || lap?.kind !== 'complete') return;
   const next = segmentTimeRange(segment,primary).map(time => graphPosition(primary,time));
   zoomToTelemetryRange(next);
 }
@@ -12959,11 +13110,13 @@ function renderSavedSegments() {
   const all = visibleSegments();
   const hasCorners = all.some(segment => segment.source);
   const active = segmentPicker.value;
+  const canZoom = ready && primary?.useDistance && lap?.kind === 'complete';
   showTrackCorners.checked = settings.showTrackCorners === true;
   $('track-corner-credit').hidden = !all.some(segment => segment.source === 'map');
-  $('save-telemetry-segment').disabled = !ready || !primary?.useDistance || lap?.kind !== 'complete' || !segmentTrack(selected);
+  $('save-telemetry-segment').disabled = !canZoom || !segmentTrack(selected);
   exportSegmentsButton.disabled = exportingSegments || !all.length;
-  setStatus(segmentStatus, hasCorners ? 'Select a segment to zoom. Track-section ranges are approximate.'
+  setStatus(segmentStatus, all.length && !canZoom ? 'Select a complete lap with usable distance to zoom to a segment.'
+    : hasCorners ? 'Select a segment to zoom. Track-section ranges are approximate.'
     : showTrackCorners.checked ? 'Track sections require a complete lap with usable track geometry and distance.'
     : all.length ? 'Select a saved segment to zoom to it.'
     : 'Select a range on a complete lap to save a segment for this layout.', {temporary:false});
@@ -12972,7 +13125,7 @@ function renderSavedSegments() {
     const open = node('button',segment.name,'button-secondary telemetry-segment-open');
     open.type = 'button';
     open.title = segment.name;
-    open.disabled = !ready || !primary?.useDistance;
+    open.disabled = !canZoom;
     open.onclick = () => viewSavedSegment(segment);
     row.append(open);
     if (segment.source) return row;
@@ -12998,7 +13151,7 @@ function renderSavedSegments() {
     segmentTimingContext = context;
     resetSegmentTiming();
   }
-  $('show-segment-range').disabled = !segmentPicker.value || !ready || !primary?.useDistance;
+  $('show-segment-range').disabled = !segmentPicker.value || !canZoom;
 }
 showTrackCorners.onchange = () => {
   save({showTrackCorners:showTrackCorners.checked});
@@ -13345,17 +13498,12 @@ bookmarkForm.onsubmit = event => {
 };
 bookmarkDialog.addEventListener('close',() => { bookmarkDraft = undefined; });
 function resetTrackView() {
-  if (selected?.evoId) {
-    evoTrackManualRange = range;
-    fitTrack();
-    return;
-  }
-  if (trackCameraMode.value === 'section') {
+  if (selected?.evoId) trackManualRange = range;
+  else {
+    trackCameraMode.value = 'follow';
+    previousTrackCamera = undefined;
     trackCameraOverride = undefined;
-    scheduleRender();
-    return;
   }
-  trackCameraOverride = cursor;
   fitTrack();
 }
 $('track-fit').onclick = resetTrackView;
@@ -13363,12 +13511,15 @@ racingMap.addEventListener('contextmenu', event => {
   event.preventDefault();
   resetTrackView();
 });
-function updateTrackZoomButtons() {
-  const section = trackCameraMode.value === 'section';
-  $('track-zoom-in').disabled = $('track-zoom-out').disabled = section;
+function updateTrackZoomButtons(available) {
+  const disabled = !available;
+  for (const id of ['track-zoom-in','track-zoom-out','track-fit']) {
+    const button = $(id);
+    if (button.disabled !== disabled) button.disabled = disabled;
+  }
 }
 trackCameraMode.onchange = () => {
-  updateTrackZoomButtons();
+  trackManualRange = undefined;
   trackCameraOverride = undefined;
   scheduleRender();
 };
@@ -13390,7 +13541,7 @@ racingMap.addEventListener('pointermove', event => {
     const dx = event.clientX - trackDrag.x, dy = event.clientY - trackDrag.y;
     if (!trackDrag.moved && Math.hypot(dx, dy) < 4) return;
     trackDrag.moved = true;
-    if (selected?.evoId) evoTrackManualRange = range;
+    if (selected?.evoId || trackCameraMode.value === 'section') trackManualRange = range;
     trackCameraOverride = cursor;
     trackCamera.x = trackDrag.panX + dx;
     trackCamera.y = trackDrag.panY + dy;
@@ -13910,6 +14061,8 @@ function createCentrelineMap(geometry,data) {
     return progress * length;
   };
   const positionAt = time => canLocate ? positionAtDistance(distanceAtTime(time)) : undefined;
+  const lapDistancePoints = canLocate ? points.map(([x,y],index) =>
+    [x,y,start + (end - start) * distances[index] / length]) : undefined;
   const sectionAt = (from, to) => {
     if (!canLocate) return;
     const first = distanceAtTime(from), last = distanceAtTime(to);
@@ -13927,7 +14080,7 @@ function createCentrelineMap(geometry,data) {
     const distance = length * part;
     return [positionAtDistance(distance),positionAtDistance(Math.min(length,distance + 5))];
   });
-  return {points,length,anchored,hasSeparateFinish:Boolean(geometry.source?.timingLine?.finish),
+  return {points,lapDistancePoints,length,anchored,hasSeparateFinish:Boolean(geometry.source?.timingLine?.finish),
     corners,namedCorners:canLocate ? geometry.namedCorners ?? [] : [],positionAt,sectionAt,
     sectorFractions,sectorMarkers,sectorSource:sectorTiming?.source,
     attribution:geometry.attribution,orientations:centrelineMapOrientations(points),
@@ -13955,7 +14108,7 @@ function paintEvoTrackMap({ctx,width,height}, map, time, interactive) {
     bestScale = northUpScale;
   }
   const {cos,sin,centreX,centreY} = orientation;
-  if (interactive && evoTrackManualRange !== range) {
+  if (interactive && trackManualRange !== range) {
     const section = !isWholeLapRange(range) && map.sectionAt(...range.map(value => graphTime(primary,value)));
     if (section) {
       const xs = section.map(([x,y]) => x * cos - y * sin);
@@ -13974,6 +14127,7 @@ function paintEvoTrackMap({ctx,width,height}, map, time, interactive) {
     width / 2 + camera.x + (x * cos - y * sin - centreX) * scale,
     height / 2 + camera.y - (x * sin + y * cos - centreY) * scale
   ];
+  if (interactive && map.lapDistancePoints) trackProjection = project;
   ctx.save();
   ctx.beginPath();
   points.forEach((point,index) => index ? ctx.lineTo(...project(point)) : ctx.moveTo(...project(point)));
@@ -14035,6 +14189,8 @@ function paintMap(canvas, interactive = false) {
   ctx.clearRect(0,0,width,height);
   const evo = Boolean(selected?.evoId);
   const trackMap = evo ? primary?.trackMap : undefined;
+  if (interactive) updateTrackZoomButtons(Boolean(trackMap) || (!evo &&
+    [primary,visibleReferenceLap()].some(data => data && route(data).length > 1)));
   const credit = interactive ? trackPanel.querySelector('[data-evo-map-credit]') : $('map-sector-credit');
   credit.hidden = trackMap?.attribution !== '© OpenStreetMap contributors';
   canvas.title = trackMap?.outlineNote ?? '';
@@ -14081,7 +14237,7 @@ function paintMap(canvas, interactive = false) {
   const camera = interactive ? trackCamera : {zoom:1, x:0, y:0};
   const baseScale = Math.min(Math.max(1,width-36)/(maxX-minX||1),Math.max(1,height-32)/(maxY-minY||1));
   const centreX = (minX + maxX) / 2, centreY = (minY + maxY) / 2;
-  const automatic = interactive && trackCameraOverride !== cursor;
+  const automatic = interactive && trackCameraOverride !== cursor && (!sectionMode || trackManualRange !== range);
   if (automatic && trackCameraMode.value === 'corner') {
     frameCurrentCorner(camera, a.length ? primary : visibleReference, a.length ? visibleReference : null,
       position, correction, width, height, baseScale, centreX, centreY);
@@ -15228,6 +15384,7 @@ function updateLiveMonitoringStatus(watching = settings.backgroundActivityMode =
   const waitingFor = games.map(game => game === 'lmu' ? 'LMU' : 'AC EVO').join(' or ') || 'a game';
   const activity = {
     unavailable:['unavailable','Live Monitoring is unavailable.'],
+    recovering:['unavailable','Live Monitoring stopped. Reconnecting…'],
     driving:['enabled','Driving. Automatic syncing and update checks are paused.'],
     checking:['enabled','Checking for a finished recording.']
   }[liveMonitoringState];
@@ -15542,11 +15699,18 @@ function engineerInformationSpeech(action,info) {
       for (const corner of damage.detachedWheels ?? []) parts.push(corner + ' wheel detached.');
       for (const corner of damage.flatTyres ?? []) parts.push(corner + ' tyre is flat.');
       if (damage.rearWingDetached) parts.push('Rear wing detached.');
-      for (const zone of damage.zones) {
-        if (zone.percent !== undefined) parts.push(zone.location + ' damage, ' + zone.percent + ' percent.');
-        else parts.push((zone.level === 2 ? 'Heavier' : 'Light') + ' damage, ' + zone.location + '.');
-      }
-      return parts.join(' ') || 'No damage reported.';
+      const describeZone = (zone,concise = false) => zone.percent !== undefined
+        ? zone.location + (concise ? ', ' : ' damage, ') + zone.percent + ' percent.'
+        : (zone.level === 2 ? 'Heavier' : 'Light') + ' damage, ' + zone.location + '.';
+      const zones = damage.zones ?? [];
+      const report = parts.concat(zones.map(zone => describeZone(zone))).join(' ');
+      if (report.length <= announcementSpeechLimit) return report || 'No damage reported.';
+      const bySeverity = zones.slice().sort((a,b) => (b.percent ?? b.level) - (a.percent ?? a.level));
+      const summary = ['Damage report.',...parts,...bySeverity.map(zone => describeZone(zone,true))];
+      if (summary.join(' ').length <= announcementSpeechLimit) return summary.join(' ');
+      const more = 'Other damage also detected.';
+      while (summary.join(' ').length + more.length + 1 > announcementSpeechLimit) summary.pop();
+      return summary.concat(more).join(' ');
     }
     case 'usage-leader':
     case 'usage-ahead':
@@ -15919,6 +16083,7 @@ async function refreshEvoRecords(force = false) {
   const connection = friendConnectionGeneration;
   const driver = settings.evoDriver;
   const request = (async () => {
+    let syncing = false;
     try {
       const local = await lmu.evoLocalTrackRecords(evoTrophySnapshot?.generation === connection ? evoTrophySnapshot.minimumRecordedDate : undefined);
       if (!gameEnabled('evo') || connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
@@ -15929,6 +16094,7 @@ async function refreshEvoRecords(force = false) {
         return;
       }
       if (!automaticBackgroundWorkAllowed()) return;
+      syncing = true;
       const {records,minimumRecordedDate} = await lmu.syncEvoTrackRecords();
       const eligibleLocal = await lmu.evoLocalTrackRecords(minimumRecordedDate);
       if (!gameEnabled('evo') || connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
@@ -15941,6 +16107,7 @@ async function refreshEvoRecords(force = false) {
       evoTrophySnapshot = {generation:connection,minimumRecordedDate,ownKey,...standings,activityContests,
         ownSharedRecords:records.filter(record => ownKey && normaliseDriverName(record.driver) === ownKey),
         activity:updateTrophyActivity(activityContests,'evo',minimumRecordedDate ?? '')};
+      updateRecordSyncHealth('evo',false);
       if (isEvoWorkspace() && view === 'trophies') {
         $('trophy-status').hidden = true;
         showTrophyStandings(evoTrophySnapshot);
@@ -15948,6 +16115,7 @@ async function refreshEvoRecords(force = false) {
     } catch (error) {
       if (!gameEnabled('evo') || connection !== friendConnectionGeneration || driver !== settings.evoDriver) return;
       evoRecordsError = requestErrorText(error);
+      if (syncing) updateRecordSyncHealth('evo',true);
       if (isEvoWorkspace() && view === 'trophies' && !activeTrophySnapshot()) {
         $('trophy-content').hidden = true;
         $('trophy-activity-scroll').hidden = true;
@@ -15961,7 +16129,9 @@ async function refreshEvoRecords(force = false) {
   try { await request; }
   finally {
     if (evoRecordsRequest === request) evoRecordsRequest = undefined;
-    if (driver !== settings.evoDriver) void refreshEvoRecords(true);
+    if (driver !== settings.evoDriver || connection !== friendConnectionGeneration && isEvoWorkspace()) {
+      void refreshEvoRecords(true);
+    }
   }
 }
 
@@ -15978,7 +16148,6 @@ function updateLaunchSimButton(evo) {
   const label = 'Launch ' + game + (vr ? ' in VR (OpenXR)' : '');
   launchSimButton.hidden = typeof lmu.launchSim !== 'function';
   launchSimButton.setAttribute('aria-label',label);
-  launchSimButton.dataset.tooltip = label;
 }
 launchSimButton.onclick = async () => {
   if (savingGamePreferences) return;
@@ -17689,20 +17858,14 @@ $('move-telemetry').onclick = async () => {
   telemetryMoveIssues.replaceChildren();
   telemetryMoveIssues.hidden = true;
   try {
-    const {moved,issues,cancelled} = await lmu.moveTelemetry();
+    const {moved,issues,cancelled,total,telemetryBookmarks} = await lmu.moveTelemetry();
+    if (telemetryBookmarks) settings.telemetryBookmarks = telemetryBookmarks;
     if (cancelled) {
       telemetryMoveStatus.textContent = '';
       return;
     }
     const paths = new Map(moved.map(({source,destination}) => [source,destination]));
     for (const destination of paths.values()) seenTelemetry.add(destination);
-    const bookmarks = settings.telemetryBookmarks ?? [];
-    if (bookmarks.some(bookmark => paths.has(bookmark.path) || paths.has(bookmark.reference?.path))) {
-      save({telemetryBookmarks:bookmarks.map(bookmark => ({...bookmark,
-        path:paths.get(bookmark.path) ?? bookmark.path,
-        reference:bookmark.reference && {...bookmark.reference,
-          path:paths.get(bookmark.reference.path) ?? bookmark.reference.path}}))});
-    }
     if (paths.has(selected?.path)) selected = {...selected,path:paths.get(selected.path)};
     const currentReference = referenceKey(reference);
     const savedReference = savedReferenceLapKey();
@@ -17715,7 +17878,7 @@ $('move-telemetry').onclick = async () => {
       if (manualReference === currentReference) manualReference = referenceKey(reference);
     }
     telemetryMoveStatus.textContent = moved.length || issues.length
-      ? `Moved ${moved.length} of ${moved.length + issues.length} recordings.`
+      ? `Moved ${moved.length} of ${total} recordings.`
       : 'No telemetry files to move.';
     telemetryMoveIssues.replaceChildren(...issues.map(issue => node('li',issue)));
     telemetryMoveIssues.hidden = !issues.length;
@@ -17772,8 +17935,11 @@ async function cleanUpFailedImports() {
   try {
     const {trashed,issues,cancelled} = await lmu.trashFailedImports();
     if (!cancelled) {
-      if (trashed) notifySystem(`Moved ${trashed} ${trashed === 1 ? 'file' : 'files'} to the Recycle Bin.`);
-      for (const status of failedImportCleanupStatuses) setStatus(status,issues.join(' '),{error:Boolean(issues.length),temporary:false});
+      const summary = trashed ? `Moved ${trashed} ${trashed === 1 ? 'file' : 'files'} to the Recycle Bin.` : 'No files were moved.';
+      if (trashed) notifySystem(summary);
+      for (const status of failedImportCleanupStatuses) {
+        setStatus(status,[summary,...issues].join(' '),{error:Boolean(issues.length),temporary:false});
+      }
     }
   } catch (error) {
     for (const status of failedImportCleanupStatuses) setStatus(status,error.message,{error:true,temporary:false});
@@ -17856,7 +18022,6 @@ for (const id of ['settings-button','empty-folders']) $(id).onclick = () => {
     $('settings-tab-folders').click();
     $('settings-tab-lmu-folders').click();
   }
-  else if (document.documentElement.hasAttribute('data-active-evo')) $('settings-tab-evo').click();
   renderTelemetryData();
   $('folders').showModal();
   if ($('settings-tab-folders').getAttribute('aria-selected') === 'true') {
@@ -18380,11 +18545,12 @@ function openLiveEngineerSetup(game) {
   panel.refreshSetupStatus = () => {
     const watching = settings.backgroundActivityMode === 'driving-aware';
     const engineer = settings.liveEngineerFeedbackEnabled === true;
-    const available = liveMonitoringState !== 'unavailable';
+    const recovering = liveMonitoringState === 'recovering';
+    const available = !recovering && liveMonitoringState !== 'unavailable';
     const readingGame = ['driving','garage','pits'].includes($('sim-telemetry-'+liveEngineerSetupGame+'-row').dataset.state);
     const status = !watching ? 'Turn on Live Monitoring to hear announcements.' :
       !engineer ? 'Turn on Live Engineer to hear these events.' :
-      !available ? 'Live Monitoring is unavailable.' : !readingGame
+      recovering ? 'Live Monitoring stopped. Reconnecting…' : !available ? 'Live Monitoring is unavailable.' : !readingGame
         ? 'Waiting for live game data. You can still play examples.' : 'Live Engineer is ready.';
     setupStatus.classList.toggle('explanatory-text', !watching || !engineer || (available && !readingGame));
     if (setupStatus.textContent !== status) setupStatus.textContent = status;
@@ -18419,19 +18585,12 @@ function openLiveEngineerSetup(game) {
       voice = new Audio(source);
       voice.volume = simTelemetryAnnouncementVolume() / 100;
       voice.playbackRate = rate;
-      const output = settings.simTelemetryAudioOutput;
-      if (output && canSelectSimTelemetryOutput) {
-        try { await voice.setSinkId(output); }
-        catch (error) {
-          if (error.name === 'NotFoundError' && settings.simTelemetryAudioOutput === output) resetSimTelemetryOutput();
-        }
-      }
+      await setAnnouncementOutput(voice);
       if (!cancelled) await voice.play();
     };
     try {
       showExampleStatus('Preparing example…');
-      const voiceId = announcementVoice();
-      const audio = await lmu.speakLiveVoice?.(voiceId,engineerEventExample(id,liveEngineerSetupGame));
+      const audio = await synthesizeAnnouncementVoice(engineerEventExample(id,liveEngineerSetupGame),() => !cancelled);
       if (cancelled) return;
       if (!audio) throw new Error('Voice unavailable');
       const {clip,rate} = await prepareAnnouncementAudio(undefined,audio);
@@ -19209,7 +19368,10 @@ let simTelemetryVoice;
 let simTelemetryVoiceUrl;
 let simTelemetrySpeechRequest = 0;
 let simTelemetrySpeechPending = false;
-let announcementVoiceSetup;
+const announcementSpeechLimit = 160;
+const urgentVoiceWait = 1500;
+let announcementVoiceSetup, announcementVoiceReady, announcementSynthesis;
+let announcementVoiceRetryAt = 0;
 
 const simTelemetryVolumeInput = $('sim-telemetry-volume');
 const simTelemetryOutputSelect = $('sim-telemetry-output');
@@ -19223,23 +19385,74 @@ function announcementVoice() {
   return ['english','american','northern','jenny'].includes(settings.announcementVoice) ? settings.announcementVoice : 'scottish';
 }
 
-function prepareAnnouncementVoice() {
+function setAnnouncementVoiceStatus(message,error = false) {
+  const status = $('announcement-voice-status');
+  status.classList.remove('explanatory-text');
+  setStatus(status,message,{error,temporary:false});
+}
+
+function prepareAnnouncementVoice({onDemand = false,recovering = false} = {}) {
   const id = announcementVoice();
   if (!lmu.prepareLiveVoice) return Promise.resolve(false);
+  if (announcementVoiceReady === id) return Promise.resolve(true);
   if (announcementVoiceSetup?.id === id) return announcementVoiceSetup.promise;
-  const status = $('announcement-voice-status');
-  const setup = announcementVoiceSetup = {id};
-  status.classList.remove('explanatory-text');
-  setStatus(status,'Preparing announcement voice…',{temporary:false});
+  if (onDemand && Date.now() < announcementVoiceRetryAt) return Promise.resolve(false);
+  const setup = announcementVoiceSetup = {id,recovering};
+  setAnnouncementVoiceStatus(recovering ? 'Restarting announcement voice…' : 'Preparing announcement voice…');
   setup.promise = lmu.prepareLiveVoice(id).catch(() => false).then(ready => {
     if (announcementVoiceSetup === setup) {
       announcementVoiceSetup = undefined;
-      setStatus(status,ready ? 'Voice ready for offline playback.' : 'Voice unavailable. Using the original Scottish announcements.',
-        {error:!ready,temporary:false});
+      announcementVoiceReady = ready ? id : undefined;
+      announcementVoiceRetryAt = ready ? 0 : Date.now() + 30000;
+      setAnnouncementVoiceStatus(ready ? 'Voice ready for offline playback.' :
+        'Voice unavailable. Prerecorded announcements can still play.',!ready);
     }
     return ready;
   });
   return setup.promise;
+}
+
+lmu.onLiveVoiceUnavailable?.(id => {
+  if (id !== announcementVoice()) return;
+  announcementVoiceReady = undefined;
+  setAnnouncementVoiceStatus('Voice interrupted. Prerecorded announcements can still play.',true);
+  if (settings.backgroundActivityMode === 'driving-aware' &&
+      (settings.liveEngineerFeedbackEnabled === true || settings.communityRecordAnnouncements !== false ||
+       settings.simTelemetryAnnouncement === true)) void prepareAnnouncementVoice({onDemand:true,recovering:true});
+});
+
+function waitBrieflyForVoice(promise) {
+  let timer;
+  const limit = new Promise(resolve => { timer = setTimeout(resolve,urgentVoiceWait); });
+  return Promise.race([promise,limit]).finally(() => clearTimeout(timer));
+}
+
+async function synthesizeAnnouncementVoice(text,stillNeeded,waitForRecovery = false) {
+  if (!lmu.speakLiveVoice || typeof text !== 'string' || !text.trim()) return null;
+  const id = announcementVoice();
+  while (announcementSynthesis) await announcementSynthesis;
+  if (!stillNeeded() || id !== announcementVoice()) return null;
+  if (text.length > announcementSpeechLimit) {
+    const prefix = text.slice(0,announcementSpeechLimit - 1);
+    const lastSentence = prefix.lastIndexOf('. ');
+    const lastWord = prefix.lastIndexOf(' ');
+    text = lastSentence > 0 ? prefix.slice(0,lastSentence + 1)
+      : (lastWord > 0 ? prefix.slice(0,lastWord) : prefix) + '.';
+  }
+  const request = announcementSynthesis = (async () => {
+    if (waitForRecovery && announcementVoiceSetup?.id === id && announcementVoiceSetup.recovering) {
+      await waitBrieflyForVoice(announcementVoiceSetup.promise);
+    }
+    if (!stillNeeded() || id !== announcementVoice()) return null;
+    return lmu.speakLiveVoice(id,text).catch(() => null);
+  })();
+  try {
+    const audio = await request;
+    if (!audio && stillNeeded() && id === announcementVoice()) void prepareAnnouncementVoice({onDemand:true});
+    return audio;
+  } finally {
+    if (announcementSynthesis === request) announcementSynthesis = undefined;
+  }
 }
 
 function simTelemetryAnnouncementVolume() {
@@ -19323,10 +19536,13 @@ function updateSimTelemetryVolume() {
   if (simTelemetryVoice) simTelemetryVoice.volume = volume / 100;
 }
 
-function resetSimTelemetryOutput() {
-  save({simTelemetryAudioOutput:''});
-  simTelemetryOutputSelect.value = '';
-  if (simTelemetryVoice?.sinkId) void simTelemetryVoice.setSinkId('').catch(() => {});
+async function setAnnouncementOutput(voice,output = settings.simTelemetryAudioOutput || '') {
+  if (!canSelectSimTelemetryOutput || voice.sinkId === output) return;
+  try {
+    await voice.setSinkId(output);
+  } catch {
+    if (voice.sinkId) await voice.setSinkId('').catch(() => {});
+  }
 }
 
 async function refreshSimTelemetryOutputs() {
@@ -19341,9 +19557,15 @@ async function refreshSimTelemetryOutputs() {
     }
   }
   const selectedOutput = settings.simTelemetryAudioOutput || '';
-  if (!outputs.has(selectedOutput)) resetSimTelemetryOutput();
+  const present = outputs.has(selectedOutput);
+  if (!present) outputs.set(selectedOutput,'Saved device unavailable');
   simTelemetryOutputSelect.replaceChildren(...Array.from(outputs,([id,label]) => new Option(label,id)));
-  simTelemetryOutputSelect.value = settings.simTelemetryAudioOutput || '';
+  simTelemetryOutputSelect.value = selectedOutput;
+  const status = $('announcement-output-status');
+  status.hidden = present;
+  if (simTelemetryVoice && !simTelemetryVoice.paused) {
+    void setAnnouncementOutput(simTelemetryVoice,present ? selectedOutput : '');
+  }
 }
 
 simTelemetryVolumeInput.oninput = updateSimTelemetryVolume;
@@ -19351,7 +19573,10 @@ simTelemetryVolumeInput.onchange = () => save({simTelemetryVolume:simTelemetryVo
 $('announcement-speed').onchange = ({target}) => save({simTelemetrySpeechSpeed:Number(target.value)});
 $('announcement-pitch').onchange = ({target}) => save({simTelemetrySpeechPitch:Number(target.value)});
 $('announcement-tone').onchange = ({target}) => save({simTelemetryRadioTone:target.value === 'radio'});
-simTelemetryOutputSelect.onchange = () => save({simTelemetryAudioOutput:simTelemetryOutputSelect.value});
+simTelemetryOutputSelect.onchange = () => {
+  save({simTelemetryAudioOutput:simTelemetryOutputSelect.value});
+  void refreshSimTelemetryOutputs();
+};
 simTelemetryMediaDevices?.addEventListener('devicechange',refreshSimTelemetryOutputs);
 
 announcementVoiceSelect.onchange = () => {
@@ -19359,6 +19584,8 @@ announcementVoiceSelect.onchange = () => {
   simTelemetrySpeechRequest++;
   simTelemetrySpeechPending = false;
   announcementVoiceSetup = undefined;
+  announcementVoiceReady = undefined;
+  announcementVoiceRetryAt = 0;
   void prepareAnnouncementVoice();
 };
 
@@ -19408,7 +19635,7 @@ let currentLiveEventPriority = Infinity;
 
 function deferPlayingCommunityRecord() {
   const event = playingLiveEvent;
-  if (!isCommunityRecordSpeech(event) || liveEngineerAudioIdle()) return;
+  if (!isCommunityRecordSpeech(event) || liveEngineerAudioIdle() || simTelemetrySpeechPending) return;
   if (!liveEventSpeechQueue.has(event.id)) liveEventSpeechQueue.set(event.id,event);
   simTelemetrySpeechRequest++;
   simTelemetrySpeechPending = false;
@@ -19425,7 +19652,8 @@ function playLiveEvent(id,filename,speech,named,group,controllerRequest = false,
   const event = {id,game,filename,speech,named,group,controllerRequest};
   const record = isCommunityRecordSpeech(event);
   const timeReminder = id === 'time-reminders' || id === 'startup-time';
-  event.expires = now + (record || timeReminder ? 20000 : rank === 0 ? 2500 : rank === 1 ? 4000 : 6500);
+  // Allow for one earlier synthesis, a short worker recovery and then the urgent alert itself.
+  event.expires = now + (record || timeReminder ? 20000 : rank === 0 ? 9000 : rank === 1 ? 4000 : 6500);
   if (record && communityRecordsMuted()) return;
   if (record || id === 'pit-exit-greeting') event.readyAt = now + 250;
   if (id === 'pit-exit-greeting' && !liveEngineerAudioIdle() && !isCommunityRecordSpeech(playingLiveEvent)) return;
@@ -19456,7 +19684,7 @@ function flushLiveEventSpeech() {
   if (!record) deferPlayingCommunityRecord();
   const canPlay = event.id === 'pit-exit-greeting' && now < event.readyAt ? false : record
     ? now >= event.readyAt && liveEngineerAudioIdle()
-    : liveEngineerAudioIdle() || (priority === 0 && currentLiveEventPriority > 0);
+    : liveEngineerAudioIdle() || (priority === 0 && !simTelemetrySpeechPending && currentLiveEventPriority > 0);
   if (canPlay) {
     liveEventSpeechQueue.delete(liveEventSpeechKey(event.id,event.game));
     if (priority === 0) simTelemetryVoice?.pause();
@@ -19491,16 +19719,20 @@ async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', te
   playingLiveEvent = event;
   currentLiveEventPriority = priority;
   const request = ++simTelemetrySpeechRequest;
+  const current = () => request === simTelemetrySpeechRequest && available();
   simTelemetrySpeechPending = true;
   try {
     const id = announcementVoice();
     let audio;
-    if ((id !== 'scottish' || named) && lmu.speakLiveVoice) {
-      try { audio = await lmu.speakLiveVoice(id,text); } catch {}
+    if (id !== 'scottish' || named) {
+      let waitingForVoice = true;
+      const speech = synthesizeAnnouncementVoice(text,() => waitingForVoice && current(),priority === 0 && !filename);
+      audio = priority === 0 && filename ? await waitBrieflyForVoice(speech) : await speech;
+      waitingForVoice = false;
     }
-    if (request !== simTelemetrySpeechRequest || !available()) return;
+    if (!current()) return;
     const {clip,rate} = await prepareAnnouncementAudio(filename,audio);
-    if (request !== simTelemetrySpeechRequest || !available()) return;
+    if (!current()) return;
     simTelemetryVoice?.pause();
     if (simTelemetryVoiceUrl) URL.revokeObjectURL(simTelemetryVoiceUrl);
     simTelemetryVoiceUrl = clip ? URL.createObjectURL(clip) : undefined;
@@ -19508,15 +19740,8 @@ async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', te
     const voice = simTelemetryVoice = new Audio(simTelemetryVoiceUrl ?? filename);
     voice.volume = simTelemetryAnnouncementVolume() / 100;
     voice.playbackRate = rate;
-    const output = settings.simTelemetryAudioOutput;
-    if (output && canSelectSimTelemetryOutput) {
-      try {
-        await voice.setSinkId(output);
-      } catch (error) {
-        if (error.name === 'NotFoundError' && settings.simTelemetryAudioOutput === output) resetSimTelemetryOutput();
-      }
-    }
-    if (request === simTelemetrySpeechRequest && voice === simTelemetryVoice && available()) await voice.play();
+    await setAnnouncementOutput(voice);
+    if (current() && voice === simTelemetryVoice) await voice.play();
   } finally {
     if (request === simTelemetrySpeechRequest) simTelemetrySpeechPending = false;
   }
@@ -20287,6 +20512,7 @@ document.addEventListener('visibilitychange', () => {
   cornerTimeLossOpen = viewChannelSetting('cornerTimeLossOpen') !== false;
   applySessionDetailsPin(settings.sessionDetailsPinned === true);
   loadRecordNotifications();
+  if (settings.settingsRecoveryNotice) notifySystem(settings.settingsRecoveryNotice,{error:true});
   communityMinimumGameVersion = settings.communityMinimumGameVersion ?? null;
   if (Number.isFinite(settings.summaryHeight)) setSummaryHeight(settings.summaryHeight);
   applySidebarWidth(settings.telemetrySidebarWidth);
