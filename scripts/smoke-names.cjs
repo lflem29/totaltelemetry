@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.069';
+  const version = '1.5.070';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -93,7 +93,9 @@ async function main() {
       });
       async function verifySteamLaunch(name,url,number) {
         const button = page.getByRole('button',{name,exact:true});
-        assert.equal(await button.locator('svg path').count(),1);
+        const image = button.locator('img[src="ignition-button.webp"]');
+        await image.waitFor();
+        assert.equal(await image.evaluate(async image => { await image.decode(); return image.naturalWidth; }),176);
         assert.equal(await button.getAttribute('data-tooltip'),name);
         await button.click();
         await page.locator('#launch-sim:enabled').waitFor();

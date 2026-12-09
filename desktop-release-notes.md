@@ -1,3 +1,3 @@
-## Total Telemetry 1.5.069
+## Total Telemetry 1.5.070
 
-- LMU and AC EVO each have a saved **Launch in VR (OpenXR)** switch under **Game Launch**. When enabled, the ignition button sends Steam the game's OpenXR launch link.
+- The ignition button uses a front-facing engine start/stop switch with a dark centre and metal ring.

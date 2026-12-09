@@ -17,7 +17,7 @@ if [[ "$APP_KIND" == desktop ]]; then
   cp scripts/set-windows-icon.mjs "$icon_tools/"
   node "$icon_tools/set-windows-icon.mjs" 'win/LMU Lap Workbench.exe' total-telemetry-icon.ico
   app=win/resources/app
-  files=(racecontrol-icon.png acevo-icon.png evo-car-wireframe.svg evo-aero-outline.svg sim-telemetry-monitor.js sim-telemetry-probe.py telemetry-ready.mp3 notification-chime.wav telemetry-tray.png telemetry-tray-driving.png telemetry-driving-overlay.png live-event-catalogue.js app.js index.html main.js preload.js style.css lmu-game-logo.png evo-game-logo.svg visualiser-car-profiles.webp telemetry.py le-mans-2026-car-sprites.json geist-latin.woff2 geist-OFL.txt manrope-latin.woff2 manrope-OFL.txt record-telemetry.png record-telemetry-evo.png total-telemetry-icon.ico total-telemetry-icon.png)
+  files=(racecontrol-icon.png acevo-icon.png ignition-button.webp evo-car-wireframe.svg evo-aero-outline.svg sim-telemetry-monitor.js sim-telemetry-probe.py telemetry-ready.mp3 notification-chime.wav telemetry-tray.png telemetry-tray-driving.png telemetry-driving-overlay.png live-event-catalogue.js app.js index.html main.js preload.js style.css lmu-game-logo.png evo-game-logo.svg visualiser-car-profiles.webp telemetry.py le-mans-2026-car-sprites.json geist-latin.woff2 geist-OFL.txt manrope-latin.woff2 manrope-OFL.txt record-telemetry.png record-telemetry-evo.png total-telemetry-icon.ico total-telemetry-icon.png)
   for file in "${files[@]}"; do cp "$file" "$app/"; done
   mkdir -p "$app/live-engineer-audio"
   cp live-engineer-audio/*.mp3 "$app/live-engineer-audio/"
@@ -51,7 +51,7 @@ if (!tpr) {
   assert.ok(!manifest.defaultDiscordWebhook && !manifest.defaultTrophyDiscordWebhook);
 }
 const source = JSON.parse(fs.readFileSync(kind === 'server' ? 'community-server/package.json' : 'package.json','utf8'));
-assert.equal(source.version, kind === 'server' ? '1.5.0' : '1.5.069');
+assert.equal(source.version, kind === 'server' ? '1.5.0' : '1.5.070');
 manifest.version = source.version;
 if (kind === 'desktop') manifest.evoBetaBuild = source.evoBetaBuild === true;
 fs.writeFileSync(filename,JSON.stringify(manifest,null,2) + '\n');
@@ -59,8 +59,8 @@ JS
 
 if [[ "$APP_KIND" == desktop ]]; then
   makensis -V2 installer.nsi
-  built="Total-Telemetry-1.5.069-Setup.exe"
-  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.5.069-Setup.exe"; fi
+  built="Total-Telemetry-1.5.070-Setup.exe"
+  if [[ "$product" == *'TPR Edition' ]]; then built="Total-Telemetry-TPR-Edition-1.5.070-Setup.exe"; fi
   mv "$built" "packages/$asset"
   7z t "packages/$asset" >/dev/null
 else
