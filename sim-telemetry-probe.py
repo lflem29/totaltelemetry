@@ -754,6 +754,12 @@ def controller_buttons():
         time.sleep(0.014)
 
 
+def lmu_virtual_energy(data, row, car_class):
+    if car_class in ('ic', 'innovative'):
+        return None
+    return measured(struct.unpack_from('<f', data, row + 776)[0], 0, 1)
+
+
 class LmuStintRange:
     def __init__(self):
         self.scope = self.number = self.start = None
@@ -834,7 +840,7 @@ class LmuRaceUsage:
                 continue
             capacity = measured(f64(data, row + 608), 0.01, 1000)
             fuel = measured(f64(data, row + 524), 0, capacity) if capacity is not None else None
-            energy = measured(struct.unpack_from('<f', data, row + 776)[0], 0, 1)
+            energy = lmu_virtual_energy(data, row, category)
             identity = (slot, text(data, car + 4, 32), text(data, car + 36, 64), category)
             tracker, last_clock = self.cars.get(identity, (None, None))
             if tracker is None or clock - last_clock > 3:
@@ -1106,13 +1112,13 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
     if has_vehicle and index < telem_count <= LMU_MAX_VEHICLES:
         telem = LMU_TELEMETRY_VEHICLES + index * LMU_TELEMETRY_VEHICLE_SIZE
         if i32(data, telem) == i32(data, car):
+            car_class = text(data, car + 200, 32).casefold()
             fuel = measured(f64(data, telem + 524), 0, 1000)
-            energy = measured(struct.unpack_from('<f', data, telem + 776)[0], 0, 1)
+            energy = lmu_virtual_energy(data, telem, car_class)
             wheels = [telem + LMU_WHEELS + i * LMU_WHEEL_SIZE for i in range(4)]
             info['tyreTemperatures'] = [measured(f64(data, wheel + 204) - 273.15, -30, 250) for wheel in wheels]
             # LMU's wheel wear field is the fraction of tread remaining.
             info['tyreLife'] = [measured(f64(data, wheel + 152), 0, 1) for wheel in wheels]
-            car_class = text(data, car + 200, 32).casefold()
             if 'hypercar' in car_class or data[telem + LMU_TELEMETRY_CLASS] == LMU_HYPERCAR_CLASS:
                 charge = measured(f64(data, telem + LMU_BATTERY_CHARGE), 0, 1)
                 motor_available = data[telem + LMU_BOOST_MOTOR_STATE] in (1, 2, 3)

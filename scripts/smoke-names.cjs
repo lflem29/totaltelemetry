@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.064';
+  const version = '1.5.065';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -121,6 +121,22 @@ async function main() {
         ];
       });
       assert.deepEqual(autoLoadLaps,[null,15,19]);
+      const compatibleSessions = await page.evaluate(() => {
+        const previous = selected;
+        const timedLap = {id:1,kind:'complete',time:68.442,validity:'unconfirmed'};
+        selected = {path:'current.duckdb',track:'Watkins Glen',trackLayout:'Short',carClass:'IC',laps:[timedLap]};
+        try {
+          return [
+            selected,
+            {...selected,path:'untimed.duckdb',laps:[{...timedLap,time:null}]},
+            {...selected,path:'different-layout.duckdb',trackLayout:'Boot'},
+            {...selected,path:'reference.duckdb'}
+          ].map(isCompatibleReferenceRecording);
+        } finally {
+          selected = previous;
+        }
+      });
+      assert.deepEqual(compatibleSessions,[false,false,false,true]);
     }
     if (server) {
       await page.locator('#start:enabled').waitFor();
@@ -410,7 +426,7 @@ async function main() {
       assert.equal(await voicePicker.isVisible(),true);
       assert.equal(await voicePicker.isDisabled(),true);
       await page.locator('#settings-tab-live').click();
-      const communityOptions = live.getByRole('button',{name:'Record Options',exact:true});
+      const communityOptions = live.getByRole('button',{name:'Announcement Options',exact:true});
       await communityOptions.click();
       const communityDialog = page.getByRole('dialog',{name:'Live Community Record Announcement Options',exact:true});
       await communityDialog.waitFor();

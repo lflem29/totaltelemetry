@@ -2495,6 +2495,11 @@ function matchesReferenceSession(session) {
   return compatibleReferenceSessions(selected,session);
 }
 
+function isCompatibleReferenceRecording(session) {
+  return session.path !== selected?.path && matchesReferenceSession(session) &&
+    session.laps.some(eligibleRecordLap);
+}
+
 function restoreTableFocusAfterUpdate(body, fallback) {
   const active = document.activeElement;
   const row = active?.closest('tr[data-focus-key]');
@@ -4999,7 +5004,7 @@ function renderLibrary({resetRecentSessions = false} = {}) {
     (!ignoreZeroLapSessions || session.timed !== 0) &&
     (!favouriteKeys || favouriteKeys.has(favouriteSessionKey(session))) &&
     (!sessionType || session.session?.trim().toLowerCase().startsWith(sessionType)) &&
-    (!compatibleOnly || session.path === selected.path || matchesReferenceSession(session)));
+    (!compatibleOnly || isCompatibleReferenceRecording(session)));
   updateListFilterState($('recent-session-filters'),$('reset-library-filters'),favouritesOnly);
   const previousScroll = resetRecentSessions ? 0 : recentSessionTable.scrollTop;
   const rowCount = resetRecentSessions ? recentSessionBatchSize :
@@ -16557,6 +16562,7 @@ function renderEvoSessions(recordings, results) {
       if (!compatibleOnly) return true;
       if (entry.kind !== 'recording') return false;
       const candidate = evoViewerSession(entry);
+      if (!imported) return isCompatibleReferenceRecording(candidate);
       return (candidate.path === selected.path || matchesReferenceSession(candidate)) &&
         candidate.laps.some(item => item.kind === 'complete' && (candidate.path !== selected.path || item.id !== lap?.id));
     });

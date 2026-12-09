@@ -1,4 +1,5 @@
 import runpy
+import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -35,3 +36,16 @@ for car_class in ('ic', 'innovative'):
         telemetry[758] = level
         assert probe['lmu_adjustments'](telemetry, 0, car_class)['Motor map'] == expected
 print('Camaro livery and motor map handling passed.')
+
+for car_class in ('ic', 'innovative', 'gt3', 'hypercar'):
+    stint = probe['LmuStintRange']()
+    for lap_number, (fuel, energy) in enumerate(((121, 0.95), (118, 0.80), (115, 0.70))):
+        struct.pack_into('<f', telemetry, 776, energy)
+        resource = probe['lmu_virtual_energy'](telemetry, 0, car_class)
+        report = stint.update('test-session', lap_number, fuel, resource, True, True)
+    if car_class in ('ic', 'innovative'):
+        assert report['resource'] == 'fuel' and report['remaining'] == 115
+        assert report['lastUsage'] == 3 and report['rangeLaps'] == 115 / 3
+    else:
+        assert report['resource'] == 'virtual energy' and abs(report['rangeLaps'] - 7) < 1e-5
+print('Camaro fuel range and existing Virtual Energy behaviour passed.')
