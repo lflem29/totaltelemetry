@@ -66,6 +66,7 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
         const stamp = revision.stamp;
         next.set(filename,stamp);
         if (run.observed.get(filename) !== stamp || now - revision.modified < 3000 ||
+            run.skipped.get(filename) === stamp ||
             stint.loaded?.path === filename && stint.loaded?.stamp === stamp) continue;
         if (!newest || revision.modified > newest.modified) newest = {path:filename,files:group,...revision};
       }
@@ -100,6 +101,19 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
     onState();
   }
 
+  function beginScan(game,stint) {
+    cancelScan(stint);
+    stint.scan = {started:stint.started,until:Date.now() + scanDuration,observed:new Map(),skipped:new Map()};
+    void scan(game,stint,stint.scan).catch(console.warn);
+  }
+
+  function recordingChanged() {
+    const stint = games.get('lmu');
+    if (stopped || !stint.started || stint.scan || !enabled('lmu') || !autoLoad()) return;
+    beginScan('lmu',stint);
+    onState();
+  }
+
   function update(game, state) {
     const stint = games.get(game);
     if (stopped || !stint || stint.state === state) return;
@@ -107,7 +121,8 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
     if (state === 'driving') {
       if (!stint.started || (stint.ended && !stint.scan)) stint.started = Date.now() - 1000;
       stint.ended = false;
-      cancelScan(stint);
+      // A completed LMU database can still be settling when the next stint starts.
+      if (game !== 'lmu') cancelScan(stint);
     } else if (stintEndStates.has(state) && stint.started) {
       stint.ended = true;
       const run = stint.scan;
@@ -119,15 +134,13 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
       } else {
         // The sim may only finish writing when the player returns to the garage or exits.
         // Keep the stint start for those later transitions if the pit scan times out.
-        cancelScan(stint);
-        stint.scan = {started:stint.started,until:Date.now() + scanDuration,observed:new Map()};
-        void scan(game,stint,stint.scan).catch(console.warn);
+        beginScan(game,stint);
       }
     }
     onState();
   }
 
-  async function eligible(id, loaded = false) {
+  async function eligible(id, loaded = false, skipped = false) {
     for (const [game,stint] of games) {
       const run = stint.scan;
       const offer = run?.offer;
@@ -137,8 +150,11 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
           Date.now() > run.until + 15_000 || !enabled(game) || !autoLoad()) return false;
       if (loaded) {
         stint.loaded = {path:offer.path,stamp:offer.stamp};
-        stint.started = undefined;
+        stint.started = game === 'lmu' && stint.state === 'driving' ? offer.modified : undefined;
         finishScan(stint);
+      } else if (skipped) {
+        run.skipped.set(offer.path,offer.stamp);
+        run.offer = undefined;
       }
       return true;
     }
@@ -147,6 +163,7 @@ function createMonitor({folders, enabled, autoLoad, onState, onRecording}) {
 
   return {
     update,
+    recordingChanged,
     eligible,
     state: game => games.get(game)?.state,
     driving: () => [...games].some(([game,stint]) => enabled(game) && stint.state === 'driving'),

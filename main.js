@@ -993,7 +993,7 @@ function watchingLocalLmuFolders() {
     lmuFolderWatchers.has(folder) && !folder.startsWith('\\\\'));
 }
 
-function watchFolders(win, windowFocus) {
+function watchFolders(win, windowFocus, recordingChanged) {
   for (const [folder,watcher] of lmuFolderWatchers) {
     lmuFolderWatchers.delete(folder);
     watcher.close();
@@ -1009,7 +1009,11 @@ function watchFolders(win, windowFocus) {
   };
   for (const folder of lmuRecordingFolders()) {
     try {
-      const watcher = fs.watch(folder,notifyChange);
+      const watcher = fs.watch(folder,(event,filename) => {
+        if (event === 'rename' && /\.duckdb(?:\.wal)?$/i.test(filename ?? '') &&
+            [config.telemetry,config.secondaryTelemetry].includes(folder)) recordingChanged();
+        notifyChange();
+      });
       watcher.on('error', () => watcher.close());
       watcher.once('close', () => {
         if (lmuFolderWatchers.get(folder) !== watcher) return;
@@ -2014,6 +2018,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   const popouts = new Map();
   const hiddenPopouts = new Set();
   let tray, simMonitor, monitorUnavailable;
+  const watchLmuFolders = () => watchFolders(win,windowFocus,() => simMonitor?.recordingChanged());
   const liveVoice = createLiveVoice(path.join(app.getPath('userData'),'announcement-voices'));
   let quitting = false;
   let evoLivePresence, evoLiveConnection;
@@ -2530,7 +2535,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('sim-telemetry-offer', async ({sender,senderFrame},id,loaded) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame || typeof id !== 'string') return false;
     const acknowledged = loaded === true || loaded === 'announced' && config.simTelemetryAnnouncement === true && config.liveEventOverrides?.['new-telemetry']?.priority !== 'Silent';
-    const accepted = await simMonitor?.eligible(id,acknowledged) === true;
+    const accepted = await simMonitor?.eligible(id,acknowledged,loaded === 'skipped') === true;
     if (loaded === 'announced' && !acknowledged) return false;
     if (accepted && loaded === true && config.autoLoadTelemetry !== false && config.backgroundActivityMode === 'driving-aware' &&
         config.simTelemetryOpenWindow === true && !quitting && !win.isDestroyed()) {
@@ -3253,7 +3258,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       save(next);
       config = next;
       if (wasLmuEnabled !== next.enabledGames.includes('lmu')) {
-        watchFolders(win, windowFocus);
+        watchLmuFolders();
         automaticRecordSharePreference++;
         lastAutomaticRecordShareCheck = undefined;
       }
@@ -3904,7 +3909,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     recentLapOutput.clear();
     pendingLapReads.clear();
     lapCacheBytes = 0;
-    watchFolders(win, windowFocus);
+    watchLmuFolders();
     win.webContents.reload();
   });
   ipcMain.handle('folder', async (_, type) => {
@@ -3961,7 +3966,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     generation++;
     failedImports = [];
-    watchFolders(win, windowFocus);
+    watchLmuFolders();
     save();
     return detection ? {...publicSettings(),detectedFolder:folder} : publicSettings();
   });
@@ -5327,12 +5332,22 @@ if (primaryInstance) app.whenReady().then(async () => {
     const lap = await readTelemetryLap('import-comparison-lap', {path:storedPath, includeChannels:true});
     return lap.channels;
   });
-  ipcMain.handle('read-lap', (_, sessionPath, lapId, gpsOnly) => {
+  ipcMain.handle('read-lap', async (_, sessionPath, lapId, gpsOnly, recordingStamp) => {
     const session = sessionIndex.find(item => item.path === sessionPath);
     const lap = session?.laps.find(item => item.id === lapId);
     if (!lap) throw new Error('Lap is no longer in the library.');
     if (gpsOnly === true) return backend('lap', {path:session.path,start:lap.start,end:lap.end,gpsOnly:true});
-    return readTelemetryLap('lap', {path:session.path, start:lap.start, end:lap.end}, lap.kind === 'complete');
+    const read = () => readTelemetryLap('lap',{path:session.path,start:lap.start,end:lap.end},lap.kind === 'complete');
+    if (recordingStamp === undefined) return read();
+    if (recordingStamp !== session.recordingStamp || lap.kind !== 'complete' || !(lap.time > 0)) return null;
+    const ready = async () => {
+      const stat = await telemetryFileStat(session.path);
+      return `${stat.mtimeNs}:${stat.size}` === recordingStamp &&
+        Date.now() - Number(stat.mtimeNs / 1_000_000n) >= 3000 && !await telemetryJournal(session.path);
+    };
+    if (!await ready()) return null;
+    const channels = await read();
+    return await ready() ? channels : null;
   });
   for (const entry of config.comparisonLaps ?? []) {
     if (entry.storedFile) continue;
@@ -5343,7 +5358,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
   }
   if (win.isDestroyed()) return;
-  watchFolders(win, windowFocus);
+  watchLmuFolders();
   configureSimTelemetry();
   win.loadFile(path.join(__dirname, 'index.html'));
 });

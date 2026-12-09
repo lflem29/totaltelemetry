@@ -5410,29 +5410,45 @@ async function autoLoadNewTelemetry(recordings, folder) {
       settings.autoLoadTelemetry === false || !folder) return false;
 
   // The scanner returns newest recordings first. Open one if a batch arrives together.
-  const available = recordings.filter(recording => pendingTelemetry.has(recording.path) && recording.laps.length);
-  const [latest,...older] = available;
-  if (!latest) return false;
-  for (const recording of older) pendingTelemetry.delete(recording.path);
+  let complete;
+  const index = recordings.findIndex(recording => {
+    complete = pendingTelemetry.has(recording.path) && automaticTelemetryLap(recording);
+    return Boolean(complete);
+  });
+  if (index < 0) return false;
+  const latest = recordings[index];
   const revision = latest.recordingRevision ?? latest.recordingStamp;
   const previous = pendingTelemetry.get(latest.path);
   if (previous && previous.revision === revision && Date.now() < previous.retryAfter) return false;
   const attempt = {revision,retryAfter:Infinity};
   pendingTelemetry.set(latest.path,attempt);
-  selectSummaryCategory('vehicle');
+  const generation = loadGeneration;
   try {
-    if (document.documentElement.hasAttribute('data-active-evo')) selectGame(false,{restore:false});
-    await openSession(latest,undefined,undefined,undefined,{initialView:view,automatic:true});
-    if (ready && selected === latest) {
-      if (view !== 'viewer') setView('viewer');
+    const channels = await lmu.lap(latest.path,complete.id,false,latest.recordingStamp);
+    if (!channels) {
+      attempt.retryAfter = Date.now() + 5000;
+      return false;
     }
+    if (generation !== loadGeneration || pendingTelemetry.get(latest.path) !== attempt ||
+        settings.autoLoadTelemetry === false || !gameEnabled('lmu') || telemetryFolderKey() !== folder) return false;
+    if (windowFocus === 'background' || simTelemetryManagedGames.includes('lmu')) {
+      attempt.retryAfter = 0;
+      return false;
+    }
+    for (const recording of recordings.slice(index + 1)) pendingTelemetry.delete(recording.path);
+    selectSummaryCategory('vehicle');
+    if (isEvoWorkspace()) selectGame(false,{restore:false});
+    await openSession(latest,complete,undefined,undefined,{initialView:view,automatic:true,channels});
+    if (ready && selected === latest && view !== 'viewer') setView('viewer');
+    return true;
+  } catch {
+    attempt.retryAfter = Date.now() + telemetryAutoLoadRetryDelay;
+    return false;
   } finally {
-    if (pendingTelemetry.get(latest.path) === attempt) {
-      if (ready || selected?.path !== latest.path) pendingTelemetry.delete(latest.path);
-      else attempt.retryAfter = Date.now() + telemetryAutoLoadRetryDelay;
+    if (pendingTelemetry.get(latest.path) === attempt && attempt.retryAfter === Infinity) {
+      pendingTelemetry.delete(latest.path);
     }
   }
-  return true;
 }
 
 async function scan() {
@@ -5855,7 +5871,7 @@ function openRecentSession(session, initialView) {
   if (initialView === 'event-results' && eventRace.event) $('event-results-title').focus();
 }
 
-async function openSession(value, initialLap, comparison, bookmarkReference, {initialView = 'viewer', automatic = false} = {}) {
+async function openSession(value, initialLap, comparison, bookmarkReference, {initialView = 'viewer', automatic = false, channels} = {}) {
   if (!value.laps.length) return;
   clearThirdLap();
   if (!automatic) cancelPendingTelemetryRetries();
@@ -5890,7 +5906,7 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
   $('event-open-telemetry').hidden = !eventRace.event;
   if (!automatic || ['viewer','event-results'].includes(initialView)) setView(initialView);
   if (!automatic && initialView === 'event-results' && eventRace.event) $('event-results-title').focus();
-  return readPrimary();
+  return readPrimary(channels);
 }
 function resetLoadedTelemetry() {
   clearThirdLap();
@@ -6366,7 +6382,7 @@ async function readReferenceTelemetry({session, lap, imported}) {
   }
 }
 let trackCornerCatalogue;
-async function readPrimary() {
+async function readPrimary(prefetchedChannels) {
   const token = ++loadGeneration;
   const currentLap = lap;
   const refreshEvoSummary = selected?.evoId && !selected.evoChannelNames?.length;
@@ -6394,7 +6410,7 @@ async function readPrimary() {
   activeLoads.delete('reference-lap');
   const finishLoading = beginLoad('primary-lap','Loading lap telemetry','viewer');
   try {
-    const reading = readLapTelemetry(selected, currentLap);
+    const reading = prefetchedChannels ?? readLapTelemetry(selected, currentLap);
     const preloaded = reference && {chosen:reference, reading:readReferenceTelemetry(reference)};
     const channels = await reading;
     if (token !== loadGeneration) return;
@@ -14181,22 +14197,26 @@ function scheduleRender(sourceWindow) {
     renderRequest = undefined;
     if (windowFocus === 'background') return;
     if (playing) advancePlayback();
-    renderVisualiserLaps();
-    if (!ready) return;
-    if (view === 'viewer' || popoutWindows.has('graphs')) {
-      for (const row of chartRows) paintChart(row);
-    }
-    if (view !== 'viewer') return;
-    for(const row of readoutRows) {
-      row.a.textContent=readings(primary,row.name,true);
-      row.b.textContent=readings(secondary,row.name,true);
-    }
-    paintMap($('map'));
-    if (!trackPanel.hidden) paintMap(racingMap, true);
-    renderPlaybackPosition();
-    $('scrub').value=Math.round(1000*(playTime-lap.start)/Math.max(.01,lap.end-lap.start));
+    paintTelemetryFrame();
   });
   renderRequest = {owner,id};
+}
+
+function paintTelemetryFrame() {
+  renderVisualiserLaps();
+  if (!ready) return;
+  if (view === 'viewer' || popoutWindows.has('graphs')) {
+    for (const row of chartRows) paintChart(row);
+  }
+  if (view !== 'viewer') return;
+  for (const row of readoutRows) {
+    row.a.textContent = readings(primary,row.name,true);
+    row.b.textContent = readings(secondary,row.name,true);
+  }
+  paintMap($('map'));
+  if (!trackPanel.hidden) paintMap(racingMap,true);
+  renderPlaybackPosition();
+  $('scrub').value = Math.round(1000*(playTime-lap.start)/Math.max(.01,lap.end-lap.start));
 }
 function seek(x, clampRange, sourceWindow) {
   if(!primary)return;
@@ -19975,9 +19995,12 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState,raceInProgress
   }
 });
 
-function betaTelemetryLap(session) {
-  return session && (fastestValidLap(session) ??
-    session.laps.find(item => item.kind === 'complete' && Number.isFinite(item.time) && item.time > 0));
+function automaticTelemetryLap(session) {
+  if (!session) return;
+  const official = fastestValidLap(session);
+  if (official) return official;
+  const timed = session.laps.filter(item => item.kind === 'complete' && Number.isFinite(item.time) && item.time > 0);
+  return session.evoId ? timed[0] : timed.reduce((best,item) => !best || item.time < best.time ? item : best,null);
 }
 
 lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
@@ -20000,7 +20023,7 @@ lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
     if (game === 'evo') {
       const result = await lmu.evoDiscover();
       const recording = result?.recordings.find(item => item.path === path);
-      const segment = recording && betaTelemetryLap(evoViewerSession(recording));
+      const segment = recording && automaticTelemetryLap(evoViewerSession(recording));
       if (!segment) return;
       if (settings.autoLoadTelemetry === false) return await announceWithoutLoading();
       const data = await lmu.evoOpen(recording.id,segment.id,true);
@@ -20015,18 +20038,26 @@ lmu.onSimTelemetryRecording?.(async ({id,game,path}) => {
     } else {
       const result = await lmu.scan();
       const recording = result?.sessions?.find(item => item.path === path);
-      const complete = betaTelemetryLap(recording);
-      if (!complete || !await eligible()) return;
+      if (!recording || !await eligible()) return;
+      const complete = automaticTelemetryLap(recording);
+      if (!complete) {
+        await lmu.simTelemetryOffer(id,'skipped');
+        return;
+      }
+      if (settings.autoLoadTelemetry === false) return await announceWithoutLoading();
+      const channels = await lmu.lap(path,complete.id,false,recording.recordingStamp);
+      if (!channels || !await eligible()) return;
       if (settings.autoLoadTelemetry === false) return await announceWithoutLoading();
       sessions = result.sessions;
       seenTelemetry.add(path);
       pendingTelemetry.delete(path);
       if (isEvoWorkspace()) selectGame(false,{restore:false});
       selectSummaryCategory('vehicle');
-      loaded = await openSession(recording,complete,undefined,undefined,{automatic:true});
+      loaded = await openSession(recording,complete,undefined,undefined,{automatic:true,channels});
     }
-    if (loaded && await lmu.simTelemetryOffer(id,true) && shouldAnnounce()) {
-      playLiveEvent('new-telemetry',undefined,undefined,false,'simTelemetryAnnouncement');
+    if (loaded && await lmu.simTelemetryOffer(id,true)) {
+      if (windowFocus === 'background' && !document.hidden) paintTelemetryFrame();
+      if (shouldAnnounce()) playLiveEvent('new-telemetry',undefined,undefined,false,'simTelemetryAnnouncement');
     }
   } catch (error) {
     console.warn('Live sim monitoring:',error.message);
@@ -20046,7 +20077,8 @@ function scheduleLmuSafetyScan() {
   if (!workTimersStarted || scanBusy || windowFocus === 'background' || simTelemetryDriving ||
       !gameEnabled('lmu') || (!telemetryFolderKey() && !settings.results)) return;
   const awaitingRecording = settings.autoLoadTelemetry !== false && !simTelemetryManagedGames.includes('lmu') &&
-    pendingTelemetry.size > 0 && sessions.some(recording => pendingTelemetry.has(recording.path));
+    pendingTelemetry.size > 0 && sessions.some(recording =>
+      pendingTelemetry.has(recording.path) && automaticTelemetryLap(recording));
   const retrySoon = !lmuFoldersWatched || scanFailed || lmuScanHasErrors || awaitingRecording;
   lmuScanTimer = setTimeout(scan,retrySoon ? 5000 : 30_000);
 }
@@ -20106,7 +20138,10 @@ function updateWindowFocus(focus) {
 }
 lmu.onWindowFocus?.(updateWindowFocus);
 window.addEventListener('focus', scheduleRender);
-document.addEventListener('visibilitychange', scheduleRender);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && windowFocus === 'background' && ready) paintTelemetryFrame();
+  else scheduleRender();
+});
 
 (async()=>{
   const finishStartup = beginLoad('startup','Starting Total Telemetry');

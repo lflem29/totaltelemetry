@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.063';
+  const version = '1.5.064';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -106,6 +106,21 @@ async function main() {
         });
       });
       assert.deepEqual(camaroSetup,[['IC','Race'],['IC','Race']]);
+      const autoLoadLaps = await page.evaluate(() => {
+        const laps = [
+          {id:6,kind:'out-lap'},
+          {id:7,kind:'complete',time:74.447,validity:'unconfirmed'},
+          {id:14,kind:'complete',time:null},
+          {id:15,kind:'complete',time:68.442,validity:'unconfirmed'},
+          {id:17,kind:'partial'}
+        ];
+        return [
+          automaticTelemetryLap({laps:[laps[4]]})?.id ?? null,
+          automaticTelemetryLap({laps})?.id,
+          automaticTelemetryLap({laps:[...laps,{id:19,kind:'complete',time:70,validity:'official'}]})?.id
+        ];
+      });
+      assert.deepEqual(autoLoadLaps,[null,15,19]);
     }
     if (server) {
       await page.locator('#start:enabled').waitFor();

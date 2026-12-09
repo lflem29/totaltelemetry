@@ -1,4 +1,4 @@
-## Total Telemetry 1.5.063
+## Total Telemetry 1.5.064
 
-- Identifies the Garage 56 Camaro in telemetry even without a Results XML and displays its artwork in the visualisers.
-- Recognises IC in LMU setups and labels Camaro motor maps Race and Safety Car in setups and the Live Engineer.
+- LMU auto-load waits for a settled recording with a complete timed lap and preserves the current lap through partial recordings.
+- Loads the fastest valid lap, or the fastest timed lap when validity is unconfirmed, and draws the charts when the app is visible without focus.
