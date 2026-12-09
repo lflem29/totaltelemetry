@@ -14,6 +14,7 @@ const windowsStartupAvailable = simTelemetryBetaAvailable && app.isPackaged;
 const startMinimisedArg = '--start-minimized';
 const liveEngineerPreferences = ['liveEngineer','liveEngineerNearOwn','liveEngineerNearFriend','liveEngineerOwnBest','liveEngineerFriendBeatsLap'];
 const windowIcon = path.join(__dirname, 'total-telemetry-icon.png');
+const steamGameIds = {lmu:2399420,evo:3058630};
 const defaultInstallation = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Le Mans Ultimate';
 
 function lapZipFilename(session, lap) {
@@ -439,6 +440,18 @@ function recordedTrackRecordDate(session) {
 function officialTimedLaps(session) {
   return session.laps.filter(lap => lap.kind === 'complete' && Number.isFinite(lap.time) &&
     lap.time > 0 && lap.time <= 86400 && lap.validity === 'official');
+}
+
+function telemetryCleanupGroup(session) {
+  const dimensions = [session.trackName || session.track,session.trackLayout || session.track,
+    session.model || session.car].map(driverIdentity);
+  if (dimensions.some(value => !value || /^unknown(?:\b|$)/.test(value))) return;
+  // The WEC and ELMS versions of the Oreca have different performance.
+  if (session.carClass === 'LMP2') {
+    if (!['WEC','ELMS'].includes(session.lmp2Variant)) return;
+    dimensions.push(session.lmp2Variant);
+  }
+  return JSON.stringify(dimensions);
 }
 
 function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, supportsLmp2Variants) {
@@ -2887,11 +2900,22 @@ if (primaryInstance) app.whenReady().then(async () => {
   if (config.launchGame === 'lmu' && config.launchPage === 'schedule' && enabledGames().includes('lmu')) {
     raceControlUrl.pathname = raceControlStartupPaths.get(config.raceControlStartupPage) ?? raceControlStartupPaths.get('schedule');
   }
+  ipcMain.handle('launch-sim', async ({sender,senderFrame},game) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        !Object.hasOwn(steamGameIds,game) || !enabledGames().includes(game)) return;
+    try {
+      // The plain launch URI lets Steam apply its own launch options and preferences.
+      await shell.openExternal(`steam://launch/${steamGameIds[game]}`);
+    } catch {
+      throw new Error('Could not open Steam. Make sure Steam is installed.');
+    }
+  });
+
   const scheduleSources = {
     lmu:{url:raceControlUrl,partition:'persist:lmu-schedule',name:'RaceControl'},
     evo:{url:new URL('https://acevo.gg/daily-races'),partition:'persist:evo-schedule',name:'EVO Daily Racing'}
   };
-  const schedulePages = new Map();
+  const scheduleHistories = new Map();
   const scheduleZoom = {lmu:100,evo:100};
   ipcMain.handle('set-schedule-zoom', ({sender,senderFrame}, game, percent) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
@@ -2905,14 +2929,44 @@ if (primaryInstance) app.whenReady().then(async () => {
   let scheduleRequested = false;
   let scheduleSnapshot;
   let schedulePresentation = 0;
+  function publishScheduleNavigation() {
+    if (!scheduleGame || win.isDestroyed() || win.webContents.isDestroyed()) return;
+    const contents = scheduleView?.webContents;
+    const available = scheduleReady && scheduleRequested && contents &&
+      !contents.isDestroyed() && !contents.isLoadingMainFrame();
+    win.webContents.send('schedule-navigation',{game:scheduleGame,
+      back:Boolean(available && contents.navigationHistory.canGoBack()),
+      forward:Boolean(available && contents.navigationHistory.canGoForward())
+    });
+  }
+
+  function rememberScheduleHistory(contents,game) {
+    const history = contents.navigationHistory;
+    const active = history.getActiveIndex();
+    const entries = [];
+    let index;
+    for (const [position,{url,title}] of history.getAllEntries().entries()) {
+      const destination = URL.parse(url);
+      if (destination?.origin !== scheduleSources[game].url.origin || destination.searchParams.has('code') ||
+          destination.pathname.startsWith('/users/auth/') ||
+          new URLSearchParams(destination.hash.slice(1)).has('access_token')) continue;
+      if (position <= active) index = entries.length;
+      entries.push({url:destination.href,title});
+    }
+    if (index !== undefined) scheduleHistories.set(game,{entries,index});
+  }
+
   function closeSchedule() {
     scheduleReady = scheduleRequested = false;
     scheduleSnapshot = undefined;
     ++schedulePresentation;
     if (!scheduleView) return;
+    const {webContents:contents} = scheduleView;
+    if (!contents.isDestroyed()) rememberScheduleHistory(contents,scheduleGame);
     if (!win.isDestroyed()) win.contentView.removeChildView(scheduleView);
-    scheduleView.webContents.close();
     scheduleView = undefined;
+    publishScheduleNavigation();
+    if (!contents.isDestroyed()) contents.close();
   }
   win.on('closed', closeSchedule);
   win.webContents.on('did-start-navigation', closeSchedule);
@@ -2921,6 +2975,16 @@ if (primaryInstance) app.whenReady().then(async () => {
         game !== scheduleGame || !scheduleRequested || !scheduleReady || !scheduleView) return;
     const contents = scheduleView.webContents;
     if (!contents.isDestroyed() && !contents.isLoadingMainFrame()) contents.reload();
+  });
+  ipcMain.handle('navigate-schedule', ({sender,senderFrame}, game, direction) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        game !== scheduleGame || !scheduleRequested || !scheduleReady || !scheduleView ||
+        (direction !== 'back' && direction !== 'forward')) return;
+    const contents = scheduleView.webContents;
+    if (contents.isDestroyed() || contents.isLoadingMainFrame()) return;
+    const history = contents.navigationHistory;
+    if (direction === 'back' && history.canGoBack()) history.goBack();
+    if (direction === 'forward' && history.canGoForward()) history.goForward();
   });
   ipcMain.handle('show-schedule', async ({sender, senderFrame}, top, game = 'lmu', keepBackdrop = false, backdropReady = false) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
@@ -2933,6 +2997,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const presentation = ++schedulePresentation;
     if (!Number.isInteger(top) || top < 0) {
       scheduleRequested = false;
+      publishScheduleNavigation();
       const current = scheduleView;
       let backdrop;
       if (keepBackdrop === true && backdropReady !== true && scheduleReady && current) {
@@ -2960,16 +3025,15 @@ if (primaryInstance) app.whenReady().then(async () => {
       scheduleView.setVisible(false);
       scheduleView.setBackgroundColor('#00000000');
       const contents = scheduleView.webContents;
-      const rememberSchedulePage = (_, url) => {
-        const destination = URL.parse(url);
-        if (destination?.origin === source.url.origin && !destination.searchParams.has('code') &&
-            !destination.pathname.startsWith('/users/auth/') &&
-            !new URLSearchParams(destination.hash.slice(1)).has('access_token')) schedulePages.set(game,destination.href);
+      const updateNavigation = () => {
+        if (scheduleView?.webContents === contents) publishScheduleNavigation();
       };
-      contents.on('did-navigate', rememberSchedulePage);
+      contents.on('did-navigate',updateNavigation);
+      contents.on('did-start-loading',updateNavigation);
+      contents.on('did-stop-loading',updateNavigation);
       contents.on('did-finish-load', () => contents.setZoomFactor(scheduleZoom[game]/100));
       contents.on('did-navigate-in-page', (event,url,isMainFrame) => {
-        if (isMainFrame) rememberSchedulePage(event,url);
+        if (isMainFrame) updateNavigation();
       });
       contents.session.setPermissionCheckHandler(() => false);
       contents.session.setPermissionRequestHandler((_, __, callback) => callback(false));
@@ -2991,19 +3055,23 @@ if (primaryInstance) app.whenReady().then(async () => {
     const height = Math.max(0,contentHeight - taskbarOverlap);
     scheduleView.setBounds({x:0, y:Math.min(top,height), width, height:Math.max(0,height-top)});
     scheduleView.setVisible(scheduleReady);
+    publishScheduleNavigation();
     const current = scheduleView;
     if (!current.webContents.getURL() && !current.webContents.isLoadingMainFrame()) {
       try {
-        await current.webContents.loadURL(schedulePages.get(game) ?? source.url.href);
+        const history = scheduleHistories.get(game);
+        if (history) await current.webContents.navigationHistory.restore(history);
+        else await current.webContents.loadURL(source.url.href);
         if (scheduleView === current) {
           scheduleReady = true;
           current.setVisible(scheduleRequested);
+          publishScheduleNavigation();
         }
       } catch (error) {
         if (scheduleView !== current) return;
         console.warn(source.name + ' load failed:', error.code ?? error.message);
         closeSchedule();
-        schedulePages.delete(game);
+        scheduleHistories.delete(game);
         throw new Error(source.name + ' could not be loaded.');
       }
     }
@@ -4168,6 +4236,64 @@ if (primaryInstance) app.whenReady().then(async () => {
       movingTelemetry = false;
     }
   });
+  async function recycleTelemetryRecordings(files,sender,{verify,recoverJournal = false} = {}) {
+    const entries = new Map();
+    for (const {session} of files) {
+      const keys = session.laps.filter(lap => lap.kind === 'complete' && lap.time > 0).map(lap => recordLapKey(session,lap));
+      if (keys.length) entries.set(session.path,{path:session.path,keys});
+    }
+    const pending = new Set(entries.values());
+    if (pending.size) {
+      const next = {...config,deletedTelemetryRecordings:[...(config.deletedTelemetryRecordings ?? []),...pending]};
+      save(next);
+      config = next;
+    }
+    const deleted = [], issues = [];
+    try {
+      for (const file of files) {
+        if (sender.isDestroyed()) break;
+        const {session,stats} = file;
+        const filename = session.path;
+        try {
+          if (verify) await verify(file);
+          if (await telemetryStamp(filename) !== fileSignature(stats)) {
+            throw new Error('This recording changed. Review it again before deleting.');
+          }
+          const journal = await telemetryJournal(filename);
+          if (journal && (!recoverJournal || !journal.isFile())) {
+            throw new Error('This recording has an active database journal.');
+          }
+          const stamp = session.recordingStamp;
+          const expectedStamp = journal ? await backend('checkpoint-recording',{path:filename,stamp}) : stamp;
+          await checkTelemetryWal(filename);
+          const current = await telemetryFileStat(filename);
+          if (current.dev !== stats.dev || current.ino !== stats.ino ||
+              `${current.mtimeNs}:${current.size}` !== expectedStamp || (!journal && current.ctimeNs !== stats.ctimeNs)) {
+            throw new Error('This recording changed. Review it again before deleting.');
+          }
+          await shell.trashItem(filename);
+          deleted.push(filename);
+          const entry = entries.get(filename);
+          if (entry) entry.removed = true;
+        } catch (error) {
+          issues.push({filename,message:error.message});
+        }
+      }
+    } finally {
+      if (deleted.length) {
+        generation++;
+        const removed = new Set(deleted);
+        sessionIndex = sessionIndex.filter(session => !removed.has(session.path));
+      }
+      if (pending.size) {
+        config = {...config,deletedTelemetryRecordings:config.deletedTelemetryRecordings
+          .filter(entry => !pending.has(entry) || entry.removed)};
+        try { save(); } catch { /* The persisted entries can be recovered by checking the paths. */ }
+      }
+    }
+    return {deleted,issues};
+  }
+
   ipcMain.handle('trash-telemetry-recording', async ({sender,senderFrame},filename,stamp) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame || movingTelemetry) {
       throw new Error('Telemetry maintenance is unavailable.');
@@ -4182,49 +4308,96 @@ if (primaryInstance) app.whenReady().then(async () => {
       await activeScan?.catch(() => {});
       const session = sessionIndex.find(item => item.path === filename);
       if (session?.recordingStamp !== stamp) throw new Error('This recording changed. Review it again before deleting.');
-      const stats = await fs.promises.lstat(filename,{bigint:true});
-      if (!stats.isFile() || `${stats.mtimeNs}:${stats.size}` !== stamp) {
+      const stats = await telemetryFileStat(filename);
+      if (`${stats.mtimeNs}:${stats.size}` !== stamp) {
         throw new Error('This recording changed. Review it again before deleting.');
       }
-      const keys = session.laps.filter(lap => lap.kind === 'complete' && lap.time > 0).map(lap => recordLapKey(session,lap));
-      const prior = config.deletedTelemetryRecordings ?? [];
-      const entry = {path:filename,keys};
-      if (keys.length) {
-        const next = {...config,deletedTelemetryRecordings:[...prior,entry]};
-        save(next);
-        config = next;
-      }
-      try {
-        if (await telemetryStamp(filename) !== [stats.dev,stats.ino,stats.size,stats.mtimeNs,stats.ctimeNs].join(':')) {
-          throw new Error('This recording changed. Review it again before deleting.');
-        }
-        const journal = await telemetryJournal(filename);
-        if (journal && !journal.isFile()) throw new Error('The recording journal could not be safely recovered.');
-        const expectedStamp = journal ? await backend('checkpoint-recording',{path:filename,stamp}) : stamp;
-        await checkTelemetryWal(filename);
-        const current = await fs.promises.lstat(filename,{bigint:true});
-        if (!current.isFile() || current.dev !== stats.dev || current.ino !== stats.ino ||
-            `${current.mtimeNs}:${current.size}` !== expectedStamp || (!journal && current.ctimeNs !== stats.ctimeNs)) {
-          throw new Error('This recording changed. Review it again before deleting.');
-        }
-        await shell.trashItem(filename);
-      } catch (error) {
-        if (keys.length) {
-          config = {...config,deletedTelemetryRecordings:prior};
-          save();
-        }
-        throw error;
-      }
-      generation++;
-      sessionIndex = sessionIndex.filter(item => item.path !== filename);
-      if (keys.length) {
-        entry.removed = true;
-        try { save(); } catch { /* An interrupted write can be recovered by checking the path. */ }
-      }
+      const {issues} = await recycleTelemetryRecordings([{session,stats}],sender,{recoverJournal:true});
+      if (issues.length) throw new Error(issues[0].message);
     } finally {
       movingTelemetry = false;
     }
   });
+
+  ipcMain.handle('clean-up-telemetry', async ({sender,senderFrame}) => {
+    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
+        !enabledGames().includes('lmu') || movingTelemetry) throw new Error('Telemetry maintenance is unavailable.');
+    const options = indexOptions();
+    const driver = driverIdentity(options.primaryDriver);
+    if (!driver) throw new Error('Confirm your primary driver in General settings first.');
+    const folders = [options.telemetry,options.secondaryTelemetry];
+    if (!folders.some(Boolean)) throw new Error('Choose a telemetry folder first.');
+    const favourites = config.favouriteSessions;
+    const favouriteKeys = new Set(favourites ?? []);
+    const optionsKey = JSON.stringify(options);
+    const current = () => config.favouriteSessions === favourites &&
+      JSON.stringify(indexOptions()) === optionsKey && enabledGames().includes('lmu');
+    const changed = () => new Error('The telemetry library changed. Review the cleanup again before moving files.');
+    movingTelemetry = true;
+    try {
+      await activeScan?.catch(() => {});
+      const sources = await indexSourcesKey(options);
+      if (sources === undefined) throw new Error('Check that your telemetry and results folders are available.');
+      const {sessions} = await indexTelemetry(options);
+      const groups = new Map();
+      for (const session of sessions) {
+        if (driverIdentity(session.driver) !== driver) continue;
+        const key = telemetryCleanupGroup(session);
+        if (!key) continue;
+        const group = groups.get(key) ?? [];
+        groups.set(key,group);
+        group.push(session);
+      }
+      const files = [];
+      for (const group of groups.values()) {
+        const recordings = await Promise.all(group.map(async session => {
+          const folder = folders.findIndex(folder => folder && !path.relative(folder,path.dirname(session.path)));
+          if (folder < 0) return;
+          const stats = await telemetryFileStat(session.path).catch(() => null);
+          if (!stats || `${stats.mtimeNs}:${stats.size}` !== session.recordingStamp ||
+              await telemetryJournal(session.path).catch(() => true)) return;
+          const time = officialTimedLaps(session).reduce((best,lap) => Math.min(best,lap.time),Infinity);
+          return {session,stats,time,secondary:folder === 1};
+        }));
+        const stable = recordings.filter(Boolean);
+        const best = stable.reduce((time,recording) => Math.min(time,recording.time),Infinity);
+        if (!Number.isFinite(best)) continue;
+        const keepers = stable.filter(recording => recording.time === best);
+        for (const recording of stable) {
+          const {session,time} = recording;
+          const favourite = favouriteKeys.has(JSON.stringify([session.filename || session.path,
+            session.recorded,session.session,session.driver]));
+          if (time === best || favourite || session.laps.some(lap => lap.kind === 'complete' &&
+              lap.validity === 'unconfirmed' && lap.time > 0 && lap.time <= best)) continue;
+          files.push({...recording,keepers});
+        }
+      }
+      if (!current() || await indexSourcesKey(options) !== sources) throw changed();
+      if (!files.length) return {deleted:[],issues:[],cancelled:false};
+      const estimatedBlocks = files.reduce((sum,{stats}) => sum + (stats.nlink === 1n ? stats.blocks : 0n),0n);
+      const count = files.length;
+      const telemetryCleanup = {freeBytes:Number(estimatedBlocks * 512n),files:files.map(({session,stats,secondary}) =>
+        ({name:path.basename(session.path),bytes:Number(stats.size),secondary}))};
+      if (!await askRendererConfirmation({title:'Clean Up Telemetry?',
+        detail:`${count.toLocaleString()} ${count === 1 ? 'recording will' : 'recordings will'} move to the Recycle Bin.`,
+        action:'Move to Recycle Bin',telemetryCleanup})) return {deleted:[],issues:[],cancelled:true};
+      if (!current() || await indexSourcesKey(options) !== sources) throw changed();
+      const verify = async ({keepers}) => {
+        if (!current()) throw changed();
+        for (const {session,stats} of keepers) {
+          try {
+            if (await telemetryStamp(session.path) === fileSignature(stats) && !await telemetryJournal(session.path)) return;
+          } catch { /* Another recording with the same fastest lap may still be available. */ }
+        }
+        throw new Error('The fastest recording for this car and track layout changed.');
+      };
+      const {deleted,issues} = await recycleTelemetryRecordings(files,sender,{verify});
+      return {deleted,issues:issues.map(({filename,message}) => path.basename(filename) + ': ' + message),cancelled:false};
+    } finally {
+      movingTelemetry = false;
+    }
+  });
+
   ipcMain.handle('trash-failed-imports', async ({sender}) => {
     if (sender !== win.webContents || movingTelemetry) throw new Error('Telemetry maintenance is unavailable.');
     const candidates = [...new Map(failedImports.map(file => [file.path,file])).values()];

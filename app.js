@@ -655,6 +655,21 @@ for (const {button,step} of scheduleZoomButtons) {
     void lmu.setScheduleZoom(game,scheduleZoom[game]).catch(console.warn);
   };
 }
+const scheduleNavigationButtons = {back:$('schedule-back'),forward:$('schedule-forward')};
+let scheduleNavigation = {};
+function renderScheduleNavigation(game) {
+  for (const [direction,button] of Object.entries(scheduleNavigationButtons)) {
+    button.disabled = scheduleNavigation.game !== game || !scheduleNavigation[direction];
+  }
+}
+lmu.onScheduleNavigation?.(state => {
+  scheduleNavigation = state;
+  renderScheduleNavigation(isEvoWorkspace() ? 'evo' : 'lmu');
+});
+for (const [direction,button] of Object.entries(scheduleNavigationButtons)) {
+  button.onclick = () => void lmu.navigateSchedule(isEvoWorkspace() ? 'evo' : 'lmu',direction).catch(console.warn);
+}
+
 function syncScheduleView() {
   if (!lmu.showSchedule) return;
   const evo = document.documentElement.hasAttribute('data-active-evo');
@@ -663,7 +678,11 @@ function syncScheduleView() {
   const retry = $(prefix+'schedule-retry');
   const active = evo ? !panel.hidden : view === 'schedule';
   $('schedule-zoom').hidden = !active;
-  if (active) renderScheduleZoom(evo ? 'evo' : 'lmu');
+  if (active) {
+    const game = evo ? 'evo' : 'lmu';
+    renderScheduleZoom(game);
+    renderScheduleNavigation(game);
+  }
   const keepBackdrop = active && retry.hidden && $('game-selector').open;
   const obscured = !retry.hidden || keepBackdrop || document.querySelector('dialog[open]');
   const top = !active ? false : obscured ? null : Math.ceil(panel.getBoundingClientRect().top);
@@ -2314,7 +2333,7 @@ function referenceUnavailableReason(session, hasTelemetry, isCurrentLap = false)
   return '';
 }
 
-function confirmInApp(owner, {title,detail,action,telemetryMove}) {
+function confirmInApp(owner, {title,detail,action,telemetryMove,telemetryCleanup}) {
   if (!owner.defaultView || owner.querySelector('#app-confirmation[open]')) return Promise.resolve(false);
   const dialog = owner.createElement('dialog');
   dialog.id = 'app-confirmation';
@@ -2355,7 +2374,26 @@ function confirmInApp(owner, {title,detail,action,telemetryMove}) {
     }
     dialog.setAttribute('aria-describedby',[...describedBy,message.id].join(' '));
   }
-  dialog.append(message,form);
+  dialog.append(message);
+  if (telemetryCleanup) {
+    const {files,freeBytes} = telemetryCleanup;
+    const list = node('ul',undefined,'telemetry-cleanup-files');
+    list.tabIndex = 0;
+    list.setAttribute('aria-label','Recordings to move to the Recycle Bin');
+    for (const file of files) {
+      const row = node('li');
+      const name = node('strong',file.name);
+      name.title = file.name;
+      row.append(name,node('small',
+        (file.secondary ? 'Secondary Telemetry' : 'Primary Telemetry') + ' · ' + formatTelemetryFolderSize(file.bytes),'muted'));
+      list.append(row);
+    }
+    const summary = node('p',`About ${formatTelemetryFolderSize(freeBytes)} will be freed after you empty the Recycle Bin.`);
+    summary.id = 'app-confirmation-space';
+    dialog.setAttribute('aria-describedby',message.id + ' ' + summary.id);
+    dialog.append(summary,list);
+  }
+  dialog.append(form);
   owner.body.append(dialog);
   return new Promise(resolve => {
     const win = owner.defaultView;
@@ -7911,8 +7949,10 @@ function renderRaceLog(name,messages) {
   const scroll = list.scrollTop;
   button.hidden = !messages.length;
   if (button.hidden) $('event-' + name).hidePopover();
+  const driver = name === 'race-chat' && normaliseDriverName(settings.primaryDriver);
   list.replaceChildren(...messages.map(({elapsed,sender,message}) => {
     const row = node('li');
+    if (driver && normaliseDriverName(sender) === driver) row.setAttribute('data-own-message','');
     const content = node('span');
     if (sender) content.append(node('strong',sender),': ');
     content.append(message);
@@ -15929,6 +15969,24 @@ const launchGameControl = $('launch-game');
 const raceControlStartupControl = $('racecontrol-startup-page');
 let savingGamePreferences = false;
 
+const launchSimButton = $('launch-sim');
+function updateLaunchSimButton(evo) {
+  const label = evo ? 'Launch AC EVO' : 'Launch LMU';
+  launchSimButton.hidden = typeof lmu.launchSim !== 'function';
+  launchSimButton.setAttribute('aria-label',label);
+  launchSimButton.dataset.tooltip = label;
+}
+launchSimButton.onclick = async () => {
+  launchSimButton.disabled = true;
+  try {
+    await lmu.launchSim(isEvoWorkspace() ? 'evo' : 'lmu');
+  } catch (error) {
+    notifySystem(requestErrorText(error),{error:true});
+  } finally {
+    launchSimButton.disabled = false;
+  }
+};
+
 function updateGameSettings() {
   for (const [game, control] of Object.entries(gameControls)) {
     control.checked = gameEnabled(game);
@@ -15951,6 +16009,7 @@ function updateGameSelector({startup = false} = {}) {
   const evoEnabled = gameEnabled('evo');
   const both = lmuEnabled && evoEnabled;
   $('game-selector').hidden = !both;
+  updateLaunchSimButton(isEvoWorkspace());
   if (!both) $('game-selector').open = false;
   const logo = $('single-game-logo');
   logo.hidden = both;
@@ -16057,6 +16116,7 @@ function selectGame(evo, {restore = true} = {}) {
     clearEventResults();
   }
   root.toggleAttribute('data-active-evo',evo);
+  updateLaunchSimButton(evo);
   rememberGame(evo ? 'evo' : 'lmu');
   showRecordShareMode();
   if (changed) {
@@ -17592,6 +17652,7 @@ const failedImportCleanupButtons = [$('trash-failed-imports'),$('maintenance-tra
 const failedImportCleanupStatuses = [$('trash-failed-imports-status'),$('maintenance-trash-failed-imports-status')];
 function syncTelemetryMaintenanceButtons() {
   $('move-telemetry').disabled = movingTelemetry || !settings.telemetry || !settings.secondaryTelemetry;
+  $('clean-up-telemetry').disabled = movingTelemetry || (!settings.telemetry && !settings.secondaryTelemetry);
   for (const button of failedImportCleanupButtons) {
     button.disabled = movingTelemetry || $('trash-failed-imports').hidden;
   }
@@ -17654,6 +17715,42 @@ $('move-telemetry').onclick = async () => {
     void scan();
   }
 };
+$('clean-up-telemetry').onclick = async () => {
+  if (movingTelemetry || choosingLmuFolder) return;
+  const status = $('telemetry-cleanup-status');
+  const issues = $('telemetry-cleanup-issues');
+  movingTelemetry = true;
+  syncTelemetryMaintenanceButtons();
+  setStatus(status,'Checking recordings…',{temporary:false});
+  issues.replaceChildren();
+  issues.hidden = true;
+  try {
+    const result = await lmu.cleanUpTelemetry();
+    if (result.cancelled) {
+      setStatus(status,'');
+      return;
+    }
+    if (result.deleted.length) {
+      const paths = new Set(result.deleted);
+      sessions = sessions.filter(session => !paths.has(session.path));
+      clearMissingTelemetry(paths);
+      renderLibrary();
+      setStatus(status,`Moved ${paths.size} ${paths.size === 1 ? 'recording' : 'recordings'} to the Recycle Bin.`,{temporary:false});
+    } else {
+      setStatus(status,result.issues.length ? 'No recordings were moved.' : 'No recordings qualify for cleanup.',{temporary:false});
+    }
+    issues.replaceChildren(...result.issues.map(issue => node('li',issue)));
+    issues.hidden = !result.issues.length;
+  } catch (error) {
+    setStatus(status,error.message.replace(/^Error invoking remote method '[^']+': Error: /,''),
+      {error:true,temporary:false});
+  } finally {
+    movingTelemetry = false;
+    syncTelemetryMaintenanceButtons();
+    void scan();
+  }
+};
+
 async function cleanUpFailedImports() {
   if (movingTelemetry || choosingLmuFolder) return;
   movingTelemetry = true;

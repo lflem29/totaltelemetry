@@ -4,8 +4,11 @@ ipcRenderer.on('taskbar-overlap', (_, overlap) => {
 });
 contextBridge.exposeInMainWorld('lmu', {
   focusPanel: key => ipcRenderer.invoke('focus-panel', key),
+  launchSim: game => ipcRenderer.invoke('launch-sim',game),
   setScheduleZoom: (game, percent) => ipcRenderer.invoke('set-schedule-zoom', game, percent),
   refreshSchedule: game => ipcRenderer.invoke('refresh-schedule', game),
+  navigateSchedule: (game,direction) => ipcRenderer.invoke('navigate-schedule',game,direction),
+  onScheduleNavigation: callback => ipcRenderer.on('schedule-navigation', (_,state) => callback(state)),
   showSchedule: (top, game, keepBackdrop, backdropReady) => ipcRenderer.invoke('show-schedule', top, game, keepBackdrop, backdropReady),
   dockPanel: key => ipcRenderer.invoke('dock-panel', key),
   onWindowFocus: callback => { ipcRenderer.on('window-focus', (_, focus) => callback(focus)); },
@@ -63,6 +66,7 @@ contextBridge.exposeInMainWorld('lmu', {
   trashTelemetryRecording: (path, stamp) => ipcRenderer.invoke('trash-telemetry-recording', path, stamp),
   trashEvoRecording: (id, path) => ipcRenderer.invoke('trash-evo-recording', id, path),
   moveTelemetry: () => ipcRenderer.invoke('move-telemetry'),
+  cleanUpTelemetry: () => ipcRenderer.invoke('clean-up-telemetry'),
   onTelemetryMoveProgress: callback => ipcRenderer.on('telemetry-move-progress',(_,progress) => callback(progress)),
   scan: revision => ipcRenderer.invoke('scan',revision),
   resultsDistance: () => ipcRenderer.invoke('results-distance'),

@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.066';
+  const version = '1.5.067';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -87,6 +87,26 @@ async function main() {
       await page.waitForFunction(() => document.activeElement?.id === 'live-monitoring-enabled');
       await page.locator('#folders').getByRole('button',{name:'Close',exact:true}).click();
       assert.equal(await page.locator('#colour-scheme-prompt').count(),0);
+      await app.evaluate(({shell}) => {
+        globalThis.testSteamLaunches = [];
+        shell.openExternal = async url => { globalThis.testSteamLaunches.push(url); };
+      });
+      async function verifySteamLaunch(name,url,number) {
+        const button = page.getByRole('button',{name,exact:true});
+        assert.equal(await button.locator('svg path').count(),1);
+        assert.equal(await button.getAttribute('data-tooltip'),name);
+        await button.click();
+        await page.locator('#launch-sim:enabled').waitFor();
+        assert.deepEqual(await app.evaluate(()=>globalThis.testSteamLaunches.slice(-1)),[url]);
+        assert.equal(await app.evaluate(()=>globalThis.testSteamLaunches.length),number);
+      }
+      await verifySteamLaunch('Launch LMU','steam://launch/2399420',1);
+      await page.locator('#game-selector summary').click();
+      await page.locator('#switch-evo').click();
+      await verifySteamLaunch('Launch AC EVO','steam://launch/3058630',2);
+      await page.locator('#game-selector summary').click();
+      await page.locator('#switch-lmu').click();
+      await page.getByRole('button',{name:'Launch LMU',exact:true}).waitFor();
       const icBadge = await page.evaluate(() => {
         const camaro = {model:'Chevrolet Camaro ZL1',carClass:'IC'};
         const badge = recordClassBadge(camaro);
