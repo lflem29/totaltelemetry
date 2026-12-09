@@ -1424,7 +1424,8 @@ async function matchingRecordedSetupRanges(document, track) {
   const modelKey = value => nameKey(value).replace(/(?:gt3|gte|lmp[23])$/,'');
   const models = new Set([document.model,document.vehicleModel].map(modelKey).filter(Boolean));
   const classes = document.vehicleClass.toLowerCase().split(/\s+/);
-  const carClass = classes.map(nameKey).find(value => ['gt3','gte','hypercar','lmp2','lmp3'].includes(value));
+  const carClass = classes.map(nameKey).map(value => value === 'innovative' ? 'ic' : value)
+    .find(value => ['gt3','gte','hypercar','lmp2','lmp3','ic'].includes(value));
   if (!models.size || !carClass) return [];
   const lmp2Variant = classes.some(value => value.startsWith('elms')) ? 'ELMS' : 'WEC';
   const trackKey = setupTrackKey(track);

@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.062';
+  const version = '1.5.063';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -98,6 +98,14 @@ async function main() {
         }
       });
       assert.deepEqual(icBadge,['IC','Innovative','rgb(89, 89, 89)',34]);
+      const camaroSetup = await page.evaluate(() => {
+        const model = 'Chevrolet_Camaro_ZL1';
+        return ['IC','Innovative'].map(vehicleClass => {
+          const setup = {model,vehicleClass,fields:{[setupMotorMapKey]:{label:'Index 1',index:1}}};
+          return [setupVehicle(setup).carClass,setupDisplayValue(setup,setupMotorMapKey)];
+        });
+      });
+      assert.deepEqual(camaroSetup,[['IC','Race'],['IC','Race']]);
     }
     if (server) {
       await page.locator('#start:enabled').waitFor();

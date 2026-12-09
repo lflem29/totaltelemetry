@@ -472,6 +472,7 @@ def session_model(car):
         'lexus custom team 2025 #397': 'Lexus RCF LMGT3',
         'lexus custom team 2026 #397': 'Lexus RCF LMGT3',
         'vista af corse 2026 #21:lm': 'Ferrari 296 LMGT3 Evo',
+        'hendrick motorsport 2023 #24:lm': 'Chevrolet Camaro ZL1',
     }
     if model := known_liveries.get(normalize(car)):
         return model

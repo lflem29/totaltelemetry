@@ -1000,7 +1000,7 @@ def lmu_adjustments(data, telem, car_class=''):
     result = {name: str(level) for name, level, maximum in zip(names, levels[::2], levels[1::2])
               if 0 < maximum < 255 and level <= maximum}
     motor_map = result.get('Motor map')
-    if (car_class.partition(' ')[0] in ('gt3', 'lmgt3', 'lmp2', 'lmp3')
+    if (car_class.partition(' ')[0] in ('gt3', 'lmgt3', 'lmp2', 'lmp3', 'ic', 'innovative')
             and levels[9] in (1, 2) and motor_map in ('0', '1')):
         result['Motor map'] = 'Race' if motor_map == '1' else 'Safety Car'
     rear_bias = measured(f64(data, telem + 664), 0.01, 0.99)

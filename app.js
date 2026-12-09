@@ -1401,7 +1401,7 @@ const setupElectronics = [
   ['TC Power Cut','CONTROLS.TCPowerCutMapSetting'],
   ['TC Slip Angle','CONTROLS.TCSlipAngleMapSetting']
 ];
-const twoMotorMapClasses = new Set(['GT3','LMP2','LMP3']);
+const twoMotorMapClasses = new Set(['GT3','LMP2','LMP3','IC']);
 const setupMotorMapKey = 'ENGINE.EngineMixtureSetting';
 const setupBrakeBias = ['Brake Bias','CONTROLS.RearBrakeSetting'];
 const setupAbs = ['ABS','CONTROLS.AntilockBrakeSystemMapSetting'];
@@ -1427,7 +1427,7 @@ const setupFilters = [
 ];
 
 function setupVehicle(entry) {
-  const classes = entry.vehicleClass.toLowerCase().split(/\s+/);
+  const classes = entry.vehicleClass.toLowerCase().split(/\s+/).map(value => value === 'innovative' ? 'ic' : value);
   const carClass = carClasses.find(value => classes.includes(value.toLowerCase())) ??
     (classes.includes('lmgt3') ? 'GT3' : classes.some(value => value === 'lmh' || value === 'lmdh') ? 'Hypercar' : undefined);
   return {model:entry.model.replaceAll('_',' '),carClass,lmp2Variant:classes.some(value => value.startsWith('elms')) ? 'ELMS' : 'WEC'};

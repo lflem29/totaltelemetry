@@ -25,3 +25,13 @@ with tempfile.TemporaryDirectory() as directory:
         detail = backend['event_results_details']({'path': str(result), 'stage': 'Practice1'})
         assert detail['entries'][0]['category'] == 'IC'
 print('Results-only indexing and driver classification recognised IC and Innovative.')
+
+assert backend['session_model']('Hendrick Motorsport 2023 #24:LM') == 'Chevrolet Camaro ZL1'
+probe = runpy.run_path(str(Path(sys.argv[1]) / 'sim-telemetry-probe.py'))
+telemetry = bytearray(800)
+telemetry[759] = 2
+for car_class in ('ic', 'innovative'):
+    for level, expected in ((0, 'Safety Car'), (1, 'Race')):
+        telemetry[758] = level
+        assert probe['lmu_adjustments'](telemetry, 0, car_class)['Motor map'] == expected
+print('Camaro livery and motor map handling passed.')

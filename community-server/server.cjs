@@ -274,8 +274,8 @@ const maxSetupBytes = 512 * 1024;
 const setupFields = ['filename','track','driver','model','vehicleClass'];
 const setupFilterFields = ['track','class','car','driver'];
 function setupFilterValues(entry) {
-  const classes = entry.vehicleClass.toLowerCase().split(/\s+/);
-  const known = ['GTE','GT3','LMP3','LMP2','Hypercar'].find(label => classes.includes(label.toLowerCase()));
+  const classes = entry.vehicleClass.toLowerCase().split(/\s+/).map(value => value === 'innovative' ? 'ic' : value);
+  const known = ['GTE','GT3','LMP3','LMP2','Hypercar','IC'].find(label => classes.includes(label.toLowerCase()));
   const carClass = known ?? (classes.includes('lmgt3') ? 'GT3' :
     classes.includes('lmh') || classes.includes('lmdh') ? 'Hypercar' : 'Unknown');
   return {track:entry.track,car:entry.model.replaceAll('_',' '),driver:entry.driver,
