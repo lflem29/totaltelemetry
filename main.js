@@ -2876,8 +2876,13 @@ if (primaryInstance) app.whenReady().then(async () => {
     });
   });
 
+  const raceControlStartupPaths = new Map([['schedule','/schedule'],['daily-races','/races/daily']]);
+  const raceControlUrl = new URL('https://www.racecontrol.gg/');
+  if (config.launchGame === 'lmu' && config.launchPage === 'schedule' && enabledGames().includes('lmu')) {
+    raceControlUrl.pathname = raceControlStartupPaths.get(config.raceControlStartupPage) ?? raceControlStartupPaths.get('schedule');
+  }
   const scheduleSources = {
-    lmu:{url:new URL('https://www.racecontrol.gg/'),partition:'persist:lmu-schedule',name:'RaceControl'},
+    lmu:{url:raceControlUrl,partition:'persist:lmu-schedule',name:'RaceControl'},
     evo:{url:new URL('https://acevo.gg/daily-races'),partition:'persist:evo-schedule',name:'EVO Daily Racing'}
   };
   const schedulePages = new Map();
@@ -3259,6 +3264,10 @@ if (primaryInstance) app.whenReady().then(async () => {
       const launchPage = changes.launchGame === 'last-used' ? 'sessions' : changes.launchPage ?? 'sessions';
       if (!['sessions','schedule'].includes(launchPage)) throw new Error('Choose a startup page.');
       const next = {...config,launchGame:changes.launchGame,launchPage};
+      if (Object.hasOwn(changes,'raceControlStartupPage')) {
+        if (!raceControlStartupPaths.has(changes.raceControlStartupPage)) throw new Error('Choose a RaceControl startup page.');
+        next.raceControlStartupPage = changes.raceControlStartupPage;
+      }
       save(next);
       config = next;
       return publicSettings();

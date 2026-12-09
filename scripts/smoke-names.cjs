@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.061';
+  const version = '1.5.062';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -735,7 +735,18 @@ async function main() {
       assert.equal(await page.evaluate(async () => (await lmu.save({desktopUpdateSource:'github'})).desktopUpdateSource),'github');
       await page.locator('#settings-button').click();
       await page.locator('#settings-tab-general').click();
+      const raceControlPage = page.locator('#racecontrol-startup-page');
+      await raceControlPage.waitFor({state:'hidden'});
+      await page.locator('#launch-game').selectOption('lmu:schedule');
+      await raceControlPage.waitFor({state:'visible'});
+      assert.equal(await raceControlPage.inputValue(),'schedule');
+      assert.deepEqual(await raceControlPage.locator('option').allTextContents(),['Schedule','Daily Races']);
+      await raceControlPage.selectOption('daily-races');
+      await page.waitForFunction(() => settings.raceControlStartupPage === 'daily-races');
+      const startupPreferences = JSON.parse(await fs.readFile(path.join(profile,'settings.json'),'utf8'));
+      assert.equal(startupPreferences.raceControlStartupPage,'daily-races');
       await page.locator('#launch-game').selectOption('last-used:sessions');
+      await raceControlPage.waitFor({state:'hidden'});
       await page.waitForFunction(() => settings.launchGame === 'last-used');
       await page.locator('#folders').evaluate(dialog => dialog.close());
       await page.locator('#game-selector summary').click();

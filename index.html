@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.061</title>
+<title>Total Telemetry · v1.5.062</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1235,15 +1235,23 @@
     <div id="settings-panel-general" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-general" tabindex="0" hidden>
       <section class="settings-section" aria-labelledby="settings-startup-title">
         <h3 id="settings-startup-title">Startup</h3>
-        <label>Open on Startup
-          <select id="launch-game">
-            <option value="lmu:sessions">LMU – Sessions</option>
-            <option value="lmu:schedule">LMU – RaceControl</option>
-            <option value="evo:sessions">AC EVO – Sessions</option>
-            <option value="evo:schedule">AC EVO – acevo.gg</option>
-            <option value="last-used:sessions">My Sessions – Last Used Game</option>
-          </select>
-        </label>
+        <div class="appearance-settings">
+          <label>Open on Startup
+            <select id="launch-game">
+              <option value="lmu:sessions">LMU – Sessions</option>
+              <option value="lmu:schedule">LMU – RaceControl</option>
+              <option value="evo:sessions">AC EVO – Sessions</option>
+              <option value="evo:schedule">AC EVO – acevo.gg</option>
+              <option value="last-used:sessions">My Sessions – Last Used Game</option>
+            </select>
+          </label>
+          <label id="racecontrol-startup-option" hidden>RaceControl Page
+            <select id="racecontrol-startup-page">
+              <option value="schedule">Schedule</option>
+              <option value="daily-races">Daily Races</option>
+            </select>
+          </label>
+        </div>
         <div id="windows-startup-option" class="settings-option" hidden>
           <label class="check"><input id="start-with-windows" type="checkbox" aria-describedby="windows-startup-help"> Start Minimised with Windows</label>
           <p id="windows-startup-help" class="explanatory-text">Starts Total Telemetry minimised to the taskbar when you sign in.</p>

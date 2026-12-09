@@ -15901,6 +15901,7 @@ async function refreshEvoRecords(force = false) {
 
 const gameControls = {lmu:$('enable-lmu'),evo:$('enable-evo')};
 const launchGameControl = $('launch-game');
+const raceControlStartupControl = $('racecontrol-startup-page');
 let savingGamePreferences = false;
 
 function updateGameSettings() {
@@ -15915,6 +15916,9 @@ function updateGameSettings() {
   const {game,page} = launchDestination();
   launchGameControl.disabled = savingGamePreferences;
   launchGameControl.value = settings.launchGame === 'last-used' ? 'last-used:sessions' : game + ':' + page;
+  $('racecontrol-startup-option').hidden = launchGameControl.value !== 'lmu:schedule';
+  raceControlStartupControl.disabled = savingGamePreferences;
+  raceControlStartupControl.value = settings.raceControlStartupPage === 'daily-races' ? 'daily-races' : 'schedule';
 }
 
 function updateGameSelector({startup = false} = {}) {
@@ -15963,6 +15967,7 @@ async function saveGamePreferences(change) {
     settings.enabledGames = saved.enabledGames;
     settings.launchGame = saved.launchGame;
     settings.launchPage = saved.launchPage;
+    settings.raceControlStartupPage = saved.raceControlStartupPage;
     if (!gameEnabled('lmu')) {
       pendingTelemetry.clear();
       scannedTelemetryFolder = undefined;
@@ -15988,9 +15993,9 @@ for (const control of Object.values(gameControls)) {
     else updateGameSettings();
   };
 }
-launchGameControl.onchange = () => {
+launchGameControl.onchange = raceControlStartupControl.onchange = () => {
   const [launchGame,launchPage] = launchGameControl.value.split(':');
-  void saveGamePreferences({launchGame,launchPage});
+  void saveGamePreferences({launchGame,launchPage,raceControlStartupPage:raceControlStartupControl.value});
 };
 
 function selectGame(evo, {restore = true} = {}) {
