@@ -8,7 +8,8 @@ const {pipeline} = require('node:stream/promises');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
 const {installerPattern, betaInstallerPattern, publicInstallerPattern, publicBetaInstallerPattern,
-  maxInstallerBytes, supportsDesktopUpdate} = require('./server.cjs');
+  maxInstallerBytes, supportsDesktopUpdate,
+  desktopInstallerMetadataPath, installerFileStamp, publishedInstallerMetadata} = require('./server.cjs');
 
 const repository = 'lflem29/totaltelemetrytpr';
 const publicRepository = 'lflem29/totaltelemetry';
@@ -83,6 +84,7 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
   const betaDesktopAsset = publicEdition ? publicBetaInstallerPattern : betaInstallerPattern;
   const desktopLabel = edition + ' Desktop';
   let cached, cachedBeta, cachedServer, etag, cachedToken, retryAfter = 0;
+  const verifiedDesktopInstallers = new Map();
 
   return async function pull(token, signal, report, {autoDownload = true, onServerRelease, serverDownload} = {}) {
     if (cachedToken !== token) {
@@ -157,33 +159,58 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
     if (!autoDownload) return 'GitHub release check complete.';
     if (!cached && !cachedBeta) return publicEdition ? 'No published Public desktop installer with update support was found.' : 'No published TPR desktop installer with a server version requirement was found.';
     const results = [];
-    if (cached) results.push(await stageDesktop(cached,desktopLabel,desktopAsset,edition + ' Updates'));
-    if (cachedBeta) results.push(await stageDesktop(cachedBeta,desktopLabel + ' Beta',betaDesktopAsset,edition + ' Beta Updates'));
+    if (cached) results.push(await stageDesktop(cached,desktopLabel,edition + ' Updates'));
+    if (cachedBeta) results.push(await stageDesktop(cachedBeta,desktopLabel + ' Beta',edition + ' Beta Updates'));
     return results.join(' ');
 
-    async function stageDesktop(release,label,pattern,updatesLabel) {
-      const {version,minimumServerVersion} = release;
+    async function stageDesktop(release,label,updatesLabel) {
+      const {version,minimumServerVersion,asset,beta} = release;
       if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
         return 'Update the Community Server to v' + minimumServerVersion + ' before staging ' + label + ' ' + version + '.';
       }
       await fs.promises.mkdir(directory,{recursive:true});
-      const entries = await fs.promises.readdir(directory,{withFileTypes:true});
-      if (entries.some(entry => {
-        const installed = pattern.exec(entry.name)?.[1];
-        return entry.isFile() && installed && (entry.name === release.asset.name || compare(installed,version) > 0);
-      })) return updatesLabel + ' already has version ' + version + ' or newer.';
-      return downloadRelease(release,directory,label);
+      const file = path.join(directory,asset.name);
+      const published = {size:asset.size,sha256:releaseDigest(release)};
+      const recorded = await publishedInstallerMetadata(file);
+      if (recorded?.size !== published.size || recorded?.sha256 !== published.sha256) {
+        const sidecar = desktopInstallerMetadataPath(file);
+        const temporary = sidecar + '.' + randomUUID() + '.tmp';
+        try {
+          await fs.promises.writeFile(temporary,JSON.stringify(published),{flag:'wx'});
+          await fs.promises.rename(temporary,sidecar);
+        } finally {
+          await fs.promises.rm(temporary,{force:true});
+        }
+      }
+      signal.throwIfAborted();
+
+      const stat = await storedPath(file);
+      if (stat && !stat.isFile()) throw new Error('Move the item named ' + asset.name + ' out of the updates folder before staging this release.');
+      if (stat?.size === published.size) {
+        const stamp = installerFileStamp(stat);
+        const key = JSON.stringify([asset.name,published.sha256,stamp]);
+        if (verifiedDesktopInstallers.get(beta) === key) return updatesLabel + ' already has version ' + version + '.';
+        try {
+          const hash = createHash('sha256');
+          for await (const chunk of fs.createReadStream(file,{signal})) hash.update(chunk);
+          if (hash.digest('hex') === published.sha256 && installerFileStamp(await storedPath(file)) === stamp) {
+            verifiedDesktopInstallers.set(beta,key);
+            return updatesLabel + ' already has version ' + version + '.';
+          }
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+      }
+      return downloadRelease(release,directory,label,published.sha256);
     }
 
-    async function downloadRelease(release,target,label) {
+    async function downloadRelease(release,target,label,publishedDigest) {
       const {version,asset} = release;
       await fs.promises.mkdir(target,{recursive:true});
       const finalPath = path.join(target,asset.name);
-      const alreadyExists = label === 'Community Server'
-        ? asset.name + ' is already in Downloads.'
-        : label + ' ' + version + ' is already in the updates folder.';
-      if (await storedPath(finalPath)) {
-        if (label === 'Community Server') await verifyServerZip(release,finalPath,signal);
+      const alreadyExists = asset.name + ' is already in Downloads.';
+      if (!publishedDigest && await storedPath(finalPath)) {
+        await verifyServerZip(release,finalPath,signal);
         return alreadyExists;
       }
       const temporary = path.join(target,'.github-update-' + randomUUID() + '.part');
@@ -193,16 +220,20 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
         idle.abort(new Error(label + ' ' + version + ' download stalled. No data arrived for 60 seconds.'));
       },60_000);
       try {
-        await downloadVerified(release,label,temporary,downloadSignal,() => idleTimer.refresh());
+        await downloadVerified(release,label,temporary,downloadSignal,() => idleTimer.refresh(),publishedDigest);
+        signal.throwIfAborted();
+        if (publishedDigest) {
+          await fs.promises.rename(temporary,finalPath);
+          return label + ' ' + version + ' verified and ready for clients.';
+        }
         try {
           await fs.promises.link(temporary,finalPath);
         } catch (error) {
           if (error.code !== 'EEXIST') throw error;
-          if (label === 'Community Server') await verifyServerZip(release,finalPath,signal);
+          await verifyServerZip(release,finalPath,signal);
           return alreadyExists;
         }
-        return label === 'Community Server' ? 'Saved ' + asset.name + ' to Downloads.'
-          : label + ' ' + version + ' verified and ready for clients.';
+        return 'Saved ' + asset.name + ' to Downloads.';
       } catch (error) {
         if (idle.signal.aborted && !signal.aborted) throw idle.signal.reason;
         throw error;
@@ -212,9 +243,8 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       }
     }
 
-    async function downloadVerified(release, label, destination, downloadSignal, onData) {
+    async function downloadVerified(release, label, destination, downloadSignal, onData, expected = releaseDigest(release)) {
       const {asset,version} = release;
-      const expected = releaseDigest(release);
       let size = 0;
       let lastReport = 0;
       const reportProgress = () => {

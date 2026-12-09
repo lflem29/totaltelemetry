@@ -1033,6 +1033,26 @@ const supportsDesktopUpdate = (serverVersion,minimum) =>
   typeof serverVersion === 'string' && releaseVersionPattern.test(serverVersion) &&
   compareReleaseVersions(serverVersion,minimum) >= 0;
 
+const desktopInstallerMetadataPath = filename => filename + '.github.json';
+const installerFileStamp = stat => stat ? JSON.stringify([stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs]) : '';
+
+async function publishedInstallerMetadata(filename) {
+  let text;
+  try {
+    text = await files.readFile(desktopInstallerMetadataPath(filename),'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined; // Installers copied manually by the operator.
+    throw error;
+  }
+  try {
+    const {size,sha256} = JSON.parse(text);
+    if (Number.isSafeInteger(size) && size > 0 && size <= maxInstallerBytes && typeof sha256 === 'string' && validId.test(sha256)) {
+      return {size,sha256};
+    }
+  } catch { /* Invalid mirror metadata prevents serving this file. */ }
+  return null;
+}
+
 function desktopUpdates(directory,serverVersion,publicEdition = false) {
   const sourcePattern = publicEdition ? publicInstallerPattern : installerPattern;
   const betaSourcePattern = publicEdition ? publicBetaInstallerPattern : betaInstallerPattern;
@@ -1058,46 +1078,56 @@ function desktopUpdates(directory,serverVersion,publicEdition = false) {
     });
     releases.sort((a,b) => compareReleaseVersions(b.version,a.version) ||
       Number(a.beta) - Number(b.beta) || compareReleaseVersions(b.minimumServerVersion,a.minimumServerVersion));
-    const latest = releases[0];
-    if (!latest) return filename ? reply(response,404,{error:'Update unavailable.'}) : reply(response,200,{update:null,serverVersion});
-    const {sourceName,version,minimumServerVersion,beta} = latest;
-    if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
-      const blocked = {version,minimumServerVersion};
-      return filename ? reply(response,409,{blocked,serverVersion}) : reply(response,200,{update:null,blocked,serverVersion});
-    }
-    const source = path.join(directory,sourceName);
-    const stat = await files.lstat(source).catch(error => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    if (!stat?.isFile() || !stat.size || stat.size > maxInstallerBytes) {
-      return filename ? reply(response,404,{error:'Update unavailable.'}) : reply(response,200,{update:null,serverVersion});
-    }
-    if (filename) {
-      response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':stat.size,'Cache-Control':'no-store',
-        'X-TT-Server-Version':serverVersion,'X-TT-Minimum-Server-Version':minimumServerVersion});
-      return pipeline(fs.createReadStream(source),response);
-    }
-    const key = JSON.stringify([sourceName,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs]);
-    let entry = cached.get(beta);
-    if (entry?.key !== key) {
-      const digest = (async () => {
-        const hash = createHash('sha256');
-        for await (const chunk of fs.createReadStream(source)) hash.update(chunk);
-        const after = await files.lstat(source);
-        if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) {
-          throw new Error('The update installer changed during verification.');
+    for (const {sourceName,version,minimumServerVersion,beta} of releases) {
+      const source = path.join(directory,sourceName);
+      const stat = await files.lstat(source).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (!stat?.isFile() || !stat.size || stat.size > maxInstallerBytes) continue;
+      const published = await publishedInstallerMetadata(source);
+      if (published === null || (published && published.size !== stat.size)) continue;
+
+      let sha256;
+      if (published || !filename) {
+        const stamp = installerFileStamp(stat);
+        const key = JSON.stringify([sourceName,stamp]);
+        let entry = cached.get(beta);
+        if (entry?.key !== key) {
+          const digest = (async () => {
+            try {
+              const hash = createHash('sha256');
+              for await (const chunk of fs.createReadStream(source)) hash.update(chunk);
+              const after = await files.lstat(source);
+              if (installerFileStamp(after) === stamp) return hash.digest('hex');
+            } catch (error) {
+              if (error.code !== 'ENOENT') throw error;
+            }
+          })();
+          const pending = {key,digest};
+          entry = pending;
+          cached.set(beta,pending);
+          const invalidate = () => { if (cached.get(beta) === pending) cached.delete(beta); };
+          void digest.then(value => { if (!value) invalidate(); },invalidate);
         }
-        return hash.digest('hex');
-      })();
-      const pending = {key,digest};
-      entry = pending;
-      cached.set(beta,pending);
-      void digest.catch(() => { if (cached.get(beta) === pending) cached.delete(beta); });
+        sha256 = await entry.digest;
+        if (!sha256 || (published && published.sha256 !== sha256)) continue;
+      }
+
+      if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
+        const blocked = {version,minimumServerVersion};
+        return filename ? reply(response,409,{blocked,serverVersion}) : reply(response,200,{update:null,blocked,serverVersion});
+      }
+      if (filename) {
+        response.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':stat.size,'Cache-Control':'no-store',
+          'X-TT-Server-Version':serverVersion,'X-TT-Minimum-Server-Version':minimumServerVersion});
+        return pipeline(fs.createReadStream(source),response);
+      }
+      return reply(response,200,{serverVersion,update:{
+        version,minimumServerVersion,filename:filenameFor(version,beta),
+        size:stat.size,sha256,...(beta && {channel:'beta'})
+      }});
     }
-    return reply(response,200,{serverVersion,update:{
-      version,minimumServerVersion,filename:filenameFor(version,beta),
-      size:stat.size,sha256:await entry.digest,...(beta && {channel:'beta'})
-    }});
+    return filename ? reply(response,404,{error:'Update unavailable.'}) : reply(response,200,{update:null,serverVersion});
   };
 }
 
@@ -1304,7 +1334,8 @@ async function sharedLapSummary(directory,onError = console.error,game = 'lmu') 
 }
 
 module.exports = {trophyEventTypes,trophyEvents,trophyDiscordEmbeds,createCommunityServer,sharedLapSummary,
-  installerPattern,publicInstallerPattern,betaInstallerPattern,publicBetaInstallerPattern,maxInstallerBytes,supportsDesktopUpdate};
+  installerPattern,publicInstallerPattern,betaInstallerPattern,publicBetaInstallerPattern,maxInstallerBytes,supportsDesktopUpdate,
+  desktopInstallerMetadataPath,installerFileStamp,publishedInstallerMetadata};
 
 if (require.main === module) {
   const host = process.env.TT_COMMUNITY_BIND || '127.0.0.1';

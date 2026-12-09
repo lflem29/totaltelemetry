@@ -40,7 +40,11 @@ test('Beta installers are mirrored and only offered to clients that request them
     };
     const pull = createReleasePuller(updates,request,undefined,'1.5.2',!tpr);
     await pull(tpr ? key : '',new AbortController().signal,() => {});
-    assert.deepEqual((await fs.readdir(updates)).sort(),[stable,beta].map(value => value.entry.assets[0].name).sort());
+    const names = [stable,beta].flatMap(({entry}) => {
+      const {name} = entry.assets[0];
+      return [name,name + '.github.json'];
+    });
+    assert.deepEqual((await fs.readdir(updates)).sort(),names.sort());
 
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
@@ -53,6 +57,14 @@ test('Beta installers are mirrored and only offered to clients that request them
     assert.equal(optIn.version,'1.5.060');
     assert.equal(optIn.channel,'beta');
     assert.equal(optIn.sha256,beta.entry.assets[0].digest.slice(7));
+    const cachedBeta = path.join(updates,beta.entry.assets[0].name);
+    await fs.writeFile(cachedBeta,Buffer.alloc(beta.content.length,0));
+    assert.equal((await (await get('?channel=beta')).json()).update.version,'1.5.059');
+    const corrupt = await get('/' + optIn.filename + '?channel=beta');
+    assert.equal(corrupt.status,404);
+    await corrupt.body.cancel();
+    await pull(tpr ? key : '',new AbortController().signal,() => {});
+    assert.equal((await (await get('?channel=beta')).json()).update.version,'1.5.060');
     assert.equal((await get('/' + optIn.filename)).status,404);
     const download = await get('/' + optIn.filename + '?channel=beta');
     assert.equal(download.status,200);
