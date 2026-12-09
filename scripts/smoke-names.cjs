@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.065';
+  const version = '1.5.066';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -137,6 +137,22 @@ async function main() {
         }
       });
       assert.deepEqual(compatibleSessions,[false,false,false,true]);
+      const personalBestSpeech = await page.evaluate(() => {
+        const previous = settings;
+        settings = {...settings,liveEngineerOwnBest:true,liveEngineerNearOwn:true};
+        try {
+          return [
+            liveEngineerPersonalCallout(100000,Infinity)?.text,
+            liveEngineerPersonalCallout(100000,100000)?.text,
+            liveEngineerPersonalCallout(99700,100000)?.text
+          ];
+        } finally {
+          settings = previous;
+        }
+      });
+      assert.deepEqual(personalBestSpeech,[
+        'New personal best.', 'You matched your personal best.', 'New personal best by three tenths.'
+      ]);
     }
     if (server) {
       await page.locator('#start:enabled').waitFor();

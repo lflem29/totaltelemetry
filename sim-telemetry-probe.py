@@ -292,9 +292,9 @@ def evo_live_presence(read, graphics, state):
     }
 
 
-def evo_completed_lap(start, sample):
+def evo_completed_lap(start, sample, previous_best):
     last = sample['last']
-    if last == sample['best'] and (start['best'] <= 0 or start['best'] > last):
+    if last == sample['best'] and (previous_best <= 0 or previous_best > last):
         return True
     # EVO publishes validity for the current lap. To accept a slower lap,
     # confirm a fresh completed time against the clock across the timing line.
@@ -312,6 +312,7 @@ class LiveLapTracker:
         self.use_scored_best = use_scored_best
         self.previous = None
         self.finished_from = None
+        self.lap_best = 0
         self.session = 0
 
     def update(self, sample):
@@ -324,27 +325,33 @@ class LiveLapTracker:
                 sample.get('clock', 0) < previous.get('clock', 0) - 1):
             self.session += 1
             self.finished_from = None
+            self.lap_best = sample['best']
             return None
-        # The lap counter may advance before the times. Check the next snapshot.
+        # The best time and the lap counter can update in either order.
         if sample['number'] != previous['number']:
-            self.finished_from = previous if sample['number'] == previous['number'] + 1 else None
+            self.finished_from = (previous, self.lap_best) if sample['number'] == previous['number'] + 1 else None
+            self.lap_best = sample['best']
             return None
-        start, self.finished_from = self.finished_from, None
-        if start is None or not 0 < sample['last'] <= 86_400_000:
+        finished, self.finished_from = self.finished_from, None
+        if finished is None:
             return None
+        start, previous_best = finished
+        self.lap_best = sample['best']
         last = sample['last']
+        if not 0 < last <= 86_400_000:
+            return None
         # Remote cars can report their game-scored best before lap timing flags settle.
-        scored_best = self.use_scored_best and last == sample['best'] and (start['best'] <= 0 or last < start['best'])
+        scored_best = self.use_scored_best and last == sample['best'] and (previous_best <= 0 or last < previous_best)
         if not scored_best:
             if not start['valid']:
                 return None
             if self.game == 'lmu':
                 if start['start'] < 0 or abs((sample['start'] - start['start']) * 1000 - last) > 250:
                     return None
-            elif not evo_completed_lap(start, sample):
+            elif not evo_completed_lap(start, sample, previous_best):
                 return None
         return {key: sample[key] for key in ('track', 'layout', 'driver', 'car', 'carClass', 'gameVersion', 'number', 'sectors')
-                if key in sample} | {'timeMs': last, 'session': self.session, 'previousBestMs': start['best']}
+                if key in sample} | {'timeMs': last, 'session': self.session, 'previousBestMs': previous_best}
 
 
 class LmuOpponentLaps:

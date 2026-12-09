@@ -19784,11 +19784,11 @@ function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords
 }
 
 function liveEngineerPersonalCallout(timeMs,previousBest) {
-  if (!Number.isFinite(previousBest)) return;
   if (settings.liveEngineerOwnBest === true && timeMs < previousBest) {
-    const gap = liveEngineerGapSpeech(liveEngineerGapClip(previousBest - timeMs));
-    return {clip:'own-pb',text:'New personal best by ' + gap + '.',named:true};
+    const gap = Number.isFinite(previousBest) ? liveEngineerGapSpeech(liveEngineerGapClip(previousBest - timeMs)) : '';
+    return {clip:'own-pb',text:gap ? 'New personal best by ' + gap + '.' : 'New personal best.',named:true};
   }
+  if (!Number.isFinite(previousBest)) return;
   const gap = timeMs - previousBest;
   if (settings.liveEngineerNearOwn !== true || gap < 0 || gap > liveEngineerNearGapMs()) return;
   return {clip:'near-own-pb',text:gap === 0 ? 'You matched your personal best.' :
