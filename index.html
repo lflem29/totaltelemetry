@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.068</title>
+<title>Total Telemetry · v1.5.069</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -1380,6 +1380,10 @@
         <button id="settings-tab-temperatures" type="button" role="tab" aria-controls="settings-panel-temperatures" aria-selected="false" tabindex="-1">Temperature Highlights</button>
       </div>
       <div id="settings-panel-lmu-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-lmu-folders" tabindex="0">
+        <section class="settings-section" aria-labelledby="lmu-game-launch-title">
+          <h3 id="lmu-game-launch-title">Game Launch</h3>
+          <label class="check"><input id="lmu-launch-in-vr" type="checkbox"> Launch LMU in VR (OpenXR)</label>
+        </section>
         <section class="settings-section" aria-labelledby="settings-driver-title">
           <h3 id="settings-driver-title">Driver</h3>
           <div class="actions">
@@ -1501,6 +1505,10 @@
         <button id="settings-tab-evo-thresholds" type="button" role="tab" aria-controls="settings-panel-evo-thresholds" aria-selected="false" tabindex="-1">Temperature Highlights</button>
       </div>
       <div id="settings-panel-evo-folders" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-evo-folders" tabindex="0">
+      <section class="settings-section" aria-labelledby="evo-game-launch-title">
+        <h3 id="evo-game-launch-title">Game Launch</h3>
+        <label class="check"><input id="evo-launch-in-vr" type="checkbox"> Launch AC EVO in VR (OpenXR)</label>
+      </section>
       <section class="settings-section" aria-labelledby="settings-evo-driver-title">
         <h3 id="settings-evo-driver-title">Driver</h3>
         <label>Primary Driver <select id="evo-primary-driver"><option value="">Choose Your Driver</option></select></label>

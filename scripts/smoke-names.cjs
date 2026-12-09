@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.068';
+  const version = '1.5.069';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -100,13 +100,28 @@ async function main() {
         assert.deepEqual(await app.evaluate(()=>globalThis.testSteamLaunches.slice(-1)),[url]);
         assert.equal(await app.evaluate(()=>globalThis.testSteamLaunches.length),number);
       }
+      async function changeVrMode(game,enabled) {
+        const evo = game === 'evo';
+        const key = game + 'LaunchInVr';
+        await page.locator('#settings-button').click();
+        await page.locator(evo ? '#settings-tab-evo' : '#settings-tab-folders').click();
+        await page.locator('#' + game + '-launch-in-vr').setChecked(enabled);
+        await page.waitForFunction(async ({key,enabled}) => (await lmu.settings())[key] === enabled,{key,enabled});
+        await page.locator('#folders').getByRole('button',{name:'Close',exact:true}).click();
+      }
       await verifySteamLaunch('Launch LMU','steam://launch/2399420',1);
+      await changeVrMode('lmu',true);
+      await verifySteamLaunch('Launch LMU in VR (OpenXR)','steam://launch/2399420/openxr',2);
       await page.locator('#game-selector summary').click();
       await page.locator('#switch-evo').click();
-      await verifySteamLaunch('Launch AC EVO','steam://launch/3058630',2);
+      await verifySteamLaunch('Launch AC EVO','steam://launch/3058630',3);
+      await changeVrMode('evo',true);
+      await verifySteamLaunch('Launch AC EVO in VR (OpenXR)','steam://launch/3058630/openxr',4);
       await page.locator('#game-selector summary').click();
       await page.locator('#switch-lmu').click();
-      await page.getByRole('button',{name:'Launch LMU',exact:true}).waitFor();
+      await changeVrMode('lmu',false);
+      await verifySteamLaunch('Launch LMU','steam://launch/2399420',5);
+      assert.equal(await page.evaluate(async () => (await lmu.settings()).evoLaunchInVr),true);
       const icBadge = await page.evaluate(() => {
         const camaro = {model:'Chevrolet Camaro ZL1',carClass:'IC'};
         const badge = recordClassBadge(camaro);

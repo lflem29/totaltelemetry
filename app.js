@@ -15968,16 +15968,20 @@ async function refreshEvoRecords(force = false) {
 const gameControls = {lmu:$('enable-lmu'),evo:$('enable-evo')};
 const launchGameControl = $('launch-game');
 const raceControlStartupControl = $('racecontrol-startup-page');
+const vrLaunchControls = {lmuLaunchInVr:$('lmu-launch-in-vr'),evoLaunchInVr:$('evo-launch-in-vr')};
 let savingGamePreferences = false;
 
 const launchSimButton = $('launch-sim');
 function updateLaunchSimButton(evo) {
-  const label = evo ? 'Launch AC EVO' : 'Launch LMU';
+  const game = evo ? 'AC EVO' : 'LMU';
+  const vr = settings[evo ? 'evoLaunchInVr' : 'lmuLaunchInVr'] === true;
+  const label = 'Launch ' + game + (vr ? ' in VR (OpenXR)' : '');
   launchSimButton.hidden = typeof lmu.launchSim !== 'function';
   launchSimButton.setAttribute('aria-label',label);
   launchSimButton.dataset.tooltip = label;
 }
 launchSimButton.onclick = async () => {
+  if (savingGamePreferences) return;
   launchSimButton.disabled = true;
   try {
     await lmu.launchSim(isEvoWorkspace() ? 'evo' : 'lmu');
@@ -16003,6 +16007,10 @@ function updateGameSettings() {
   $('racecontrol-startup-option').hidden = launchGameControl.value !== 'lmu:schedule';
   raceControlStartupControl.disabled = savingGamePreferences;
   raceControlStartupControl.value = settings.raceControlStartupPage === 'daily-races' ? 'daily-races' : 'schedule';
+  for (const [key,control] of Object.entries(vrLaunchControls)) {
+    control.disabled = savingGamePreferences;
+    if (!savingGamePreferences) control.checked = settings[key] === true;
+  }
 }
 
 function updateGameSelector({startup = false} = {}) {
@@ -16053,6 +16061,7 @@ async function saveGamePreferences(change) {
     settings.launchGame = saved.launchGame;
     settings.launchPage = saved.launchPage;
     settings.raceControlStartupPage = saved.raceControlStartupPage;
+    for (const key of Object.keys(vrLaunchControls)) settings[key] = saved[key];
     if (!gameEnabled('lmu')) {
       pendingTelemetry.clear();
       scannedTelemetryFolder = undefined;
@@ -16077,6 +16086,9 @@ for (const control of Object.values(gameControls)) {
     if (games.length) void saveGamePreferences({enabledGames:games});
     else updateGameSettings();
   };
+}
+for (const [key,control] of Object.entries(vrLaunchControls)) {
+  control.onchange = () => void saveGamePreferences({[key]:control.checked});
 }
 launchGameControl.onchange = raceControlStartupControl.onchange = () => {
   const [launchGame,launchPage] = launchGameControl.value.split(':');

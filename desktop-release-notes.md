@@ -1,4 +1,3 @@
-## Total Telemetry 1.5.068
+## Total Telemetry 1.5.069
 
-- Live Engineer keeps lap benchmarks and friend comparisons through pit stops and garage returns in the same session in LMU and AC EVO.
-- With Live Monitoring on, announcements continue when Total Telemetry is minimised or running in the system tray.
+- LMU and AC EVO each have a saved **Launch in VR (OpenXR)** switch under **Game Launch**. When enabled, the ignition button sends Steam the game's OpenXR launch link.

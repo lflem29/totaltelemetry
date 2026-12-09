@@ -2910,8 +2910,8 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
         !Object.hasOwn(steamGameIds,game) || !enabledGames().includes(game)) return;
     try {
-      // The plain launch URI lets Steam apply its own launch options and preferences.
-      await shell.openExternal(`steam://launch/${steamGameIds[game]}`);
+      const mode = config[game + 'LaunchInVr'] === true ? '/openxr' : '';
+      await shell.openExternal(`steam://launch/${steamGameIds[game]}${mode}`);
     } catch {
       throw new Error('Could not open Steam. Make sure Steam is installed.');
     }
@@ -3337,6 +3337,14 @@ if (primaryInstance) app.whenReady().then(async () => {
         lastAutomaticRecordShareCheck = undefined;
       }
       configureSimTelemetry();
+      return publicSettings();
+    }
+    const vrLaunchChanges = Object.entries(changes).filter(([key,value]) =>
+      ['lmuLaunchInVr','evoLaunchInVr'].includes(key) && typeof value === 'boolean');
+    if (vrLaunchChanges.length) {
+      const next = {...config,...Object.fromEntries(vrLaunchChanges)};
+      save(next);
+      config = next;
       return publicSettings();
     }
     if (Object.hasOwn(changes,'launchGame')) {
