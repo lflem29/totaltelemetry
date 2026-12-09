@@ -2,6 +2,7 @@
 from collections import Counter
 import ctypes
 from ctypes import wintypes
+from datetime import date
 import json
 import math
 import ntpath
@@ -138,8 +139,9 @@ def lmu_scoring_lap(data, car, layout, category, clock):
     if not (layout and driver and category and all(map(math.isfinite, (clock, start, last)))):
         return None
     version = i32(data, LMU_GAME_VERSION)
+    scope = (layout, driver, category, i32(data, LMU_SCORING + 64), version)
     return {
-        'key': (layout, driver, category, i32(data, LMU_SCORING + 64), i32(data, car)),
+        'scope': scope, 'key': (*scope, i32(data, car)),
         'clock': clock, 'start': start, 'number': struct.unpack_from('<h', data, car + 100)[0],
         'last': round(last * 1000) if 0 < last <= 86400 else 0,
         'best': round(best * 1000) if 0 < best <= 86400 else 0,
@@ -229,6 +231,12 @@ def evo_snapshot(read, last_packet, was_driving):
     return state, packet, graphics
 
 
+def evo_session_clock(graphics):
+    elapsed = text(graphics, 2834, 15).split(':')
+    if len(elapsed) in (2, 3) and all(part.isdigit() for part in elapsed):
+        return sum(int(part) * 60 ** i for i, part in enumerate(reversed(elapsed)))
+
+
 def evo_lap_sample(read, graphics, state):
     if state not in ('driving', 'finished') or graphics is None or len(graphics) <= EVO_VALID_LAP:
         return None
@@ -247,8 +255,10 @@ def evo_lap_sample(read, graphics, state):
                                     text(graphics, EVO_DRIVER_SURNAME, 33))))
     if not (track and car and driver):
         return None
+    scope = (track, layout, car, driver, static[69:71], i32(static, 32))
     return {
-        'key': (track, layout, car, driver, static[69:71], graphics[24:40]),
+        'scope': scope, 'key': (*scope, graphics[24:40]),
+        'clock': evo_session_clock(graphics),
         'number': i32(graphics, EVO_LAPS), 'last': i32(graphics, EVO_LAST_LAP),
         'best': i32(graphics, EVO_BEST_LAP),
         'elapsed': i32(graphics, EVO_CURRENT_LAP),
@@ -310,48 +320,80 @@ class LiveLapTracker:
     def __init__(self, game, use_scored_best=False):
         self.game = game
         self.use_scored_best = use_scored_best
-        self.previous = None
-        self.finished_from = None
-        self.lap_best = 0
         self.session = 0
+        self.sequence = 0
+        self.reset_session()
+
+    def reset_session(self):
+        self.scope = self.clock = None
+        self.previous = self.finished_from = None
+        self.lap_best = self.session_best = self.observed_best = 0
+        self.observed_best_date = None
+
+    def remember_session_best(self, best):
+        if 0 < best <= 86_400_000:
+            self.session_best = min(self.session_best or best, best)
 
     def update(self, sample):
-        previous, self.previous = self.previous, sample
         if sample is None or sample['number'] < 0:
+            # Pit and garage samples cannot finish an on-track lap, but the session continues.
             self.previous = self.finished_from = None
             return None
-        if (previous is None or previous['key'] != sample['key'] or
-                sample['number'] < previous['number'] or
-                sample.get('clock', 0) < previous.get('clock', 0) - 1):
+        scope = sample.get('scope', sample['key'])
+        clock = sample.get('clock')
+        if (self.scope != scope or
+                clock is not None and self.clock is not None and clock < self.clock - 1):
+            self.reset_session()
+            self.scope = scope
             self.session += 1
+        if clock is not None:
+            self.clock = clock
+        previous, self.previous = self.previous, sample
+        if (previous is None or previous['key'] != sample['key'] or
+                sample['number'] < previous['number']):
             self.finished_from = None
             self.lap_best = sample['best']
+            self.remember_session_best(self.lap_best)
             return None
-        # The best time and the lap counter can update in either order.
+        # Keep the game's lap-start time separate from the session's benchmark.
+        # A stint restart can reset the game's best, and these fields can update in either order.
         if sample['number'] != previous['number']:
-            self.finished_from = (previous, self.lap_best) if sample['number'] == previous['number'] + 1 else None
+            self.finished_from = ((previous, self.lap_best, self.session_best)
+                                  if sample['number'] == previous['number'] + 1 else None)
             self.lap_best = sample['best']
+            self.remember_session_best(self.lap_best)
             return None
         finished, self.finished_from = self.finished_from, None
         if finished is None:
             return None
-        start, previous_best = finished
+        start, previous_scored_best, previous_best = finished
         self.lap_best = sample['best']
+        self.remember_session_best(self.lap_best)
         last = sample['last']
         if not 0 < last <= 86_400_000:
             return None
         # Remote cars can report their game-scored best before lap timing flags settle.
-        scored_best = self.use_scored_best and last == sample['best'] and (previous_best <= 0 or last < previous_best)
+        scored_best = (self.use_scored_best and last == sample['best'] and
+                       (previous_scored_best <= 0 or last < previous_scored_best))
         if not scored_best:
             if not start['valid']:
                 return None
             if self.game == 'lmu':
                 if start['start'] < 0 or abs((sample['start'] - start['start']) * 1000 - last) > 250:
                     return None
-            elif not evo_completed_lap(start, sample, previous_best):
+            elif not evo_completed_lap(start, sample, previous_scored_best):
                 return None
+        previous_observed = self.observed_best
+        previous_observed_date = self.observed_best_date
+        if previous_observed == 0 or last < previous_observed:
+            self.observed_best = last
+            self.observed_best_date = date.today().isoformat() if self.game == 'evo' else None
+        self.remember_session_best(last)
+        self.sequence += 1
         return {key: sample[key] for key in ('track', 'layout', 'driver', 'car', 'carClass', 'gameVersion', 'number', 'sectors')
-                if key in sample} | {'timeMs': last, 'session': self.session, 'previousBestMs': previous_best}
+                if key in sample} | {'timeMs': last, 'session': self.session, 'sequence': self.sequence,
+                                    'previousBestMs': previous_best, 'previousObservedBestMs': previous_observed,
+                                    'previousObservedBestDate': previous_observed_date}
 
 
 class LmuOpponentLaps:
@@ -361,24 +403,26 @@ class LmuOpponentLaps:
         self.cars = {}
 
     def update(self, data):
-        if data is None or not 5 <= data[LMU_SCORING + 108] <= 9:
+        if data is None:
             self.scope = self.run = None
             self.cars.clear()
             return
+        phase = data[LMU_SCORING + 108]
         layout = text(data, LMU_SCORING, 64)
-        scope = (layout, i32(data, LMU_SCORING + 64), i32(data, LMU_GAME_VERSION))
         clock = f64(data, LMU_SCORING + 68)
+        count = i32(data, LMU_SCORING + 104)
+        if not layout or not math.isfinite(clock) or not 5 <= phase <= 9 or not 0 < count <= LMU_MAX_VEHICLES:
+            for tracker, _ in self.cars.values():
+                tracker.update(None)
+            return  # Scoring can briefly disappear when returning to the garage.
+        scope = (layout, i32(data, LMU_SCORING + 64), i32(data, LMU_GAME_VERSION))
         if self.scope != scope or clock < self.clock - 1:
             self.scope = scope
             self.run = str(uuid4())
             self.cars.clear()
         self.clock = clock
-        if data[LMU_SCORING + 108] == 9:
+        if phase == 9:
             return  # Keep the session's times while paused.
-        count = i32(data, LMU_SCORING + 104)
-        if not layout or not math.isfinite(clock) or not 0 < count <= LMU_MAX_VEHICLES:
-            self.cars.clear()
-            return
         telemetry_classes = {}
         telemetry_count = data[LMU_TELEMETRY]
         if telemetry_count <= LMU_MAX_VEHICLES:
@@ -1170,10 +1214,7 @@ def evo_engineer_info(read, graphics, state, stint):
                     'oil': reading(120, 1, 300)} if any(full[24:40]) else None
     player = full[24:40]
     phase = text(full, 2476, 33)
-    elapsed = text(full, 2834, 15).split(':')
-    clock = None
-    if len(elapsed) in (2, 3) and all(part.isdigit() for part in elapsed):
-        clock = sum(int(part) * 60 ** i for i, part in enumerate(reversed(elapsed)))
+    clock = evo_session_clock(full)
     scope = (player.hex(), text(full, EVO_CAR_MODEL, 33), phase, total)
     if stint.scope == scope and clock is not None and stint.clock is not None and stint.clock > clock + 1:
         stint.update(None, 0, None, None, False, False)
@@ -1296,8 +1337,15 @@ def main():
                 if info is not None or engineer_info.get(game) is not None:
                     print(json.dumps({'game': game, 'engineerInfo': info}, allow_nan=False), flush=True)
                 engineer_info[game] = info
+            if state in ('idle', 'closed'):
+                laps[game].reset_session()
             if game == 'lmu':
-                opponents.update(data)
+                if state in ('idle', 'closed'):
+                    opponents.update(None)
+                elif data is not None:
+                    opponents.update(data)
+                if sample is not None:
+                    sample['scope'] = (*sample['scope'], opponents.run)
                 snapshot = {'run': opponents.run, 'rivals': opponents.bests()}
                 if snapshot != lmu_rivals:
                     lmu_rivals = snapshot

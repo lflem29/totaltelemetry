@@ -2406,6 +2406,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   function configureSimTelemetry() {
     if (!simTelemetryBetaAvailable) return;
     const watching = config.backgroundActivityMode === 'driving-aware';
+    publishWindowFocus();
     refreshControllerProbe();
     const calloutsEnabled = () => config.communityRecordAnnouncements !== false && liveEngineerPreferences.some(key => config[key] === true);
     if (watching && !tray) {
@@ -2574,12 +2575,17 @@ if (primaryInstance) app.whenReady().then(async () => {
       const focus = windowFocus();
       syncControllerAudioContext();
       pauseAutomaticUpdateIfNeeded();
+      // Speech dispatch also uses renderer timers when the window is minimised or in the tray.
+      const keepAudio = simTelemetryBetaAvailable && config.backgroundActivityMode === 'driving-aware' &&
+        (config.liveEngineerFeedbackEnabled === true || config.communityRecordAnnouncements !== false ||
+         config.simTelemetryAnnouncement === true);
       // Detached telemetry panels share a cursor even when only one window has focus.
       const keepFrames = focus !== 'background' && (popouts.has('aero') || popouts.has('suspension'));
       for (const panel of [win, popouts.get('graphs'), popouts.get('aero'), popouts.get('suspension')]) {
         if (!panel || panel.isDestroyed()) continue;
-        if (panel.webContents.getBackgroundThrottling() === keepFrames) {
-          panel.webContents.setBackgroundThrottling(!keepFrames);
+        const throttle = !keepFrames && !(panel === win && keepAudio);
+        if (panel.webContents.getBackgroundThrottling() !== throttle) {
+          panel.webContents.setBackgroundThrottling(throttle);
         }
       }
       if (focus === publishedFocus) return;
@@ -3500,8 +3506,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       refreshControllerProbe();
     }
     if (backgroundActivityChanged) pauseAutomaticUpdateIfNeeded();
-    if (backgroundActivityChanged ||
-        liveEngineerPreferences.some(key => Object.hasOwn(changes,key))) {
+    if (backgroundActivityChanged || simPreferences.some(key => Object.hasOwn(changes,key))) {
       configureSimTelemetry();
     } else if (Object.hasOwn(changes,'evoDriver') || Object.hasOwn(changes,'shareTrackRecords')) {
       reconcileEvoLiveTiming();

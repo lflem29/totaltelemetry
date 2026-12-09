@@ -15188,7 +15188,8 @@ function setBackgroundActivityMode(mode) {
   syncSimTelemetryOptions();
   if (mode === 'driving-aware') {
     void refreshSimTelemetryOutputs();
-    if (liveEngineerEnabled() || announcementVoice() !== 'scottish') void prepareAnnouncementVoice();
+    if (settings.liveEngineerFeedbackEnabled === true || liveEngineerEnabled() ||
+        announcementVoice() !== 'scottish') void prepareAnnouncementVoice();
   } else {
     liveEngineerSnapshots.clear();
     liveEngineerLastLaps.clear();
@@ -19858,7 +19859,7 @@ function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords
     const details = crossed.map(entry => entry.name + ' (−' + ((entry.time - timeMs) / 1000).toFixed(3) + ' s)');
     const gameName = game === 'evo' ? 'AC EVO' : 'LMU';
     const label = [...friends.values()].some(entry => entry.live) ? gameName + ' · Live comparison' : gameName;
-    addRecordNotification('live-engineer:' + JSON.stringify([boardKey,lap.session,lap.number,timeMs]),
+    addRecordNotification('live-engineer:' + JSON.stringify([boardKey,lap.session,lap.sequence ?? lap.number,timeMs]),
       label + ' · ' + lapTime(timeMs / 1000) + ' · Ahead of ' + details.join(', '),{quiet:true});
     const clip = liveEngineerClip(crossed.length,rank,crossed[0].time - timeMs);
     const named = crossed.length === 1;
@@ -19979,7 +19980,7 @@ lmu.onSimTelemetryLap?.(lap => {
   }
   if (settings.liveEngineerFeedbackEnabled === true && liveEventEnabled('last-lap',game) && gameEnabled(game) &&
       Number.isFinite(liveEngineerLapMs(timeMs))) {
-    const spokenLap = JSON.stringify([lap.session,lap.number,timeMs,lap.driver,lap.layout]);
+    const spokenLap = JSON.stringify([lap.session,lap.sequence ?? lap.number,timeMs,lap.driver,lap.layout]);
     if (liveEngineerLastSpokenLaps.get(game) !== spokenLap) {
       liveEngineerLastSpokenLaps.set(game,spokenLap);
       playLiveEvent('last-lap',null,'Last lap, ' + spokenLapTime(timeMs) + '.',true,'liveEngineerFeedbackEnabled',false,game);
@@ -19993,7 +19994,7 @@ lmu.onSimTelemetryLap?.(lap => {
   if (!liveEngineerEnabled() || !gameEnabled(game) || !driver || !layout || !category ||
       (selectedDriver && selectedDriver !== driver) || !Number.isFinite(liveEngineerLapMs(timeMs))) return;
   const identity = JSON.stringify([game,driver,liveTrackKey(lap.track),layout,category]);
-  const completion = JSON.stringify([identity,lap.session,lap.number,timeMs]);
+  const completion = JSON.stringify([identity,lap.session,lap.sequence ?? lap.number,timeMs]);
   if (liveEngineerLastLaps.get(game) === completion) return;
   liveEngineerLastLaps.set(game,completion);
   prepareLiveEngineerRecords(game);
@@ -20004,10 +20005,12 @@ lmu.onSimTelemetryLap?.(lap => {
   const stamp = liveEngineerRecordStamp(game,game === 'evo'
     ? {recorded:new Date().toLocaleDateString('en-CA')} : lap);
   const liveRun = game === 'lmu' ? lap.lmuLiveRun : lap.evoLiveRun;
-  if (liveRun && liveEngineerMeetsCutoff(game,stamp,cutoff)) {
-    const liveSession = liveEngineerSession(game,liveRun);
-    liveSession.lap = {stamp,driver,category,cutoff};
-    liveSession.pb = Infinity;
+  const liveSession = liveRun ? liveEngineerSession(game,liveRun) : undefined;
+  if (liveSession) {
+    if (liveSession.lap && (liveSession.lap.driver !== driver || liveSession.lap.category !== category)) {
+      liveSession.lap = undefined;
+      liveSession.pb = Infinity;
+    }
     // A lap can be the first message after startup, so seed the board without making an announcement.
     for (const rival of game === 'lmu' ? lap.opponentBests ?? [] : lap.evoLiveBests ?? []) {
       const name = normaliseDriverName(rival.driver);
@@ -20023,11 +20026,16 @@ lmu.onSimTelemetryLap?.(lap => {
   const localRecords = game === 'lmu' ? liveEngineerLmuRecords() : current?.localRecords ?? [];
   const records = [...localRecords,...(community?.records ?? [])].filter(record =>
     liveEngineerMeetsCutoff(game,liveEngineerRecordStamp(game,record),cutoff));
-  // LMU's session best is from the same game version. EVO's shared-memory best has no date.
-  const sessionBest = game === 'evo' && cutoff ? Infinity : liveEngineerLapMs(lap.previousBestMs);
+  // EVO's shared-memory best has no date. Use observed laps for date-filtered comparisons.
+  const sessionBest = game === 'evo' && cutoff
+    ? (liveEngineerMeetsCutoff(game,lap.previousObservedBestDate,cutoff) ? liveEngineerLapMs(lap.previousObservedBestMs) : Infinity)
+    : liveEngineerLapMs(lap.previousBestMs);
   const known = liveEngineerOwnHistory(lap,driver,records);
   const previousBest = Math.min(known,sessionBest,liveEngineerSavedBest(identity,game,cutoff));
-  if (liveRun) liveEngineerSession(game,liveRun).pb = Math.min(previousBest,timeMs);
+  if (liveSession) {
+    liveSession.lap = {stamp,driver,category,cutoff};
+    liveSession.pb = Math.min(previousBest,timeMs);
+  }
   rememberLiveEngineerPersonalBest(identity,stamp,timeMs,cutoff ? Infinity : Math.min(previousBest,timeMs));
   const personal = liveEngineerPersonalCallout(timeMs,previousBest);
   const friend = liveEngineerFriendsCallout(lap,driver,identity,current,records,sessionBest);
@@ -20084,7 +20092,11 @@ lmu.onSimTelemetryState?.(({status,managedGames,lmuState,evoState,raceInProgress
   updateLiveMonitoringStatus();
   for (const [game,state] of [['lmu',lmuState],['evo',evoState]]) {
     liveEngineerStates.set(game,state);
-    if (['closed','finished','unreadable','disconnected'].includes(state)) liveEngineerSessionTimes.delete(game);
+    if (state === 'closed' || state === 'idle' || !state) {
+      liveEngineerSessionTimes.delete(game);
+      liveEngineerLastLaps.delete(game);
+      liveEngineerLastSpokenLaps.delete(game);
+    }
     prepareLiveEngineerRecords(game);
   }
   const driving = status === 'driving';
@@ -20252,7 +20264,7 @@ document.addEventListener('visibilitychange', () => {
     settings=await lmu.settings();
     updateGameSelector({startup:true});
     if (settings.simTelemetryBetaAvailable && settings.backgroundActivityMode === 'driving-aware' &&
-        (liveEngineerEnabled() || announcementVoice() !== 'scottish')) {
+        (settings.liveEngineerFeedbackEnabled === true || liveEngineerEnabled() || announcementVoice() !== 'scottish')) {
       void prepareAnnouncementVoice();
     }
     for (const game of liveEngineerStates.keys()) prepareLiveEngineerRecords(game);
