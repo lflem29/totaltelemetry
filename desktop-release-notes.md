@@ -1,5 +1,4 @@
-## Total Telemetry 1.5.075
+## Total Telemetry 1.5.076
 
-- Shows the time gained or lost over the selected corner, sector, saved segment or manual range beside the full-lap gap. Selected whole sectors use the same timing as their sector labels when splits are available.
-- Adds Reset Selection to the comparison header, greys out the toolbar reset when the full lap is already shown, and disables the active sector control while keeping the trace highlight visible.
-- Explains how Clean Up Telemetry helps free drive space and when space is reclaimed from the Recycle Bin.
+- Keeps the telemetry comparison headings and charts steady when selecting or clearing a section, including with long saved segment names.
+- Prevents a native text drag from interrupting a graph selection when page text is already selected.

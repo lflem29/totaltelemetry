@@ -12405,6 +12405,8 @@ function buildCharts() {
     });
     canvas.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
+      // A text selection spanning the canvas can start a native drag and cancel range selection.
+      canvas.ownerDocument.getSelection()?.removeAllRanges();
       const x = position(e);
       selection = {row, initial:x, x, screen:e.clientX};
       canvas.setPointerCapture(e.pointerId);
