@@ -5846,7 +5846,10 @@ function paintLapHistory() {
     const half = reading.offsetWidth / 2;
     const anchorX = lapHistoryPointer?.x ?? x(lapHistoryFocus);
     reading.style.left = Math.max(half,Math.min(width - half,anchorX)) + 'px';
-    reading.style.top = Math.max(lapHistoryPointer?.y ?? 0,y(active.time)) + 12 + 'px';
+    const readingTop = lapHistoryPointer
+      ? Math.max(lapHistoryPointer.y + 32, y(active.time) + 12)
+      : y(active.time) + 12;
+    reading.style.top = readingTop + 'px';
   }
   ctx.strokeStyle = palette[0];
   ctx.lineWidth = 1.3;

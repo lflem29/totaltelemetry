@@ -1,5 +1,4 @@
-## Total Telemetry 1.5.073
+## Total Telemetry 1.5.074
 
-- Highlights the selected corner, segment or graph range on the lap delta trace, matching the Session Details map.
-- Gives the Session Laptimes graph the same available width as the delta trace.
-- Simplifies the Records help text.
+- Makes the Session Laptimes plot taller so differences between laps are easier to see.
+- Positions the lap-time readout below the pointer and reserves space for it inside the header.
