@@ -9132,7 +9132,7 @@ function appendComparisonValue(cell, content, value, opposingValue, temperature 
 
 function renderComparedConditions() {
   const summaries = [stintComparison.current?.session,stintComparison.comparison?.session].map((session,index) => {
-    const summary = session?.evoId ? stintComparison.evoTelemetry?.[index] : session?.sessionSummary;
+    const summary = session?.evoId ? stintComparison.telemetry?.[index] : session?.sessionSummary;
     const temperature = channel => conditionRange(summary?.temperatureEndpoints?.[channel]
       ?.map(value => temperatureConditionLabel(value,channel)));
     const conditions = summary?.conditionEndpoints;
@@ -9247,28 +9247,39 @@ function refreshSessionComparison() {
   void renderStintComparison();
 }
 
+function stintShowsVirtualEnergy(session) {
+  return Boolean(session?.evoId) || ['Hypercar','GT3'].includes(session?.carClass);
+}
+
 function renderStintTelemetryComparison(groups) {
   const temperatures = summaryTemperatureOptions.slice(0,5).map(([key,label]) =>
     [telemetryName(summaryChannelKeys[key] ?? key,label), '°C', key,
       (summary,lap) => summary?.peakTemperaturesByLap?.[key]?.[lap.id]]);
-  const energy = (summary,lap) => summary?.energyUsedByLap?.[lap.id];
-  const evo = Boolean(stintComparison?.session.evoId);
+  const fuel = (summary,lap) => summary?.fuel?.values?.[lap.id];
+  const energy = (summary,lap,session) => stintShowsVirtualEnergy(session) ? summary?.energyUsedByLap?.[lap.id] : undefined;
+  const evo = Boolean(stintComparison.session.evoId);
   const speed = ['Top Speed','km/h','Ground Speed',(summary,lap) =>
     evo ? summary?.topSpeedByLap?.[lap.id] : lap.topSpeed];
-  const metrics = evo ? [...temperatures.slice(0,3),speed] : [...temperatures,
+  const metrics = [
+    ...(evo ? temperatures.slice(0,3) : temperatures),
     speed,
-    ['Most Virtual Energy Used','%','virtualEnergy',energy],
-    ['Least Virtual Energy Used','%','virtualEnergy',energy,true]
+    ['Most Fuel Used','L','Fuel Level',fuel],
+    ['Least Fuel Used','L','Fuel Level',fuel,true]
   ];
+  if (stintShowsVirtualEnergy(stintComparison.session) || stintShowsVirtualEnergy(stintComparison.comparison?.session)) {
+    metrics.push(['Most Virtual Energy Used','%','virtualEnergy',energy],
+      ['Least Virtual Energy Used','%','virtualEnergy',energy,true]);
+  }
   $('stint-telemetry-comparison').replaceChildren(...metrics.map(([label,unit,key,read,lowest]) => {
     const channel = summaryChannelKeys[key] ?? key;
     const readings = groups.map(({stint,timed},index) => {
-      const summary = evo ? stintComparison.evoTelemetry?.[index] : stint?.session.sessionSummary;
+      const summary = stintComparison.telemetry?.[index] ?? stint?.session.sessionSummary;
+      const sourceUnit = key === 'Fuel Level' ? summary?.fuel?.unit || unit : unit;
       let best;
       for (const lap of timed) {
-        const value = read(summary,lap);
+        const value = read(summary,lap,stint.session);
         if (Number.isFinite(value) && (!best || (lowest ? value < best.value : value > best.value))) {
-          best = {value,lap,session:stint.session};
+          best = {value,lap,session:stint.session,sourceUnit};
         }
       }
       return best;
@@ -9278,7 +9289,8 @@ function renderStintTelemetryComparison(groups) {
     heading.scope = 'row';
     row.append(heading);
     const places = telemetryDecimalPlaces(channel,channel === 'Ground Speed' ? 1 : summaryDecimalDefault(channel));
-    const shownValues = readings.map(reading => reading ? convert(channel,reading.value,unit) : undefined);
+    const shownValues = readings.map(reading => reading ? convert(channel,reading.value,reading.sourceUnit) : undefined);
+    const shownUnits = readings.map(reading => reading && displayUnit(channel,reading.sourceUnit));
     for (const [index,reading] of readings.entries()) {
       const cell = row.insertCell();
       if (!reading) {
@@ -9287,22 +9299,26 @@ function renderStintTelemetryComparison(groups) {
       }
       const {lap,session} = reading;
       const shown = shownValues[index];
-      const amount = number(shown,places) + (unit === '%' ? '%' : ' ' + displayUnit(channel,unit));
+      const amount = number(shown,places) + (unit === '%' ? '%' : ' ' + shownUnits[index]);
       const button = node('button',amount,'stint-telemetry-jump');
       button.type = 'button';
       if (lap.number != null) button.append(node('small',' · Lap ' + lap.number));
       button.dataset.tooltip = 'Show ' + label + ' in Telemetry';
       button.setAttribute('aria-label',button.dataset.tooltip + ' · ' + button.textContent);
       button.onclick = () => void openSummaryPoint(session,lap,key,shown,true);
-      appendComparisonValue(cell,button,Number(number(shown,places)),Number(number(shownValues[1-index],places)),unit === '°C');
+      const other = shownUnits[1-index] === shownUnits[index] ? shownValues[1-index] : undefined;
+      appendComparisonValue(cell,button,Number(number(shown,places)),Number(number(other,places)),unit === '°C');
     }
     return row;
   }));
 }
 
+const evoStintEnergyChannels = ['Virtual Energy','VIRTUAL_ENERGY'];
+
 function evoStintTelemetry(data,timed) {
   const peakTemperaturesByLap = {}, topSpeedByLap = {}, temperatureEndpoints = {};
-  const fuel = [], tyres = [];
+  const fuel = {unit:data.FUEL?.unit || 'L',values:{}};
+  const tyres = [];
   for (const [key, ,sources,metric] of evoStandardSummary) {
     if (key === 'air' || key === 'track') {
       const laps = Object.values(data[sources[0]]?.laps ?? {});
@@ -9317,19 +9333,39 @@ function evoStintTelemetry(data,timed) {
         return Number.isFinite(value) ? [value * (key === 'Ground Speed' && channel.unit === 'm/s' ? 3.6 : 1)] : [];
       });
       if (!samples.length) continue;
-      values[lap.id] = Math.max(...samples);
-      if (key === 'Fuel Level' && values[lap.id] >= 0) fuel.push(values[lap.id]);
+      const value = Math.max(...samples);
+      if (key === 'Fuel Level' && value < 0) continue;
+      values[lap.id] = value;
       if (key === 'tyres') {
         const means = sources.map(source => data[source]?.laps[lap.id]?.average).filter(Number.isFinite);
         if (means.length) tyres.push(means.reduce((sum,value) => sum + value,0) / means.length);
       }
     }
     if (key === 'Ground Speed') Object.assign(topSpeedByLap,values);
-    else if (key !== 'Fuel Level') peakTemperaturesByLap[key] = values;
+    else if (key === 'Fuel Level') fuel.values = values;
+    else peakTemperaturesByLap[key] = values;
+  }
+  const energy = evoStintEnergyChannels.map(name => data[name]).find(channel => channel?.unit?.trim() === '%');
+  const energyUsedByLap = {};
+  for (const {id} of timed) {
+    const used = energy?.laps?.[id]?.used;
+    if (Number.isFinite(used) && used >= 0) energyUsedByLap[id] = used;
   }
   const mean = values => values.length ? values.reduce((sum,value) => sum + value,0) / values.length : undefined;
-  return {peakTemperaturesByLap,topSpeedByLap,temperatureEndpoints,averages:
-    [convert('Fuel Level',mean(fuel),'L'),convert('TyresTempCentre',mean(tyres),'°C')]};
+  return {peakTemperaturesByLap,topSpeedByLap,temperatureEndpoints,fuel,energyUsedByLap,averages:
+    [convert('Fuel Level',mean(Object.values(fuel.values)),fuel.unit),convert('TyresTempCentre',mean(tyres),'°C')]};
+}
+
+async function importedStintUsage(session,lap) {
+  const channels = secondary?.lap === lap ? secondary.channels : await readLapTelemetry(session,lap);
+  const usage = channel => {
+    const column = channel?.rate ? 0 : 1;
+    const first = channel?.rows[0]?.[column], last = channel?.rows.at(-1)?.[column];
+    return channel?.rows.length > 1 && Number.isFinite(first) && Number.isFinite(last) && first >= last
+      ? {[lap.id]:first - last} : {};
+  };
+  const fuel = channels['Fuel Level'];
+  return {fuel:{unit:fuel?.unit,values:usage(fuel)},energyUsedByLap:usage(channels['Virtual Energy'])};
 }
 
 async function renderStintComparison() {
@@ -9389,28 +9425,32 @@ async function renderStintComparison() {
     }));
   }
   paint();
-  const canRead = ({stint,timed}) => timed.length && (stint.session.evoId || !stint.session.imported);
-  const pending = groups.some(canRead);
+  const pending = groups.some(({timed}) => timed.length);
   status.hidden = !pending;
   status.textContent = pending ? 'Loading stint telemetry…' : '';
   const telemetry = await Promise.all(groups.map(async ({stint,timed}) => {
-    if (!canRead({stint,timed})) return;
+    if (!timed.length) return;
     const {session} = stint;
     const key = JSON.stringify([session.path,session.evoId ? null : stint.number]);
-    if (!state.reads.has(key)) state.reads.set(key,(session.evoId
-      ? lmu.evoSummary(session.evoId,evoStandardSummary.flatMap(([, ,sources]) => sources))
-      : lmu.summaryChannels(session.path,['Fuel Level','TyresTempCentre'],timed.map(item => item.id))).catch(error => {
+    if (!state.reads.has(key)) {
+      const read = session.evoId
+        ? lmu.evoSummary(session.evoId,[...evoStandardSummary.flatMap(([, ,sources]) => sources),...evoStintEnergyChannels])
+        : session.imported ? importedStintUsage(session,timed[0])
+        : lmu.summaryChannels(session.path,['Fuel Level','TyresTempCentre'],timed.map(item => item.id));
+      state.reads.set(key,read.catch(error => {
         state.reads.delete(key);
         throw error;
       }));
+    }
     try {
       const readings = await state.reads.get(key);
       if (session.evoId) return evoStintTelemetry(readings,timed);
+      if (session.imported) return {...session.sessionSummary,...readings};
       const fuel = readings['Fuel Level'];
       const samples = Object.values(fuel?.values ?? {}).filter(Number.isFinite);
       const average = samples.length ? samples.reduce((total,value) => total + value,0) / samples.length : undefined;
       const tyres = readings.TyresTempCentre;
-      return {averages:[
+      return {...session.sessionSummary,fuel,averages:[
         convert('Fuel Level',average,fuel?.unit || 'L'),
         convert('TyresTempCentre',tyres?.average,tyres?.unit || '°C')
       ]};
@@ -9419,11 +9459,9 @@ async function renderStintComparison() {
     }
   }));
   if (stintComparison !== state || state.render !== render || compareSessionsPanel.hidden) return;
-  if (state.session.evoId) {
-    state.evoTelemetry = telemetry;
-    renderStintTelemetryComparison(groups);
-    renderComparedConditions();
-  }
+  state.telemetry = telemetry;
+  renderStintTelemetryComparison(groups);
+  if (state.session.evoId) renderComparedConditions();
   paint(telemetry.map(reading => reading?.averages));
   status.hidden = !failed;
   status.textContent = failed ? 'Some stint telemetry could not be loaded. Lap timing is still available.' : '';
@@ -17309,7 +17347,8 @@ const evoViewerNames = {
   Speed:'Ground Speed', SPEED:'Ground Speed', Throttle:'Throttle Pos', THROTTLE:'Throttle Pos',
   Brake:'Brake Pos', BRAKE:'Brake Pos', Steering:'Steering Pos', STEERANGLE:'Steering Pos',
   RPMS:'Engine RPM', GEAR:'Gear', G_LAT:'G Force Lat', G_LON:'G Force Long', CLUTCH:'Clutch Pos',
-  FUEL:'Fuel Level', AIR_TEMP:'Ambient Temperature', ROAD_TEMP:'Track Temperature', AERO_BALANCE:'Aero Balance'
+  FUEL:'Fuel Level', VIRTUAL_ENERGY:'Virtual Energy', AIR_TEMP:'Ambient Temperature',
+  ROAD_TEMP:'Track Temperature', AERO_BALANCE:'Aero Balance'
 };
 const evoWheelChannels = {
   SUS_TRAVEL:'Susp Pos', BRAKE_TEMP:'Brakes Temp', TYRE_PRESS:'TyresPressure',

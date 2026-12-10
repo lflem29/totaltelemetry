@@ -1,4 +1,4 @@
-## Total Telemetry 1.5.080
+## Total Telemetry 1.5.081
 
-- Renames the Speed graph’s peak readout to Top Speed. Select either lap’s value to lock the cursor at its recorded peak within the session lap’s graph range.
-- Removes the F6 control, its shortcut, and hover tooltips from the RaceControl and EVO website toolbars.
+- Adds Most Fuel Used and Least Fuel Used for the current and reference stints. Select a value to open the corresponding lap’s fuel trace.
+- Shows Virtual Energy in Stint Telemetry for LMU Hypercar and GT3. AC EVO shows both fuel and Virtual Energy, using a dash for missing readings.
