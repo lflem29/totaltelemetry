@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.072</title>
+<title>Total Telemetry · v1.5.073</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -719,7 +719,7 @@
       </div>
       <div id="records-list-toolbar" class="filter-actions">
         <p id="evo-record-date-policy" class="table-load-guide" role="status" hidden></p>
-        <p id="records-load-guide" class="table-load-guide" hidden>Click a record marked Ready to Open to view its telemetry. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
+        <p id="records-load-guide" class="table-load-guide" hidden>Click on a record lap to load it. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
         <label class="record-car-filter"><input id="record-each-car" type="checkbox" autocomplete="off"> Show Each Car Once for a Driver</label>
         <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="records-list-actions" class="list-result-actions"><button id="record-clear" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
       </div>
@@ -774,6 +774,7 @@
                 <clipPath id="lap-delta-loss"><rect width="420" height="50"/></clipPath>
                 <clipPath id="lap-delta-gain"><rect y="50" width="420" height="34"/></clipPath>
               </defs>
+              <rect id="header-lap-selected-range" y="1" height="82" rx="2" visibility="hidden" aria-hidden="true"/>
               <line class="lap-delta-zero" x1="0" y1="50" x2="420" y2="50"/>
               <path id="header-lap-delta-area" class="lap-delta-area"/>
               <use href="#header-lap-delta-area" class="lap-delta-loss" clip-path="url(#lap-delta-loss)"/>

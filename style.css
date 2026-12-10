@@ -632,7 +632,7 @@ main{min-width:0;grid-area:2/1}
   grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(min(48%,20em),1fr)
 }
 @media (min-width:1600px){
-  .lap-toolbar:has(#header-lap-delta-wrap:not([hidden])){
+  .lap-toolbar:has(:is(.lap-history-chart,#header-lap-delta-wrap):not([hidden])){
     --lap-toolbar-side-width:min(27em,calc((100% - 32px) / 3.4));
     grid-template-columns:var(--lap-toolbar-side-width) minmax(0,1fr) var(--lap-toolbar-side-width);
   }
@@ -989,6 +989,8 @@ button[data-filter-idle]{visibility:hidden}
 #header-lap-delta{display:block;width:100%;height:100%}
 #header-lap-delta-zero-label{position:absolute;top:calc(50 / 84 * 100%);right:calc(100% + 6px);transform:translateY(-50%);
   color:var(--muted);font-size:.72em;line-height:1;white-space:nowrap;pointer-events:none}
+#header-lap-selected-range{fill:var(--session-map-range);fill-opacity:.11;
+  stroke:var(--session-map-range);stroke-opacity:.72;vector-effect:non-scaling-stroke}
 #header-lap-sector-dividers{stroke:var(--muted);stroke-opacity:.32;stroke-width:1;vector-effect:non-scaling-stroke}
 .header-lap-playback-guide{stroke:var(--fg);stroke-opacity:.27;stroke-width:1;vector-effect:non-scaling-stroke}
 #header-lap-playback-dot{stroke:var(--fg);stroke-width:6;stroke-linecap:round;vector-effect:non-scaling-stroke}
@@ -997,10 +999,7 @@ button[data-filter-idle]{visibility:hidden}
   padding:3px 0 0;border:0;border-radius:var(--compact-radius);background:transparent;color:var(--muted);
   font-size:.86em;white-space:nowrap;text-transform:none}
 #header-lap-delta-sectors > button:hover{background:color-mix(in srgb,var(--muted) 10%,transparent)}
-#header-lap-delta-sectors > button[aria-pressed="true"]{
-  background:color-mix(in srgb,var(--session-map-range) 11%,transparent);
-  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--session-map-range) 72%,transparent);
-}
+
 #header-lap-delta-sectors > button[aria-pressed="true"] span{color:var(--fg);font-weight:700}
 #header-lap-delta-sectors > button:focus-visible{outline-offset:-2px}
 #header-lap-delta-sectors strong:empty{display:none}

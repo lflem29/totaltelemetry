@@ -10815,9 +10815,27 @@ const headerDeltaPlot = $('header-lap-delta-wrap');
 const headerDeltaSectors = $('header-lap-delta-sectors');
 const headerDeltaSectorButtons = [...headerDeltaSectors.children];
 const headerDeltaDividers = $('header-lap-sector-dividers');
+const headerDeltaSelection = $('header-lap-selected-range');
 const headerPlaybackMarker = $('header-lap-playback-marker');
 const headerPlaybackDot = $('header-lap-playback-dot');
 let headerDeltaTrace;
+
+function updateHeaderDeltaSelection() {
+  if (headerDeltaPlot.hidden || !headerDeltaTrace) return;
+  const {start,end} = headerDeltaTrace;
+  const bounds = sessionMapRange(primary);
+  const [left,right] = bounds?.map(time =>
+    420 * Math.max(0, Math.min(1, (primary.distanceAt(time) - start) / (end - start)))) ?? [];
+  if (!(right > left)) {
+    if (!headerDeltaSelection.hasAttribute('visibility')) headerDeltaSelection.setAttribute('visibility','hidden');
+    return;
+  }
+  const x = left.toFixed(3);
+  const width = (right - left).toFixed(3);
+  if (headerDeltaSelection.getAttribute('x') !== x) headerDeltaSelection.setAttribute('x',x);
+  if (headerDeltaSelection.getAttribute('width') !== width) headerDeltaSelection.setAttribute('width',width);
+  if (headerDeltaSelection.hasAttribute('visibility')) headerDeltaSelection.removeAttribute('visibility');
+}
 
 function updateHeaderPlaybackMarker() {
   if (headerDeltaPlot.hidden || !headerDeltaTrace) return;
@@ -10869,6 +10887,7 @@ function renderHeaderLapDelta(sectorGaps) {
   $('header-lap-delta-area').setAttribute('d','M0 50 L' + trace + ' L420 50 Z');
   headerDeltaTrace = {start,end,heights};
   headerDeltaPlot.hidden = false;
+  updateHeaderDeltaSelection();
   updateHeaderPlaybackMarker();
 
   const ranges = sectorZoomRanges(primary);
@@ -14707,6 +14726,7 @@ function paintTelemetryFrame() {
   paintMap($('map'));
   if (!trackPanel.hidden) paintMap(racingMap,true);
   renderPlaybackPosition();
+  updateHeaderDeltaSelection();
   updateHeaderPlaybackMarker();
   $('scrub').value = Math.round(1000*(playTime-lap.start)/Math.max(.01,lap.end-lap.start));
 }
