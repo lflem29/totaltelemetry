@@ -1369,8 +1369,6 @@ button{text-transform:capitalize}
 .practice-section{margin-top:10px;padding:max(8px,var(--corner-block-inset)) max(8px,var(--corner-inline-inset));background:var(--panel);border:1px solid var(--rule);border-radius:var(--interface-radius)}
 .practice-section h3{margin:0 0 5px;color:var(--fg)}
 .practice-section p{margin-top:6px}
-.practice-interface-tips{margin:6px 0 0;padding-inline-start:1.25em;list-style:disc;color:var(--muted);font-style:italic}
-.practice-interface-tips li+li{margin-top:2px}
 #practice-overview{display:flex;flex-direction:column;min-height:100%}
 .practice-overview{display:flex;flex-direction:column;flex:1 0 auto}
 .practice-lap-consistency{display:flex;flex-direction:column;flex:0 0 auto;margin-bottom:8px}
@@ -2613,3 +2611,41 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 
 .live-event-assignment{margin-block-start:6px}
 .live-event-preset-bar .live-event-active-preset{font-weight:650;color:var(--fg)}
+
+:root[data-soft-theme-accents] {
+  .masthead .masthead-actions nav button:not(.active) {
+    color:var(--muted); background:transparent; border-color:transparent;
+  }
+  .masthead .masthead-actions nav button:not(.active):hover {
+    background:var(--raised); color:var(--fg);
+  }
+  .masthead .masthead-actions nav button.active {
+    background:linear-gradient(color-mix(in srgb,var(--accent) 13%,var(--panel)),var(--bg));
+    color:var(--fg);
+    box-shadow:inset 0 2px color-mix(in srgb,var(--accent) 55%,transparent);
+  }
+  .masthead .masthead-actions nav button.active svg {color:var(--accent)}
+  .masthead .head-right :is(#notifications-button,#settings-button) {
+    background:var(--raised); color:var(--fg); border:1px solid var(--rule);
+  }
+  #viewer {
+    --telemetry-card:var(--panel);
+    --telemetry-card-shadow:0 0 0 1px color-mix(in srgb,var(--rule) 57%,transparent), 0 4px 18px #0002;
+  }
+  #viewer .lap-toolbar {
+    background:linear-gradient(104deg,
+      color-mix(in srgb,var(--accent) 8%,var(--panel)),var(--panel) 24%,
+      var(--panel) 74%,color-mix(in srgb,var(--reference) 9%,var(--panel)));
+  }
+  #viewer #lap-select,#viewer #compare-with-button {
+    --lap-ink:var(--accent);
+    color:var(--fg);
+    background:color-mix(in srgb,var(--lap-ink) 11%,var(--panel));
+    border:1px solid color-mix(in srgb,var(--lap-ink) 35%,var(--rule));
+  }
+  #viewer #compare-with-button {--lap-ink:var(--reference)}
+  #viewer #lap-select .selected-lap-time,#viewer #compare-with-button strong {color:var(--lap-ink)}
+  #viewer .session-summary-actions button:not([aria-pressed="true"]) {
+    background:var(--raised);color:var(--fg);
+  }
+}

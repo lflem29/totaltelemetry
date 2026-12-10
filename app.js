@@ -1021,6 +1021,7 @@ function applyAppearance() {
   const lightInterface = isLightBackground(background);
   root.style.colorScheme = lightInterface ? 'light' : 'dark';
   root.toggleAttribute('data-light-interface',lightInterface);
+  root.toggleAttribute('data-soft-theme-accents',settings.softThemeAccents === true);
   lightGraphBackground = !!graphBackground && isLightBackground(graphBackground);
   root.style.setProperty('--bg', background);
   timeDeltaColours = isLightBackground(elementColour('panel','#171e1a'))
@@ -8685,12 +8686,6 @@ const practiceLapLabels = new ResizeObserver(([{target:plot, contentRect}]) => {
   labels.forEach((label, index) => label.classList.toggle('visible', visible.has(index)));
 });
 
-function practiceInterfaceTips(...tips) {
-  const list = node('ul', undefined, 'practice-interface-tips');
-  list.append(...tips.map(tip => node('li', tip)));
-  return list;
-}
-
 function renderLapConsistency(laps, measured, stats, slowLaps) {
   const section = node('section', undefined, 'practice-lap-consistency');
   section.append(node('h4', 'Lap Consistency'));
@@ -8879,7 +8874,8 @@ function renderPracticeReview(request) {
     lapConsistency.append(node('p', warmed.length + ' of ' + allRows.length +
       ' timed laps after excluding cold opening laps.', 'muted'));
   }
-  overview.append(heading);
+  const zoomHint = node('p','Select a corner to zoom in on the current lap.','explanatory-text');
+  overview.append(heading,zoomHint);
   if (session.evoId && request.evoMap) {
     overview.append(node('p','Corner boundaries are estimated from the track map and lap distance.', 'muted explanatory-text'));
   }
@@ -8906,7 +8902,7 @@ function renderPracticeReview(request) {
       item.append(action, reading, track);
       list.append(item);
     }
-    overview.append(list, practiceInterfaceTips('Select a corner to zoom in on the current lap.'));
+    overview.append(list);
   } else {
     overview.append(node('p',session.evoId ? evoCornerUnavailable :
       'Corner comparisons need at least two laps with recorded corner times.', 'explanatory-text'));
@@ -8920,6 +8916,7 @@ function renderPracticeReview(request) {
     return {index, runs, ...timingStats(runs.map(run => run.speed))};
   }).filter(row => row.count > 1)
     .sort((a, b) => b.spread - a.spread || b.count - a.count || a.index - b.index).slice(0, 3);
+  zoomHint.hidden = !mostInconsistent.length && !speedSpreads.length;
   if (speedSpreads.length) {
     const list = node('ol', undefined, 'practice-consistent-corners');
     list.setAttribute('aria-label', speedHeading.textContent);
@@ -10658,7 +10655,7 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
         navigation.append(action);
       }
       if (reviewingPracticeCorner()) {
-        const back = node('button', '← Return to Driver Overview', 'corner-return button-secondary');
+        const back = node('button', '← Return to Corners & Straights', 'corner-return button-secondary');
         back.type = 'button';
         const {overview} = practiceComparison;
         back.onclick = () => returnToDriverOverview(overview);
@@ -14842,6 +14839,33 @@ const builtInColourPresets = new Map([
       fg:'#f5f7ff',muted:'#c7d2ec',accent:'#9abcff',reference:'#ffc891','graph-grid':'#40557b',
       'graph-axis':'#b8c7e5','map-surface':'#111b30'}
   }],
+  ['Steel Blue + Copper', {
+    interfaceColour:'#375773', interfaceBackgroundColour:'#101419', graphBackgroundColour:'#151d25',
+    softThemeAccents:true, linkBorderColours:false,
+    elementColours:{header:'#171f28',panel:'#202a35',raised:'#2a3643',control:'#34414f',
+      rule:'#435365',fg:'#e5edf5',muted:'#b6c5d3','button-ink':'#eef5fa',
+      accent:'#8fbde1',reference:'#d8a480',focus:'#c3d8e9','graph-grid':'#354352',
+      'graph-axis':'#abbac8','map-surface':'#17212a',warning:'#ec8e94','map-brake':'#e5828a',
+      'map-throttle':'#76b99a'}
+  }],
+  ['Jade + Wisteria', {
+    interfaceColour:'#2b594c', interfaceBackgroundColour:'#13151a', graphBackgroundColour:'#191b22',
+    softThemeAccents:true, linkBorderColours:false,
+    elementColours:{header:'#1c1b24',panel:'#22212d',raised:'#2c2b39',control:'#383746',
+      rule:'#4a4858',fg:'#e9eef2',muted:'#bfc3d0','button-ink':'#e7f4ed',
+      accent:'#86cbb1',reference:'#cfaae1',focus:'#b8deca','map-surface':'#1a1b24',
+      'graph-grid':'#383b49','graph-axis':'#b8bdcd',warning:'#ec95aa','map-brake':'#dd7e96',
+      'map-throttle':'#91cbb3'}
+  }],
+  ['Citron + Slate Blue', {
+    interfaceColour:'#535b38', interfaceBackgroundColour:'#14161a', graphBackgroundColour:'#1a1d22',
+    softThemeAccents:true, linkBorderColours:false,
+    elementColours:{header:'#1d2024',panel:'#252930',raised:'#2d323a',control:'#3a404a',
+      rule:'#474f5b',fg:'#eeeef1',muted:'#bfc4cf','button-ink':'#f1f3e6',
+      accent:'#cdd793',reference:'#99b5e6',focus:'#dde7bd','map-surface':'#202429',
+      'graph-grid':'#3a414d','graph-axis':'#b9c0cd',warning:'#f19a9c','map-brake':'#e28189',
+      'map-throttle':'#81bc9d'}
+  }],
   ['555', {
     interfaceColour:'#906419', interfaceBackgroundColour:'#090e17', graphBackgroundColour:'#0d1522',
     elementColours:{header:'#101726',panel:'#142036',raised:'#1e2b44',control:'#263550',
@@ -14899,6 +14923,7 @@ function colourPresetSettings() {
     interfaceBackgroundColour:backgroundColour(settings.interfaceBackgroundColour,defaultInterfaceBackgroundColour),
     ...(settings.graphBackgroundColour ? {graphBackgroundColour:settings.graphBackgroundColour} : {}),
     linkBorderColours:borderColoursLinked(),
+    ...(settings.softThemeAccents === true ? {softThemeAccents:true} : {}),
     elementColours:{...settings.elementColours}
   };
 }
@@ -14988,6 +15013,7 @@ function colourSettingsPatch(preset) {
     interfaceBackgroundColour:preset.interfaceBackgroundColour ?? null,
     graphBackgroundColour:preset.graphBackgroundColour ?? null,
     linkBorderColours:preset.linkBorderColours !== false,
+    softThemeAccents:preset.softThemeAccents === true,
     elementColours:preset.elementColours ?? {}
   };
 }
@@ -15000,7 +15026,7 @@ function colourProfileSignature(preset) {
     .filter(([key]) => !linkedBorders || key !== 'rule').sort(([a],[b]) => a.localeCompare(b));
   return JSON.stringify([
     colour, backgroundColour(preset.interfaceBackgroundColour,defaultInterfaceBackgroundColour),
-    backgroundColour(preset.graphBackgroundColour,''), linkedBorders, elements
+    backgroundColour(preset.graphBackgroundColour,''), linkedBorders, preset.softThemeAccents === true, elements
   ]).toLowerCase();
 }
 function restoreActiveColourProfile() {

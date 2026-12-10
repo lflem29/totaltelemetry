@@ -1198,7 +1198,7 @@ const settingsColour = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.t
 const temperatureMap = settingsMap(value => value === null || settingsNumber(value));
 const measurementUnitKeys = ['speed','distance','temperature','pressure','fuel'];
 const colourPresetFields = ['interfaceColourMode','interfaceColour','interfaceBackgroundColour',
-  'graphBackgroundColour','linkBorderColours','elementColours'];
+  'graphBackgroundColour','linkBorderColours','softThemeAccents','elementColours'];
 function validColourPreset(preset) {
   return isSettingsObject(preset) && Object.entries(preset).every(([key,value]) =>
     colourPresetFields.includes(key) && displayFields[key](value));
@@ -1210,6 +1210,7 @@ const displayFields = {
   autoLoadTelemetry:value => typeof value === 'boolean',
   elementColours:settingsMap(settingsColour),
   linkBorderColours:value => typeof value === 'boolean',
+  softThemeAccents:value => typeof value === 'boolean',
   turboPressureReference:value => value === 'absolute' || value === 'gauge',
   measurementUnits:value => isSettingsObject(value) && Object.keys(value).length === measurementUnitKeys.length &&
     measurementUnitKeys.every(key => ['metric','imperial'].includes(value[key])),
@@ -3607,7 +3608,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       config.keepPopoutsAboveMain !== changes.keepPopoutsAboveMain;
     const allowed = ['shareTrackRecords', 'notificationSound', 'autoLoadTelemetry', 'suspensionLimits', 'trainerColdTyreTemperature', 'measurementUnits', 'turboPressureReference', 'limit', 'heights', 'enabled', 'presets', 'graphPresets', 'graphOrder', 'cornerTimeLossOpen', 'tyres', 'colors', 'speedActivations', 'deltaChannels', 'chartOverlays', 'hotTemperatures', 'hotTemperaturesByClass', 'hiddenGraphs', 'hiddenSummary', 'mergeSummaryBrakes', 'mergeSummaryEngineTemperatures', 'interfaceColour', 'elementColours', 'colourPresets', 'interfaceColourMode', 'interfaceBackgroundColour', 'graphBackgroundColour', 'textScalePercent', 'racingLineSpread', 'extraSummaryChannels', 'summaryChannelOrder', 'summaryChartHeights', 'summaryHeight', 'telemetrySidebarWidth', 'extraGraphChannels', 'telemetryNames', 'telemetryDecimals', 'telemetryReminderSeen'];
     for (const key of allowed) if (Object.hasOwn(changes, key)) config[key] = changes[key];
-    if (displayFields.linkBorderColours(changes.linkBorderColours)) config.linkBorderColours = changes.linkBorderColours;
+    for (const key of ['linkBorderColours','softThemeAccents']) {
+      if (displayFields[key](changes[key])) config[key] = changes[key];
+    }
     if (displayFields.activeColourProfile(changes.activeColourProfile)) {
       config.activeColourProfile = changes.activeColourProfile;
     }
@@ -4177,6 +4180,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (category === 'display' && colourPresetFields.some(key => Object.hasOwn(data.settings,key))) {
       if (!Object.hasOwn(data.settings,'activeColourProfile')) delete next.activeColourProfile;
       if (!Object.hasOwn(data.settings,'linkBorderColours')) delete next.linkBorderColours;
+      if (!Object.hasOwn(data.settings,'softThemeAccents')) delete next.softThemeAccents;
     }
     save(next);
     config = next;
