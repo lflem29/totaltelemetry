@@ -71,6 +71,7 @@ let enabled = new Set(builtIn.Driving), chartRows = [], readoutRows = [];
 let range = [0, 1], cursor = 0, playTime = 0, pinned = false, playing = false, playbackUpdatedAt = 0;
 let graphAxis = 'distance';
 let selection = null;
+let selectedSegmentName;
 let pinnedGraph;
 let summaryCursorFlash, summaryCursorFlashTimer;
 const summaryCursorFlashDuration = 5000;
@@ -6172,6 +6173,7 @@ function resetLoadedTelemetry() {
   ready = referenceLoading = pinned = false;
   renderReferenceLoading();
   selected = lap = reference = primary = secondary = undefined;
+  updateResetSelectionButton();
   renderCompareButton();
   updateTrackZoomButtons(false);
   renderSavedSegments();
@@ -9620,7 +9622,9 @@ function updateContext() {
     : lap.time ? '' : lap.kind === 'complete'
       ? lap.validity === 'no official time' ? 'No official time' : 'No recorded time' : lap.kind;
 }
+const resetSelectionButton = $('reset-zoom');
 const sectorZoomButtons = [...document.querySelectorAll('[data-zoom-sector]')];
+let zoomedSector;
 const graphAxisButtons = [...$('telemetry-graphs-toolbar').querySelectorAll('[data-graph-axis]')];
 function updateGraphAxisButtons() {
   for (const button of graphAxisButtons) {
@@ -9685,31 +9689,43 @@ function sectorZoomRanges(data) {
   }
   return bounds;
 }
+function updateSectorZoomButton(button, sector, available = true) {
+  const active = sector === zoomedSector;
+  button.setAttribute('aria-pressed',String(active));
+  button.disabled = !available || active;
+}
 function highlightZoomedSector(sector) {
+  zoomedSector = sector;
   for (const [index,button] of headerDeltaSectorButtons.entries()) {
-    button.setAttribute('aria-pressed',String(sector === index + 1));
+    updateSectorZoomButton(button,index + 1);
+  }
+  for (const button of sectorZoomButtons) {
+    updateSectorZoomButton(button,Number(button.dataset.zoomSector),Boolean(button.onclick));
   }
 }
-function zoomToSector(sector, sectorRange) {
+function zoomToSector(sector, sectorRange, event) {
   stop();
   selection = null;
   zoomToTelemetryRange([...sectorRange]);
   highlightZoomedSector(sector);
+  if (event.detail === 0) resetSelectionButton.focus({preventScroll:true});
 }
 function updateSectorZoom(data) {
   const bounds = sectorZoomRanges(data);
   for (const button of sectorZoomButtons) {
     const sector = Number(button.dataset.zoomSector);
     const sectorRange = bounds.get(sector);
-    button.disabled = !sectorRange;
-    button.onclick = sectorRange ? () => zoomToSector(sector,sectorRange) : null;
+    button.onclick = sectorRange ? event => zoomToSector(sector,sectorRange,event) : null;
+    updateSectorZoomButton(button,sector,Boolean(sectorRange));
   }
 }
 function resetZoom() {
   highlightZoomedSector();
+  selectedSegmentName = undefined;
   if (!primary) return;
   const [from, to] = graphExtent(primary);
   range = [from, Math.max(to, from + .01)];
+  updateResetSelectionButton();
   restoreTrackCamera();
   scheduleRender();
 }
@@ -9717,9 +9733,18 @@ function isWholeLapRange([start, end]) {
   const [from, to] = graphExtent(primary);
   return start <= from + .01 && end >= to - .01;
 }
+function isSelectingGraphRange() {
+  return Boolean(selection && Math.abs(selection.initial - selection.x) > .01);
+}
+function updateResetSelectionButton() {
+  const canReset = ready && primary && (isSelectingGraphRange() || !isWholeLapRange(range));
+  resetSelectionButton.toggleAttribute('disabled',!canReset);
+}
 function setTelemetryZoom(next) {
   highlightZoomedSector();
+  selectedSegmentName = undefined;
   range = next;
+  updateResetSelectionButton();
   if (isWholeLapRange(next)) {
     restoreTrackCamera();
     return;
@@ -10710,7 +10735,7 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
         ? Math.max(to, ...[primary, secondary].map(data => nextBrakeAfterCorner(data, to)?.distance ?? to))
         : to;
       const zoom = [Math.min(from, ...markers.map(event => event.distance)), zoomEnd];
-      selectedCorner = {from,to,zoom,route:evo ? [] : routeSection(primary,primary.timeAt(from),primary.timeAt(to))};
+      selectedCorner = {name:labels[0],from,to,zoom,route:evo ? [] : routeSection(primary,primary.timeAt(from),primary.timeAt(to))};
       zoomToTelemetryRange(zoom,from);
     };
     item.append(button);
@@ -10819,25 +10844,46 @@ const headerDeltaSectors = $('header-lap-delta-sectors');
 const headerDeltaSectorButtons = [...headerDeltaSectors.children];
 const headerDeltaDividers = $('header-lap-sector-dividers');
 const headerDeltaSelection = $('header-lap-selected-range');
+const headerSectionGap = $('header-section-gap');
+const headerSectionName = $('header-section-name');
+const headerSectionTime = $('header-section-time');
 const headerPlaybackMarker = $('header-lap-playback-marker');
 const headerPlaybackDot = $('header-lap-playback-dot');
 let headerDeltaTrace;
 
 function updateHeaderDeltaSelection() {
   if (headerDeltaPlot.hidden || !headerDeltaTrace) return;
-  const {start,end} = headerDeltaTrace;
+  const {start,end,sectorGaps} = headerDeltaTrace;
   const bounds = sessionMapRange(primary);
-  const [left,right] = bounds?.map(time =>
-    420 * Math.max(0, Math.min(1, (primary.distanceAt(time) - start) / (end - start)))) ?? [];
-  if (!(right > left)) {
+  const [from,to] = bounds?.map(time => Math.max(start,Math.min(end,primary.distanceAt(time)))) ?? [];
+  if (!(to > from)) {
     if (!headerDeltaSelection.hasAttribute('visibility')) headerDeltaSelection.setAttribute('visibility','hidden');
+    headerSectionGap.toggleAttribute('hidden',true);
     return;
   }
-  const x = left.toFixed(3);
-  const width = (right - left).toFixed(3);
+  const x = (420 * (from - start) / (end - start)).toFixed(3);
+  const width = (420 * (to - from) / (end - start)).toFixed(3);
   if (headerDeltaSelection.getAttribute('x') !== x) headerDeltaSelection.setAttribute('x',x);
   if (headerDeltaSelection.getAttribute('width') !== width) headerDeltaSelection.setAttribute('width',width);
   if (headerDeltaSelection.hasAttribute('visibility')) headerDeltaSelection.removeAttribute('visibility');
+
+  const selecting = isSelectingGraphRange();
+  const sector = selecting ? undefined : zoomedSector;
+  const splitGap = sector && sectorGaps[sector - 1];
+  // Match the sector label for a whole sector. Other ranges use the change in cumulative gap.
+  const gap = Number.isFinite(splitGap) ? splitGap : Math.round((delta(to) - delta(from)) * 1000) / 1000;
+  const hasGap = Number.isFinite(gap);
+  headerSectionGap.toggleAttribute('hidden',!hasGap);
+  if (!hasGap) return;
+  const cornerName = selectedCorner?.zoom === range ? selectedCorner.name : '';
+  const sectorName = sector ? 'Sector ' + sector : '';
+  const name = (selecting ? '' : cornerName || selectedSegmentName || sectorName) || 'Selected section';
+  const text = gap === 0 ? '0.000 s' : number(Math.abs(gap),3) + ' s ' + (gap < 0 ? 'faster' : 'slower');
+  if (headerSectionName.textContent !== name) headerSectionName.textContent = name;
+  if (headerSectionTime.textContent !== text) {
+    headerSectionTime.textContent = text;
+    headerSectionTime.className = timeDeltaClass(gap) ?? '';
+  }
 }
 
 function updateHeaderPlaybackMarker() {
@@ -10888,7 +10934,7 @@ function renderHeaderLapDelta(sectorGaps) {
   const trace = points.join(' L');
   $('header-lap-delta-trace').setAttribute('d','M' + trace);
   $('header-lap-delta-area').setAttribute('d','M0 50 L' + trace + ' L420 50 Z');
-  headerDeltaTrace = {start,end,heights};
+  headerDeltaTrace = {start,end,heights,sectorGaps};
   headerDeltaPlot.hidden = false;
   updateHeaderDeltaSelection();
   updateHeaderPlaybackMarker();
@@ -10919,7 +10965,7 @@ function renderHeaderLapDelta(sectorGaps) {
     deltaValue.textContent = time;
     deltaValue.className = timeDeltaClass(gap) ?? '';
     button.setAttribute('aria-label','Zoom to Sector ' + sector + (time ? ' · ' + time : ''));
-    button.onclick = () => zoomToSector(sector,ranges.get(sector));
+    button.onclick = event => zoomToSector(sector,ranges.get(sector),event);
   }
   return true;
 }
@@ -10932,6 +10978,7 @@ function renderHeaderLapGap(current, baseline) {
   lapHistoryPlot.parentElement.hidden = showComparison;
   $('lap-history-title').parentElement.hidden = showComparison;
   if (!showComparison) {
+    headerSectionGap.hidden = true;
     headerDeltaPlot.hidden = true;
     if (current) paintLapHistory();
     return;
@@ -10945,6 +10992,7 @@ function renderHeaderLapGap(current, baseline) {
     number(Math.abs(total),3) + ' s ' + (total < 0 ? 'Faster' : 'Slower');
   const sectors = [0,1,2].map(index => gap(current.sectors?.[index],baseline.sectors?.[index]));
   const labelsOnTrace = renderHeaderLapDelta(sectors);
+  if (headerDeltaPlot.hidden) headerSectionGap.hidden = true;
   $('header-sector-gaps').replaceChildren(...(!labelsOnTrace && sectors.every(Number.isFinite) ? sectors.map((value,index) => {
     const split = node('span','S' + (index + 1));
     split.append(node('strong',timeGapLabel(value),timeDeltaClass(value)));
@@ -10959,6 +11007,7 @@ function updateActiveLapComparison() {
     renderRepeatedCornerLosses(repeatedCornerLosses,practiceRequest);
   }
   updateGraphAxisButtons();
+  updateResetSelectionButton();
   const [loadedLabel, referenceLabel] = chartDriverLabels();
   $('track-selected-key').textContent = loadedLabel;
   $('track-reference-key').textContent = referenceLabel;
@@ -13406,6 +13455,7 @@ function viewSavedSegment(segment) {
   if (!segment || !ready || !primary?.useDistance || lap?.kind !== 'complete') return;
   const next = segmentTimeRange(segment,primary).map(time => graphPosition(primary,time));
   zoomToTelemetryRange(next);
+  selectedSegmentName = segment.name;
 }
 const segmentDialog = $('telemetry-segment-dialog');
 $('cancel-telemetry-segment').onclick = () => segmentDialog.close('cancel');
@@ -14234,7 +14284,7 @@ function paintTrackBoundaries(ctx, data, points, project, width, height) {
 }
 
 function sessionMapRange(data) {
-  if (selection && Math.abs(selection.initial - selection.x) > .01) {
+  if (isSelectingGraphRange()) {
     return [Math.min(selection.initial,selection.x), Math.max(selection.initial,selection.x)]
       .map(position => graphTime(data,position));
   }
@@ -14717,6 +14767,7 @@ function scheduleRender(sourceWindow) {
 
 function paintTelemetryFrame() {
   renderVisualiserLaps();
+  updateResetSelectionButton();
   if (!ready) return;
   if (view === 'viewer' || popoutWindows.has('graphs')) {
     for (const row of chartRows) paintChart(row);
@@ -15304,10 +15355,18 @@ $('toggle-map').onclick=event=>{
   if (!map.hidden) scheduleRender();
 };
 $('play').onclick=play;
-$('reset-zoom').onclick=()=>{
+function clearTelemetrySection() {
   stop();
-  selection=null;
+  selection = null;
   resetZoom();
+}
+resetSelectionButton.onclick = () => {
+  clearTelemetrySection();
+  graphAxisButtons.find(button => button.getAttribute('aria-pressed') === 'true')?.focus({preventScroll:true});
+};
+$('clear-header-section').onclick = () => {
+  clearTelemetrySection();
+  compareWithButton.focus({preventScroll:true});
 };
 $('unpin').onclick=()=>{pinned=false;updatePin();};
 $('scrub').oninput=()=>{

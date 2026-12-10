@@ -981,7 +981,15 @@ button[data-filter-idle]{visibility:hidden}
   font:700 calc(18px * var(--text-scale)) / 1.2 Consolas,monospace;white-space:nowrap;z-index:1}
 #lap-history-plot{display:block;width:100%;height:calc(60px * var(--text-scale));flex:1 0 auto;cursor:pointer}
 #header-lap-gap{display:grid;justify-items:center;align-content:center;gap:4px;min-height:calc(57px * var(--text-scale));text-align:center;font-variant-numeric:tabular-nums}
+.header-gap-values,.header-full-lap-gap,#header-section-gap{display:flex;justify-content:center;align-items:baseline;gap:8px}
+.header-gap-values{max-inline-size:100%;flex-wrap:wrap;column-gap:14px}
+.header-full-lap-gap > span{color:var(--muted);font-size:.85em}
+.header-gap-values:not(:has(#header-section-gap:not([hidden]))) .header-full-lap-gap > span{display:none}
 #header-total-gap{font-size:1.45em;line-height:1.1}
+#header-section-gap{align-items:center;min-width:0;border-inline-start:1px solid var(--rule);padding-inline-start:14px}
+#header-section-name{color:var(--session-map-range);font-size:.85em;font-weight:650;overflow-wrap:anywhere}
+#header-section-time{font-size:1.14em;line-height:1.1;white-space:nowrap}
+#clear-header-section{margin-inline-start:4px;padding:3px 8px;font-size:.8em;line-height:1.2}
 #header-sector-gaps{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 18px}
 #header-sector-gaps > span{display:flex;gap:5px;align-items:baseline;color:var(--muted)}
 #header-sector-gaps:empty{display:none}
@@ -998,8 +1006,9 @@ button[data-filter-idle]{visibility:hidden}
 #header-lap-delta-sectors > button{display:flex;justify-content:center;align-items:baseline;gap:6px;min-width:0;
   padding:3px 0 0;border:0;border-radius:var(--compact-radius);background:transparent;color:var(--muted);
   font-size:.86em;white-space:nowrap;text-transform:none}
-#header-lap-delta-sectors > button:hover{background:color-mix(in srgb,var(--muted) 10%,transparent)}
+#header-lap-delta-sectors > button:hover:not(:disabled){background:color-mix(in srgb,var(--muted) 10%,transparent)}
 
+#header-lap-delta-sectors > button[aria-pressed="true"]{opacity:1}
 #header-lap-delta-sectors > button[aria-pressed="true"] span{color:var(--fg);font-weight:700}
 #header-lap-delta-sectors > button:focus-visible{outline-offset:-2px}
 #header-lap-delta-sectors strong:empty{display:none}

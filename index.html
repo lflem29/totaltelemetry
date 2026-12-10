@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.074</title>
+<title>Total Telemetry · v1.5.075</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -764,7 +764,13 @@
           <output id="lap-history-reading" hidden></output>
         </div>
         <div id="header-lap-gap" role="group" aria-label="Gap to Reference Lap" hidden>
-          <strong id="header-total-gap"></strong>
+          <div class="header-gap-values">
+            <div class="header-full-lap-gap"><span>Full lap</span><strong id="header-total-gap"></strong></div>
+            <div id="header-section-gap" hidden>
+              <span id="header-section-name"></span><strong id="header-section-time"></strong>
+              <button id="clear-header-section" type="button" class="button-secondary">Reset Selection</button>
+            </div>
+          </div>
           <div id="header-sector-gaps"></div>
           <div id="header-lap-delta-wrap" hidden>
             <span id="header-lap-delta-zero-label" aria-hidden="true">0 s</span>
@@ -885,7 +891,7 @@
         </div>
         <div id="telemetry-graphs-toolbar" class="plot-footer">
           <div class="graph-toolbar-controls">
-            <button id="reset-zoom" aria-label="Reset Zoom" title="Reset Zoom" data-ui-icon="reset" class="button-secondary"><span class="icon-button-label">Reset Zoom</span><span class="graph-compact-label" aria-hidden="true">Reset</span></button>
+            <button id="reset-zoom" disabled aria-label="Reset Selection" title="Reset Selection" data-ui-icon="reset" class="button-secondary"><span class="icon-button-label">Reset Selection</span><span class="graph-compact-label" aria-hidden="true">Reset</span></button>
             <button id="unpin" aria-label="Unlock Cursor" title="Unlock Cursor" data-ui-icon="unlock" class="button-secondary" disabled><span class="icon-button-label">Unlock Cursor</span><span class="graph-compact-label" aria-hidden="true">Unlock</span></button>
             <div class="graph-axis-switch segmented-control" role="group" aria-label="Telemetry graph horizontal axis">
               <button type="button" data-graph-axis="distance" aria-label="Distance" title="Plot by distance" data-ui-icon="ruler" data-tooltip="Plot by distance" aria-pressed="true" disabled>Distance</button>
@@ -1493,7 +1499,7 @@
           <progress id="telemetry-move-progress" aria-label="Telemetry move progress" hidden></progress>
           <p id="telemetry-move-status" role="status"></p>
           <ul id="telemetry-move-issues" hidden></ul>
-          <p class="explanatory-text">Keep favourites and the recordings with your fastest valid laps for each car and track layout.</p>
+          <p class="explanatory-text">Free up drive space while keeping favourites and the recordings with your fastest valid laps for each car and track layout. Space is reclaimed when you empty the Recycle Bin.</p>
           <button type="button" class="button-secondary" id="clean-up-telemetry">Clean Up Telemetry</button>
           <p id="telemetry-cleanup-status" role="status"></p>
           <ul id="telemetry-cleanup-issues" hidden></ul>
