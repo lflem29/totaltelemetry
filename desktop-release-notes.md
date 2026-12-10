@@ -1,4 +1,4 @@
-## Total Telemetry 1.5.079
+## Total Telemetry 1.5.080
 
-- Adds three dark colour themes under Settings → Display → Colour Theme: Steel Blue + Copper, Jade + Wisteria, and Citron + Slate Blue.
-- Renames the Driver Performance overview tab to Corners & Straights and moves the corner zoom hint below the heading.
+- Renames the Speed graph’s peak readout to Top Speed. Select either lap’s value to lock the cursor at its recorded peak within the session lap’s graph range.
+- Removes the F6 control, its shortcut, and hover tooltips from the RaceControl and EVO website toolbars.

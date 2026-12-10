@@ -642,10 +642,8 @@ for (const {button,step} of scheduleZoomButtons) {
   };
 }
 const scheduleNavigationButtons = {back:$('schedule-back'),forward:$('schedule-forward')};
-const scheduleFocusButton = $('schedule-focus');
 let scheduleNavigation = {};
 function renderScheduleNavigation(game) {
-  scheduleFocusButton.disabled = scheduleNavigation.game !== game || !scheduleNavigation.focusable;
   for (const [direction,button] of Object.entries(scheduleNavigationButtons)) {
     button.disabled = scheduleNavigation.game !== game || !scheduleNavigation[direction];
   }
@@ -657,18 +655,6 @@ lmu.onScheduleNavigation?.(state => {
 for (const [direction,button] of Object.entries(scheduleNavigationButtons)) {
   button.onclick = () => void lmu.navigateSchedule(isEvoWorkspace() ? 'evo' : 'lmu',direction).catch(console.warn);
 }
-scheduleFocusButton.onclick = () => void lmu.focusSchedule(isEvoWorkspace() ? 'evo' : 'lmu').catch(console.warn);
-lmu.onScheduleToolbarFocus?.(game => {
-  if (game === (isEvoWorkspace() ? 'evo' : 'lmu') && !$('schedule-zoom').hidden && !document.querySelector('dialog[open]')) {
-    scheduleFocusButton.focus({preventScroll:true});
-  }
-});
-document.addEventListener('keydown',event => {
-  if (event.defaultPrevented || event.repeat || event.key !== 'F6' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-      $('schedule-zoom').hidden || scheduleFocusButton.disabled || $('game-selector').open || document.querySelector('dialog[open]')) return;
-  event.preventDefault();
-  scheduleFocusButton.click();
-});
 
 function showScheduleFailure(game,focusRetry = false) {
   const evo = game === 'evo';
@@ -12017,15 +12003,11 @@ function lapReadingPrefix(label, separator = ' ') {
   return label ? label + separator : '';
 }
 
-function chartTraceReading(prefix, value, width, reference, peak, unit) {
+function chartTraceReading(prefix, value, width, reference) {
   const trace = node('span', prefix, reference ? 'reference-color' : 'selected-color');
-  const suffix = unit ? ' ' + unit : '';
-  const live = suffix && value.endsWith(suffix) ? value.slice(0, -suffix.length) : value;
-  const reading = node('span', live.trimStart(), 'fixed-reading');
-  reading.style.inlineSize = Math.max(1, width - suffix.length) + 'ch';
+  const reading = node('span', value.trimStart(), 'fixed-reading');
+  reading.style.inlineSize = Math.max(1, width) + 'ch';
   trace.append(reading);
-  if (peak) trace.append(' (top ' + peak + ')');
-  if (unit) trace.append('\u00a0' + unit);
   return trace;
 }
 
@@ -12108,12 +12090,18 @@ function buildCharts() {
     const group = channels.length ? {channels} : null;
     const mainLayout = key === 'delta' ? null : chartReadingLayout(primary, channelName);
     const referenceLayout = key !== 'delta' && visibleReference ? chartReadingLayout(visibleReference, channelName) : null;
-    const speed = key === 'Ground Speed' ? speedReadingDetails(visibleReference) : null;
+    const speed = key === 'Ground Speed' ? {
+      loaded:speedTraceReading(primary,loadedPrefix,mainLayout,false),
+      reference:referenceLayout ? speedTraceReading(visibleReference,referencePrefix,referenceLayout,true) : null
+    } : null;
     const readingWidth = mainLayout
       ? loadedPrefix.length + mainLayout.length + (referenceLayout ? referencePrefix.length + 4 + referenceLayout.length : 0)
       : deltaWidth;
-    if (speed) head.classList.add('speed-chart-head');
-    else output.style.inlineSize = readingWidth + 'ch';
+    if (speed) {
+      head.classList.add('speed-chart-head');
+      output.append(speed.loaded.trace);
+      if (speed.reference) output.append(' | ',speed.reference.trace);
+    } else output.style.inlineSize = readingWidth + 'ch';
     head.append(node('h2', title));
     head.append(colorControl(title,key,palette[0],()=>{
       wheelOptions.updateSwatches?.();
@@ -12958,20 +12946,42 @@ exportSummaryButton.onclick = async () => {
     exportSummaryButton.disabled = false;
   }
 };
-function speedReadingDetails(visibleReference) {
+function speedTraceReading(data, prefix, layout, reference) {
   const name = 'Ground Speed';
-  const peak = data => {
-    const max = trace(data, name).reduce((best, [, [speed]]) =>
-      Number.isFinite(speed) ? Math.max(best, speed) : best, -Infinity);
-    return Number.isFinite(max) ? number(max, telemetryDecimalPlaces(name)) : '—';
+  const readout = chartTraceReading(prefix,'',layout.length,reference);
+  const reading = readout.lastElementChild;
+  let peak;
+  for (const [elapsed,[speed]] of trace(data,name,true)) {
+    if (Number.isFinite(speed) && (!peak || speed > peak.speed)) peak = {elapsed,speed};
+  }
+  if (!peak) {
+    readout.append(' (Top Speed —)');
+    return {trace:readout,reading};
+  }
+  const time = data.lap.start + peak.elapsed;
+  const position = graphPosition(data,time);
+  const unit = displayUnit(name,data.channels[name].unit);
+  const label = ['Top Speed',number(peak.speed,telemetryDecimalPlaces(name)),unit].filter(Boolean).join(' ');
+  const button = node('button',label,'top-speed-button');
+  button.type = 'button';
+  button.disabled = !inGraphExtent(primary,position);
+  button.setAttribute('aria-label',label + ' for ' + (reference ? 'reference lap' : 'session lap'));
+  button.setAttribute('aria-description',button.disabled
+    ? 'This point is outside the session lap’s chart range.' : 'Lock the cursor at this point.');
+  button.onclick = () => {
+    stop();
+    selection = null;
+    if (reference) seek(position,true,button.ownerDocument.defaultView);
+    else {
+      if (position < range[0] || position > range[1]) resetZoom();
+      setTime(time);
+    }
+    pinned = true;
+    pinnedGraph = name;
+    updatePin();
   };
-  const unit = data => displayUnit(name, data.channels[name]?.unit);
-  return {
-    loadedPeak:peak(primary),
-    referencePeak:visibleReference ? peak(visibleReference) : '',
-    loadedUnit:unit(primary),
-    referenceUnit:visibleReference ? unit(visibleReference) : ''
-  };
+  readout.append(' (',button,')');
+  return {trace:readout,reading};
 }
 function paintChart(row) {
   const display=canvasContext(row.canvas);
@@ -13053,12 +13063,12 @@ function paintChart(row) {
     row.output.textContent=graphDeltaLabel(gap);
   } else {
     const loadedValue = readings(primary, name, false, row.mainLayout.widths, row.hiddenWheels);
-    row.output.replaceChildren(chartTraceReading(loadedPrefix, loadedValue, row.mainLayout.length, false,
-      row.speed?.loadedPeak, row.speed?.loadedUnit));
+    if (row.speed) row.speed.loaded.reading.textContent = loadedValue.trimStart();
+    else row.output.replaceChildren(chartTraceReading(loadedPrefix, loadedValue, row.mainLayout.length, false));
     if (row.referenceLayout) {
       const referenceValue = readings(secondary, name, false, row.referenceLayout.widths, row.hiddenWheels);
-      row.output.append(' | ', chartTraceReading(referencePrefix, referenceValue, row.referenceLayout.length, true,
-        row.speed?.referencePeak, row.speed?.referenceUnit));
+      if (row.speed) row.speed.reference.reading.textContent = referenceValue.trimStart();
+      else row.output.append(' | ', chartTraceReading(referencePrefix, referenceValue, row.referenceLayout.length, true));
     }
   }
 }

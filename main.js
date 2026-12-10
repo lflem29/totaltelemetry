@@ -3138,11 +3138,11 @@ if (primaryInstance) app.whenReady().then(async () => {
   function publishScheduleNavigation() {
     if (!scheduleGame || win.isDestroyed() || win.webContents.isDestroyed()) return;
     const contents = scheduleView?.webContents;
-    const focusable = Boolean(scheduleReady && scheduleRequested && contents && !contents.isDestroyed() && !contents.isCrashed());
-    const available = focusable && !contents.isLoadingMainFrame();
+    const available = Boolean(scheduleReady && scheduleRequested && contents &&
+      !contents.isDestroyed() && !contents.isCrashed() && !contents.isLoadingMainFrame());
     win.webContents.send('schedule-navigation',{game:scheduleGame,
       back:Boolean(available && contents.navigationHistory.canGoBack()),
-      forward:Boolean(available && contents.navigationHistory.canGoForward()),focusable
+      forward:Boolean(available && contents.navigationHistory.canGoForward())
     });
   }
 
@@ -3192,12 +3192,6 @@ if (primaryInstance) app.whenReady().then(async () => {
   win.webContents.on('did-start-navigation', () => {
     closeSchedule();
     scheduleFailures.clear();
-  });
-  ipcMain.handle('focus-schedule', ({sender,senderFrame}, game) => {
-    if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
-        game !== scheduleGame || !scheduleRequested || !scheduleReady || !scheduleView) return;
-    const contents = scheduleView.webContents;
-    if (!contents.isDestroyed() && !contents.isCrashed()) contents.focus();
   });
   ipcMain.handle('refresh-schedule', ({sender,senderFrame}, game) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
@@ -3272,15 +3266,6 @@ if (primaryInstance) app.whenReady().then(async () => {
       });
       contents.on('render-process-gone', (_, {reason}) => {
         failSchedule(contents,game,reason,contents.getURL());
-      });
-      contents.on('before-input-event', (event,input) => {
-        if (input.type !== 'keyDown' || input.isAutoRepeat || input.key !== 'F6' ||
-            input.alt || input.control || input.meta || input.shift ||
-            scheduleView?.webContents !== contents || !scheduleRequested ||
-            win.isDestroyed() || win.webContents.isDestroyed()) return;
-        event.preventDefault();
-        win.webContents.focus();
-        win.webContents.send('schedule-toolbar-focus',game);
       });
       contents.session.setPermissionCheckHandler(() => false);
       contents.session.setPermissionRequestHandler((_, __, callback) => callback(false));

@@ -8,8 +8,6 @@ contextBridge.exposeInMainWorld('lmu', {
   setScheduleZoom: (game, percent) => ipcRenderer.invoke('set-schedule-zoom', game, percent),
   refreshSchedule: game => ipcRenderer.invoke('refresh-schedule', game),
   navigateSchedule: (game,direction) => ipcRenderer.invoke('navigate-schedule',game,direction),
-  focusSchedule: game => ipcRenderer.invoke('focus-schedule',game),
-  onScheduleToolbarFocus: callback => ipcRenderer.on('schedule-toolbar-focus', (_,game) => callback(game)),
   onScheduleFailure: callback => ipcRenderer.on('schedule-failure', (_,state) => callback(state)),
   onScheduleNavigation: callback => ipcRenderer.on('schedule-navigation', (_,state) => callback(state)),
   showSchedule: (top,game,keepBackdrop,backdropReady,retry) => ipcRenderer.invoke('show-schedule',top,game,keepBackdrop,backdropReady,retry),

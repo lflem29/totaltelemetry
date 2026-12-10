@@ -177,7 +177,7 @@ body:has(dialog:modal) #header-car-lane,body:has(#loading-screen:not([hidden])) 
 .masthead-actions nav button{text-transform:uppercase}
 .masthead-actions:has(#schedule-zoom:not([hidden])){column-gap:16px}
 #schedule-zoom button{min-width:32px;min-height:32px;padding:3px 4px;font-size:calc(18px * var(--text-scale));line-height:1}
-#schedule-zoom :is(#schedule-zoom-reset,#schedule-focus){font-size:calc(14px * var(--text-scale));font-variant-numeric:tabular-nums}
+#schedule-zoom #schedule-zoom-reset{font-size:calc(14px * var(--text-scale));font-variant-numeric:tabular-nums}
 #schedule-menu-backdrop{position:fixed;left:0;z-index:2;pointer-events:none;object-fit:fill}
 :root[data-active-evo] main > #schedule-menu-backdrop:not([hidden]){display:block}
 #schedule{grid-area:2/1;z-index:1;padding:1rem 26px;background:var(--bg)}
@@ -1288,6 +1288,10 @@ button{text-transform:capitalize}
 .chart .card-head .chart-reading{color:var(--fg);font:700 calc(16.8px * var(--text-scale)) Consolas,monospace;font-variant-numeric:tabular-nums}
 .chart .card-head .chart-header-end output{flex-shrink:0;margin-left:0;overflow-x:auto}
 .chart .speed-chart-head{gap:6px}
+.chart .top-speed-button{
+  padding:0;border:0;background:transparent;color:inherit;font:inherit;text-transform:none;
+  text-decoration:underline;text-underline-offset:.18em
+}
 .chart .card-head.speed-chart-head output{font:700 calc(15.4px * var(--text-scale)) Geist,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .chart-export{flex-shrink:0}
 .icon-button:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:.48em}
