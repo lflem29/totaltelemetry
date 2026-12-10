@@ -218,8 +218,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 .telemetry-segment-remove{min-inline-size:30px;padding:4px}
 #telemetry-segment-status{font-size:.82em;overflow-wrap:anywhere}
 .telemetry-corner-check{display:inline-flex;align-items:center;gap:6px;min-block-size:28px;font-size:.82em;white-space:nowrap}
-#telemetry-segment-status,#segment-timing-status{margin-block:6px}
-#practice-segments .actions{flex-wrap:wrap}
+#telemetry-segment-status{margin-block:6px}
 #telemetry-bookmarks{display:flex;flex:1;flex-direction:column;align-items:start;min-height:min(220px,40cqh);padding:0 4px 10px}
 #telemetry-bookmark-list{display:grid;align-content:start;gap:8px;width:100%;min-height:0;overflow:auto;margin:0;padding:0;list-style:none}
 #telemetry-bookmark-list:not(:empty){margin-block-start:8px}
@@ -454,6 +453,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid var(--rule);bord
 #graph-options-search{width:100%;margin-top:8px}
 #graph-form > .check{display:flex;align-items:center;gap:6px}
 #graph-form > .check input{flex:none;width:auto;margin:0}
+#summary-line-style{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-block:6px}
 #graph-options.summary-channel-options{grid-template-columns:minmax(0,1fr)}
 .summary-channel-option{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:6px}
 .summary-channel-option button{padding:1px 8px}
@@ -672,7 +672,8 @@ main{min-width:0;grid-area:2/1}
   font-size:1.12em;font-weight:750;font-variant-numeric:tabular-nums
 }
 #lap-select::picker(select){width:max-content;min-width:anchor-size(width);max-width:min(32rem,calc(100vw - 24px))}
-.compare-with-control{display:flex;justify-content:flex-end;margin-top:3px;min-width:0}
+.compare-with-control{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:3px;min-width:0}
+#reference-trace-status{flex:none}
 #compare-with-button{anchor-name:--compare-with-button;display:inline-flex;align-items:center;gap:9px;
   padding:6px 12px;min-height:32px;max-inline-size:100%;min-inline-size:0;background:var(--control);white-space:nowrap}
 #compare-with-button[aria-expanded="true"]{outline:2px solid var(--accent);outline-offset:1px}
@@ -699,12 +700,6 @@ main{min-width:0;grid-area:2/1}
 #track > .record-class-badge{margin-inline-start:.55em;vertical-align:middle}
 .chart-plot{position:relative}
 .chart-plot > canvas:focus-visible{outline-offset:-2px}
-#reference-trace-status{
-  position:absolute;inset-block-start:calc(12px * var(--text-scale) + 6px);
-  inset-inline-end:calc(30px * var(--text-scale) + 6px);
-  padding:5px 6px;
-  border:1px solid var(--rule);border-radius:var(--compact-radius);background:var(--panel);pointer-events:none;
-}
 .viewer-lap-details{font-size:.78em;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #viewer-loaded-reference{text-align:end}
 .session-row{cursor:pointer}
@@ -1377,21 +1372,13 @@ button{text-transform:capitalize}
 .practice-interface-tips{margin:6px 0 0;padding-inline-start:1.25em;list-style:disc;color:var(--muted);font-style:italic}
 .practice-interface-tips li+li{margin-top:2px}
 #practice-overview{display:flex;flex-direction:column;min-height:100%}
-.practice-overview{display:flex;flex-direction:column;flex:1 0 auto;border-inline-start:3px solid var(--button-fill)}
-.practice-lap-consistency{display:flex;flex-direction:column;flex:3 0 auto}
+.practice-overview{display:flex;flex-direction:column;flex:1 0 auto}
+.practice-lap-consistency{display:flex;flex-direction:column;flex:0 0 auto;margin-bottom:8px}
 .practice-overview-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
 .practice-overview-heading h3{margin:0}
 .practice-cold-control{margin-inline-start:auto;display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:.85em}
 .practice-cold-control select{min-inline-size:6em;padding:3px 5px}
 .practice-overview button{padding:2px 6px}
-.repeated-corner-losses{display:grid;gap:5px;margin:7px 0 10px;padding:9px 10px 8px;background:var(--bg);border:1px solid var(--rule);border-radius:var(--interface-radius)}
-.practice-section .repeated-corner-losses :is(h4,p){margin:0}
-.repeated-corner-baseline,.repeated-corner-hint{font-size:.88em}
-.repeated-corner-results{display:grid;gap:4px;margin:1px 0;padding:0;list-style:none}
-.practice-overview .repeated-corner-button{width:100%;display:grid;grid-template-columns:1fr max-content minmax(0,max-content) auto;gap:6px;align-items:center;text-align:start;text-transform:none;padding:6px 7px;font-variant-numeric:tabular-nums}
-.repeated-corner-button .corner-loss,.repeated-corner-count{text-align:end}
-.repeated-corner-count{font-size:.86em;color:var(--muted)}
-.repeated-corner-button svg{inline-size:13px;block-size:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .practice-section h4{margin:8px 0 3px;color:var(--fg)}
 .practice-overview-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .practice-overview-metrics strong{font-size:1.22em;color:var(--accent)}

@@ -1216,6 +1216,7 @@ const displayFields = {
   trainerColdTyreTemperature:settingsNumber,
   heights:settingsMap(settingsNumber), enabled:settingsList, tyres:settingsText,
   colors:settingsMap(settingsColour), speedActivations:settingsMap(value => typeof value === 'boolean'),
+  smoothSummaryLines:value => typeof value === 'boolean',
   mergeSummaryBrakes:value => typeof value === 'boolean',
   mergeSummaryEngineTemperatures:value => typeof value === 'boolean',
   cornerTimeLossOpen:value => typeof value === 'boolean',
@@ -3616,7 +3617,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (displayFields.telemetryGraphScrollPercent(changes.telemetryGraphScrollPercent)) {
       config.telemetryGraphScrollPercent = changes.telemetryGraphScrollPercent;
     }
-    for (const key of ['sortCornersByNumber', 'sessionDetailsPinned']) {
+    for (const key of ['sortCornersByNumber', 'sessionDetailsPinned', 'smoothSummaryLines']) {
       if (typeof changes[key] === 'boolean') config[key] = changes[key];
     }
     if (['load', 'telemetry', 'results'].includes(changes.sessionRowAction)) config.sessionRowAction = changes.sessionRowAction;
@@ -3629,7 +3630,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         const keys = [
           'enabled','presets','tyres','heights','hiddenGraphs','extraGraphChannels','graphOrder','graphPresets',
           'chartOverlays','deltaChannels','hiddenSummary','extraSummaryChannels','summaryChannelOrder','summaryChartHeights',
-          'mergeSummaryBrakes','mergeSummaryEngineTemperatures','colors','speedActivations','cornerTimeLossOpen'
+          'mergeSummaryBrakes','mergeSummaryEngineTemperatures','smoothSummaryLines','colors','speedActivations','cornerTimeLossOpen'
         ];
         const fields = settingsFileFields.get('display');
         config.evoChannelView = Object.fromEntries(keys

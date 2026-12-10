@@ -1,5 +1,6 @@
-## Total Telemetry 1.5.077
+## Total Telemetry 1.5.078
 
-- Keeps Live Engineer announcements and wheel-button replies playing when you switch away from LMU or AC EVO. In LMU, available fuel and temperature readings can also be requested while the session is paused.
-- Says “I can’t work that out yet” until a fuel or Virtual Energy range estimate is available.
-- Reads temperatures in degrees using your selected scale.
+- Shows a direction arrow beside the start line on the Session Details and Track maps.
+- Adds default-on line smoothing to the Vehicle Performance summary graphs, with On and Off options in Select Channels.
+- Groups the lap consistency cards and lap-by-lap bars above the sector breakdown. Driver Overview focuses on the current session, with a matching border and fewer sections.
+- Shows reference-lap loading activity beside the comparison picker.

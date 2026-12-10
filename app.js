@@ -5794,7 +5794,7 @@ async function scan() {
 const gameChannelKeys = new Set([
   'enabled','presets','tyres','heights','hiddenGraphs','extraGraphChannels','graphOrder','graphPresets',
   'chartOverlays','deltaChannels','hiddenSummary','extraSummaryChannels','summaryChannelOrder','summaryChartHeights',
-  'mergeSummaryBrakes','mergeSummaryEngineTemperatures','colors','speedActivations','cornerTimeLossOpen'
+  'mergeSummaryBrakes','mergeSummaryEngineTemperatures','smoothSummaryLines','colors','speedActivations','cornerTimeLossOpen'
 ]);
 function viewChannelSetting(key, evo = isEvoWorkspace()) {
   return evo && gameChannelKeys.has(key) ? settings.evoChannelView?.[key] : settings[key];
@@ -7392,8 +7392,15 @@ function scrollToTelemetryGraph(row) {
     scroller.getBoundingClientRect().top - scroller.clientTop;
 }
 
+// Same-direction slopes use a monotone tangent on the equally spaced lap axis.
+function summaryLineTangent(slope, neighbourSlope) {
+  if (!Number.isFinite(neighbourSlope)) return slope;
+  return slope * neighbourSlope > 0 ? 2 * slope * neighbourSlope / (slope + neighbourSlope) : 0;
+}
+
 function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
   const section = node('div', null, 'summary-chart');
+  const smooth = viewChannelSetting('smoothSummaryLines') !== false;
   const pair = summaryTemperaturePairs.find(pair => pair.key === key);
   const [firstKey,secondKey] = pair?.channels ?? [key];
   const isUsage = key === 'virtualEnergy' || key === 'Fuel Level';
@@ -7527,16 +7534,22 @@ function summaryChart(key, label, unit, readings, endpoints, secondReadings) {
         ctx.strokeStyle = traceColour;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        let connected = false;
         points.forEach((point, i) => {
           const value = point[field];
-          if (!Number.isFinite(value)) {
-            connected = false;
-            return;
+          if (!Number.isFinite(value)) return;
+          const previous = points[i - 1]?.[field];
+          if (!Number.isFinite(previous)) {
+            ctx.moveTo(x(i), y(value));
+          } else if (smooth) {
+            const slope = value - previous;
+            const start = summaryLineTangent(slope, previous - points[i - 2]?.[field]);
+            const end = summaryLineTangent(slope, points[i + 1]?.[field] - value);
+            const third = (x(i) - x(i - 1)) / 3;
+            ctx.bezierCurveTo(x(i - 1) + third, y(previous + start / 3),
+              x(i) - third, y(value - end / 3), x(i), y(value));
+          } else {
+            ctx.lineTo(x(i), y(value));
           }
-          if (connected) ctx.lineTo(x(i), y(value));
-          else ctx.moveTo(x(i), y(value));
-          connected = true;
         });
         ctx.stroke();
         points.forEach((point, i) => {
@@ -7827,10 +7840,8 @@ function selectSummaryCategory(category) {
   exportImage.dataset.tooltip = 'Export Image for ' + summaryViews[category][1];
   exportImage.setAttribute('aria-label',exportImage.dataset.tooltip);
   $('driver-performance').parentElement.scrollTop = 0;
-  if (driver) {
-    renderSavedSegments();
-    void updatePracticeReview();
-  } else redrawSummaryPlots();
+  if (driver) void updatePracticeReview();
+  else redrawSummaryPlots();
 }
 $('show-driver-performance').onclick = () => selectSummaryCategory('driver');
 $('show-vehicle-performance').onclick = () => selectSummaryCategory('vehicle');
@@ -8638,13 +8649,11 @@ function drawRaceChart(chart, field, positions, width, height) {
 
 const practiceTabs = bindTabs('practice-tabs', () => {
   $('practice-content').scrollTop = 0;
-  $('practice-status').hidden = !$('practice-segments').hidden;
-  if (!$('practice-segments').hidden) renderSavedSegments();
 });
 function clearPracticePanels() {
   practiceLapLabels.disconnect();
   for (const tab of practiceTabs) {
-    if (tab.id !== 'practice-tab-segments') $(tab.getAttribute('aria-controls')).replaceChildren();
+    $(tab.getAttribute('aria-controls')).replaceChildren();
   }
 }
 
@@ -8753,9 +8762,9 @@ function renderLapConsistency(laps, measured, stats, slowLaps) {
   return section;
 }
 
-function renderConsistencySpreads(measured) {
+function renderConsistencySpreads(measured, lapConsistency) {
   const section = node('section', undefined, 'practice-section practice-spreads');
-  section.append(node('h3', 'Lap and Sector Consistency'));
+  section.append(node('h3', 'Lap and Sector Consistency'), lapConsistency);
   const timings = [
     ['Lap', measured.map(({lap}) => lap.time), lapTime],
     ...[0, 1, 2].map(index => ['Sector ' + (index + 1),
@@ -8822,73 +8831,6 @@ function practiceComparisonLaps(rows, temperatures, threshold) {
 
 const practiceColdTemperatures = [76,74,72,70,68,66,64,62,60,58,56,54,52,50,40,30,20,10,0];
 
-function renderRepeatedCornerLosses(section, request) {
-  const target = reference;
-  const prepared = secondary;
-  section.replaceChildren(node('h4','Repeated Corner Losses'));
-  if (!target || referenceLoading || !prepared?.useDistance) {
-    const status = referenceLoading ? 'Loading reference lap…' : target
-      ? 'Corner comparisons need a reference lap with usable distance.'
-      : 'Load a reference lap to compare corners.';
-    section.append(node('p',status,'repeated-corner-baseline explanatory-text'));
-    return;
-  }
-
-  const {session,corners,evoMap,measuredLaps} = request;
-  const comparable = measuredLaps.filter(({lap}) => eligibleRecordLap(lap) && !lap.pitLaneAtBoundary &&
-    !(session.path === target.session.path && lap.id === target.lap.id));
-  const confirmed = comparable.filter(({lap}) => lap.validity === 'official');
-  const laps = confirmed.length >= 2 ? confirmed : comparable;
-  const countLabel = laps.every(({lap}) => lap.validity === 'official') ? 'valid laps' : 'timed laps';
-  const referenceCorners = session.evoId
-    ? evoMap && canLocateOnCentreline(prepared,evoMap.length) ? centrelineCornersForLap(evoMap,prepared) : []
-    : corners;
-  const losses = referenceCorners.flatMap(({index,from,to},offset) => {
-    if (!inExtent(prepared,from) || !inExtent(prepared,to)) return [];
-    const referenceTime = prepared.timeAt(to) - prepared.timeAt(from);
-    if (!(referenceTime > 0)) return [];
-    const runs = laps.filter(row => Number.isFinite(row.times[offset]) && row.times[offset] > 0)
-      .map(row => ({lap:row.lap,loss:row.times[offset] - referenceTime}));
-    const slower = runs.filter(run => run.loss >= .01);
-    if (slower.length < 2 || slower.length <= runs.length / 2) return [];
-    const {median} = timingStats(runs.map(run => run.loss));
-    const representative = slower.reduce((best,run) =>
-      Math.abs(run.loss - median) < Math.abs(best.loss - median) ? run : best);
-    return [{index,median,count:runs.length,slower:slower.length,lap:representative.lap}];
-  }).sort((a,b) => b.median - a.median || a.index - b.index).slice(0,3);
-
-  const baseline = ['Reference',target.session.driver,lapLabel(target.lap),'Median gap'].filter(Boolean).join(' · ');
-  section.append(node('p',baseline,'repeated-corner-baseline'));
-  if (!losses.length) {
-    const status = !referenceCorners.length ? 'Corner timing is unavailable for these laps.' : laps.length < 2
-      ? 'At least two other eligible laps are needed.'
-      : 'No repeated corner loss against this reference.';
-    section.append(node('p',status,'repeated-corner-hint explanatory-text'));
-    return;
-  }
-
-  const list = node('ul',undefined,'repeated-corner-results');
-  for (const row of losses) {
-    const name = 'Corner ' + (row.index + 1);
-    const amount = '+' + number(row.median,2) + ' s';
-    const count = 'Slower on ' + row.slower + ' of ' + row.count + ' ' + countLabel;
-    const button = node('button',undefined,'button-secondary repeated-corner-button');
-    button.type = 'button';
-    button.dataset.cornerIndex = row.index;
-    button.setAttribute('aria-label',name + ', ' + amount + ' median loss, ' + count + '. Open lap comparison.');
-    button.append(node('strong',name),node('strong',amount,'corner-loss'),
-      node('span',count,'repeated-corner-count'),uiIcon('zoomIn'));
-    button.onclick = () => {
-      if (referenceKey(reference) !== referenceKey(target) || !secondary) return;
-      return openCornerComparison(request,row.lap,{path:target.session.path,lapId:target.lap.id},row.index);
-    };
-    const item = node('li');
-    item.append(button);
-    list.append(item);
-  }
-  section.append(list,node('p','Select a corner to open the lap comparison.','repeated-corner-hint explanatory-text'));
-}
-
 function renderPracticeReview(request) {
   const {session, laps, corners, samples} = request;
   const status = $('practice-status');
@@ -8904,7 +8846,6 @@ function renderPracticeReview(request) {
   const paceLimit = slowPaceLimit(warmed.map(({lap}) => lap.time));
   const slowLaps = new Set(warmed.filter(({lap}) => lap.time > paceLimit).map(({lap}) => lap.id));
   const measured = warmed.filter(({lap}) => !slowLaps.has(lap.id));
-  request.measuredLaps = measured;
   status.textContent = '';
 
   const lapStats = timingStats(measured.map(({lap}) => lap.time));
@@ -8938,10 +8879,7 @@ function renderPracticeReview(request) {
     lapConsistency.append(node('p', warmed.length + ' of ' + allRows.length +
       ' timed laps after excluding cold opening laps.', 'muted'));
   }
-  const repeatedCornerLosses = node('section',undefined,'repeated-corner-losses');
-  repeatedCornerLosses.id = 'repeated-corner-losses';
-  renderRepeatedCornerLosses(repeatedCornerLosses,request);
-  overview.append(heading,repeatedCornerLosses,lapConsistency);
+  overview.append(heading);
   if (session.evoId && request.evoMap) {
     overview.append(node('p','Corner boundaries are estimated from the track map and lap distance.', 'muted explanatory-text'));
   }
@@ -9009,7 +8947,7 @@ function renderPracticeReview(request) {
       'Speed spreads need at least two laps with recorded speeds through the next braking point.', 'explanatory-text'));
   }
 
-  const consistency = renderConsistencySpreads(measured);
+  const consistency = renderConsistencySpreads(measured, lapConsistency);
   $('practice-overview').append(overview);
   $('practice-consistency').append(consistency);
 }
@@ -10015,6 +9953,10 @@ function openDisplayPicker(title, key, options, apply, evo) {
   const list = $('graph-options');
   list.classList.toggle('summary-channel-options', isSummary);
   $('graph-dialog-title').textContent = title;
+  $('summary-line-style').hidden = !isSummary;
+  const smooth = viewChannelSetting('smoothSummaryLines',evo) !== false;
+  $('summary-smoothing-on').checked = smooth;
+  $('summary-smoothing-off').checked = !smooth;
   const summaryNote = $('summary-channel-note');
   summaryNote.hidden = !isSummary;
   if (isSummary) {
@@ -10257,6 +10199,7 @@ $('graph-form').onsubmit=event=>{
   }
   const changes = {[key]:[...hidden], [selectionKey]:[...chosen]};
   if (isSummary) {
+    changes.smoothSummaryLines = $('summary-smoothing-on').checked;
     for (const {setting} of summaryTemperaturePairs) changes[setting] = $(setting).checked;
     const colours = [...options.querySelectorAll('[data-summary-channel]')].filter(input => input.value !== input.defaultValue);
     if (colours.length) {
@@ -11001,11 +10944,6 @@ function renderHeaderLapGap(current, baseline) {
 }
 function updateActiveLapComparison() {
   renderReferenceLoading();
-  const repeatedCornerLosses = $('repeated-corner-losses');
-  if (summaryCategory === 'driver' && repeatedCornerLosses &&
-      practiceRequest?.measuredLaps && practiceRequest.session.path === selected?.path) {
-    renderRepeatedCornerLosses(repeatedCornerLosses,practiceRequest);
-  }
   updateGraphAxisButtons();
   updateResetSelectionButton();
   const [loadedLabel, referenceLabel] = chartDriverLabels();
@@ -12162,7 +12100,7 @@ function buildCharts() {
   const widestDelta = usesDistanceAxis() ? Math.max(lap.end - lap.start, secondary ? secondary.lap.end - secondary.lap.start : 0)
     : convert('', Math.max(primary.extent[1], secondary?.extent[1] ?? 0), 'm');
   const deltaWidth = graphDeltaLabel(widestDelta).length;
-  const fragments = specs.map(([label, key], index) => {
+  const fragments = specs.map(([label, key]) => {
     const title = key === 'delta' ? label : telemetryGraphName(key, label);
     const chart = node('section', undefined, 'chart');
     const head = node('div', undefined, 'card-head');
@@ -12437,7 +12375,6 @@ function buildCharts() {
     if (group) chart.append(legend);
     const plot = node('div',undefined,'chart-plot');
     plot.append(canvas);
-    if (index === 0) plot.append(referenceTraceStatus);
     chart.append(plot,resizer);
     if (cornerAnalysis) {
       const cornerBar = node('div', undefined, 'corner-toggle-bar');
@@ -13461,16 +13398,14 @@ function viewSavedSegment(segment) {
 }
 const segmentDialog = $('telemetry-segment-dialog');
 $('cancel-telemetry-segment').onclick = () => segmentDialog.close('cancel');
-const segmentPicker = $('segment-timing-picker');
 const exportSegmentsButton = $('export-telemetry-segments');
 const segmentStatus = $('telemetry-segment-status');
 const showTrackCorners = $('show-track-corners');
 let exportingSegments = false;
-let segmentDraft, segmentTimingContext, segmentTimingRequest = 0;
+let segmentDraft;
 function renderSavedSegments() {
   const all = visibleSegments();
   const hasCorners = all.some(segment => segment.source);
-  const active = segmentPicker.value;
   const canZoom = ready && primary?.useDistance && lap?.kind === 'complete';
   showTrackCorners.checked = settings.showTrackCorners === true;
   $('track-corner-credit').hidden = !all.some(segment => segment.source === 'map');
@@ -13504,15 +13439,6 @@ function renderSavedSegments() {
     row.append(remove);
     return row;
   }));
-  segmentPicker.replaceChildren(...all.map(segment => new Option(segment.name,segment.id)));
-  if (all.some(segment => segment.id === active)) segmentPicker.value = active;
-  const segment = all.find(item => item.id === segmentPicker.value);
-  const context = JSON.stringify([selected?.path,segment?.id,segment?.from,segment?.to]);
-  if (context !== segmentTimingContext) {
-    segmentTimingContext = context;
-    resetSegmentTiming();
-  }
-  $('show-segment-range').disabled = !segmentPicker.value || !canZoom;
 }
 showTrackCorners.onchange = () => {
   save({showTrackCorners:showTrackCorners.checked});
@@ -13537,14 +13463,6 @@ exportSegmentsButton.onclick = async () => {
     exportSegmentsButton.disabled = !visibleSegments().length;
   }
 };
-function resetSegmentTiming() {
-  segmentTimingRequest++;
-  $('measure-segment').disabled = !segmentPicker.value;
-  $('segment-timing-results').replaceChildren();
-  $('segment-timing-status').textContent = segmentPicker.value
-    ? 'Compare eligible laps from this session and up to five recent sessions on this layout.'
-    : 'Save a segment or show track corners in the Segments sidebar to compare lap times.';
-}
 $('save-telemetry-segment').onclick = ({currentTarget}) => {
   if (!ready || !primary?.useDistance || lap?.kind !== 'complete' || segmentDialog.open) return;
   const track = segmentTrack(selected);
@@ -13573,71 +13491,11 @@ segmentDialog.addEventListener('close',() => {
   const entry = {...draft,name,id:crypto.randomUUID()};
   save({telemetrySegments:[...(settings.telemetrySegments ?? []),entry]});
   renderSavedSegments();
-  segmentPicker.value = entry.id;
-  renderSavedSegments();
   chartRows.find(row => row.key === 'delta')?.segmentAnalysis?.refresh();
 });
 segmentDialog.querySelector('form').addEventListener('submit',event => {
   if (event.submitter?.value === 'save' && !$('telemetry-segment-name').value.trim()) event.preventDefault();
 });
-segmentPicker.onchange = renderSavedSegments;
-$('show-segment-range').onclick = () => viewSavedSegment(visibleSegments().find(segment => segment.id === segmentPicker.value));
-
-$('measure-segment').onclick = async () => {
-  const segment = visibleSegments().find(item => item.id === segmentPicker.value);
-  const current = selected;
-  if (!segment || !current) return;
-  const request = ++segmentTimingRequest;
-  const status = $('segment-timing-status');
-  const output = $('segment-timing-results');
-  $('measure-segment').disabled = true;
-  output.replaceChildren();
-  status.textContent = 'Measuring segment times…';
-  const pool = current.evoId
-    ? evoEntries.filter(entry => entry.kind === 'recording').map(evoViewerSession)
-    : sessions;
-  const recent = pool.filter(session => session.path !== current.path && segmentMatchesTrack(segment,session) &&
-    session.laps.some(eligibleRecordLap)).sort((a,b) => (b.recorded ?? '').localeCompare(a.recorded ?? '')).slice(0,5);
-  const jobs = [current,...recent].flatMap(session => session.laps.filter(eligibleRecordLap)
-    .map(item => ({session,item})));
-  const results = [];
-  let skipped = 0;
-  for (const {session,item} of jobs) {
-    if (request !== segmentTimingRequest || selected?.path !== current.path) return;
-    try {
-      const data = session.path === current.path && primary?.lap === item
-        ? primary : prepare(item,await readLapTelemetry(session,item));
-      const time = measureSegmentTime(segment,data);
-      if (time !== undefined) results.push({session,item,time});
-      else skipped++;
-    } catch { skipped++; }
-  }
-  if (request !== segmentTimingRequest || selected?.path !== current.path) return;
-  $('measure-segment').disabled = false;
-  status.textContent = results.length + ' of ' + jobs.length + ' eligible laps measured' +
-    (skipped ? ' · ' + skipped + ' lacked readable distance data' : '') +
-    (results.some(row => row.item.validity === 'unconfirmed') ? ' · Includes unconfirmed laps' : '') + '.';
-  if (!results.length) return;
-  const best = Math.min(...results.map(row => row.time));
-  const table = node('table');
-  table.setAttribute('aria-label','Saved segment times');
-  const heading = table.createTHead().insertRow();
-  for (const label of ['Session','Lap','Time','vs best']) {
-    const cell = node('th',label);
-    cell.scope = 'col';
-    heading.append(cell);
-  }
-  const body = table.createTBody();
-  for (const {session,item,time} of results) {
-    const row = body.insertRow();
-    const gap = time - best;
-    row.append(node('td',session.path === current.path ? 'Current session' : dateLabel(session.recorded)),
-      node('td',String(item.number ?? item.id)),node('td',time.toFixed(3) + ' s'),
-      node('td',gap < .0005 ? 'Best' : '+' + gap.toFixed(3) + ' s'));
-  }
-  output.append(table);
-};
-
 function telemetryNotesFor(session) {
   if (!session) return [];
   const event = resultForSession(session);
@@ -14236,6 +14094,48 @@ function paintMapWind(ctx, width, height, project, origin, correction, routes = 
   ctx.restore();
 }
 
+function paintTrackDirection(ctx, x, y, points, first, project, width, height) {
+  let distance = 23;
+  for (let index = first; index < points.length; index++) {
+    const [nextX,nextY] = project(points[index]);
+    const dx = nextX - x, dy = nextY - y, length = Math.hypot(dx,dy);
+    if (!length) continue;
+    if (length < distance) {
+      distance -= length;
+      x = nextX; y = nextY;
+      continue;
+    }
+    const alongX = dx / length, alongY = dy / length;
+    const centreX = x + alongX * distance, centreY = y + alongY * distance;
+    // Leave room for the shaft and arrowhead when panning or zooming.
+    const offset = [14,-14].find(side => {
+      const cx = centreX - alongY * side, cy = centreY + alongX * side;
+      const marginX = 11 * Math.abs(alongX) + 5 * Math.abs(alongY) + 2;
+      const marginY = 11 * Math.abs(alongY) + 5 * Math.abs(alongX) + 2;
+      return cx >= marginX && cx <= width - marginX && cy >= marginY && cy <= height - marginY;
+    });
+    if (offset === undefined) return;
+    ctx.save();
+    ctx.translate(centreX - alongY * offset,centreY + alongX * offset);
+    ctx.rotate(Math.atan2(dy,dx));
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-11,0);
+    ctx.lineTo(10,0);
+    ctx.moveTo(5,-3.5);
+    ctx.lineTo(10,0);
+    ctx.lineTo(5,3.5);
+    ctx.strokeStyle = '#151a1b';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+}
+
 function paintTrackBoundaries(ctx, data, points, project, width, height) {
   if (!data || points.length < 2) return;
   const {start,end,kind} = data.lap;
@@ -14271,7 +14171,10 @@ function paintTrackBoundaries(ctx, data, points, project, width, height) {
       for (let row=0;row<4;row++) ctx.fillRect(row%2 ? 0 : -3,-8+row*4,3,4);
     }
     ctx.restore();
-    if (!label) continue;
+    if (!label) {
+      paintTrackDirection(ctx,x,y,points,Math.max(1,index),project,width,height);
+      continue;
+    }
     let nx = -Math.sin(angle), ny = Math.cos(angle);
     if (nx*(width/2-x)+ny*(height/2-y) < 0) { nx=-nx; ny=-ny; }
     const tx = Math.max(12,Math.min(width-12,x+nx*14));
@@ -14514,6 +14417,10 @@ function paintEvoTrackMap({ctx,width,height}, map, time, interactive) {
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#fff';
     ctx.stroke();
+    const [startX,startY] = project(points[0]);
+    if (startX >= 0 && startX <= width && startY >= 0 && startY <= height) {
+      paintTrackDirection(ctx,startX,startY,points,1,project,width,height);
+    }
     ctx.beginPath();
     for (const [i,[gate,adjacent]] of (map.sectorMarkers ?? []).entries()) {
       drawTimingGate(gate,adjacent);

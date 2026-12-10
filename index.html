@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.077</title>
+<title>Total Telemetry · v1.5.078</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -809,6 +809,10 @@
         </div>
         <p id="viewer-loaded-reference" class="viewer-lap-details" role="status"></p>
         <div class="compare-with-control">
+          <div id="reference-trace-status" hidden>
+            <span class="loading-line loading-line-compact" aria-hidden="true"></span>
+            <span id="reference-trace-announcement" class="header-activity-status" role="status"></span>
+          </div>
           <button type="button" id="compare-with-button" class="button-secondary" popovertarget="compare-with-menu"
             aria-expanded="false" aria-controls="compare-with-menu"><span id="compare-with-button-label">Compare With</span><span aria-hidden="true">▾</span></button>
           <div id="compare-with-menu" popover aria-label="Compare With">
@@ -882,10 +886,6 @@
             </div>
           </div>
           <section id="telemetry-graphs-panel" aria-label="Telemetry Graphs">
-            <div id="reference-trace-status" hidden>
-              <span class="loading-line loading-line-compact" aria-hidden="true"></span>
-              <span id="reference-trace-announcement" class="header-activity-status" role="status"></span>
-            </div>
             <div id="charts"></div>
           </section>
         </div>
@@ -1011,21 +1011,11 @@
                   <div id="practice-tabs" class="view-tabs segmented-control" role="tablist" aria-label="Driver Performance Views">
                     <button id="practice-tab-overview" type="button" role="tab" aria-selected="true" aria-controls="practice-overview">Overview</button>
                     <button id="practice-tab-consistency" type="button" role="tab" aria-selected="false" aria-controls="practice-consistency" tabindex="-1">Lap and Sector Consistency</button>
-                    <button id="practice-tab-segments" type="button" role="tab" aria-selected="false" aria-controls="practice-segments" tabindex="-1">Saved Segments</button>
                   </div>
                   <p id="practice-status" role="status"></p>
                   <div id="practice-content">
                     <div id="practice-overview" role="tabpanel" aria-labelledby="practice-tab-overview" tabindex="0"></div>
                     <div id="practice-consistency" role="tabpanel" aria-labelledby="practice-tab-consistency" tabindex="0" hidden></div>
-                    <section id="practice-segments" role="tabpanel" aria-labelledby="practice-tab-segments" tabindex="0" hidden>
-                      <div class="actions">
-                        <select id="segment-timing-picker" aria-label="Saved segment"></select>
-                        <button id="measure-segment" type="button">Calculate Times</button>
-                        <button id="show-segment-range" type="button" class="button-secondary">View in Telemetry</button>
-                      </div>
-                      <p id="segment-timing-status" role="status"></p>
-                      <div id="segment-timing-results" class="table-wrap"></div>
-                    </section>
                   </div>
                 </section>
                 <section id="session-highlights" aria-label="Session Charts">
@@ -1949,6 +1939,11 @@
     <div class="dialog-title"><h2 id="graph-dialog-title">Select Active Telemetry Graphs</h2><button class="button-secondary" type="button" id="cancel-graphs">Cancel</button></div>
     <label class="check" hidden><input id="mergeSummaryBrakes" type="checkbox"> Merge Front and Rear Brake Temperatures</label>
     <label class="check" hidden><input id="mergeSummaryEngineTemperatures" type="checkbox"> Merge Engine Oil and Water Temperatures</label>
+    <div id="summary-line-style" role="group" aria-label="Line smoothing" hidden>
+      <span>Line smoothing</span>
+      <label class="check"><input id="summary-smoothing-on" type="radio" name="summary-smoothing" checked> On</label>
+      <label class="check"><input id="summary-smoothing-off" type="radio" name="summary-smoothing"> Off</label>
+    </div>
     <p id="summary-channel-note" hidden class="explanatory-text"></p>
     <div id="graph-picker-tabs" class="view-tabs segmented-control" role="group" aria-label="Graph picker view">
       <button id="graph-select-tab" type="button" aria-pressed="true">Select Graphs</button>
