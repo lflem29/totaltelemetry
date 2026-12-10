@@ -10791,7 +10791,7 @@ const viewerRecordingDateTime = new Intl.DateTimeFormat('en-AU', {
   day:'numeric', month:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'
 });
 function viewerSessionDetails(label, session) {
-  return [label, session.driver, viewerCarDetails(session), dateLabel(session.recorded, viewerRecordingDateTime)]
+  return [label, session.driver || 'Unknown Driver', viewerCarDetails(session), dateLabel(session.recorded, viewerRecordingDateTime)]
     .filter(Boolean).join(' · ');
 }
 function viewerLapDetails(labels, session, currentLap) {
@@ -10987,7 +10987,7 @@ function updateActiveLapComparison() {
   const loadedReference = $('viewer-loaded-reference');
   loadedReference.classList.toggle('reference-color', comparing);
   loadedReference.textContent = comparing
-    ? [reference.session.driver || 'Unknown Driver',viewerCarDetails(reference.session)].filter(Boolean).join(' · ')
+    ? viewerSessionDetails('',reference.session)
     : referenceLoading ? 'Loading reference lap…' : 'No reference selected';
 }
 
@@ -13017,6 +13017,7 @@ function speedTraceReading(data, prefix, layout, reference) {
     pinned = true;
     pinnedGraph = name;
     updatePin();
+    flashSummaryCursor();
   };
   readout.append(' (',button,')');
   return {trace:readout,reading};
