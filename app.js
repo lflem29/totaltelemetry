@@ -16003,7 +16003,7 @@ lmu.onEngineerControllerCapture?.(result => {
 function engineerTemperatureSpeech(value) {
   if (!Number.isFinite(value)) return '';
   const imperial = usingImperial('temperature');
-  return Math.round(imperial ? value * 1.8 + 32 : value) + ' degrees ' + (imperial ? 'Fahrenheit' : 'Celsius');
+  return Math.round(imperial ? value * 1.8 + 32 : value) + ' degrees';
 }
 
 function engineerInformationSpeech(action,info) {
@@ -16042,8 +16042,9 @@ function engineerInformationSpeech(action,info) {
       return Number.isFinite(whole) ? whole + (whole === 1 ? ' lap remaining.' : ' laps remaining.') : unavailable;
     }
     case 'range': {
+      if (!Number.isFinite(range)) return "I can't work that out yet.";
       const whole = Math.floor(range);
-      return Number.isFinite(whole) ? 'About ' + whole + (whole === 1 ? ' lap of ' : ' laps of ') + info.resource + ' left.' : unavailable;
+      return 'About ' + whole + (whole === 1 ? ' lap of ' : ' laps of ') + info.resource + ' left.';
     }
     case 'last-usage':
       return engineerUsageSpeech(info.lastUsage,info.resource) ? 'Last lap, ' + engineerUsageSpeech(info.lastUsage,info.resource) + '.' : unavailable;
@@ -16204,13 +16205,13 @@ lmu.onEngineerStintAnnouncement?.(({game,kind,info}) => {
     ...info,seconds:Math.max(0,info.seconds - (Date.now() - received) / 1000)
   },game) : engineerStintSpeech(kind,info,game);
   const id = ({startup:'startup-time',time:'time-reminders',final:'final-lap',fuel:'fuel-pit',box:'box-box'})[kind] ?? kind;
-  if (speech) playLiveEvent(id,null,speech,true,'liveEngineerFeedbackEnabled',false,game);
+  if (speech) playLiveEvent(id,null,speech,true,'liveEngineerFeedbackEnabled',game);
 });
 
 lmu.onEngineerDamageAnnouncement?.(({game,damage}) => {
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled === false ||
       (engineerEventProfile(game).engineerDamageAnnouncements !== true && !damage.overheating)) return;
-  playLiveEvent('damage-new',null,engineerInformationSpeech('damage',{damage}),true,'liveEngineerFeedbackEnabled',false,game);
+  playLiveEvent('damage-new',null,engineerInformationSpeech('damage',{damage}),true,'liveEngineerFeedbackEnabled',game);
 });
 
 const engineerAdjustments = new Map();
@@ -16302,7 +16303,7 @@ function flushEngineerAdjustments(game) {
   pending.clear();
   const enabled = [...grouped].sort(([a],[b]) =>
     liveEventRanks.indexOf(liveEventPriority(a,game)) - liveEventRanks.indexOf(liveEventPriority(b,game)));
-  if (enabled.length) playLiveEvent(enabled[0][0],null,enabled.map(([,text]) => text.trim()).join(' '),true,'liveEngineerFeedbackEnabled',false,game);
+  if (enabled.length) playLiveEvent(enabled[0][0],null,enabled.map(([,text]) => text.trim()).join(' '),true,'liveEngineerFeedbackEnabled',game);
 }
 
 lmu.onEngineerAdjustmentAnnouncement?.(({game,changes,reset}) => {
@@ -16330,31 +16331,16 @@ lmu.onEngineerReading?.(({game,info}) => {
   else engineerReadings.delete(game);
 });
 const lapReportingOverrides = new Map();
-let controllerAudioGame;
-lmu.onEngineerControllerContext?.(game => {
-  if (controllerAudioGame === game) return;
-  controllerAudioGame = game;
-  for (const [id,event] of liveEventSpeechQueue) {
-    if (event.controllerRequest) liveEventSpeechQueue.delete(id);
-  }
-  if (playingLiveEvent?.controllerRequest) {
-    simTelemetrySpeechRequest++;
-    simTelemetrySpeechPending = false;
-    simTelemetryVoice?.pause();
-    playingLiveEvent = undefined;
-  }
-  flushLiveEventSpeech();
-});
 lmu.onEngineerControllerAction?.(({action,game,info,sectorReporting,lapReportingOverride:override}) => {
   if (override === undefined) lapReportingOverrides.delete(game);
   else lapReportingOverrides.set(game,override);
-  if (!action || game !== controllerAudioGame) return;
+  if (!action || !gameEnabled(game)) return;
   if (action === 'lap-toggle' && override === false) liveEventSpeechQueue.delete(liveEventSpeechKey('last-lap',game));
   if (action === 'sector-toggle') liveEventSpeechQueue.delete(liveEventSpeechKey('sector-time',game));
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
   const regenSpeech = liveRegenButtonSpeech.get(action);
   if (regenSpeech) {
-    playLiveEvent(liveEventRequests[action],null,regenSpeech,true,'liveEngineerFeedbackEnabled',true,game);
+    playLiveEvent(liveEventRequests[action],null,regenSpeech,true,'liveEngineerFeedbackEnabled',game);
     return;
   }
   const requested = Date.now();
@@ -16366,8 +16352,9 @@ lmu.onEngineerControllerAction?.(({action,game,info,sectorReporting,lapReporting
     const now = Date.now();
     const available = reading && now - reading.at < 3500 && liveEngineerStates.get(game) !== 'closed'
       ? reading.info : now - requested < 3500 ? info : undefined;
-    return engineerInformationSpeech(action,action.startsWith('usage-') && available?.state !== 'driving' ? undefined : available);
-  },true,'liveEngineerFeedbackEnabled',true,game);
+    const usageAvailable = ['driving','paused'].includes(available?.state);
+    return engineerInformationSpeech(action,action.startsWith('usage-') && !usageAvailable ? undefined : available);
+  },true,'liveEngineerFeedbackEnabled',game);
 });
 
 async function refreshWindowsStartup(enabled) {
@@ -20040,6 +20027,7 @@ announcementVoiceSelect.onchange = () => {
 };
 
 function liveEventEnabled(id,game) {
+  if (game && !gameEnabled(game)) return false;
   const profile = liveEventIndependentAnnouncements.includes(id) ? settings : engineerEventProfile(game);
   const overrides = profile.liveEventOverrides;
   if (id === 'sector-time') return game === 'lmu' && overrides?.['sector-toggle']?.enabled !== false;
@@ -20095,11 +20083,11 @@ function deferPlayingCommunityRecord() {
   liveEventSpeechTimer = setTimeout(flushLiveEventSpeech,125);
 }
 
-function playLiveEvent(id,filename,speech,named,group,controllerRequest = false,game) {
+function playLiveEvent(id,filename,speech,named,group,game) {
   const rank = liveEventRanks.indexOf(liveEventPriority(id,game));
   if (!liveEventEnabled(id,game) || rank < 0 || rank === liveEventRanks.indexOf('Silent')) return;
   const now = Date.now();
-  const event = {id,game,filename,speech,named,group,controllerRequest};
+  const event = {id,game,filename,speech,named,group};
   const record = isCommunityRecordSpeech(event);
   const timeReminder = id === 'time-reminders' || id === 'startup-time';
   // Allow for one earlier synthesis, a short worker recovery and then the urgent alert itself.
@@ -20117,7 +20105,6 @@ function flushLiveEventSpeech() {
   for (const [key,event] of liveEventSpeechQueue) {
     if (event.expires <= now || !liveEventEnabled(event.id,event.game) || liveEventPriority(event.id,event.game) === 'Silent' ||
         settings[event.group] === false || settings.backgroundActivityMode !== 'driving-aware' ||
-        (event.controllerRequest && controllerAudioGame !== event.game) ||
         (isCommunityRecordSpeech(event) && communityRecordsMuted())) liveEventSpeechQueue.delete(key);
   }
   for (const event of liveEventSpeechQueue.values()) {
@@ -20160,7 +20147,6 @@ let liveSpeechGroup;
 async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', text = 'New telemetry available.', named = false, group, priority = Infinity, event) {
   const available = () => (!group || settings[group] !== false) &&
     (!isCommunityRecordSpeech(event) || !communityRecordsMuted()) && (!event ||
-    (!event.controllerRequest || controllerAudioGame === event.game) &&
     Date.now() < event.expires && settings.backgroundActivityMode === 'driving-aware' &&
     liveEventEnabled(event.id,event.game) && liveEventPriority(event.id,event.game) !== 'Silent');
   if (!available()) return;
@@ -20670,7 +20656,7 @@ lmu.onSimTelemetryLap?.(lap => {
     const spokenLap = JSON.stringify([lap.session,lap.sequence ?? lap.number,timeMs,lap.driver,lap.layout]);
     if (liveEngineerLastSpokenLaps.get(game) !== spokenLap) {
       liveEngineerLastSpokenLaps.set(game,spokenLap);
-      playLiveEvent('last-lap',null,'Last lap, ' + spokenLapTime(timeMs) + '.',true,'liveEngineerFeedbackEnabled',false,game);
+      playLiveEvent('last-lap',null,'Last lap, ' + spokenLapTime(timeMs) + '.',true,'liveEngineerFeedbackEnabled',game);
     }
   }
   const driver = normaliseDriverName(lap.driver);

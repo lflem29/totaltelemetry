@@ -28,7 +28,6 @@ contextBridge.exposeInMainWorld('lmu', {
   onEngineerDamageAnnouncement: callback => ipcRenderer.on('engineer-damage-announcement', (_,report) => callback(report)),
   onEngineerReading: callback => ipcRenderer.on('engineer-reading',(_,reading) => callback(reading)),
   onEngineerControllerAction: callback => ipcRenderer.on('engineer-controller-action', (_,result) => callback(result)),
-  onEngineerControllerContext: callback => ipcRenderer.on('engineer-controller-context', (_,game) => callback(game)),
   liveEngineerRecords: game => ipcRenderer.invoke('live-engineer-records',game),
   prepareLiveVoice: voice => ipcRenderer.invoke('prepare-live-voice',voice),
   speakLiveVoice: (voice,text) => ipcRenderer.invoke('speak-live-voice',voice,text),

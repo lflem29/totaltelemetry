@@ -2255,7 +2255,7 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   let stopControllerProbe, controllerCaptureTimer, testingControllerInputs = false, observingControllerInputs = false;
-  let foregroundControllerGame, controllerSetupGame, controllerAudioGame, controllerCaptureDevice;
+  let foregroundControllerGame, controllerSetupGame, controllerGame, controllerCaptureDevice;
   let controllerDevices = [];
   const engineerInfo = new Map();
   const damageAnnouncements = createDamageAnnouncements((game,damage) => {
@@ -2279,19 +2279,30 @@ if (primaryInstance) app.whenReady().then(async () => {
   function resetLapReporting(game) {
     if (lapReportingOverrides.delete(game)) sendSimTelemetry('engineer-controller-action',{game});
   }
-  function syncControllerAudioContext() {
-    const focused = BrowserWindow.getFocusedWindow();
-    const candidate = focused ? (focused === popouts.get('events') ? controllerSetupGame : undefined) : foregroundControllerGame;
-    const game = enabledGames().includes(candidate) ? candidate : undefined;
-    if (game !== controllerAudioGame) {
-      controllerAudioGame = game;
+  function syncControllerGame() {
+    let game;
+    if (stopControllerProbe) {
+      const focused = BrowserWindow.getFocusedWindow();
+      const games = enabledGames();
+      const setup = focused && focused === popouts.get('events') && games.includes(controllerSetupGame)
+        ? controllerSetupGame : undefined;
+      const foreground = !focused && games.includes(foregroundControllerGame) ? foregroundControllerGame : undefined;
+      const sessions = games.filter(game =>
+        ['driving','pits','garage','waiting-player','waiting-location','paused','finished'].includes(simMonitor?.state(game)));
+      const driving = sessions.filter(game => simMonitor.state(game) === 'driving');
+      const active = driving.length ? driving : sessions;
+      // Keep routing to the live session when focus leaves the simulator.
+      const currentSession = [foreground,controllerGame].find(game => active.includes(game)) ?? active[0];
+      game = setup ?? currentSession ?? foreground;
+    }
+    if (game !== controllerGame) {
+      controllerGame = game;
       controllerGestures.cancel();
-      sendSimTelemetry('engineer-controller-context',game);
     }
     return game;
   }
   const controllerGestures = createControllerGestures(action => {
-    const game = syncControllerAudioContext();
+    const game = syncControllerGame();
     if (config.backgroundActivityMode !== 'driving-aware' || config.liveEngineerFeedbackEnabled === false ||
         quitting || !game || !controllerActionSupportsGame(action,game)) return;
     const reading = engineerInfo.get(game);
@@ -2327,13 +2338,13 @@ if (primaryInstance) app.whenReady().then(async () => {
       foregroundControllerGame = undefined;
       stop?.();
       controllerGestures.cancel();
-      syncControllerAudioContext();
+      syncControllerGame();
     } else if (!stopControllerProbe) {
       const stop = stopControllerProbe = startControllerProbe(path.join(__dirname,'runtime','python.exe'),press => {
         if (stopControllerProbe !== stop || !press) return;
         if (Object.hasOwn(press,'foregroundGame')) {
           foregroundControllerGame = press.foregroundGame;
-          syncControllerAudioContext();
+          syncControllerGame();
           return;
         }
         if (Array.isArray(press.controllerDevices)) {
@@ -2348,7 +2359,7 @@ if (primaryInstance) app.whenReady().then(async () => {
           if (!controllerCaptureDevice || controllerCaptureDevice === device) endControllerCapture({device,name,button});
           return;
         }
-        const game = syncControllerAudioContext();
+        const game = syncControllerGame();
         const binding = config.engineerControllerProfiles[game]?.bindings.find(item => item.device === device && item.button === button);
         if (testingControllerInputs || observingControllerInputs && binding) {
           sendSimTelemetry('engineer-controller-press',{device,name,button});
@@ -2363,7 +2374,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         foregroundControllerGame = undefined;
         stop();
         controllerGestures.cancel();
-        syncControllerAudioContext();
+        syncControllerGame();
         clearTimeout(controllerCaptureTimer);
         controllerCaptureTimer = undefined;
         controllerCaptureDevice = undefined;
@@ -2388,7 +2399,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     controllerSetupGame = observingControllerInputs && enabledGames().includes(game) ? game : undefined;
     if (observingControllerInputs) sendSimTelemetry('engineer-controller-devices',controllerDevices);
     controllerGestures.cancel();
-    syncControllerAudioContext();
+    syncControllerGame();
     refreshControllerProbe();
     return true;
   });
@@ -2550,6 +2561,7 @@ if (primaryInstance) app.whenReady().then(async () => {
 
   function updateSimTelemetryStatus() {
     if (win.isDestroyed() || !trayAssets) return;
+    syncControllerGame();
     const driving = simMonitor?.driving() === true;
     pauseAutomaticUpdateIfNeeded();
     const managedGames = simMonitor?.managing() ?? [];
@@ -2745,7 +2757,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     focusTimer = setTimeout(() => {
       if (win.isDestroyed() || win.webContents.isLoadingMainFrame()) return;
       const focus = windowFocus();
-      syncControllerAudioContext();
+      syncControllerGame();
       pauseAutomaticUpdateIfNeeded();
       // Speech dispatch also uses renderer timers when the window is minimised or in the tray.
       const keepAudio = simTelemetryBetaAvailable && config.backgroundActivityMode === 'driving-aware' &&
@@ -2776,7 +2788,6 @@ if (primaryInstance) app.whenReady().then(async () => {
   win.webContents.on('did-finish-load', () => {
     publishedFocus = undefined;
     publishWindowFocus();
-    sendSimTelemetry('engineer-controller-context',controllerAudioGame);
     updateSimTelemetryStatus();
   });
   let taskbarOverlap = 0;

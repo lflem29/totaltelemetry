@@ -1101,7 +1101,7 @@ def evo_adjustments(graphics, *, in_pits=False):
 
 
 def lmu_engineer_info(data, state, stint, race_usage=None):
-    if data is None or state not in ('driving', 'pits', 'garage', 'waiting-location', 'finished'):
+    if data is None or state not in ('driving', 'pits', 'garage', 'waiting-location', 'finished', 'paused'):
         stint.update(None, 0, None, None, False, False)
         if race_usage is not None:
             race_usage.__init__()
@@ -1189,7 +1189,9 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
                 info['gapAhead'] = measured(struct.unpack_from('<f', data, telem + 788)[0], 0.01, 600)
             if 0 < place < count:
                 info['gapBehind'] = measured(struct.unpack_from('<f', data, telem + 792)[0], 0.01, 600)
-    info.update(stint.update(scope, number, fuel, energy, state == 'driving', data[car + 506] == 2))
+    # LMU still exposes the current readings when a session is paused.
+    driving = state == 'driving' or (state == 'paused' and stint.scope == scope and stint.number is not None)
+    info.update(stint.update(scope, number, fuel, energy, driving, data[car + 506] == 2))
     stint.clock = clock
     return info
 
