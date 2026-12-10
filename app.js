@@ -58,7 +58,6 @@ const referenceTraceLabel = 'Reference Lap';
 let referenceLoading = false;
 let referenceSessionPath;
 let referenceSessionLapId;
-let manualReference = undefined;
 let loadGeneration = 0, ready = false;
 let view = 'library';
 let windowFocus = 'main';
@@ -501,20 +500,6 @@ function updateLoadedLapLabel(label) {
   label.hidden = !(ready && selected?.path === label.dataset.loadedPath &&
     (label.dataset.loadedLap == null || String(lap?.id) === label.dataset.loadedLap));
 }
-function positionListActions(key, empty) {
-  const actions = $(key + '-list-actions');
-  const container = $(key + (empty ? '-empty-state' : '-list-toolbar'));
-  if (actions.parentElement === container) return;
-  const focused = actions.contains(document.activeElement) ? document.activeElement : null;
-  container.append(actions);
-  focused?.focus({preventScroll:true});
-}
-function setListCount(id, shown, total, item) {
-  const count = $(id);
-  count.hidden = !total;
-  count.textContent = 'Showing ' + shown.toLocaleString() + ' of ' + total.toLocaleString() + ' ' +
-    item + (total === 1 ? '' : 's');
-}
 function addLoadedReferenceLabel(cell, sessionPath, lapId) {
   if (!sessionPath) return;
   const label = node('small', 'Loaded Reference Lap', 'loaded-reference-label reference-color');
@@ -612,11 +597,7 @@ function renderLoadedSessions() {
   $('open-loaded-telemetry').hidden = !ready || !lap;
   $('clear-loaded-session').hidden = !(selected || eventRace.event);
   syncCompatibleReferenceFilters();
-  const pending = referenceSessionPath
-    ? selected?.evoId ? evoReferenceSession(referenceSessionPath) :
-      (settings.comparisonLaps ?? []).find(session => session.path === referenceSessionPath)
-      ?? sessions.find(session => session.path === referenceSessionPath)
-    : undefined;
+  const pending = referenceSessionForPath(referenceSessionPath);
   const comparisonSession = secondary ? reference?.session : pending;
   const comparisonLap = secondary ? reference?.lap
     : pending?.lap ?? pending?.laps?.find(item => referenceSessionLapId == null
@@ -1032,6 +1013,7 @@ function applyAppearance() {
   root.style.setProperty('--button-ink', elementColour('button-ink',lightButton ? '#000' : '#fff'));
   palette[0] = elementColour('accent','#c6f36c');
   comparison[0] = elementColour('reference','#f0a479');
+  root.style.setProperty('--session-map-range',sessionMapRangeColour(isLightBackground(elementColour('map-surface','#111915'))));
   root.style.setProperty('--button-shade', lightButton ? '#fff' : '#000');
   const background = backgroundColour(settings.interfaceBackgroundColour, defaultInterfaceBackgroundColour);
   const graphBackground = backgroundColour(settings.graphBackgroundColour, '');
@@ -1528,6 +1510,7 @@ function renderSetupLibrary() {
     select.disabled = setupBusy || !choices.length;
   }
   $('setup-clear-filters').disabled = setupBusy || !setupFilters.some(([select]) => select.value);
+  renderFilterChips($('setup-clear-filters'),setupFilters.map(([select])=>select));
   renderSetupPicker($('setup-file-picker'),entries,loadedSetup,entries.length ? 'Choose a Setup' : 'No Setups Found');
   const matches = (setupLibrary?.entries ?? []).filter(entry => matchesSetupComparison(entry));
   renderSetupPicker($('setup-comparison-picker'),matches,comparisonSetup,
@@ -2159,11 +2142,20 @@ function renderCommunitySetups() {
   $('community-setup-next').disabled = communitySetupBusy || !catalog || catalog.page >= catalog.pageCount;
   $('refresh-community-setups').disabled = communitySetupBusy;
   $('community-setup-page').textContent = catalog?.total
-    ? `Page ${catalog.page} of ${catalog.pageCount} · ${catalog.total} ${catalog.total === 1 ? 'setup' : 'setups'}` : '';
+    ? [catalog.pageCount > 1 ? `Page ${catalog.page} of ${catalog.pageCount}` : '',
+      `${catalog.total} ${catalog.total === 1 ? 'setup' : 'setups'}`].filter(Boolean).join(' · ') : '';
   for (const control of communitySetupSearch.elements) control.disabled = communitySetupBusy;
   for (const {key,select} of communitySetupFilters) {
     select.disabled = communitySetupBusy || (!catalog?.filterOptions?.[key]?.length && !select.value);
   }
+  const query = catalog && communitySetupCriteria.query;
+  const searchChip = query && !communitySetupBusy ? [{
+    label:'Search',value:query,clear:() => {
+      communitySetupQuery.value = '';
+      void communitySetupAction('list',undefined,1,{...communitySetupCriteria,query:''});
+    }
+  }] : [];
+  renderFilterChips($('clear-community-setup-search'),communitySetupFilters.map(({select})=>select),searchChip);
   communitySetupsDialog.setAttribute('aria-busy',String(communitySetupBusy));
 }
 
@@ -2282,6 +2274,51 @@ $('community-setup-prev').onclick = () => communitySetupAction('list',undefined,
 $('community-setup-next').onclick = () => communitySetupAction('list',undefined,communitySetupCatalog.page + 1);
 
 
+function renderFilterChips(reset, selects, extra = []) {
+  let chips = reset.previousElementSibling;
+  if (!chips?.classList.contains('filter-chips')) {
+    chips = node('div',undefined,'filter-chips');
+    chips.setAttribute('role','group');
+    chips.setAttribute('aria-label','Active Filters');
+    reset.before(chips);
+  }
+  const filters = [...selects].filter(select =>
+    !select.disabled && select.value && select.value !== select.options[0]?.value &&
+    select.name !== 'sort' && !select.hidden &&
+    (!isEvoWorkspace() || !select.closest('.lmu-version-field')));
+  const track = filters.find(select => select.name === 'track' || select.id === 'record-track');
+  const layout = filters.find(select => select.name === 'layout' || select.id === 'record-layout');
+  const sharedTrack = layout ? track : null;
+  const items = [...filters.filter(select => select !== sharedTrack).map(select=>{
+    const clearTrack = sharedTrack && select === layout;
+    return {
+      label:clearTrack ? 'Track and Layout' : select.labels?.[0]?.firstChild?.textContent.trim(),
+      value:select.selectedOptions[0].textContent.trim(),
+      clear:() => {
+        if (select.disabled) return;
+        if (clearTrack) sharedTrack.value = sharedTrack.options[0].value;
+        select.value = select.options[0].value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+        if (!select.disabled) select.focus({preventScroll:true});
+      }
+    };
+  }),...extra];
+  const signature = JSON.stringify(items.map(({label,value})=>[label,value]));
+  if (chips.dataset.filters === signature) return;
+  chips.dataset.filters = signature;
+  chips.hidden = !items.length;
+  chips.replaceChildren(...items.map(({label,value,clear})=>{
+    const close = node('span','×');
+    close.setAttribute('aria-hidden','true');
+    const chip = node('button',value,'button-secondary');
+    chip.type = 'button';
+    chip.append(close);
+    chip.setAttribute('aria-label','Clear ' + (label || 'filter') + ' · ' + value);
+    chip.onclick = clear;
+    return chip;
+  }));
+}
+
 function updateListFilterState(bar, reset, hasExtraFilter = false) {
   let active = hasExtraFilter || Boolean(bar.querySelector('input[type=checkbox]:checked:not(:disabled)'));
   for (const select of bar.querySelectorAll('select')) {
@@ -2290,6 +2327,12 @@ function updateListFilterState(bar, reset, hasExtraFilter = false) {
     active ||= selected;
   }
   reset.toggleAttribute('data-filter-idle',!active);
+  const extra = [...bar.querySelectorAll('.session-favourites-filter[aria-pressed="true"]')]
+    .map(control=>{
+      const value = (control.labels?.[0] ?? control).textContent.trim().replace(/^Show /,'');
+      return {label:value,value,clear:() => { control.click(); control.focus({preventScroll:true}); }};
+    });
+  renderFilterChips(reset,bar.querySelectorAll('select'),extra);
 }
 
 function filterLibraryEntries(id, entries, fields = id === 'imported-lap-filters'
@@ -2688,10 +2731,8 @@ function renderComparisonLaps() {
   const loadOnly = (settings.sessionRowAction ?? 'load') === 'load';
   $('imported-load-guide').hidden = !entries.length;
   $('imported-load-guide').firstChild.textContent = loadOnly
-    ? 'Click a lap row to load it. ' : 'Click a lap row to open it. ';
-  setListCount('imported-list-count',entries.length,imported.length,'Lap');
+    ? 'Click on a session to load it. ' : 'Click on a session to open it. ';
   $('imported-laps-empty').hidden = Boolean(entries.length);
-  positionListActions('imported',!entries.length);
   body.replaceChildren(...entries.map(entry => {
     const add = node('button', useAsReferenceLabel, 'reference-add');
     addButtonIcon(add, 'bookmark');
@@ -3085,9 +3126,8 @@ async function loadCommunityPage(page, message = '', append = false) {
     communityStatus.textContent = message || (!laps.length ? (target ? 'This alternate lap is no longer available on the server.' : 'No community laps match these filters.') :
       limited ? 'This server version shows up to 1,000 recent uploads. Update the server to search older laps.' : '');
     communityList.append(...laps.map(lap => communityLapRow(lap, ownerActions)));
-    if (communityList.rows.length) {
-      communityPager.textContent = communityList.rows.length + ' of ' + total + (total === 1 ? ' lap' : ' laps');
-    }
+    const shown = communityList.rows.length;
+    communityPager.textContent = shown && shown < total ? shown + ' of ' + total + ' laps' : '';
     if (current < pageCount && laps.length) communityScroll.observe(communityList.lastElementChild);
   } catch (error) {
     if (communityListRequest !== request) return;
@@ -3217,7 +3257,7 @@ importComparisonButton.onclick = async () => {
     status.textContent = result.errors.join(' · ');
     renderLibrary();
     if (selected && referenceSessionPath) {
-      fillReferences();
+      refreshReferenceSelection();
       void readReference();
     }
   } catch (error) {
@@ -4757,7 +4797,6 @@ function renderRecords(lastSession) {
   const fastest = new Map();
   const standings = new Map();
   const localTelemetry = new Map();
-  const unfilteredRecords = new Set();
   const showEachCar = $('record-each-car').checked;
   for (const row of candidates) {
     const contest = recordContestKey(row.dimensions);
@@ -4782,7 +4821,6 @@ function renderRecords(lastSession) {
     const key = showEachCar
       ? JSON.stringify([contest,driverKey,row.dimensions[3].trim().toLowerCase()])
       : JSON.stringify([contest,distinguishDriver ? driverKey : null]);
-    if (!locked || recordMeetsMinimum(row.session, minimum)) unfilteredRecords.add(key);
     if ((driverSelect.value && driverSelect.value !== normaliseDriverName(row.session.driver)) ||
         filters.some((value, index) => value && value !== row.dimensions[index]) ||
         !recordMeetsMinimum(row.session, minimum)) continue;
@@ -5040,9 +5078,7 @@ function renderRecords(lastSession) {
       notifiedRecord.scrollPending = false;
     }
   }
-  setListCount('records-list-count',records.length,unfilteredRecords.size,'Record');
   $('records-load-guide').hidden = !rows.some(row => row.classList.contains('session-row'));
-  positionListActions('records',!records.length);
   $('records-status').textContent = evo && !records.length && evoRecordsError ? evoRecordsError : locked && serverMinimum === null ? 'Waiting for the Community Server minimum game version.'
     : notifiedRecord && !notifiedRow ? 'That record is currently unavailable.'
     : records.length ? ''
@@ -5091,7 +5127,6 @@ let recentSessionMatches = [];
 function appendRecentSessionRows(count = recentSessionBatchSize) {
   const start = recentSessionRows.rows.length;
   recentSessionRows.append(...recentSessionMatches.slice(start, start + count).map(recentSessionRow));
-  setListCount('recent-list-count', recentSessionRows.rows.length, recentSessionMatches.length, 'Session');
 }
 recentSessionTable.addEventListener('scroll', () => {
   if (recentSessionRows.rows.length < recentSessionMatches.length &&
@@ -5110,6 +5145,21 @@ function favouriteSessionKeys(session,event) {
   const result = session.resultsOnly ? session : event?.telemetryPath === session.path ? event : undefined;
   return result ? [favouriteSessionKey(result,result.resultsDriver),favouriteSessionKey(result),favouriteSessionKey(session)] :
     [favouriteSessionKey(session)];
+}
+
+function recentSessionsEmptyExplanation(hiddenUntimed, favourites, compatibleOnly) {
+  if (hiddenUntimed) {
+    const count = hiddenUntimed.toLocaleString() + (hiddenUntimed === 1 ? ' session is' : ' sessions are');
+    return count + ' hidden by Hide Sessions with No Timed Laps.';
+  }
+  if (favourites) {
+    return favourites.size ? 'No favourite sessions are available. Turn off Favourites Only to see your other sessions.'
+      : 'Turn off Favourites Only, then use the star on a session to add it here.';
+  }
+  if (compatibleOnly) {
+    return 'No compatible reference sessions match these filters. Turn off Show Compatible Reference Sessions Only to see other sessions.';
+  }
+  return 'No recent sessions match these filters. Use Reset Filters to clear your selections.';
 }
 
 function renderLibrary({resetRecentSessions = false} = {}) {
@@ -5132,11 +5182,11 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   const favouriteKeys = favouritesOnly ? new Set(settings.favouriteSessions ?? []) : null;
   const linkedResults = favouritesOnly ? new Map(resultEvents.filter(event => event.telemetryPath)
     .map(event => [event.telemetryPath,event])) : null;
-  const matches = filterLibraryEntries('recent-session-filters', recentEntries).filter(session =>
-    (!ignoreZeroLapSessions || session.timed !== 0) &&
+  const filtered = filterLibraryEntries('recent-session-filters', recentEntries).filter(session =>
     (!favouriteKeys || favouriteSessionKeys(session,linkedResults.get(session.path)).some(key => favouriteKeys.has(key))) &&
     (!sessionType || session.session?.trim().toLowerCase().startsWith(sessionType)) &&
     (!compatibleOnly || isCompatibleReferenceRecording(session)));
+  const matches = ignoreZeroLapSessions ? filtered.filter(session => session.timed !== 0) : filtered;
   updateListFilterState($('recent-session-filters'),$('reset-library-filters'),favouritesOnly);
   const previousScroll = resetRecentSessions ? 0 : recentSessionTable.scrollTop;
   const rowCount = resetRecentSessions ? recentSessionBatchSize :
@@ -5144,24 +5194,26 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   recentSessionMatches = matches;
   const noMatches = $('recent-sessions-no-matches');
   noMatches.hidden = !recentEntries.length || !!matches.length;
-  noMatches.textContent = favouriteKeys && !favouriteKeys.size ? 'No favourite sessions yet.' :
-    compatibleOnly ? 'No compatible reference sessions match your filters. Uncheck Show Compatible Reference Sessions Only to include other sessions.'
-      : 'No recent sessions match these filters.';
-  positionListActions('recent',!noMatches.hidden);
+  const hiddenUntimed = noMatches.hidden ? 0 : filtered.length - matches.length;
+  noMatches.textContent = noMatches.hidden ? '' : recentSessionsEmptyExplanation(hiddenUntimed,favouriteKeys,compatibleOnly);
+  $('recent-show-untimed-sessions').hidden = !hiddenUntimed;
   $('empty').hidden = recentEntries.length > 0;
   const telemetryPaths = [settings.telemetry,settings.secondaryTelemetry].filter(Boolean);
   $('empty-recording-guide').hidden = scanKey === undefined || !telemetryPaths.length || recentEntries.length > 0;
   recentSessionTable.hidden = !matches.length;
   $('recent-row-action-guide').textContent = settings.sessionRowAction === 'results'
     ? 'Click a session to open its results when available.'
-    : settings.sessionRowAction === 'load' ? 'Click a session to load it and stay in My Recent Sessions.'
+    : settings.sessionRowAction === 'load' ? 'Click on a session to load it.'
     : 'Click a session to open its telemetry when available.';
   $('recent-load-guide').hidden = !matches.length;
-  $('empty-title').textContent = telemetryPaths.length ? 'Waiting for telemetry recordings' : 'Choose your telemetry folder';
-  const emptyText = $('empty-text');
-  emptyText.classList.toggle('explanatory-text', !telemetryPaths.length);
-  emptyText.textContent = telemetryPaths.length ? telemetryPaths.join(' · ')
+  const configuredFolders = telemetryPaths.length > 0 || Boolean(settings.results);
+  $('empty-title').textContent = configuredFolders ? 'No LMU Sessions Found' : 'Choose Your LMU Folders';
+  $('empty-text').textContent = configuredFolders
+    ? 'Record a session in LMU or check the Telemetry and Session Results folders.'
     : 'Choose the LMU installation or set the telemetry and results folders separately.';
+  const paths = $('empty-folder-paths');
+  paths.hidden = !telemetryPaths.length;
+  paths.textContent = telemetryPaths.join(' · ');
   const restoreFocus = restoreTableFocusAfterUpdate(recentSessionRows,$('library-tab'));
   recentSessionRows.replaceChildren();
   appendRecentSessionRows(rowCount);
@@ -5710,9 +5762,10 @@ async function scan() {
         lap = updated.laps.find(item => item.id === lap.id) || lap;
         renderSessionSummary();
         fillLaps();
-        fillReferences();
+        refreshReferenceSelection();
         if (oldKey !== referenceKey(reference)) await readReference();
         else if (ready && chartDriverLabels().some((label, index) => label !== oldLabels[index])) buildCharts();
+        else renderCompareButton(secondary ? reference?.lap : null);
         updateContext();
       }
     }
@@ -5855,7 +5908,7 @@ function selectLap(nextLap) {
   lap = nextLap;
   $('lap-select').value = lap.id;
   paintLapHistory();
-  fillReferences();
+  refreshReferenceSelection();
   return readPrimary();
 }
 function fillLaps() {
@@ -5871,31 +5924,51 @@ function fillLaps() {
   paintLapHistory();
 }
 function referenceKey(value) { return value ? JSON.stringify([value.session.path, value.lap.id]) : ''; }
-function savedReferenceLapKey() {
-  return referenceSessionLapId == null ? undefined : JSON.stringify([referenceSessionPath, referenceSessionLapId]);
+function referenceSessionForPath(path) {
+  if (!path) return;
+  if (selected?.path === path) return selected;
+  if (selected?.evoId) return evoReferenceSession(path);
+  return (settings.comparisonLaps ?? []).find(session => session.path === path)
+    ?? sessions.find(session => session.path === path);
 }
+
 function selectReferenceSession(path, lapId, prepared) {
-  if (path && selected && path !== selected.path) {
-    const target = selected.evoId ? evoReferenceSession(path) :
-      (settings.comparisonLaps ?? []).find(session => session.path === path) ?? sessions.find(session => session.path === path);
-    if (!matchesReferenceSession(target)) return;
-  }
+  if (path && selected && path !== selected.path && !matchesReferenceSession(referenceSessionForPath(path))) return;
   referenceSessionPath = path;
   referenceSessionLapId = lapId;
-  manualReference = path ? savedReferenceLapKey() : '';
   if (selected?.evoId) renderEvoLibrary();
   else renderLibrary();
   if (!selected) {
     renderLoadedSessions();
     return;
   }
-  fillReferences();
+  refreshReferenceSelection();
   if (prepared && reference?.session.path === path && reference.lap.id === lapId) {
     ++loadGeneration;
     if (activeLoads.delete('reference-lap')) renderLoadingScreen();
     applyReferenceTelemetry(prepared);
   } else void readReference();
 }
+
+function compareReferenceLaps(first, second) {
+  return Number(second.validity === 'official') - Number(first.validity === 'official') ||
+    (first.time ?? Infinity) - (second.time ?? Infinity);
+}
+
+function refreshReferenceSelection() {
+  reference = null;
+  if (lap?.kind !== 'complete') return;
+  const session = referenceSessionForPath(referenceSessionPath);
+  if (!session || (session.path !== selected.path && !matchesReferenceSession(session))) return;
+  const imported = !selected.evoId && Boolean(session.lap);
+  const available = (imported ? [session.lap] : session.laps).filter(item => item.kind === 'complete' &&
+    (session.path !== selected.path || item.id !== lap.id));
+  const chosenLap = referenceSessionLapId == null
+    ? available.filter(item => item.time > 0).sort(compareReferenceLaps)[0]
+    : available.find(item => item.id === referenceSessionLapId);
+  if (chosenLap) reference = {session,lap:chosenLap,imported};
+}
+
 function compatibleLapPool() {
   const eligibleSessions = selected.evoId ? [selected,...evoEntries.filter(entry =>
     entry.kind === 'recording' && entry.id !== selected.evoId).map(evoViewerSession)] : sessions;
@@ -5906,89 +5979,129 @@ function compatibleLapPool() {
     .concat(lap.kind === 'complete' && !selected.evoId ? (settings.comparisonLaps ?? [])
       .filter(session => !importedLapReferenceUnavailable(session))
       .map(session => ({session,lap:session.lap,imported:true})) : [])
-    .sort((a,b) => Number(b.lap.validity === 'official') - Number(a.lap.validity === 'official') ||
-      (a.lap.time ?? Infinity) - (b.lap.time ?? Infinity));
+    .sort((a,b) => compareReferenceLaps(a.lap,b.lap));
 }
-function fillReferences() {
-  const carSelect = $('car-select'), refSelect = $('reference-select');
-  const currentCar = carSelect.value;
-  const pool = compatibleLapPool();
-  const imported = (settings.comparisonLaps ?? []).find(entry => entry.path === referenceSessionPath);
-  const target = selected.evoId ? evoReferenceSession(referenceSessionPath) :
-    imported ?? sessions.find(session => session.path === referenceSessionPath);
-  const singleCarClass = selected.carClass === 'LMP2';
-  $('reference-car-control').hidden = Boolean(referenceSessionPath || singleCarClass);
-  const ownModel = selected.model || selected.car;
-  carSelect.replaceChildren(carSelect.firstElementChild);
-  option(carSelect, '', '');
-  const prompt = node('span','Compare Against Another ','car-comparison-prompt');
-  prompt.append(recordClassBadge(selected) ?? (recordClassLabel(selected) || 'Car'));
-  carSelect.options[0].append(node('span','No Car Comparison','car-comparison-reset'),prompt);
-  const timedLapOrder = ({lap}) => Number.isFinite(lap.time) && lap.time > 0 ? lap.time : Infinity;
-  const otherCarLaps = singleCarClass ? [] : pool.filter(entry => !entry.imported && Number.isFinite(timedLapOrder(entry)) &&
-    (entry.session.model || entry.session.car) !== ownModel);
+const compareWithButton = $('compare-with-button');
+const compareWithButtonLabel = $('compare-with-button-label');
+const compareWithMenu = $('compare-with-menu');
+const compareWithItems = $('compare-with-items');
+
+function renderCompareButton(referenceLap) {
+  const label = referenceLap ? lapLabel(referenceLap) : 'Compare With';
+  if (compareWithButtonLabel.textContent !== label) {
+    compareWithButtonLabel.textContent = label;
+    emphasizeLapTime(compareWithButtonLabel,referenceLap);
+  }
+  if (referenceLap) compareWithButton.setAttribute('aria-label','Compare With · ' + label);
+  else compareWithButton.removeAttribute('aria-label');
+}
+
+function compareWithRow(title, detail, value, action) {
+  const button = node('button',undefined,'compare-with-row');
+  button.type = 'button';
+  button.append(node('strong',title),node('span',value,'compare-with-row-meta'));
+  if (detail) button.append(node('small',detail));
+  button.onclick = action;
+  return button;
+}
+
+function chooseCompareWithLap({session,lap}) {
+  compareWithMenu.hidePopover();
+  selectReferenceSession(session.path,lap.id);
+  compareWithButton.focus({preventScroll:true});
+}
+
+function browseCompareWithLaps(title, laps, emptyText, describe) {
+  const open = compareWithRow(title,undefined,String(laps.length),() => {
+    const heading = node('div',undefined,'compare-with-menu-heading');
+    const back = node('button','← Back','button-secondary');
+    back.type = 'button';
+    back.onclick = () => {
+      const choices = showCompareWithSources();
+      (choices.find(button => button.firstElementChild.textContent === title) ?? choices[0])
+        ?.focus({preventScroll:true});
+    };
+    heading.append(back,node('strong',title));
+    compareWithItems.replaceChildren(heading);
+    if (!laps.length) {
+      compareWithItems.append(node('p',emptyText,'compare-with-help explanatory-text'));
+      back.focus({preventScroll:true});
+      return;
+    }
+    const activeKey = secondary ? referenceKey(reference) : '';
+    for (const item of laps) {
+      const [label,detail] = describe(item);
+      const option = compareWithRow(label,detail,lapTime(item.lap.time),() => chooseCompareWithLap(item));
+      if (referenceKey(item) === activeKey) option.setAttribute('aria-current','true');
+      compareWithItems.append(option);
+    }
+    (compareWithItems.querySelector('[aria-current="true"]') ?? compareWithItems.children[1]).focus();
+  });
+  return open;
+}
+
+function showCompareWithSources() {
+  if (lap?.kind !== 'complete') {
+    compareWithItems.replaceChildren(node('p','Select a complete session lap to choose a reference.',
+      'compare-with-help explanatory-text'));
+    return [];
+  }
+  const laps = compatibleLapPool().filter(item => eligibleRecordLap(item.lap));
+  const evoImports = new Set(selected.evoId ? evoEntries.filter(entry =>
+    entry.kind === 'recording' && isEvoImportedRecording(entry)).map(entry => entry.id) : []);
+  const isImported = item => item.imported || evoImports.has(item.session.evoId);
+  const car = item => item.session.model || item.session.car;
+  const ownCar = carNameKey(selected.model || selected.car);
+  const driverKey = normaliseDriverName(selected.evoId ? settings.evoDriver : settings.primaryDriver);
+  const ownDriver = driverKey || (!selected.lap && !evoImports.has(selected.evoId) ? normaliseDriverName(selected.driver) : '');
+  const best = ownDriver && laps.find(item => !isImported(item) && carNameKey(car(item)) === ownCar &&
+    normaliseDriverName(item.session.driver) === ownDriver);
+  const sameSession = laps.filter(item => item.session.path === selected.path)
+    .sort((a,b) => a.lap.number - b.lap.number);
+  const imported = laps.filter(isImported);
+  const bestByDriver = new Map();
   const bestByCar = new Map();
-  for (const entry of otherCarLaps) {
-    const car = entry.session.model || entry.session.car;
-    if (!car) continue;
-    const best = bestByCar.get(car);
-    if (!best || timedLapOrder(entry) < timedLapOrder(best)) bestByCar.set(car,entry);
+  for (const item of laps) {
+    const name = normaliseDriverName(item.session.driver);
+    if (name && !/^unknown(?: driver)?$/.test(name) && name !== ownDriver && !bestByDriver.has(name)) {
+      bestByDriver.set(name,item);
+    }
+    const model = carNameKey(car(item));
+    if (model && model !== ownCar && !isImported(item) && !bestByCar.has(model)) bestByCar.set(model,item);
   }
-  for (const car of [...bestByCar.keys()].sort()) {
-    const {session,lap} = bestByCar.get(car);
-    const label = [car,session.driver || 'Unknown Driver',lapTime(lap.time)].join(' · ');
-    const choice = carLabel('option',label,car);
-    choice.value = car;
-    carSelect.append(choice);
-  }
-  if ([...carSelect.options].some(x => x.value === currentCar)) carSelect.value = currentCar;
-  carSelect.dataset.tooltip = carSelect.value ? carSelect.selectedOptions[0].text : prompt.textContent;
-  const candidates = pool.filter(x => referenceSessionPath
-    ? x.session.path === referenceSessionPath
-    : !carSelect.value || (x.session.model || x.session.car) === carSelect.value);
-  $('reference-session-control').hidden = !referenceSessionPath || !!candidates.length;
-  $('reference-session-name').textContent = target ? 'No compatible laps' : 'Reference session unavailable';
-  const lapsInOrder = [...candidates].sort((a, b) => timedLapOrder(a) - timedLapOrder(b));
-  const quickCar = carSelect.value || ownModel;
-  const fastest = lapsInOrder.filter(({session,lap}) => (session.model || session.car) === quickCar &&
-    lap.validity === 'official' && Number.isFinite(timedLapOrder({lap}))).slice(0,5);
-  const visibleLaps = referenceSessionPath ? lapsInOrder :
-    lapsInOrder.filter(value => fastest.includes(value) || referenceKey(value) === manualReference);
-  const automatic = (carSelect.value && !referenceSessionPath
-    ? lapsInOrder.find(entry => !entry.imported && Number.isFinite(timedLapOrder(entry)))
-    : candidates.find(x => x.lap.time && (referenceSessionPath ||
-      (!x.imported && (x.session.model || x.session.car) === ownModel)))) || null;
-  refSelect.replaceChildren(refSelect.firstElementChild);
-  const automaticScope = referenceSessionPath ? 'Reference Session' : carSelect.value ? 'Selected Car' : 'Same Car';
-  const automaticTime = automatic && lapTimingLabel(automatic.lap);
-  const automaticLabel = 'Automatic · ' + automaticScope + ' · ' + (automaticTime || 'No Timed Lap') +
-    (automatic?.lap.validity === 'unconfirmed' ? ' · validity unconfirmed' : '');
-  option(refSelect, automaticLabel, 'auto');
-  option(refSelect, 'No Reference Lap', '');
-  for (const [item,picked] of [[refSelect.options[0],automaticTime],[refSelect.options[1],null]]) {
-    item.replaceChildren(node('span',item.text,'reference-option-detail'),
-      node('span',picked || 'Select a Reference Lap','reference-selected-text'));
-  }
-  emphasizeLapTime(refSelect.options[0].lastElementChild,automatic?.lap);
-  for (const value of visibleLaps) {
-    option(refSelect, lapTimingLabel(value.lap), referenceKey(value));
-    emphasizeLapTime(refSelect.lastElementChild,value.lap);
-    const detail = referenceSessionPath ? '' :
-      ' · ' + [value.session.driver || 'Unknown Driver',dateLabel(value.session.recorded,australianDate)].filter(Boolean).join(' · ');
-    const validity = value.lap.time && value.lap.validity === 'unconfirmed' ? ' · validity unconfirmed' : '';
-    if (validity || detail) refSelect.lastElementChild.append(node('span',validity + detail,'reference-option-detail'));
-  }
-  if (manualReference !== undefined && [...refSelect.options].some(x => x.value === manualReference)) {
-    refSelect.value = manualReference;
-    reference = candidates.find(x => referenceKey(x) === manualReference) || null;
-  } else if (manualReference !== undefined && manualReference === savedReferenceLapKey()) {
-    refSelect.value = '';
-    reference = null;
-  } else {
-    refSelect.value = 'auto';
-    reference = automatic;
-  }
+  const lapNumber = item => item.lap.number == null ? 'Recording' : 'Lap ' + item.lap.number;
+  const driver = item => item.session.driver || 'Unknown Driver';
+  const validity = item => item.lap.validity === 'unconfirmed' ? 'Validity unconfirmed' : 'Valid lap';
+  const fromSession = browseCompareWithLaps('This Session',sameSession,
+    'No other timed laps are available in this session.',item => [lapNumber(item),validity(item)]);
+  const myBest = best
+    ? compareWithRow('My Best Recorded Lap',[lapNumber(best),validity(best)].join(' · '),lapTime(best.lap.time),() => chooseCompareWithLap(best))
+    : browseCompareWithLaps('My Best Recorded Lap',[],
+      ownDriver ? 'No other recorded lap is available for this car and layout.' : 'Set your driver name to find your best recorded lap.');
+  const otherDrivers = browseCompareWithLaps('Other Drivers',[...bestByDriver.values()],
+    'No compatible telemetry from other drivers is available for this layout and class.',
+    item => [driver(item),[car(item),lapNumber(item)].filter(Boolean).join(' · ')]);
+  const importedLaps = browseCompareWithLaps('Imported Laps',imported,
+    'Import or download a compatible lap in Sessions → Imported Laps.',
+    item => [driver(item),[car(item),lapNumber(item)].filter(Boolean).join(' · ')]);
+  const otherCars = browseCompareWithLaps('Another Car in Class',[...bestByCar.values()],
+    'No other cars in this class have recorded laps on this layout.',
+    item => [car(item),[driver(item),lapNumber(item)].join(' · ')]);
+  const choices = [fromSession,myBest,otherDrivers,importedLaps,otherCars];
+  compareWithItems.replaceChildren(...choices);
+  return choices;
 }
+
+compareWithMenu.addEventListener('beforetoggle',event => {
+  if (event.newState === 'open') showCompareWithSources();
+});
+compareWithMenu.addEventListener('toggle',event => {
+  const open = event.newState === 'open';
+  compareWithButton.setAttribute('aria-expanded',String(open));
+  if (open) compareWithItems.querySelector('button')?.focus({preventScroll:true});
+});
+
+
 function openImportedLap(entry, initialView = 'viewer') {
   return openSession({...entry, imported:true, laps:[entry.lap], best:entry.lap.time},
     entry.lap,undefined,undefined,{initialView});
@@ -6028,18 +6141,14 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
   referenceSessionPath = bookmarkReference?.path;
   referenceSessionLapId = bookmarkReference?.lapId;
   if (referenceSessionPath) {
-    const target = selected.evoId ? evoReferenceSession(referenceSessionPath) :
-      (settings.comparisonLaps ?? []).find(session => session.path === referenceSessionPath)
-      ?? sessions.find(session => session.path === referenceSessionPath);
+    const target = referenceSessionForPath(referenceSessionPath);
     if (!target || (target.path === selected.path &&
-        (selected.imported || referenceSessionLapId === lap.id))) {
+        (referenceSessionLapId === lap.id || (selected.imported && !selected.evoId)))) {
       referenceSessionPath = referenceSessionLapId = undefined;
     }
   }
-  manualReference = savedReferenceLapKey() ?? '';
-  $('car-select').value = '';
   fillLaps();
-  fillReferences();
+  refreshReferenceSelection();
   const trackFlag = trackCountryFlag(value.trackName,value.track);
   const classBadge = recordClassBadge(value);
   $('track').replaceChildren(...[trackFlag,value.track,classBadge].filter(Boolean));
@@ -6060,6 +6169,7 @@ function resetLoadedTelemetry() {
   ready = referenceLoading = pinned = false;
   renderReferenceLoading();
   selected = lap = reference = primary = secondary = undefined;
+  renderCompareButton();
   updateTrackZoomButtons(false);
   renderSavedSegments();
   readoutRows = [];
@@ -6071,7 +6181,7 @@ function resetLoadedTelemetry() {
   refreshSessionComparison();
   if (popoutWindows.has('graphs')) closePanelPopout('graphs');
   renderVisualiserLaps();
-  manualReference = practiceComparison = undefined;
+  practiceComparison = undefined;
 }
 function clearLoadedSession() {
   clearEventResults();
@@ -8707,6 +8817,73 @@ function practiceComparisonLaps(rows, temperatures, threshold) {
 
 const practiceColdTemperatures = [76,74,72,70,68,66,64,62,60,58,56,54,52,50,40,30,20,10,0];
 
+function renderRepeatedCornerLosses(section, request) {
+  const target = reference;
+  const prepared = secondary;
+  section.replaceChildren(node('h4','Repeated Corner Losses'));
+  if (!target || referenceLoading || !prepared?.useDistance) {
+    const status = referenceLoading ? 'Loading reference lap…' : target
+      ? 'Corner comparisons need a reference lap with usable distance.'
+      : 'Load a reference lap to compare corners.';
+    section.append(node('p',status,'repeated-corner-baseline explanatory-text'));
+    return;
+  }
+
+  const {session,corners,evoMap,measuredLaps} = request;
+  const comparable = measuredLaps.filter(({lap}) => eligibleRecordLap(lap) && !lap.pitLaneAtBoundary &&
+    !(session.path === target.session.path && lap.id === target.lap.id));
+  const confirmed = comparable.filter(({lap}) => lap.validity === 'official');
+  const laps = confirmed.length >= 2 ? confirmed : comparable;
+  const countLabel = laps.every(({lap}) => lap.validity === 'official') ? 'valid laps' : 'timed laps';
+  const referenceCorners = session.evoId
+    ? evoMap && canLocateOnCentreline(prepared,evoMap.length) ? centrelineCornersForLap(evoMap,prepared) : []
+    : corners;
+  const losses = referenceCorners.flatMap(({index,from,to},offset) => {
+    if (!inExtent(prepared,from) || !inExtent(prepared,to)) return [];
+    const referenceTime = prepared.timeAt(to) - prepared.timeAt(from);
+    if (!(referenceTime > 0)) return [];
+    const runs = laps.filter(row => Number.isFinite(row.times[offset]) && row.times[offset] > 0)
+      .map(row => ({lap:row.lap,loss:row.times[offset] - referenceTime}));
+    const slower = runs.filter(run => run.loss >= .01);
+    if (slower.length < 2 || slower.length <= runs.length / 2) return [];
+    const {median} = timingStats(runs.map(run => run.loss));
+    const representative = slower.reduce((best,run) =>
+      Math.abs(run.loss - median) < Math.abs(best.loss - median) ? run : best);
+    return [{index,median,count:runs.length,slower:slower.length,lap:representative.lap}];
+  }).sort((a,b) => b.median - a.median || a.index - b.index).slice(0,3);
+
+  const baseline = ['Reference',target.session.driver,lapLabel(target.lap),'Median gap'].filter(Boolean).join(' · ');
+  section.append(node('p',baseline,'repeated-corner-baseline'));
+  if (!losses.length) {
+    const status = !referenceCorners.length ? 'Corner timing is unavailable for these laps.' : laps.length < 2
+      ? 'At least two other eligible laps are needed.'
+      : 'No repeated corner loss against this reference.';
+    section.append(node('p',status,'repeated-corner-hint explanatory-text'));
+    return;
+  }
+
+  const list = node('ul',undefined,'repeated-corner-results');
+  for (const row of losses) {
+    const name = 'Corner ' + (row.index + 1);
+    const amount = '+' + number(row.median,2) + ' s';
+    const count = 'Slower on ' + row.slower + ' of ' + row.count + ' ' + countLabel;
+    const button = node('button',undefined,'button-secondary repeated-corner-button');
+    button.type = 'button';
+    button.dataset.cornerIndex = row.index;
+    button.setAttribute('aria-label',name + ', ' + amount + ' median loss, ' + count + '. Open lap comparison.');
+    button.append(node('strong',name),node('strong',amount,'corner-loss'),
+      node('span',count,'repeated-corner-count'),uiIcon('zoomIn'));
+    button.onclick = () => {
+      if (referenceKey(reference) !== referenceKey(target) || !secondary) return;
+      return openCornerComparison(request,row.lap,{path:target.session.path,lapId:target.lap.id},row.index);
+    };
+    const item = node('li');
+    item.append(button);
+    list.append(item);
+  }
+  section.append(list,node('p','Select a corner to open the lap comparison.','repeated-corner-hint explanatory-text'));
+}
+
 function renderPracticeReview(request) {
   const {session, laps, corners, samples} = request;
   const status = $('practice-status');
@@ -8722,6 +8899,7 @@ function renderPracticeReview(request) {
   const paceLimit = slowPaceLimit(warmed.map(({lap}) => lap.time));
   const slowLaps = new Set(warmed.filter(({lap}) => lap.time > paceLimit).map(({lap}) => lap.id));
   const measured = warmed.filter(({lap}) => !slowLaps.has(lap.id));
+  request.measuredLaps = measured;
   status.textContent = '';
 
   const lapStats = timingStats(measured.map(({lap}) => lap.time));
@@ -8755,7 +8933,10 @@ function renderPracticeReview(request) {
     lapConsistency.append(node('p', warmed.length + ' of ' + allRows.length +
       ' timed laps after excluding cold opening laps.', 'muted'));
   }
-  overview.append(heading,lapConsistency);
+  const repeatedCornerLosses = node('section',undefined,'repeated-corner-losses');
+  repeatedCornerLosses.id = 'repeated-corner-losses';
+  renderRepeatedCornerLosses(repeatedCornerLosses,request);
+  overview.append(heading,repeatedCornerLosses,lapConsistency);
   if (session.evoId && request.evoMap) {
     overview.append(node('p','Corner boundaries are estimated from the track map and lap distance.', 'muted explanatory-text'));
   }
@@ -8943,41 +9124,32 @@ function zoomToPracticeCorner(request,index) {
   focusPanelPopout(popup ? 'graphs' : 'main',popup ?? window);
 }
 
-async function openPracticeCorner(request, representative, benchmark, index, best, includePostCorner = false) {
+async function openCornerComparison(request, representative, benchmark, index, best, includePostCorner = false) {
   if (practiceRequest !== request || selected?.path !== request.session.path) return;
-  await openCornerComparison(selected, request, representative, benchmark, index, best, includePostCorner);
-}
-
-async function openCornerComparison(session, request, representative, benchmark, index, best, includePostCorner = false) {
   const overview = reviewingPracticeCorner() && practiceComparison.request === request
     ? practiceComparison.overview : {
       fullScreen:summaryDialog.open,
       scrollTop:$('practice-content').scrollTop
     };
-  const comparison = {request, path:session.path, lapId:representative.id, benchmarkId:benchmark.id,
-    corners:request.corners, index, best, includePostCorner, overview};
-  referenceSessionPath = session.path;
-  referenceSessionLapId = benchmark.id;
+  const comparison = {request, path:selected.path, lapId:representative.id, benchmark, corners:request.corners,
+    index, best, includePostCorner, overview};
   graphAxis = 'distance';
   if (summaryDialog.open) summaryDialog.close();
-  await openSession(session, representative, comparison);
-  if (practiceComparison !== comparison || !reviewingPracticeCorner() || !ready) return;
-  const corner = $('corner-time-loss')?.querySelector('[data-corner-index="' + index + '"]');
-  if (corner && secondary) {
-    if ($('corner-time-loss').hidden) chartRows.find(row => row.key === 'delta')?.cornerAnalysis?.toggle.click();
-    corner.click();
-    corner.scrollIntoView({block:'nearest'});
+  const loaded = await openSession(selected,representative,comparison,benchmark);
+  if (!loaded || practiceComparison !== comparison || !reviewingPracticeCorner() || !secondary) return;
+  const referenceTrace = $('show-track-reference');
+  if (!referenceTrace.checked) referenceTrace.click();
+  const panel = $('corner-time-loss');
+  const corner = panel?.querySelector('[data-corner-index="' + index + '"]');
+  if (!corner) {
+    zoomToPracticeCorner(request,index);
+    return;
   }
-  const entry = comparison.corners.find(corner => corner.index === index)?.from;
-  if (Number.isFinite(entry) && entry >= primary.extent[0] && entry <= primary.extent[1]) {
-    stop();
-    if (entry < range[0] || entry > range[1]) resetZoom();
-    setTime(primary.timeAt(entry));
-    pinned = true;
-    pinnedGraph = undefined;
-    updatePin();
-  }
-  window.focus();
+  if (panel.hidden) chartRows.find(row => row.key === 'delta')?.cornerAnalysis?.toggle.click();
+  corner.click();
+  panel.closest('.chart')?.scrollIntoView({block:'start',inline:'nearest'});
+  const popup = popoutWindows.get('graphs');
+  focusPanelPopout(popup ? 'graphs' : 'main',popup ?? window);
 }
 
 function returnToDriverOverview({fullScreen, scrollTop}) {
@@ -9476,7 +9648,7 @@ function setGraphAxis(axis) {
   scroller.scrollTop = scrollTop;
   if (secondary) message(referenceAlignmentMessage());
 }
-function updateSectorZoom(data) {
+function sectorZoomRanges(data) {
   const bounds = new Map();
   const channel = data?.channels['Current Sector'];
   if (channel) {
@@ -9502,23 +9674,36 @@ function updateSectorZoom(data) {
     addInterval(end);
   }
   if (!bounds.size) {
-    const reported = selected?.evoId ? reportedSectorBoundaries(data?.lap) : [];
+    const reported = reportedSectorBoundaries(data?.lap);
     const times = reported.length ? reported : mappedSectorBoundaries(data);
     times.slice(1).forEach((end,index) => {
       bounds.set(index + 1,[graphPosition(data,times[index]),graphPosition(data,end)]);
     });
   }
+  return bounds;
+}
+function highlightZoomedSector(sector) {
+  for (const [index,button] of headerDeltaSectorButtons.entries()) {
+    button.setAttribute('aria-pressed',String(sector === index + 1));
+  }
+}
+function zoomToSector(sector, sectorRange) {
+  stop();
+  selection = null;
+  zoomToTelemetryRange([...sectorRange]);
+  highlightZoomedSector(sector);
+}
+function updateSectorZoom(data) {
+  const bounds = sectorZoomRanges(data);
   for (const button of sectorZoomButtons) {
-    const sectorRange = bounds.get(Number(button.dataset.zoomSector));
+    const sector = Number(button.dataset.zoomSector);
+    const sectorRange = bounds.get(sector);
     button.disabled = !sectorRange;
-    button.onclick = sectorRange ? () => {
-      stop();
-      selection = null;
-      zoomToTelemetryRange([...sectorRange]);
-    } : null;
+    button.onclick = sectorRange ? () => zoomToSector(sector,sectorRange) : null;
   }
 }
 function resetZoom() {
+  highlightZoomedSector();
   if (!primary) return;
   const [from, to] = graphExtent(primary);
   range = [from, Math.max(to, from + .01)];
@@ -9530,6 +9715,7 @@ function isWholeLapRange([start, end]) {
   return start <= from + .01 && end >= to - .01;
 }
 function setTelemetryZoom(next) {
+  highlightZoomedSector();
   range = next;
   if (isWholeLapRange(next)) {
     restoreTrackCamera();
@@ -10292,7 +10478,8 @@ function expandedCorner(from, apex, to, approach, selectedDriver, referenceDrive
 
 function reviewingPracticeCorner() {
   return practiceComparison && selected?.path === practiceComparison.path && lap?.id === practiceComparison.lapId &&
-    reference?.session.path === practiceComparison.path && reference.lap.id === practiceComparison.benchmarkId;
+    reference?.session.path === practiceComparison.benchmark.path &&
+    reference.lap.id === practiceComparison.benchmark.lapId;
 }
 
 function mappedEvoCornerComparison() {
@@ -10477,7 +10664,8 @@ function cornerTimeLossPanel(loadedLabel, referenceLabel) {
           const representative = lap;
           const compare = node('button', 'Compare With Best');
           compare.type = 'button';
-          compare.onclick = () => void openPracticeCorner(request, representative, best.lap, index, best);
+          compare.onclick = () => void openCornerComparison(request,representative,
+            {path:request.session.path,lapId:best.lap.id},index,best);
           actions.append(compare);
         }
         detail.prepend(actions);
@@ -10623,6 +10811,97 @@ function renderReferenceLoading() {
   const label = referenceLoading ? 'Loading reference telemetry' : '';
   if (referenceTraceAnnouncement.textContent !== label) referenceTraceAnnouncement.textContent = label;
 }
+const headerDeltaPlot = $('header-lap-delta-wrap');
+const headerDeltaSectors = $('header-lap-delta-sectors');
+const headerDeltaSectorButtons = [...headerDeltaSectors.children];
+const headerDeltaDividers = $('header-lap-sector-dividers');
+const headerPlaybackMarker = $('header-lap-playback-marker');
+const headerPlaybackDot = $('header-lap-playback-dot');
+let headerDeltaTrace;
+
+function updateHeaderPlaybackMarker() {
+  if (headerDeltaPlot.hidden || !headerDeltaTrace) return;
+  const {start,end,heights} = headerDeltaTrace;
+  const distance = usesDistanceAxis() ? cursor : primary.distanceAt(playTime);
+  if (!Number.isFinite(distance)) {
+    headerPlaybackMarker.setAttribute('visibility','hidden');
+    return;
+  }
+  headerPlaybackMarker.removeAttribute('visibility');
+  const position = Math.max(0,Math.min(1,(distance - start) / (end - start)));
+  const transform = 'translate(' + (position * 420).toFixed(2) + ')';
+  if (headerPlaybackMarker.getAttribute('transform') !== transform) {
+    headerPlaybackMarker.setAttribute('transform',transform);
+  }
+  const sample = position * (heights.length - 1);
+  const index = Math.floor(sample);
+  const current = heights[index];
+  const next = heights[index + 1] ?? current;
+  const y = current + (next - current) * (sample - index);
+  const dotTransform = 'translate(0 ' + y.toFixed(2) + ')';
+  if (headerPlaybackDot.getAttribute('transform') !== dotTransform) {
+    headerPlaybackDot.setAttribute('transform',dotTransform);
+  }
+}
+
+function renderHeaderLapDelta(sectorGaps) {
+  if (!canPlotDelta()) {
+    headerDeltaPlot.hidden = true;
+    return false;
+  }
+  const start = Math.max(primary.extent[0],secondary.extent[0]);
+  const end = Math.min(primary.extent[1],secondary.extent[1]);
+  if (!(end > start)) {
+    headerDeltaPlot.hidden = true;
+    return false;
+  }
+  const samples = Array.from({length:141},(_,index) =>
+    delta(index === 140 ? end : start + (end - start) * index / 140));
+  if (!samples.every(Number.isFinite)) {
+    headerDeltaPlot.hidden = true;
+    return false;
+  }
+  const scale = Math.max(.05,...samples.map(Math.abs));
+  const heights = samples.map(time => 50 - time / scale * 29);
+  const points = heights.map((height,index) => (3 * index) + ' ' + height.toFixed(2));
+  const trace = points.join(' L');
+  $('header-lap-delta-trace').setAttribute('d','M' + trace);
+  $('header-lap-delta-area').setAttribute('d','M0 50 L' + trace + ' L420 50 Z');
+  headerDeltaTrace = {start,end,heights};
+  headerDeltaPlot.hidden = false;
+  updateHeaderPlaybackMarker();
+
+  const ranges = sectorZoomRanges(primary);
+  const fractions = [1,2].map(sector => {
+    const boundary = ranges.get(sector)?.[1];
+    if (boundary === undefined) return NaN;
+    const distance = usesDistanceAxis() ? boundary : primary.distanceAt(graphTime(primary,boundary));
+    return (distance - start) / (end - start);
+  });
+  const [first, second] = fractions;
+  const hasSectors = [1,2,3].every(sector => ranges.has(sector)) &&
+    first > 0 && first < second && second < 1;
+  headerDeltaSectors.hidden = !hasSectors;
+  if (!hasSectors) {
+    headerDeltaDividers.removeAttribute('d');
+    return false;
+  }
+
+  headerDeltaDividers.setAttribute('d',fractions.map(at => 'M' + (420 * at).toFixed(3) + ' 0 V84').join(' '));
+  headerDeltaSectors.style.gridTemplateColumns = [first,second-first,1-second].map(value => value + 'fr').join(' ');
+  for (const [index,button] of headerDeltaSectorButtons.entries()) {
+    const sector = index + 1;
+    const deltaValue = button.lastElementChild;
+    const gap = sectorGaps[index];
+    const time = Number.isFinite(gap) ? timeGapLabel(gap) : '';
+    deltaValue.textContent = time;
+    deltaValue.className = timeDeltaClass(gap) ?? '';
+    button.setAttribute('aria-label','Zoom to Sector ' + sector + (time ? ' · ' + time : ''));
+    button.onclick = () => zoomToSector(sector,ranges.get(sector));
+  }
+  return true;
+}
+
 function renderHeaderLapGap(current, baseline) {
   const panel = $('header-lap-gap');
   const showComparison = Boolean(current && baseline);
@@ -10631,6 +10910,7 @@ function renderHeaderLapGap(current, baseline) {
   lapHistoryPlot.parentElement.hidden = showComparison;
   $('lap-history-title').parentElement.hidden = showComparison;
   if (!showComparison) {
+    headerDeltaPlot.hidden = true;
     if (current) paintLapHistory();
     return;
   }
@@ -10642,7 +10922,8 @@ function renderHeaderLapGap(current, baseline) {
   overall.textContent = !Number.isFinite(total) ? 'Lap Gap Unavailable' : total === 0 ? 'Same Lap Time' :
     number(Math.abs(total),3) + ' s ' + (total < 0 ? 'Faster' : 'Slower');
   const sectors = [0,1,2].map(index => gap(current.sectors?.[index],baseline.sectors?.[index]));
-  $('header-sector-gaps').replaceChildren(...(sectors.every(Number.isFinite) ? sectors.map((value,index) => {
+  const labelsOnTrace = renderHeaderLapDelta(sectors);
+  $('header-sector-gaps').replaceChildren(...(!labelsOnTrace && sectors.every(Number.isFinite) ? sectors.map((value,index) => {
     const split = node('span','S' + (index + 1));
     split.append(node('strong',timeGapLabel(value),timeDeltaClass(value)));
     return split;
@@ -10650,6 +10931,11 @@ function renderHeaderLapGap(current, baseline) {
 }
 function updateActiveLapComparison() {
   renderReferenceLoading();
+  const repeatedCornerLosses = $('repeated-corner-losses');
+  if (summaryCategory === 'driver' && repeatedCornerLosses &&
+      practiceRequest?.measuredLaps && practiceRequest.session.path === selected?.path) {
+    renderRepeatedCornerLosses(repeatedCornerLosses,practiceRequest);
+  }
   updateGraphAxisButtons();
   const [loadedLabel, referenceLabel] = chartDriverLabels();
   $('track-selected-key').textContent = loadedLabel;
@@ -10664,14 +10950,15 @@ function updateActiveLapComparison() {
   renderVisualiserLaps();
   const comparing = !!(reference && secondary);
   renderHeaderLapGap(lap,comparing ? reference.lap : null);
+  renderCompareButton(comparing ? reference.lap : null);
   if (!lap) return;
   renderMapSectorTimes();
   $('viewer-loaded-session').textContent = viewerSessionDetails(comparing ? '' : 'Loaded Session', selected);
   const loadedReference = $('viewer-loaded-reference');
   loadedReference.classList.toggle('reference-color', comparing);
   loadedReference.textContent = comparing
-    ? viewerSessionDetails('', reference.session)
-    : referenceLoading ? '' : 'No Reference Lap Loaded';
+    ? [reference.session.driver || 'Unknown Driver',viewerCarDetails(reference.session)].filter(Boolean).join(' · ')
+    : referenceLoading ? 'Loading reference lap…' : 'No reference selected';
 }
 
 const suspensionCorners = ['Front Left', 'Front Right', 'Rear Left', 'Rear Right'];
@@ -13936,14 +14223,17 @@ function sessionMapRange(data) {
   return bounds.map(position => graphTime(data,position));
 }
 
+function sessionMapRangeColour(light) {
+  const colour = light ? '#8e5800' : cornerHighlightColour;
+  return [palette[0],comparison[0]].includes(colour) ? (light ? '#7425a3' : '#d8a4ff') : colour;
+}
+
 function paintSessionMapRange(ctx, points, project) {
   if (!points || points.length < 2) return;
   const projected = points.map(project);
   const surface = elementColour('map-surface','#111915');
   const light = isLightBackground(surface);
-  const colour = light ? '#8e5800' : cornerHighlightColour;
-  const highlight = [palette[0],comparison[0]].includes(colour) ?
-    (light ? '#7425a3' : '#d8a4ff') : colour;
+  const highlight = sessionMapRangeColour(light);
   ctx.save();
   ctx.lineCap = ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -14417,6 +14707,7 @@ function paintTelemetryFrame() {
   paintMap($('map'));
   if (!trackPanel.hidden) paintMap(racingMap,true);
   renderPlaybackPosition();
+  updateHeaderPlaybackMarker();
   $('scrub').value = Math.round(1000*(playTime-lap.start)/Math.max(.01,lap.end-lap.start));
 }
 function seek(x, clampRange, sourceWindow) {
@@ -15005,13 +15296,10 @@ $('lap-select').onchange = () => {
   lapHistoryFocus = -1;
   selectLap(selected.laps.find(item => String(item.id) === $('lap-select').value));
 };
-$('remove-reference-session').onclick = $('clear-loaded-reference').onclick = () => selectReferenceSession(undefined);
-$('car-select').onchange=()=>{manualReference=undefined;fillReferences();void readReference();};
-$('reference-select').onchange=()=>{
-  const select = $('reference-select');
-  manualReference=select.value==='auto'?undefined:select.value;
-  fillReferences();
-  void readReference();
+$('clear-loaded-reference').onclick = () => selectReferenceSession(undefined);
+$('remove-reference-session').onclick = () => {
+  selectReferenceSession(undefined);
+  compareWithButton.focus({preventScroll:true});
 };
 function showMySessions() {
   if (isEvoWorkspace()) {
@@ -15239,11 +15527,21 @@ favouriteSessionsFilter.onclick = () => {
 $('recent-session-filters').addEventListener('change', event => {
   if (event.target instanceof HTMLSelectElement) renderLibrary({resetRecentSessions:true});
 });
-$('ignore-zero-lap-sessions').onchange = ({target}) => {
-  save({ignoreZeroLapSessions:target.checked});
+function setHideUntimedSessions(hide) {
+  $('ignore-zero-lap-sessions').checked = hide;
+  save({ignoreZeroLapSessions:hide});
   renderLibrary({resetRecentSessions:true});
   if (isEvoWorkspace()) renderEvoLibrary();
-};
+}
+$('ignore-zero-lap-sessions').onchange = ({target}) => setHideUntimedSessions(target.checked);
+for (const [button,table] of [
+  ['recent-show-untimed-sessions','session-wrap'], ['evo-show-untimed-sessions','evo-session-wrap']
+]) {
+  $(button).onclick = () => {
+    setHideUntimedSessions(false);
+    if (!$(table).hidden) $(table).focus({preventScroll:true});
+  };
+}
 $('imported-lap-filters').addEventListener('change', renderComparisonLaps);
 $('reset-imported-lap-filters').onclick = () => {
   setCompatibleReferencesOnly(false);
@@ -16755,6 +17053,10 @@ function evoRecordingRow(recording, result, driver) {
   return row;
 }
 
+function isEvoImportedRecording(recording) {
+  return recording.manualImport ?? !recording.sourceStamp;
+}
+
 function renderEvoSessions(recordings, results) {
   renderEvoLoadedSession();
   renderEvoReferenceCard();
@@ -16774,7 +17076,7 @@ function renderEvoSessions(recordings, results) {
   const favourites = new Set(settings.evoFavouriteSessions ?? []);
   const favouritesOnly = showEvoFavourites();
   const ignoreZeroLapSessions = settings.ignoreZeroLapSessions !== false;
-  const importedRecordings = recordings.filter(recording => recording.manualImport ?? !recording.sourceStamp);
+  const importedRecordings = recordings.filter(isEvoImportedRecording);
   const linkedResults = new Set([...resultMatches.values()].map(result => result?.id));
   const recent = [...recordings.filter(recording => !recording.singleLapArchive),...results.filter(result => !linkedResults.has(result.id))]
     .sort((a,b) => (b.recorded || '').localeCompare(a.recorded || '') || a.name.localeCompare(b.name));
@@ -16798,9 +17100,8 @@ function renderEvoSessions(recordings, results) {
     const compatibleOnly = !useFavourites && compatibleReferencesOnly && selected?.evoId;
     referenceFilter.checked = Boolean(compatibleOnly);
     referenceFilter.parentElement.hidden = !selected?.evoId;
-    const matches = filtered.filter(entry => {
+    const matchingFilters = filtered.filter(entry => {
       if (useFavourites) return favourites.has(entry.id);
-      if (!imported && ignoreZeroLapSessions && !hasTimedLap(entry)) return false;
       if (!compatibleOnly) return true;
       if (entry.kind !== 'recording') return false;
       const candidate = evoViewerSession(entry);
@@ -16808,6 +17109,8 @@ function renderEvoSessions(recordings, results) {
       return (candidate.path === selected.path || matchesReferenceSession(candidate)) &&
         candidate.laps.some(item => item.kind === 'complete' && (candidate.path !== selected.path || item.id !== lap?.id));
     });
+    const hideUntimed = !imported && !useFavourites && ignoreZeroLapSessions;
+    const matches = hideUntimed ? matchingFilters.filter(hasTimedLap) : matchingFilters;
     updateListFilterState(controls,$('reset-'+id+'-filters'),useFavourites || Boolean(compatibleOnly));
     const body = $(id+'-rows');
     const restoreFocus = restoreTableFocusAfterUpdate(body,$(imported ? 'evo-imported-title' : 'evo-sessions-title'));
@@ -16819,15 +17122,20 @@ function renderEvoSessions(recordings, results) {
     $(imported ? 'evo-imported-table' : 'evo-session-wrap').hidden = !matches.length;
     $(imported ? 'evo-imported-guide' : 'evo-load-guide').hidden = !matches.length;
     const rowVerb = (settings.sessionRowAction ?? 'load') === 'load' ? 'load' : 'open';
-    if (imported) $('evo-imported-guide').firstChild.textContent = `Click a lap row to ${rowVerb} it. `;
-    else $('evo-load-guide').textContent = `Click a session row to ${rowVerb} it.`;
+    if (imported) $('evo-imported-guide').firstChild.textContent = `Click on a session to ${rowVerb} it. `;
+    else $('evo-load-guide').textContent = `Click on a session to ${rowVerb} it.`;
     const empty = $(imported ? 'evo-imported-empty' : 'evo-sessions-empty');
     empty.hidden = Boolean(matches.length);
-    (imported ? empty : empty.querySelector('p')).textContent = !imported && favouritesOnly && !favourites.size ? 'No favourite sessions yet.' :
-      compatibleOnly ? noCompatibleReferences : entries.length ? (imported ? 'No saved laps match these filters.' : 'No recent sessions match these filters.') :
-      imported ? 'No saved laps yet.' : 'No EVO sessions found. Check the game folder in Settings → AC EVO.';
-    setListCount(id+'-count',matches.length,entries.length,imported ? 'Lap' : 'Session');
-    if (imported) positionListActions('evo-imported',!matches.length);
+    if (imported) {
+      empty.textContent = compatibleOnly ? noCompatibleReferences :
+        entries.length ? 'No saved laps match these filters.' : 'No saved laps yet.';
+    } else {
+      const hiddenUntimed = matches.length ? 0 : matchingFilters.length - matches.length;
+      empty.querySelector('p').textContent = entries.length || useFavourites || compatibleOnly
+        ? recentSessionsEmptyExplanation(hiddenUntimed,useFavourites ? favourites : null,compatibleOnly)
+        : 'No AC EVO sessions found. Check the MoTeC and Results folders in Settings → AC EVO.';
+      $('evo-show-untimed-sessions').hidden = !hiddenUntimed;
+    }
     restoreFocus();
   }
 }
@@ -17867,15 +18175,9 @@ $('move-telemetry').onclick = async () => {
     const paths = new Map(moved.map(({source,destination}) => [source,destination]));
     for (const destination of paths.values()) seenTelemetry.add(destination);
     if (paths.has(selected?.path)) selected = {...selected,path:paths.get(selected.path)};
-    const currentReference = referenceKey(reference);
-    const savedReference = savedReferenceLapKey();
-    if (paths.has(referenceSessionPath)) {
-      referenceSessionPath = paths.get(referenceSessionPath);
-      if (manualReference === savedReference) manualReference = savedReferenceLapKey();
-    }
+    if (paths.has(referenceSessionPath)) referenceSessionPath = paths.get(referenceSessionPath);
     if (paths.has(reference?.session.path)) {
       reference = {...reference,session:{...reference.session,path:paths.get(reference.session.path)}};
-      if (manualReference === currentReference) manualReference = referenceKey(reference);
     }
     telemetryMoveStatus.textContent = moved.length || issues.length
       ? `Moved ${moved.length} of ${total} recordings.`
@@ -18009,6 +18311,70 @@ async function refreshSettingsFolderStatus(game) {
   } catch {}
 }
 let choosingLmuFolder = false;
+const settingsSearchInput = $('settings-search');
+const settingsSearchResults = $('settings-search-results');
+const settingsSearchDialog = $('folders');
+function renderSettingsSearch() {
+  const terms = settingsSearchInput.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  settingsSearchDialog.classList.toggle('searching-settings',!!terms.length);
+  settingsSearchResults.hidden = !terms.length;
+  settingsSearchResults.replaceChildren();
+  if (!terms.length) return;
+  const matches = [];
+  for (const control of $('settings-panels').querySelectorAll('input:not([type="hidden"],[type="password"]),select')) {
+    const label = control.labels?.[0];
+    if (!label || !control.id || control.hidden || control.disabled) continue;
+    const copy = label.cloneNode(true);
+    copy.querySelectorAll('input,select,button').forEach(item=>item.remove());
+    const title = copy.textContent.trim();
+    if (!title) continue;
+    const tabs = [];
+    let available = true;
+    for (let parent = control.parentElement; parent && parent.id !== 'settings-panels'; parent = parent.parentElement) {
+      if (parent.getAttribute('role') === 'tabpanel') {
+        const tab = $(parent.getAttribute('aria-labelledby'));
+        if (tab?.hidden) available = false;
+        if (tab) tabs.unshift(tab);
+      } else if (parent.hidden) available = false;
+    }
+    const location = tabs.map(tab=>tab.textContent.trim()).join(' › ');
+    const aliases = {'announcement-speed':'voice talking rate faster slower',
+      'ignore-zero-lap-sessions':'hide untimed sessions zero laps',
+      'lmu-launch-in-vr':'virtual reality open xr','evo-launch-in-vr':'virtual reality open xr'};
+    const haystack = [title,location,aliases[control.id]].join(' ').toLowerCase();
+    if (!available || !terms.every(term=>haystack.includes(term))) continue;
+    const result = node('button');
+    result.type = 'button';
+    result.append(node('strong',title),node('small',location));
+    result.onclick = () => {
+      settingsSearchInput.value = '';
+      renderSettingsSearch();
+      for (const tab of tabs) tab.click();
+      settingsSearchDialog.querySelector('.settings-search-match')?.classList.remove('settings-search-match');
+      label.classList.add('settings-search-match');
+      control.scrollIntoView({block:'center'});
+      control.focus({preventScroll:true});
+      control.addEventListener('blur',()=>label.classList.remove('settings-search-match'),{once:true});
+    };
+    matches.push(result);
+  }
+  settingsSearchResults.replaceChildren(...(matches.length ? matches :
+    [node('p','No settings match your search.','explanatory-text')]));
+}
+settingsSearchInput.addEventListener('input',renderSettingsSearch);
+settingsSearchInput.addEventListener('keydown',event=>{
+  if (event.key === 'Enter') settingsSearchResults.querySelector('button')?.click();
+  if (event.key === 'Escape' && settingsSearchInput.value) {
+    event.preventDefault();
+    settingsSearchInput.value = '';
+    renderSettingsSearch();
+  }
+});
+settingsSearchDialog.addEventListener('close',()=>{
+  settingsSearchInput.value = '';
+  renderSettingsSearch();
+});
+
 function closeFolderChangeMenu(button) {
   const menu = button.closest('.folder-change-menu');
   if (!menu) return button;

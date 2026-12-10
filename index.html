@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.071</title>
+<title>Total Telemetry · v1.5.072</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -130,12 +130,15 @@
             <option value="">Newest First</option><option value="track">Track</option><option value="class">Class</option><option value="car">Car</option>
           </select></label>
           <div class="filter-actions">
-            <p id="evo-load-guide" class="table-load-guide" hidden>Click a session row to open it in the Telemetry Viewer.</p>
+            <p id="evo-load-guide" class="table-load-guide" hidden>Click on a session to load it.</p>
             <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible Reference Sessions Only</label>
-            <div class="list-result-actions"><span id="evo-session-count" class="list-count" role="status" hidden></span><button id="reset-evo-session-filters" data-filter-idle type="button" class="button-secondary">Reset Filters</button></div>
+            <div class="list-result-actions"><button id="reset-evo-session-filters" data-filter-idle type="button" class="button-secondary">Reset Filters</button></div>
           </div>
         </div>
-        <div id="evo-sessions-empty" class="list-empty"><p role="status">No EVO sessions found. <span class="explanatory-text">Check the game folder in Settings → AC EVO.</span></p></div>
+        <div id="evo-sessions-empty" class="list-empty">
+          <p class="explanatory-text" role="status">No AC EVO sessions found. Check the MoTeC and Results folders in Settings → AC EVO.</p>
+          <button id="evo-show-untimed-sessions" class="button-secondary" type="button" hidden>Show Untimed Sessions</button>
+        </div>
         <div id="evo-sessions-loading" class="session-list-loading" role="status" hidden>
           <span class="loading-line" aria-hidden="true"></span>
           Loading Sessions…
@@ -160,9 +163,9 @@
           <label>Driver<select name="driver"></select></label>
           <label>Sort By<select name="sort"><option value="">Newest First</option><option value="track">Track</option><option value="class">Class</option><option value="car">Car</option><option value="driver">Driver</option></select></label>
           <div id="evo-imported-list-toolbar" class="filter-actions">
-            <p id="evo-imported-guide" class="table-load-guide" hidden>Click a lap row to load it. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
+            <p id="evo-imported-guide" class="table-load-guide" hidden>Click on a session to load it. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
             <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label>
-            <div id="evo-imported-list-actions" class="list-result-actions"><span id="evo-imported-count" class="list-count" role="status" hidden></span><button id="reset-evo-imported-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
+            <div id="evo-imported-list-actions" class="list-result-actions"><button id="reset-evo-imported-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
           </div>
         </div>
         <p id="evo-imported-action-status" role="status"></p>
@@ -434,17 +437,21 @@
             </select></label>
             <div id="recent-list-toolbar" class="filter-actions">
               <p id="recent-load-guide" class="table-load-guide" hidden><span id="recent-row-action-guide"></span> <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
-              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible Reference Sessions Only</label><div id="recent-list-actions" class="list-result-actions"><span id="recent-list-count" class="list-count" role="status" hidden></span><button id="reset-library-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
+              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible Reference Sessions Only</label><div id="recent-list-actions" class="list-result-actions"><button id="reset-library-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
             </div>
           </div>
-          <div id="recent-empty-state" class="list-empty"><p id="recent-sessions-no-matches" role="status" hidden>No recent sessions match these filters.</p></div>
+          <div id="recent-empty-state" class="list-empty">
+            <p id="recent-sessions-no-matches" class="explanatory-text" role="status" hidden></p>
+            <button id="recent-show-untimed-sessions" class="button-secondary" type="button" hidden>Show Untimed Sessions</button>
+          </div>
           <div id="recent-sessions-loading" class="session-list-loading" role="status" hidden>
             <span class="loading-line" aria-hidden="true"></span>
             Loading Sessions…
           </div>
           <div id="empty" class="list-empty" hidden>
             <h2 id="empty-title"></h2>
-            <p id="empty-text"></p>
+            <p id="empty-text" class="explanatory-text"></p>
+            <p id="empty-folder-paths" hidden></p>
             <figure id="empty-recording-guide" class="telemetry-recording-guide" hidden>
               <img src="record-telemetry.png" alt="LMU gameplay setting showing Automatically Record Telemetry switched On">
               <figcaption class="explanatory-text">In LMU Gameplay Settings, turn on <strong>Automatically Record Telemetry</strong>.</figcaption>
@@ -471,8 +478,8 @@
               <option value="">Newest First</option><option value="track">Track</option><option value="class">Class</option><option value="car">Car</option><option value="driver">Driver</option>
             </select></label>
             <div id="imported-list-toolbar" class="filter-actions">
-              <p id="imported-load-guide" class="table-load-guide" hidden>Click a lap row to load it. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
-              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="imported-list-actions" class="list-result-actions"><span id="imported-list-count" class="list-count" role="status" hidden></span><button id="reset-imported-lap-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
+              <p id="imported-load-guide" class="table-load-guide" hidden>Click on a session to load it. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
+              <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="imported-list-actions" class="list-result-actions"><button id="reset-imported-lap-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
             </div>
           </div>
           <p id="comparison-import-status" role="status"></p>
@@ -491,9 +498,11 @@
             <label>Driver<select name="driver" aria-label="Driver"><option value="">All</option></select></label>
             <label class="lmu-version-field">Game Version<select name="gameVersion" aria-label="Game Version"><option value="">All</option></select></label>
             <label>Sort By<select name="sort" aria-label="Sort By"><option value="newest">Newest Uploads</option><option value="fastest">Fastest Lap Times</option></select></label>
-            <div class="filter-actions"><button id="clear-community-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
+            <div class="filter-actions">
+              <p id="community-laps-status" class="explanatory-text" role="status"></p>
+              <button id="clear-community-filters" data-filter-idle class="button-secondary" type="button">Reset Filters</button>
+            </div>
           </form>
-          <p id="community-laps-status" role="status"></p>
           <button id="retry-community-load" class="button-secondary" type="button" hidden>Retry</button>
           <progress class="lap-transfer-progress" id="community-laps-progress" aria-label="Community lap progress" hidden></progress>
           <div class="table-wrap" id="community-laps-table" role="region" aria-label="Community lap results" tabindex="0">
@@ -550,9 +559,11 @@
         <label>Setup <select id="setup-file-picker" disabled><option value="">Choose a Setup</option></select></label>
         <label><span class="setup-comparison-label">Compare Setup With</span><select id="setup-comparison-picker" disabled><option value="">No Comparison</option></select></label>
       </div>
-      <button id="setup-clear-filters" class="button-secondary" type="button" disabled>Clear Filters</button>
+      <div class="setup-filter-actions">
+        <p id="setup-status" class="explanatory-text" role="status"></p>
+        <button id="setup-clear-filters" class="button-secondary" type="button" disabled>Reset Filters</button>
+      </div>
     </div>
-    <p id="setup-status" role="status"></p>
     <div id="setup-empty" class="viewer-empty">
       <div class="viewer-empty-panel">
         <h2>No Setup Loaded</h2>
@@ -698,19 +709,19 @@
       <label>Car <select id="record-car"></select></label>
       <label>Driver <select id="record-driver"></select></label>
       <div class="record-version-filter lmu-version-field">
-        <label for="record-version">Minimum Game Version</label>
+        <label for="record-version">Min. Version</label>
         <div class="record-version-controls">
           <span class="record-version-select">
-            <select id="record-version" aria-describedby="record-version-lock"><option value="">All Versions</option></select>
+            <select id="record-version" aria-label="Minimum game version" aria-describedby="record-version-lock"><option value="">All Versions</option></select>
           </span>
           <span id="record-version-lock" hidden class="explanatory-text">Set by Community Server</span>
         </div>
       </div>
-      <p id="evo-record-date-policy" role="status" hidden></p>
       <div id="records-list-toolbar" class="filter-actions">
+        <p id="evo-record-date-policy" class="table-load-guide" role="status" hidden></p>
         <p id="records-load-guide" class="table-load-guide" hidden>Click a record marked Ready to Open to view its telemetry. <span class="reference-match-guide" hidden>References must match the track, layout, and car class.</span></p>
         <label class="record-car-filter"><input id="record-each-car" type="checkbox" autocomplete="off"> Show Each Car Once for a Driver</label>
-        <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="records-list-actions" class="list-result-actions"><span id="records-list-count" class="list-count" role="status" hidden></span><button id="record-clear" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
+        <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="records-list-actions" class="list-result-actions"><button id="record-clear" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
       </div>
     </div>
     <div class="records-feedback">
@@ -755,26 +766,47 @@
         <div id="header-lap-gap" role="group" aria-label="Gap to Reference Lap" hidden>
           <strong id="header-total-gap"></strong>
           <div id="header-sector-gaps"></div>
-        </div>
-        <div id="reference-car-control">
-          <select id="car-select" aria-label="Compare Against Another Car in the Same Class">
-            <button type="button"><selectedcontent></selectedcontent></button>
-          </select>
+          <div id="header-lap-delta-wrap" hidden>
+            <span id="header-lap-delta-zero-label" aria-hidden="true">0 s</span>
+            <svg id="header-lap-delta" role="img" aria-label="Time gained and lost against the reference lap, from start to finish" aria-description="The dashed line marks zero seconds."
+              viewBox="0 0 420 84" preserveAspectRatio="none">
+              <defs>
+                <clipPath id="lap-delta-loss"><rect width="420" height="50"/></clipPath>
+                <clipPath id="lap-delta-gain"><rect y="50" width="420" height="34"/></clipPath>
+              </defs>
+              <line class="lap-delta-zero" x1="0" y1="50" x2="420" y2="50"/>
+              <path id="header-lap-delta-area" class="lap-delta-area"/>
+              <use href="#header-lap-delta-area" class="lap-delta-loss" clip-path="url(#lap-delta-loss)"/>
+              <use href="#header-lap-delta-area" class="lap-delta-gain" clip-path="url(#lap-delta-gain)"/>
+              <path id="header-lap-delta-trace" class="lap-delta-line"/>
+              <use href="#header-lap-delta-trace" class="lap-delta-loss" clip-path="url(#lap-delta-loss)"/>
+              <use href="#header-lap-delta-trace" class="lap-delta-gain" clip-path="url(#lap-delta-gain)"/>
+              <path id="header-lap-sector-dividers"/>
+              <g id="header-lap-playback-marker" aria-hidden="true">
+                <line class="header-lap-playback-guide" x1="0" x2="0" y1="26" y2="83"/>
+                <path id="header-lap-playback-dot" d="M0 0 h0"/>
+              </g>
+            </svg>
+            <div id="header-lap-delta-sectors" role="group" aria-label="Zoom to Sector" hidden>
+              <button type="button" aria-label="Zoom to Sector 1" aria-pressed="false"><span>S1</span><strong></strong></button>
+              <button type="button" aria-label="Zoom to Sector 2" aria-pressed="false"><span>S2</span><strong></strong></button>
+              <button type="button" aria-label="Zoom to Sector 3" aria-pressed="false"><span>S3</span><strong></strong></button>
+            </div>
+          </div>
         </div>
       </section>
       <div class="viewer-reference">
         <div class="viewer-lap-controls">
-          <label for="reference-select">Reference Lap</label>
+          <span class="viewer-reference-title">Reference Lap</span>
           <button id="remove-reference-session" data-ui-icon="close" class="button-secondary" type="button" aria-label="Clear Reference Lap" hidden>Clear</button>
         </div>
         <p id="viewer-loaded-reference" class="viewer-lap-details" role="status"></p>
-        <div id="reference-session-control" hidden>
-          <small id="reference-session-name"></small>
-        </div>
-        <div class="viewer-reference-picker">
-          <select id="reference-select">
-            <button type="button"><selectedcontent></selectedcontent></button>
-          </select>
+        <div class="compare-with-control">
+          <button type="button" id="compare-with-button" class="button-secondary" popovertarget="compare-with-menu"
+            aria-expanded="false" aria-controls="compare-with-menu"><span id="compare-with-button-label">Compare With</span><span aria-hidden="true">▾</span></button>
+          <div id="compare-with-menu" popover aria-label="Compare With">
+            <div id="compare-with-items"></div>
+          </div>
         </div>
       </div>
       <button id="export-best-lap" class="viewer-toolbar-action" data-ui-icon="share" type="button" hidden disabled>Share Your Best Lap from This Session</button>
@@ -1225,6 +1257,10 @@
 <dialog id="folders" aria-labelledby="settings-title">
   <div class="settings-header">
     <form method="dialog"><div class="dialog-title"><h2 id="settings-title">Settings</h2><button class="button-secondary" value="close" aria-label="Close" data-ui-icon="close">Close</button></div></form>
+    <div class="settings-search">
+      <input id="settings-search" type="search" placeholder="Search Settings" aria-label="Search Settings" aria-controls="settings-search-results">
+      <div id="settings-search-results" role="group" aria-label="Matching settings" hidden></div>
+    </div>
     <div id="settings-tabs" class="segmented-control" role="tablist" aria-label="Settings Sections">
       <button id="settings-tab-general" type="button" role="tab" aria-controls="settings-panel-general" aria-selected="false" tabindex="-1">General</button>
       <button id="settings-tab-display" type="button" role="tab" aria-controls="settings-panel-display" aria-selected="true">Display</button>
@@ -1796,12 +1832,12 @@
     <label>Car<select name="car"><option value="">All Cars</option></select></label>
     <label>Uploaded By<select name="driver"><option value="">All Uploaders</option></select></label>
     <label>Search<input name="query" type="search" maxlength="160" aria-label="Search community setups" placeholder="Setup, car, class, track or driver"></label>
+    <button type="submit">Search</button>
     <div class="filter-actions">
-      <button type="submit">Search</button>
+      <p id="community-setup-status" class="explanatory-text" role="status"></p>
       <button id="clear-community-setup-search" class="button-secondary" type="button">Reset Filters</button>
     </div>
   </form>
-  <p id="community-setup-status" role="status"></p>
   <div id="community-setups-table" class="table-wrap" role="region" aria-label="Shared setups" tabindex="0">
     <table>
       <thead><tr><th>Setup</th><th>Car</th><th>Class</th><th>Track</th><th>Uploaded By</th><th>Actions</th></tr></thead>

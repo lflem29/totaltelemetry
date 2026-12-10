@@ -1,9 +1,6 @@
-## Total Telemetry 1.5.071
+## Total Telemetry 1.5.072
 
-- Protects favourites when Results gain matching telemetry, preserves damaged settings during backup recovery, and keeps healthy LMU recordings visible if an import or cache write fails.
-- Expands Failed Imports confirmation with file names and reasons. Recovers notes and reference links after an interrupted telemetry move.
-- Improves Live Engineer speech priority, monitoring recovery and audio routing when an output device reconnects.
-- Makes saved segments and reference filtering consistent, adds keyboard controls to graphs and improves Track view controls in both games.
-- Adds F6 navigation for embedded browsers, shows the current browser zoom and offers Retry after a browser failure. Settings remembers its selected pane.
-- Uses a 1080p minimum layout with room for Windows scaling and the taskbar.
-- Stages Windows upgrades before activation so Setup can restore the previous version if activation fails. Cancels outstanding Records sync when the Community Server connection changes.
+- Standardises filters across My Sessions, Imported Laps, Community Laps, Records, Setups and Community Setups. Gives track and layout names more room and places removable chips beside Reset Filters.
+- Combines the track and layout filters into one chip when a layout is selected. Clearing that chip resets both filters.
+- Adds a Settings search and clearer empty results messages.
+- Adds a Compare With picker in Telemetry, clickable sector zoom on the delta trace, and a playback marker. Driver Performance highlights recurring corner losses and opens the corresponding corner against the reference lap.
