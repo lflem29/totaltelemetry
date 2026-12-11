@@ -94,7 +94,7 @@ async function exportLapZip(session, lap, destination, {stableArchive = false, n
     lmp2Variant:session.lmp2Variant,
     trackName:session.trackName, trackLayout:session.trackLayout, gameVersion:session.gameVersion,
     driver:session.driver, lap:lap.number, time:lap.time, validity:lap.validity, sectors:lap.sectors,
-    sessionMode:session.sessionMode, stableArchive, notes
+    sessionMode:session.sessionMode, sessionType:lapSessionType(session.resultsStage || session.session), stableArchive, notes
   });
 }
 
@@ -468,7 +468,7 @@ function telemetryCleanupGroup(session) {
   return JSON.stringify(dimensions);
 }
 
-function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, supportsLmp2Variants, supportsSessionMode = false) {
+function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, supportsLmp2Variants, supportsSessionMode = false, supportsSessionType = false) {
   const records = new Map();
   for (const session of supportsResultOnly ? [...sessionIndex,...resultRecordIndex] : sessionIndex) {
     if (driverIdentity(session.driver) !== driverIdentity(config.primaryDriver)) continue;
@@ -505,9 +505,10 @@ function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, 
       },Infinity);
       return Number.isFinite(best) ? best : null;
     });
-    const sessionMode = supportsSessionMode && ['online','offline'].includes(session.sessionMode) ? session.sessionMode : undefined;
+    const sessionMode = supportsSessionMode ? lapSessionMode(session.sessionMode) : undefined;
+    const sessionType = supportsSessionType ? lapSessionType(session.resultsStage || session.session) : undefined;
     records.set(key,{...fields,lapKey:session.resultOnly ? '' : recordLapKey(session,lap),
-      ...(sessionMode && {sessionMode}),
+      ...(sessionMode && {sessionMode}),...(sessionType && {sessionType}),
       ...(session.resultOnly && {resultOnly:true}),time:lap.time,sectors:lap.sectors?.slice(0,3),bestSectors,validity:lap.validity});
   }
   return records;
@@ -564,10 +565,14 @@ async function refreshTrackRecords(signal) {
   const privateRequestsAvailable = capabilities.privateRecordProtocol === 1;
   const supportsLmp2Variants = capabilities.lmp2Variants === true;
   const supportsSessionMode = capabilities.recordSessionMode === true;
-  if (state.supportsLmp2Variants !== supportsLmp2Variants || state.supportsSessionMode !== supportsSessionMode) state.sent.clear();
+  const supportsSessionType = capabilities.recordSessionType === true;
+  if (state.supportsLmp2Variants !== supportsLmp2Variants || state.supportsSessionMode !== supportsSessionMode ||
+      state.supportsSessionType !== supportsSessionType) state.sent.clear();
   state.supportsLmp2Variants = supportsLmp2Variants;
   state.supportsSessionMode = supportsSessionMode;
+  state.supportsSessionType = supportsSessionType;
   state.communityLapSessionMode = capabilities.communityLapSessionMode === true;
+  state.communityLapSessionType = capabilities.communityLapSessionType === true;
   state.privateRequestsAvailable = privateRequestsAvailable;
   const identity = privateRequestsAvailable ? trackRecordIdentity() : null;
   const catalogGeneration = generation;
@@ -582,12 +587,12 @@ async function refreshTrackRecords(signal) {
     if (!identity || config.trackRecordClientId !== identity.client || !shareTrackRecords() || !catalogCurrent()) return [];
     eligibility = {excludedSessions:0,eligibleRecords:0};
     const records = localTrackRecords(state.minimumGameVersion,eligibility,capabilities.resultOnlyTrackRecords === true,
-      supportsLmp2Variants,supportsSessionMode);
+      supportsLmp2Variants,supportsSessionMode,supportsSessionType);
     eligibility.eligibleRecords = records.size;
     return [...records].filter(([key,record]) => {
       const sent = state.sent.get(key);
       return !sent || sent.time > record.time || (sent.time === record.time &&
-        ((!sent.lapKey && record.lapKey) || (record.sessionMode && !sent.sessionMode)));
+        ((!sent.lapKey && record.lapKey) || (record.sessionMode && !sent.sessionMode) || (record.sessionType && !sent.sessionType)));
     });
   };
   let pending = [];
@@ -657,11 +662,22 @@ function lapSessionMode(mode) {
   return mode === 'online' || mode === 'offline' ? mode : undefined;
 }
 
+const lapSessionTypes = [
+  ['practice','Practice'],['qual','Qualifying'],['race','Race'],['warm','Warmup'],['test','Test Day']
+];
+
+function lapSessionType(value) {
+  if (typeof value !== 'string') return;
+  const name = value.trim().toLowerCase();
+  return lapSessionTypes.find(([prefix]) => name.startsWith(prefix))?.[1];
+}
+
 function communityLapDetails(session,lap) {
   const details = {
     track:session.trackName || session.track, layout:session.trackLayout || session.track,
     driver:session.driver, car:session.model || session.car, gameVersion:session.gameVersion, time:lap.time,
-    carClass:session.carClass, lmp2Variant:session.lmp2Variant, sessionMode:lapSessionMode(session.sessionMode)
+    carClass:session.carClass, lmp2Variant:session.lmp2Variant, sessionMode:lapSessionMode(session.sessionMode),
+    sessionType:lapSessionType(session.resultsStage || session.session)
   };
   for (const key of ['track','layout','driver','car','gameVersion','carClass','lmp2Variant']) {
     details[key] = String(details[key] ?? '').slice(0,160);
@@ -694,17 +710,20 @@ async function backfillCommunityLapModes(state,identity,signal) {
   const driver = config.primaryDriver;
   const indexed = sessionIndex;
   const attempts = state.communityModeBackfill;
-  if (attempts?.driver === driver && attempts.indexed === indexed && Date.now() < attempts.next) return;
+  const supportsType = state.communityLapSessionType;
+  if (attempts?.driver === driver && attempts.indexed === indexed && attempts.supportsType === supportsType &&
+      Date.now() < attempts.next) return;
   const local = new Map();
   for (const recording of sessionIndex) {
     const sessionMode = lapSessionMode(recording.sessionMode);
-    if (!sessionMode || driverIdentity(recording.driver) !== driverIdentity(driver)) continue;
+    const sessionType = supportsType ? lapSessionType(recording.resultsStage || recording.session) : undefined;
+    if ((!sessionMode && !sessionType) || driverIdentity(recording.driver) !== driverIdentity(driver)) continue;
     const session = primaryLapForSharing(recording);
     for (const lap of recording.laps) {
       if (!(lap.time > 0)) continue;
       const key = communityLapTimingKey(communityLapDetails(session,lap));
       const matches = local.get(key) ?? [];
-      matches.push({session,lap,sessionMode});
+      matches.push({session,lap,sessionMode,sessionType});
       local.set(key,matches);
     }
   }
@@ -716,6 +735,7 @@ async function backfillCommunityLapModes(state,identity,signal) {
   if (local.size) do {
     if (!current()) return;
     const params = new URLSearchParams({driver,match:'exact',page:String(page),revisions:'1',missingSessionMode:'1'});
+    if (supportsType) params.set('missingSessionType','1');
     const response = await communityFetch(state,'?' + params,{signal});
     const data = JSON.parse((await readCommunityBody(response,2*1024*1024)).toString('utf8'));
     if (!Array.isArray(data.laps) || !Number.isSafeInteger(data.pageCount) || data.page !== page) {
@@ -725,10 +745,14 @@ async function backfillCommunityLapModes(state,identity,signal) {
     }
     pageCount = data.pageCount;
     for (const entry of data.laps) {
-      if (!communityId.test(entry?.id ?? '') || !communityId.test(entry.revision ?? '') || lapSessionMode(entry.sessionMode)) continue;
-      for (const {session,lap,sessionMode} of local.get(communityLapTimingKey(entry)) ?? []) {
+      if (!communityId.test(entry?.id ?? '') || !communityId.test(entry.revision ?? '')) continue;
+      for (const {session,lap,sessionMode,sessionType} of local.get(communityLapTimingKey(entry)) ?? []) {
+        const mode = !lapSessionMode(entry.sessionMode) && sessionMode;
+        const type = !lapSessionType(entry.sessionType) && sessionType;
+        if (!mode && !type) continue;
         const proof = communityLapProof(session,lap,identity.secret);
-        updates.set(entry.id + ':' + proof,{id:entry.id,revision:entry.revision,proof,sessionMode});
+        updates.set(entry.id + ':' + proof,{id:entry.id,revision:entry.revision,proof,
+          ...(mode && {sessionMode:mode}),...(type && {sessionType:type})});
       }
     }
   } while (page++ < pageCount);
@@ -736,7 +760,7 @@ async function backfillCommunityLapModes(state,identity,signal) {
   while (pending.length && current()) {
     await fetchCommunityLapModes(state,signal,{updates:pending.splice(0,100)});
   }
-  if (current()) state.communityModeBackfill = {driver,indexed,next:Date.now() + 300_000};
+  if (current()) state.communityModeBackfill = {driver,indexed,supportsType,next:Date.now() + 300_000};
 }
 
 async function fetchCommunityLapModes(server,signal,body) {
@@ -745,8 +769,13 @@ async function fetchCommunityLapModes(server,signal,body) {
   });
   const {modes} = JSON.parse((await readCommunityBody(response,128*1024)).toString('utf8'));
   if (!Array.isArray(modes)) throw new Error('Invalid community lap modes.');
-  return modes.filter(mode => communityId.test(mode?.id ?? '') && communityId.test(mode.revision ?? '') &&
-    lapSessionMode(mode.sessionMode));
+  return modes.flatMap(mode => {
+    if (!communityId.test(mode?.id ?? '') || !communityId.test(mode.revision ?? '')) return [];
+    const sessionMode = lapSessionMode(mode.sessionMode);
+    const sessionType = lapSessionType(mode.sessionType);
+    return sessionMode || sessionType ? [{id:mode.id,revision:mode.revision,
+      ...(sessionMode && {sessionMode}),...(sessionType && {sessionType})}] : [];
+  });
 }
 
 async function syncCommunityLapModes(ids) {
@@ -757,7 +786,9 @@ async function syncCommunityLapModes(ids) {
   const importPrefix = server.origin + '/v1/laps/';
   const wanted = new Set(ids);
   for (const entry of config.comparisonLaps ?? []) {
-    if (!lapSessionMode(entry.sessionMode) && entry.path?.startsWith(importPrefix)) {
+    const missingStatus = !lapSessionMode(entry.sessionMode) ||
+      (state.communityLapSessionType && !lapSessionType(entry.sessionType));
+    if (missingStatus && entry.path?.startsWith(importPrefix)) {
       const id = entry.path.slice(importPrefix.length);
       if (communityId.test(id)) wanted.add(id);
     }
@@ -775,9 +806,13 @@ async function syncCommunityLapModes(ids) {
   const imports = [];
   const comparisonLaps = (config.comparisonLaps ?? []).map(entry => {
     const match = byId.get(entry.path);
-    if (!match || lapSessionMode(entry.sessionMode) || (entry.communityRevision ?? match.id) !== match.revision) return entry;
-    imports.push({path:entry.path,revision:match.revision,sessionMode:match.sessionMode});
-    return {...entry,sessionMode:match.sessionMode};
+    if (!match || (entry.communityRevision ?? match.id) !== match.revision) return entry;
+    const sessionMode = !lapSessionMode(entry.sessionMode) && match.sessionMode;
+    const sessionType = !lapSessionType(entry.sessionType) && match.sessionType;
+    if (!sessionMode && !sessionType) return entry;
+    const status = {...(sessionMode && {sessionMode}),...(sessionType && {sessionType})};
+    imports.push({path:entry.path,revision:match.revision,...status});
+    return {...entry,...status};
   });
   if (imports.length) {
     const next = {...config,comparisonLaps};
@@ -1863,7 +1898,7 @@ async function readTelemetryLap(command, payload, cacheable = true) {
 function comparisonStoragePath(filename) {
   return path.join(app.getPath('userData'), 'comparison-laps', filename);
 }
-async function storeComparisonLap(source, migrate = false, sourceKey = source, communityRevision, sessionMode) {
+async function storeComparisonLap(source, migrate = false, sourceKey = source, communityRevision, sessionMode, sessionType) {
   const stats = await fs.promises.stat(source);
   const extension = path.extname(source).toLowerCase();
   if ((extension !== '.zip' && !(migrate && extension === '.csv')) || !stats.isFile() || stats.size > 200_000_000) {
@@ -1877,8 +1912,9 @@ async function storeComparisonLap(source, migrate = false, sourceKey = source, c
     const lap = await backend('import-comparison-lap', {path:destination});
     const entries = config.comparisonLaps ?? [];
     const previous = entries.find(item => item.path === sourceKey);
+    const type = lapSessionType(sessionType);
     const entry = {...lap, path:sourceKey, storedFile, ...(communityRevision && {communityRevision}),
-      ...(lapSessionMode(sessionMode) && {sessionMode})};
+      ...(lapSessionMode(sessionMode) && {sessionMode}),...(type && {sessionType:type})};
     const comparisonLaps = migrate
       ? entries.map(item => item === previous ? entry : item)
       : [...entries.filter(item => item.path !== sourceKey), entry];
@@ -5185,6 +5221,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       Number.isFinite(item.time) && item.time > 0).map(item => ({
         id:item.id, time:item.time, revision:communityId.test(item.revision ?? '') ? item.revision : item.id,
         ...(!evo && lapSessionMode(item.sessionMode) && {sessionMode:item.sessionMode}),
+        ...(!evo && lapSessionType(item.sessionType) && {sessionType:lapSessionType(item.sessionType)}),
         ...Object.fromEntries(['track','layout','driver','car','gameVersion','carClass','lmp2Variant'].map(key =>
           [key, typeof item[key] === 'string' ? item[key].slice(0, 160) : '']))
       }));
@@ -5261,7 +5298,8 @@ if (primaryInstance) app.whenReady().then(async () => {
       temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tt-community-'));
       const source = path.join(temporary, 'lap.zip');
       await fs.promises.writeFile(source, archive);
-      await storeComparisonLap(source,false,sourceKey,digest,response.headers.get('x-tt-session-mode'));
+      await storeComparisonLap(source,false,sourceKey,digest,response.headers.get('x-tt-session-mode'),
+        response.headers.get('x-tt-session-type'));
       return config.comparisonLaps;
     } finally {
       communityImports.delete(sourceKey);

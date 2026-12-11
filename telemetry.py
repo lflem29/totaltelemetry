@@ -873,7 +873,8 @@ def results_track_records(results, recordings, primary_driver):
             records[key] = dict(trackName=track, trackLayout=layout, driver=name, model=model,
                                 carClass=category, lmp2Variant=variant,
                                 gameVersion=result['gameVersion'], recorded=result['recorded'],
-                                resultOnly=True, bestSectors=best_sectors, sessionMode=results_session_mode(result),
+                                resultOnly=True, bestSectors=best_sectors, session=driver['stage'],
+                                sessionMode=results_session_mode(result),
                                 laps=[dict(number=best['number'], kind='complete', validity='official',
                                            time=best['time'], sectors=sectors)])
     return list(records.values())
@@ -1501,6 +1502,8 @@ def export_lap(payload):
                 lap_metadata['sectors'] = sectors
             if payload.get('sessionMode') in ('online', 'offline'):
                 lap_metadata['sessionMode'] = payload['sessionMode']
+            if payload.get('sessionType') in ('Practice', 'Qualifying', 'Race', 'Warmup', 'Test Day'):
+                lap_metadata['sessionType'] = payload['sessionType']
             if lap_metadata:
                 metadata_name = 'lap-metadata.json'
                 # Community Laps uses the ZIP hash so retrying the same request must reuse the same entry timestamp.
@@ -1659,6 +1662,8 @@ def import_comparison_lap(payload):
                      'start':0, 'end':end, 'kind':'complete', 'sectors':comparison_sectors(lap_metadata.get('sectors'), duration)}}
     if lap_metadata.get('sessionMode') in ('online', 'offline'):
         result['sessionMode'] = lap_metadata['sessionMode']
+    if lap_metadata.get('sessionType') in ('Practice', 'Qualifying', 'Race', 'Warmup', 'Test Day'):
+        result['sessionType'] = lap_metadata['sessionType']
     shared_notes = portable_lap_notes(notes, end)
     if shared_notes:
         result['notes'] = shared_notes

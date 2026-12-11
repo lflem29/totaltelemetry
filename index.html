@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.097</title>
+<title>Total Telemetry · v1.5.098</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -457,7 +457,7 @@
             </figure>
             <button id="empty-folders">Choose Folder</button>
           </div>
-          <div class="table-wrap lap-list-table recent-session-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th class="session-mode" scope="col">Online</th><th>Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Laps</th><th class="numeric-cell" data-tooltip="Estimated from recorded speed over time">Distance Driven</th><th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
+          <div class="table-wrap lap-list-table recent-session-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th>Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Laps</th><th class="numeric-cell" data-tooltip="Estimated from recorded speed over time">Distance Driven</th><th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
           <details id="issues" hidden><summary>Files That Did Not Import</summary><ul id="issue-list"></ul>
             <button type="button" class="button-secondary" id="trash-failed-imports" hidden>Clean Up Files That Did Not Import</button>
             <p id="trash-failed-imports-status" role="status"></p>
@@ -485,7 +485,7 @@
           <div id="imported-empty-state" class="list-empty"><p id="imported-laps-empty" hidden>No saved laps yet.</p></div>
           <div class="table-wrap lap-list-table imported-lap-table" id="imported-laps-table" role="region" aria-label="Imported Laps Table" tabindex="0" hidden>
             <table aria-labelledby="comparison-laps-title">
-              <thead><tr><th>Driver</th><th>Track</th><th>Layout</th><th>Car</th><th class="numeric-cell">Best Lap</th><th class="session-mode lmu-session-mode" scope="col">Online</th><th class="lmu-version-field">Game Version</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Driver</th><th>Track</th><th>Layout</th><th>Car</th><th class="numeric-cell">Best Lap</th><th class="lmu-session-mode" scope="col">Session Type</th><th class="lmu-version-field">Game Version</th><th>Actions</th></tr></thead>
               <tbody id="comparison-lap-list"></tbody>
             </table>
           </div>
@@ -506,7 +506,7 @@
           <progress class="lap-transfer-progress" id="community-laps-progress" aria-label="Community lap progress" hidden></progress>
           <div class="table-wrap" id="community-laps-table" role="region" aria-label="Community lap results" tabindex="0">
             <table aria-label="Community Laps">
-              <thead><tr><th>Driver</th><th>Track</th><th>Layout</th><th>Car</th><th class="numeric-cell">Best Lap</th><th class="session-mode lmu-session-mode" scope="col">Online</th><th class="lmu-version-field">Game Version</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Driver</th><th>Track</th><th>Layout</th><th>Car</th><th class="numeric-cell">Best Lap</th><th class="lmu-session-mode" scope="col">Session Type</th><th class="lmu-version-field">Game Version</th><th>Actions</th></tr></thead>
               <tbody id="community-laps-list"></tbody>
             </table>
           </div>
@@ -734,7 +734,7 @@
     </div>
     <div id="records-empty-state" class="list-empty"><p id="records-status" class="explanatory-text" role="status"></p></div>
     <div id="records-table" class="table-wrap lap-list-table" role="region" aria-label="Track Records Table" tabindex="0" hidden><table>
-      <thead><tr><th>Class</th><th scope="col">Driver</th><th>Car</th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>Best Lap</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S1</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S2</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S3</strong></span></th><th class="record-date">Date</th><th class="session-mode lmu-session-mode" scope="col">Online</th><th class="lmu-version-field">Game Version</th><th scope="col" class="record-telemetry">Telemetry</th><th scope="col" class="session-comparison">Reference</th></tr></thead>
+      <thead><tr><th>Class</th><th scope="col">Driver</th><th>Car</th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>Best Lap</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S1</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S2</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S3</strong></span></th><th class="record-date">Date</th><th class="lmu-session-mode" scope="col">Session Type</th><th class="lmu-version-field">Game Version</th><th scope="col" class="record-telemetry">Telemetry</th><th scope="col" class="session-comparison">Reference</th></tr></thead>
       <tbody id="record-rows"></tbody>
     </table></div>
   </section>

@@ -1219,25 +1219,25 @@ button[data-filter-idle]{visibility:hidden}
 .recent-session-table :is(th,td){padding-inline:8px}
 .recent-session-table td{padding-block:4px}
 .recent-session-table thead th:first-child{width:14em}
-.recent-session-table thead th:nth-child(3 of :not(.session-mode)){width:8em}
-.recent-session-table thead th:nth-child(4 of :not(.session-mode)){width:8em}
-.recent-session-table thead th:nth-child(5 of :not(.session-mode)){width:6.5em}
-.recent-session-table thead th:nth-child(6 of :not(.session-mode)){width:4.5em}
-.recent-session-table thead th:nth-child(7 of :not(.session-mode)){width:8.5em}
-.recent-session-table thead th:nth-child(8 of :not(.session-mode)){width:14em}
+.recent-session-table thead th:nth-child(3){width:8em}
+.recent-session-table thead th:nth-child(4){width:8em}
+.recent-session-table thead th:nth-child(5){width:6.5em}
+.recent-session-table thead th:nth-child(6){width:4.5em}
+.recent-session-table thead th:nth-child(7){width:8.5em}
+.recent-session-table thead th:nth-child(8){width:14em}
 .recent-session-table thead .session-actions{width:var(--session-action-width)}
 .recent-session-table thead th{box-sizing:border-box}
 .recent-session-table .recent-session-track > :is(strong,small){white-space:normal;overflow-wrap:anywhere}
 .recent-session-table .session-comparison :is(.reference-explanation-trigger,.reference-add){max-inline-size:100%}
-.recent-session-table :is(th,td):nth-child(-n+2 of :not(.session-mode)){text-align:left}
-.recent-session-table :is(th,td):nth-child(n+3 of :not(.session-mode)):nth-child(-n+8 of :not(.session-mode)){text-align:center}
+.recent-session-table :is(th,td):nth-child(-n+2){text-align:left}
+.recent-session-table :is(th,td):nth-child(n+3):nth-child(-n+8){text-align:center}
 .recent-session-table .session-actions{
   position:sticky;inset-inline-end:0;z-index:1;text-align:right;box-shadow:-1px 0 var(--rule)
 }
 .recent-session-table thead .session-actions{z-index:2}
 .recent-session-table tbody .session-actions{background:var(--bg)}
 .recent-session-table tbody .session-row:is(:hover,:focus-within) .session-actions{background:var(--raised)}
-.recent-session-table td:nth-child(n+4 of :not(.session-mode)):nth-child(-n+7 of :not(.session-mode)){font-size:1.25em}
+.recent-session-table td:nth-child(n+4):nth-child(-n+7){font-size:1.25em}
 .lap-list-table tbody tr:hover{background:var(--bg)}
 .lap-list-table tbody .session-row:is(:hover,:focus-within){background:var(--raised)}
 .lap-list-table td small{font-size:.85em;color:var(--muted)}
@@ -1263,8 +1263,9 @@ button{text-transform:capitalize}
 #records-table :is(th,td){padding-inline:8px}
 #records-table :is(thead tr,.record-result) > :is(th,td):nth-child(n+4):not(:last-child){text-align:center}
 #records-table .record-reading{display:inline-flex;align-items:baseline;gap:4px}
-th.session-mode{width:4em;white-space:nowrap}
-:is(#session-wrap,#records-table) :is(th,td).session-mode{text-align:center}
+.session-status .session-mode{display:flex;justify-content:center;align-items:center;gap:.4em;
+  margin-block-start:2px;font-size:.85em;line-height:1.2;color:var(--muted)}
+th.lmu-session-mode{white-space:nowrap}
 .session-mode svg{width:1.1em;height:1.1em;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .session-mode svg[data-mode=online]{color:#83cf8a}
 .session-mode svg[data-mode=offline]{color:#ff8588}
@@ -1273,7 +1274,11 @@ th.session-mode{width:4em;white-space:nowrap}
 #records-table .record-lap-timing .record-reading{flex-direction:column;align-items:center;gap:0;line-height:1.2}
 .record-lap-details{display:inline-flex;align-items:baseline;gap:4px}
 .record-lap-validity{font-size:.85em;color:var(--muted)}
-#records-table .record-lap-timing .record-fastest svg{color:var(--fastest-lap,#c084fc)}
+#records-table .record-lap-timing .record-fastest{position:relative;padding-inline:calc(1em + 4px)}
+#records-table .record-lap-timing .record-fastest svg{
+  position:absolute;inset-inline-start:0;inset-block-start:50%;transform:translateY(-50%);
+  margin:0;color:var(--fastest-lap,#c084fc)
+}
 #records-table th .record-reading{font:inherit}
 #records-table th .record-reading strong{font:inherit}
 #records-table td .record-reading{color:var(--fg)}
@@ -1318,7 +1323,7 @@ th.session-mode{width:4em;white-space:nowrap}
 .chart .speed-chart-head{gap:6px}
 .chart .top-speed-button{
   padding:0;border:0;background:transparent;color:inherit;font:inherit;text-transform:none;
-  text-decoration:underline;text-underline-offset:.18em
+  text-decoration:none
 }
 .chart .card-head.speed-chart-head output{font:700 calc(15.4px * var(--text-scale)) Geist,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .chart-export{flex-shrink:0}

@@ -2684,7 +2684,7 @@ function importedLapRow(entry,open,referenceAction,remove,rowActionLabel) {
   const cells = referenceLapCells(entry.driver,entry.trackName || entry.track,entry.trackLayout || entry.track,
     entry.car,entry.lap?.time,entry.gameVersion);
   if (entry.evoId) cells.pop();
-  else cells.splice(-1,0,sessionModeCell(entry.sessionMode));
+  else cells.splice(-1,0,sessionStatusCell(entry.sessionType,entry.sessionMode));
   addLoadedLapLabel(cells[1],entry.path,entry.lap?.id);
   addLoadedReferenceLabel(cells[1],entry.path,entry.lap?.id);
   const actions = node('td');
@@ -3014,8 +3014,8 @@ function communityLapRow(lap, ownerActions) {
   const cells = referenceLapCells(lap.driver,lap.track,lap.layout,lap.car,lap.time,lap.gameVersion);
   if (evo) cells.pop();
   else {
-    cells.splice(-1,0,sessionModeCell(lap.sessionMode));
-    if (lap.sessionMode !== 'online' && lap.sessionMode !== 'offline') {
+    cells.splice(-1,0,sessionStatusCell(lap.sessionType,lap.sessionMode));
+    if (!lap.sessionType || !['online','offline'].includes(lap.sessionMode)) {
       row.dataset.communityModeId = lap.id;
       row.dataset.communityModeRevision = lap.revision ?? lap.id;
     }
@@ -4047,16 +4047,25 @@ async function refreshCommunityLapModes() {
     for (const row of rows) {
       const mode = modes.get(row.dataset.communityModeId);
       if (!row.isConnected || !mode || mode.revision !== row.dataset.communityModeRevision) continue;
-      row.querySelector('.session-mode').replaceWith(sessionModeCell(mode.sessionMode));
-      delete row.dataset.communityModeId;
-      delete row.dataset.communityModeRevision;
+      const cell = row.querySelector('.session-status');
+      if (!cell) continue;
+      const sessionType = cell.dataset.sessionType || mode.sessionType;
+      const sessionMode = cell.dataset.sessionMode || mode.sessionMode;
+      if (sessionType !== (cell.dataset.sessionType || undefined) || sessionMode !== (cell.dataset.sessionMode || undefined)) {
+        cell.replaceWith(sessionStatusCell(sessionType,sessionMode));
+      }
+      if (sessionType && sessionMode) {
+        delete row.dataset.communityModeId;
+        delete row.dataset.communityModeRevision;
+      }
     }
     const imports = new Map(result.imports.map(mode => [mode.path,mode]));
     if (!imports.size) return;
     settings.comparisonLaps = (settings.comparisonLaps ?? []).map(entry => {
       const mode = imports.get(entry.path);
       return mode && (entry.communityRevision ?? entry.path.split('/').at(-1)) === mode.revision
-        ? {...entry,sessionMode:mode.sessionMode} : entry;
+        ? {...entry,...(!['online','offline'].includes(entry.sessionMode) && mode.sessionMode && {sessionMode:mode.sessionMode}),
+          ...(!entry.sessionType && mode.sessionType && {sessionType:mode.sessionType})} : entry;
     });
     if (view === 'library') renderComparisonLaps();
   } catch { /* The next record sync retries the optional mode lookup. */ }
@@ -4812,17 +4821,19 @@ function recordTelemetryAlternative(row, standings, localTelemetry, minimum) {
   return available.sort((a,b) => a.time - b.time)[0];
 }
 
-function sessionModeCell(mode) {
-  const cell = node('td',undefined,'session-mode');
+function sessionStatusCell(type,mode) {
+  const cell = recentSessionTypeCell(type);
+  cell.classList.add('session-status');
+  if (type) cell.dataset.sessionType = type;
   const icons = {online:'globe',offline:'globeOff',unknown:'question'};
-  const labels = {online:'Online session',offline:'Offline session',unknown:'Online status unknown'};
+  const labels = {online:'Online',offline:'Offline',unknown:'Unknown'};
   const kind = mode === 'online' || mode === 'offline' ? mode : 'unknown';
+  const status = node('span',labels[kind],'session-mode');
   const icon = uiIcon(icons[kind]);
   icon.dataset.mode = kind;
-  icon.removeAttribute('aria-hidden');
-  icon.setAttribute('role','img');
-  icon.setAttribute('aria-label',labels[kind]);
-  cell.append(icon);
+  if (kind !== 'unknown') cell.dataset.sessionMode = kind;
+  status.prepend(icon);
+  cell.append(status);
   return cell;
 }
 
@@ -5298,7 +5309,7 @@ function renderRecords(lastSession) {
     addLoadedReferenceLabel(driverCell,telemetryPath,telemetryLapId);
     row.append(recordClassCell(session), driverCell, carLabel('td',car,session.car), time,...sectors,
       node('td', dateLabel(session.recorded, australianDate), 'record-date'),
-      ...(evo ? [] : [sessionModeCell(session.sessionMode),node('td',version || 'Unknown')]), telemetryCell, referenceCell);
+      ...(evo ? [] : [sessionStatusCell(session.sessionType || session.session || session.resultsStage,session.sessionMode),node('td',version || 'Unknown')]), telemetryCell, referenceCell);
     rows.push(row);
   }
   const recordRows = $('record-rows');
@@ -5746,9 +5757,8 @@ function recentSessionRow(session) {
   }));
   row.append(
     timestamp,
-    sessionModeCell(session.sessionMode),
     track,
-    recentSessionTypeCell(session.session),
+    sessionStatusCell(session.session || session.resultsStage,session.sessionMode),
     result,
     node('td', lapTime(session.best), 'session-metric session-best numeric-cell'),
     node('td', session.timed, 'session-metric numeric-cell'),

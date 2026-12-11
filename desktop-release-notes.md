@@ -1,5 +1,6 @@
-## Total Telemetry 1.5.097
+## Total Telemetry 1.5.098
 
-- Records, Imported Laps and Community Laps use the same lap-time size and theme colour as My Sessions.
-- Records shows the gap beneath the lap time and uses shorter reference availability messages.
-- Total Telemetry requests a full repaint when the main window regains focus, to address the occasional blank window.
+- Combines LMU session type and connection status in My Sessions, Records, Imported Laps and Community Laps. The second line shows Online, Offline or Unknown with its icon.
+- Centres the best lap time in Records and keeps the purple stopwatch alongside the fastest lap.
+- Removes the Top Speed underline. Clicking Top Speed still locks the cursor and flashes the peak.
+- Includes session type in portable lap files. Shared records and uploads receive the type through Community Server 1.5.007 when the original session can be matched.
