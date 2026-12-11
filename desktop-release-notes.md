@@ -1,4 +1,4 @@
-## Total Telemetry 1.5.089
+## Total Telemetry 1.5.090
 
 - LMU Records checks Community Laps before asking for private telemetry. A matching upload can be downloaded directly from Records.
 - Compare Best Laps can download the shared lap and open it against your compatible recorded best lap in one click.
