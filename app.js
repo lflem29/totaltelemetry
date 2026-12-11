@@ -2399,16 +2399,16 @@ function compatibleReferenceSessions(first, second) {
 
 function referenceUnavailableReason(session, hasTelemetry, isCurrentLap = false) {
   if (!selected || !lap) return 'Load a session first.';
-  if (lap.kind !== 'complete') return 'Select a complete lap before choosing a reference.';
-  if (isCurrentLap) return 'This lap is already the loaded lap.';
-  if (!hasTelemetry) return 'No complete telemetry lap is available as a reference.';
+  if (lap.kind !== 'complete') return 'Select a complete lap.';
+  if (isCurrentLap) return 'Already loaded.';
+  if (!hasTelemetry) return 'No complete telemetry lap.';
   if (session.path === selected.path) return '';
   const current = referenceDimensions(selected);
   const candidate = referenceDimensions(session);
-  if (!current.concat(candidate).every(Boolean)) return 'Track, layout or car class information is missing.';
-  if (candidate[0] !== current[0]) return 'Different track. Choose a lap from the loaded track.';
-  if (candidate[1] !== current[1]) return 'Different track layout. Choose a lap from the loaded layout.';
-  if (candidate[2] !== current[2]) return 'Different car class. Choose a lap from the loaded car class.';
+  if (!current.concat(candidate).every(Boolean)) return 'Missing session details.';
+  if (candidate[0] !== current[0]) return 'Different track.';
+  if (candidate[1] !== current[1]) return 'Different layout.';
+  if (candidate[2] !== current[2]) return 'Different car class.';
   return '';
 }
 
@@ -5100,7 +5100,7 @@ function renderRecords(lastSession) {
     const referenceCell = node('td', undefined, 'session-comparison');
     const telemetryCell = node('td', undefined, 'record-telemetry');
     let missingTelemetry = !friend && !session.path;
-    let telemetryPath, telemetryLapId;
+    let telemetryPath, telemetryLapId, compareUnavailable;
     if (evo) {
       const matching = matchedEvoTelemetry(session,bestLap);
       if (matching) {
@@ -5216,7 +5216,7 @@ function renderRecords(lastSession) {
         };
         referenceCell.prepend(compare);
       } else if ((imported || shared) && ownRecord?.session.resultOnly) {
-        referenceCell.prepend(node('small','Your Best Lap Has No Telemetry'));
+        compareUnavailable = 'Your best has no telemetry.';
       }
     } else {
       if (session.path) {
@@ -5296,7 +5296,8 @@ function renderRecords(lastSession) {
       if (!telemetryCell.textContent) telemetryCell.append(node('em','No telemetry recorded','record-no-telemetry explanatory-text'));
       if (!referenceCell.children.length) referenceCell.append(unavailableRecordReference('Telemetry required.'));
     }
-    const referenceReason = referenceCell.querySelector('.reference-explanation-trigger')?.getAttribute('aria-description');
+    const referenceReason = referenceCell.querySelector('.reference-explanation-trigger')?.getAttribute('aria-description') ||
+      compareUnavailable;
     if (referenceReason) referenceCell.append(node('em',referenceReason,'record-reference-reason explanatory-text'));
     const driverCell = node('td');
     driverCell.append(node('strong',session.driver || 'Unknown Driver'));
