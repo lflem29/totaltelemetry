@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.082</title>
+<title>Total Telemetry · v1.5.083</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -682,7 +682,8 @@
     <div class="records-heading">
       <div class="actions records-heading-actions">
         <div class="records-session-actions">
-          <button id="record-last-session" type="button">Filter by Last Session</button>
+          <button id="record-last-session" type="button">Match Latest Session</button>
+          <button id="record-match-loaded" class="button-secondary" type="button" disabled>Match Loaded Lap</button>
           <label class="check"><input id="hide-friend-records" type="checkbox"> Hide Friends’ Records</label>
         </div>
         <div class="records-upload">
@@ -726,9 +727,9 @@
     <div class="records-feedback">
 
     </div>
-    <div id="records-empty-state" class="list-empty"><p id="records-status" role="status"></p></div>
+    <div id="records-empty-state" class="list-empty"><p id="records-status" class="explanatory-text" role="status"></p></div>
     <div id="records-table" class="table-wrap lap-list-table" role="region" aria-label="Track Records Table" tabindex="0" hidden><table>
-      <thead><tr><th>Class</th><th scope="col">Driver</th><th>Car</th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>Best Lap</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S1</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S2</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S3</strong></span></th><th class="record-date">Date</th><th class="lmu-version-field">Game Version</th><th scope="col" class="record-telemetry">Telemetry Available</th><th scope="col" class="session-comparison">Reference</th></tr></thead>
+      <thead><tr><th>Class</th><th scope="col">Driver</th><th>Car</th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>Best Lap</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S1</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S2</strong></span></th><th scope="col" class="numeric-cell"><span class="record-reading"><strong>S3</strong></span></th><th class="record-date">Date</th><th class="lmu-version-field">Game Version</th><th scope="col" class="record-telemetry">Telemetry</th><th scope="col" class="session-comparison">Reference</th></tr></thead>
       <tbody id="record-rows"></tbody>
     </table></div>
   </section>
@@ -746,7 +747,7 @@
       <div class="viewer-session">
         <div class="viewer-lap-controls">
           <button id="clear-viewer-session" data-ui-icon="close" class="button-secondary" type="button" aria-label="Clear Loaded Session">Clear</button>
-          <label for="lap-select">Session Lap</label>
+          <label id="viewer-session-title" for="lap-select">Session Lap</label>
           <button id="view-recording-rates" data-ui-icon="wave" class="button-secondary" type="button" aria-haspopup="dialog" aria-label="View Recording Rates" data-tooltip="View Recording Rates">Rates</button>
         </div>
         <p id="viewer-loaded-session" class="viewer-lap-details selected-color"></p>
@@ -803,7 +804,7 @@
       </section>
       <div class="viewer-reference">
         <div class="viewer-lap-controls">
-          <span class="viewer-reference-title">Reference Lap</span>
+          <span id="viewer-reference-title" class="viewer-reference-title">Reference Lap</span>
           <button id="remove-reference-session" data-ui-icon="close" class="button-secondary" type="button" aria-label="Clear Reference Lap" hidden>Clear</button>
         </div>
         <p id="viewer-loaded-reference" class="viewer-lap-details" role="status"></p>
@@ -1896,6 +1897,7 @@
   </label>
   <p id="best-lap-export-status" role="status"></p>
   <progress class="lap-transfer-progress" id="best-lap-export-progress" aria-label="Lap upload progress" hidden></progress>
+  <p id="best-lap-upload-summary" class="explanatory-text" aria-live="polite" hidden></p>
   <div class="actions">
     <button id="best-lap-export-local" type="button">Export Locally</button>
     <button id="best-lap-export-discord" type="button">Export to Discord</button>

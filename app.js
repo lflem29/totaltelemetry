@@ -58,6 +58,7 @@ const referenceTraceLabel = 'Reference Lap';
 let referenceLoading = false;
 let referenceSessionPath;
 let referenceSessionLapId;
+let bestLapComparison;
 let loadGeneration = 0, ready = false;
 let view = 'library';
 let windowFocus = 'main';
@@ -300,6 +301,7 @@ const uiIconPaths = {
   update: 'M20 4v5h-5m5 0a8 8 0 1 0 .1 6',
   fitTrack: 'M7 3H3v4m14-4h4v4m0 10v4h-4M7 21H3v-4m4-2V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-2a2 2 0 0 0-2 2v1a2 2 0 0 1-4 0Z',
   importLap: 'M8 7V4h7l4 4v12H8v-3m7-13v4h4M3 12h10m-3-3 3 3-3 3',
+  check: 'M5 12l5 5L20 7',
   share: 'M15.4 5.5l-6.8 4m0 5 6.8 4M21 4a3 3 0 1 0-6 0 3 3 0 1 0 6 0ZM9 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0Zm12 8a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z',
   circuit: 'M4 15c0-2 2-3 3-5l2-4c1-2 4-2 5 0l1 3c.5 1 1 1 2 1h2a2 2 0 0 1 2 2v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-4Z',
   compare: 'M3 5h7v14H3zM14 5h7v14h-7zM6 9h1m-1 4h1m10-4h1m-1 4h1',
@@ -2086,6 +2088,14 @@ function readCommunitySetupCriteria() {
     ...Object.fromEntries(communitySetupFilters.map(({key,select}) => [key,select.value]))};
 }
 
+function emptyTableRow(status,columns) {
+  const row = node('tr',undefined,'records-empty-row');
+  const cell = row.insertCell();
+  cell.colSpan = columns;
+  cell.append(status);
+  return row;
+}
+
 function renderCommunitySetups() {
   const catalog = communitySetupCatalog;
   const rows = (catalog?.setups ?? []).map(entry => {
@@ -2125,6 +2135,10 @@ function renderCommunitySetups() {
     row.insertCell().append(actions);
     return row;
   });
+  const statusInTable = !rows.length && catalog?.total === 0 && !communitySetupBusy &&
+    communitySetupStatus.dataset.catalogStatus === 'true' && !communitySetupStatus.classList.contains('status-error');
+  if (statusInTable) rows.push(emptyTableRow(communitySetupStatus,6));
+  else $('clear-community-setup-search').parentElement.prepend(communitySetupStatus);
   $('community-setup-list').replaceChildren(...rows);
   $('community-setup-prev').disabled = communitySetupBusy || !catalog || catalog.page <= 1;
   $('community-setup-next').disabled = communitySetupBusy || !catalog || catalog.page >= catalog.pageCount;
@@ -2994,18 +3008,35 @@ function communityLapRow(lap, ownerActions) {
   const evo = isEvoWorkspace();
   const source = communityLapSource(lap.id);
   const origin = source && new URL(source).origin;
-  const imported = evo ? evoEntries.find(entry => entry.communityId === lap.id &&
+  const findImported = () => evo ? evoEntries.find(entry => entry.communityId === lap.id &&
     entry.communityOrigin === origin) : (settings.comparisonLaps ?? []).find(entry => entry.path === source);
+  const imported = findImported();
   const updateAvailable = !evo && imported && (imported.communityRevision ?? lap.id) !== (lap.revision ?? lap.id);
+  const open = node('button','Open Telemetry','record-open-telemetry');
+  open.type = 'button';
+  addButtonIcon(open,'wave');
+  open.onclick = () => {
+    if (communityOperation) return;
+    const local = findImported();
+    if (local) {
+      if (evo) void openEvoRecording(local);
+      else void openImportedLap(local);
+    } else {
+      void loadCommunityPage(1);
+    }
+  };
   if (imported && !updateAvailable) {
-    importAction.append(node('span', 'Imported', 'telemetry-status'));
+    importAction.append(open);
   } else {
-    const add = node('button', updateAvailable ? 'Update Imported Lap' : 'Import Lap');
-    addButtonIcon(add, 'importLap');
+    const add = node('button',updateAvailable ? 'Update Imported Lap' : 'Download Telemetry','record-request');
+    addButtonIcon(add,'download');
+    const label = add.querySelector('.icon-button-label');
     add.type = 'button';
     add.onclick = async () => {
       if (communityOperation) return;
       beginCommunityOperation('download');
+      label.textContent = 'Downloading…';
+      add.setAttribute('aria-busy','true');
       try {
         if (evo) {
           evoEntries = await lmu.evoCommunityLap('download',lap.id);
@@ -3013,16 +3044,20 @@ function communityLapRow(lap, ownerActions) {
         } else {
           settings.comparisonLaps = await lmu.importCommunityLap(lap.id,lap.revision);
         }
+        const local = findImported();
+        if (!local) throw new Error('The downloaded lap is unavailable.');
         if (updateAvailable && selected?.imported && selected.path === source) {
-          selected.notes = settings.comparisonLaps.find(entry => entry.path === source)?.notes;
+          selected.notes = local.notes;
           renderTelemetryBookmarks();
         }
         renderLibrary();
-        add.replaceWith(node('span', 'Imported', 'telemetry-status'));
+        add.replaceWith(open);
         communityStatus.textContent = updateAvailable ? 'Imported lap updated.' : 'Lap saved to Imported Laps.';
       } catch (error) {
+        label.textContent = 'Retry Download';
         communityStatus.textContent = error.message.replace(/^Error invoking remote method '[^']+': Error: /, '');
       } finally {
+        add.removeAttribute('aria-busy');
         endCommunityOperation();
       }
     };
@@ -3081,6 +3116,8 @@ async function loadCommunityPage(page, message = '', append = false) {
   const retry = $('retry-community-load');
   retry.hidden = true;
   communityScroll.disconnect();
+  $('clear-community-filters').parentElement.prepend(communityStatus);
+  communityList.querySelector('.records-empty-row')?.remove();
   if (!append) {
     communityPage = communityPageCount = 1;
     communityList.replaceChildren();
@@ -3115,6 +3152,7 @@ async function loadCommunityPage(page, message = '', append = false) {
       limited ? 'This server version shows up to 1,000 recent uploads. Update the server to search older laps.' : '');
     communityList.append(...laps.map(lap => communityLapRow(lap, ownerActions)));
     const shown = communityList.rows.length;
+    if (!shown && !laps.length && !message) communityList.append(emptyTableRow(communityStatus,game === 'evo' ? 6 : 7));
     communityPager.textContent = shown && shown < total ? shown + ' of ' + total + ' laps' : '';
     if (current < pageCount && laps.length) communityScroll.observe(communityList.lastElementChild);
   } catch (error) {
@@ -3201,6 +3239,7 @@ $('community-server-form').onsubmit = async event => {
     friendRecords = [];
     sharedRecordLaps = new Set();
     sharedRecordCatalog = [];
+    updateBestLapExport();
     sharedRecordLookup++;
     sharedRecordLookupActive = false;
     if (view === 'records') void refreshSharedRecordLaps();
@@ -4592,6 +4631,7 @@ async function refreshSharedRecordLaps(force = false) {
   }
   sharedRecordLaps = shared;
   sharedRecordCatalog = catalog;
+  updateBestLapExport();
   refreshRecordsFromScan();
 }
 
@@ -4690,6 +4730,23 @@ function recordTimingCell(milliseconds, benchmark, index) {
   return cell;
 }
 
+function addRecordTelemetryOpen(row,cell,open) {
+  bindOpenableRow(row,open);
+  const action = node('button','Open Telemetry','record-open-telemetry');
+  action.type = 'button';
+  action.dataset.focusAction = 'open-telemetry';
+  addButtonIcon(action,'wave');
+  action.onclick = () => { void open(); };
+  cell.prepend(action);
+}
+
+function unavailableRecordReference(reason) {
+  const action = node('button',useAsReferenceLabel,'reference-add');
+  action.type = 'button';
+  addButtonIcon(action,'bookmark');
+  return referenceControl(action,reason);
+}
+
 function renderRecords(lastSession) {
   recordsRefreshPending = false;
   const restoreNotifiedFocus = document.activeElement?.classList.contains('record-notification-target');
@@ -4701,11 +4758,11 @@ function renderRecords(lastSession) {
   const snapshot = activeTrophySnapshot();
   const candidates = evo ? evoLocalRecords.map(record => evoRecordCandidate(record)) : localRecordCandidates();
   let evoTelemetryIndex;
-  function matchedEvoTelemetry(session,bestLap) {
+  function matchedEvoTelemetry(session,bestLap,compatibleOnly = compatibleReferencesOnly) {
     evoTelemetryIndex ??= indexEvoRecordTelemetry();
     const key = evoTelemetryRecordKey(session.trackName,session.trackLayout,session.model || session.car,session.driver,bestLap.time);
     const matching = evoTelemetryIndex.exact.get(key) ?? evoTelemetryIndex.linked.get(key);
-    if (!matching || (compatibleReferencesOnly && !matchesReferenceSession(evoViewerSession(matching.recording)))) return;
+    if (!matching || (compatibleOnly && !matchesReferenceSession(evoViewerSession(matching.recording)))) return;
     return matching;
   }
   if (snapshot?.ownKey === normaliseDriverName(primaryDriver) && snapshot) {
@@ -4782,10 +4839,16 @@ function renderRecords(lastSession) {
   if (locked && serverMinimum === null) candidates.length = 0;
   renderRecordMedals();
   $('record-last-session').disabled = !(evo ? evoLocalRecords.length : sessions.length);
+  $('record-match-loaded').disabled = !selected || !lap || Boolean(selected.evoId) !== evo;
   const fastest = new Map();
   const standings = new Map();
   const localTelemetry = new Map();
   const showEachCar = $('record-each-car').checked;
+  const scopeFilters = filters.slice(0,3);
+  let hasScopedRecords = false;
+  let hasMatchingRecords = false;
+  let hasMatchingTelemetry = false;
+  let versionLockExcludedMatch = false;
   for (const row of candidates) {
     const contest = recordContestKey(row.dimensions);
     const driverKey = normaliseDriverName(row.session.driver);
@@ -4809,14 +4872,27 @@ function renderRecords(lastSession) {
     const key = showEachCar
       ? JSON.stringify([contest,driverKey,row.dimensions[3].trim().toLowerCase()])
       : JSON.stringify([contest,distinguishDriver ? driverKey : null]);
-    if ((driverSelect.value && driverSelect.value !== normaliseDriverName(row.session.driver)) ||
-        filters.some((value, index) => value && value !== row.dimensions[index]) ||
-        !recordMeetsMinimum(row.session, minimum)) continue;
-    if (compatibleReferencesOnly && evo && !matchedEvoTelemetry(row.session,row.bestLap)) continue;
-    if (compatibleReferencesOnly && !evo) {
-      const candidate = row.friend ? importedFriendRecordLap(row.friend,latestTrackRecordRequest(row.friend)) : row.session;
-      if (!candidate?.path || (candidate.path !== selected?.path && !matchesReferenceSession(candidate))) continue;
+    if (scopeFilters.every((value,index) => !value || value === row.dimensions[index])) hasScopedRecords = true;
+    if ((driverSelect.value && driverSelect.value !== driverKey) ||
+        filters.some((value,index) => value && value !== row.dimensions[index])) continue;
+
+    const meetsMinimum = recordMeetsMinimum(row.session,minimum);
+    if (!meetsMinimum && !locked) continue;
+    let compatible = true;
+    if (compatibleReferencesOnly) {
+      const candidate = evo ? matchedEvoTelemetry(row.session,row.bestLap,false)?.recording
+        : row.friend ? importedFriendRecordLap(row.friend,latestTrackRecordRequest(row.friend)) : row.session;
+      const session = evo && candidate ? evoViewerSession(candidate) : candidate;
+      compatible = Boolean(session?.path && (evo ? matchesReferenceSession(session)
+        : session.path === selected?.path || matchesReferenceSession(session)));
+      if (meetsMinimum && session?.path) hasMatchingTelemetry = true;
     }
+    if (!meetsMinimum) {
+      if (compatible && recordedGameVersion(row.session.gameVersion)) versionLockExcludedMatch = true;
+      continue;
+    }
+    hasMatchingRecords = true;
+    if (!compatible) continue;
     const previous = fastest.get(key);
     const hasTelemetry = row.session.path || row.friend?.requestable;
     if (!previous || row.bestLap.time < previous.bestLap.time ||
@@ -4874,10 +4950,10 @@ function renderRecords(lastSession) {
     if (evo) {
       const matching = matchedEvoTelemetry(session,bestLap);
       if (matching) {
-        telemetryCell.textContent = matching.recordedTime ? 'MoTeC · ' + lapTime(matching.recordedTime) : 'Ready to Open';
-        bindOpenableRow(row,() => openEvoRecording(matching.recording,undefined,matching.lapId));
+        addRecordTelemetryOpen(row,telemetryCell,() => openEvoRecording(matching.recording,undefined,matching.lapId));
+        if (matching.recordedTime) telemetryCell.append(node('span','MoTeC · ' + lapTime(matching.recordedTime),'telemetry-status'));
         referenceCell.append(evoReferenceButton(matching.recording,matching.lapId));
-      } else telemetryCell.textContent = 'No Telemetry';
+      }
     } else if (friend) {
       if (notifiedRecord && (friend.id === notifiedRecord.id ||
           notifiedRecord.key.startsWith('beaten-' + friend.id + '-') ||
@@ -4903,14 +4979,17 @@ function renderRecords(lastSession) {
       const status = imported ? 'Ready to Open' : transferring ? (canDownload ? 'Downloading Lap…' : 'Sending Request…') :
         requestStatus ?? (canDownload ? downloadStatus : friend.requestable ? 'Request Required' :
           friend.resultOnly ? 'No Telemetry' : 'Unavailable');
-      telemetryCell.append(node('span',status,'telemetry-status'));
+      const canAct = (canDownload || (canRequest && (!requestStatus || request.status === 'expired'))) && !transferring;
+      if (!imported && !canAct && (!missingTelemetry || status !== 'No Telemetry')) {
+        telemetryCell.append(node('span',status,'telemetry-status'));
+      }
       if (requestError) {
         const problem = node('p',requestError,'system-warning');
         problem.setAttribute('role','status');
         telemetryCell.append(problem);
       }
       if (imported) {
-        bindOpenableRow(row,() => openImportedLap(imported));
+        addRecordTelemetryOpen(row,telemetryCell,() => openImportedLap(imported));
         addLoadedLapLabel(time,imported.path,imported.lap.id);
         const action = node('button',useAsReferenceLabel,'reference-add');
         action.type = 'button';
@@ -4924,8 +5003,8 @@ function renderRecords(lastSession) {
         };
         if (!canCompare) referenceCell.append(referenceControl(action,unavailable));
         addLoadedReferenceLabel(referenceCell,imported.path);
-      } else if ((canDownload || (canRequest && (!requestStatus || request.status === 'expired'))) && !transferring) {
-        const action = node('button',canDownload ? (downloadFailed ? 'Retry Download' : 'Download Lap') : 'Request Telemetry','record-request');
+      } else if (canAct) {
+        const action = node('button',canDownload ? (downloadFailed ? 'Retry Download' : 'Download Telemetry') : 'Request Telemetry','record-request');
         action.type = 'button';
         addButtonIcon(action,canDownload ? 'download' : 'request');
         action.setAttribute('aria-label',action.textContent + ' · ' + friend.driver);
@@ -4946,12 +5025,13 @@ function renderRecords(lastSession) {
             refreshRecordsFromScan();
           }
         };
-        referenceCell.append(action);
+        telemetryCell.prepend(action);
+        referenceCell.append(unavailableRecordReference(canDownload ? 'Download the lap first.' : 'Driver approval required.'));
       } else if (friend.requestable && !primaryDriver) {
         referenceCell.textContent = 'Confirm Your Driver Name';
       }
       if (canCompare) {
-        const compare = node('button','Compare Best Laps','reference-add');
+        const compare = node('button','Compare Best Laps','reference-add record-compare-best');
         compare.type = 'button';
         compare.dataset.focusAction = 'compare';
         addButtonIcon(compare,'wave');
@@ -4959,7 +5039,8 @@ function renderRecords(lastSession) {
         compare.dataset.tooltip = 'Compare your best lap with ' + friend.driver + ' at ' + track;
         compare.onclick = event => {
           event.stopPropagation();
-          void openSession(ownRecord.session,ownRecord.bestLap,undefined,{path:imported.path,lapId:imported.lap.id});
+          void openSession(ownRecord.session,ownRecord.bestLap,undefined,
+            {path:imported.path,lapId:imported.lap.id},{compareBestLaps:true});
         };
         referenceCell.prepend(compare);
       } else if (imported && ownRecord?.session.resultOnly) {
@@ -4967,7 +5048,7 @@ function renderRecords(lastSession) {
       }
     } else {
       if (session.path) {
-        bindOpenableRow(row,() => openSession(session,bestLap));
+        addRecordTelemetryOpen(row,telemetryCell,() => openSession(session,bestLap));
         addLoadedLapLabel(time,session.path,bestLap.id);
         const shared = settings.communityConfigured && sharedRecordLaps.has(sharedRecordLapKey(session,bestLap));
         const uploadState = settings.communityConfigured && recordUploadStates.get(recordUploadKey(session.path,bestLap.id));
@@ -4977,7 +5058,6 @@ function renderRecords(lastSession) {
           status.setAttribute('role','status');
           telemetryCell.append(status);
         } else {
-          telemetryCell.append(node('span','Ready to Open','telemetry-status'));
           if (settings.communityConfigured && lmu.exportBestLap) {
             const failed = uploadState?.state === 'failed';
             const upload = node('button',failed ? 'Retry Upload' : 'Export to Server','button-secondary');
@@ -4993,7 +5073,7 @@ function renderRecords(lastSession) {
             telemetryCell.append(upload);
           }
         }
-      } else telemetryCell.textContent = 'No Telemetry';
+      }
       const addReference = node('button', useAsReferenceLabel, 'reference-add');
       addButtonIcon(addReference, 'bookmark');
       const unavailable = referenceUnavailableReason(session,Boolean(session.path),
@@ -5005,7 +5085,7 @@ function renderRecords(lastSession) {
         event.stopPropagation();
         selectReferenceSession(session.path, bestLap.id);
       };
-      referenceCell.append(referenceControl(addReference,unavailable));
+      referenceCell.append(referenceControl(addReference,session.path ? unavailable : 'Recorded telemetry required.'));
       addLoadedReferenceLabel(referenceCell, session.path, bestLap.id);
     }
     if (missingTelemetry && !evo) {
@@ -5040,6 +5120,12 @@ function renderRecords(lastSession) {
         telemetryCell.append(action);
       }
     }
+    if ((evo || missingTelemetry) && !telemetryCell.querySelector('button')) {
+      if (!telemetryCell.textContent) telemetryCell.append(node('em','No telemetry recorded','record-no-telemetry explanatory-text'));
+      if (!referenceCell.children.length) referenceCell.append(unavailableRecordReference('Recorded telemetry required.'));
+    }
+    const referenceReason = referenceCell.querySelector('.reference-explanation-trigger')?.getAttribute('aria-description');
+    if (referenceReason) referenceCell.append(node('em',referenceReason,'record-reference-reason explanatory-text'));
     if (bestLap.validity === 'unconfirmed') time.append(node('small', 'Validity Unconfirmed'));
     const driverCell = node('td');
     driverCell.append(node('strong',session.driver || 'Unknown Driver'));
@@ -5055,6 +5141,13 @@ function renderRecords(lastSession) {
   }
   const recordRows = $('record-rows');
   const restoreFocus = restoreTableFocusAfterUpdate(recordRows,$('records-tab'));
+  const status = $('records-status');
+  const emptyState = $('records-empty-state');
+  if (!rows.length && !libraryLoading) {
+    rows.push(emptyTableRow(status,evo ? 10 : 11));
+  } else {
+    emptyState.append(status);
+  }
   recordRows.replaceChildren(...rows);
   $('records-table').hidden = !rows.length;
   restoreFocus();
@@ -5067,10 +5160,15 @@ function renderRecords(lastSession) {
     }
   }
   $('records-load-guide').hidden = !rows.some(row => row.classList.contains('session-row'));
-  $('records-status').textContent = evo && !records.length && evoRecordsError ? evoRecordsError : locked && serverMinimum === null ? 'Waiting for the Community Server minimum game version.'
+  status.textContent = evo && !records.length && evoRecordsError ? evoRecordsError
+    : locked && serverMinimum === null ? 'Waiting for the Community Server minimum game version.'
     : notifiedRecord && !notifiedRow ? 'That record is currently unavailable.'
     : records.length ? ''
-    : compatibleReferencesOnly ? noCompatibleReferences : 'No matching records.';
+    : versionLockExcludedMatch ? 'Matching records exist, but they’re below the Community Server’s minimum game version (' + serverMinimum + ').'
+    : compatibleReferencesOnly && hasMatchingRecords ? (hasMatchingTelemetry ? noCompatibleReferences
+      : 'Matching records exist, but none have telemetry available to open.')
+    : !hasScopedRecords && scopeFilters.every(Boolean) && !$('hide-friend-records').checked ? 'No records have been posted for this track layout and class yet.'
+    : 'No records match these filters. Clear a filter to see more laps.';
 }
 
 recordsFilters.addEventListener('change', () => { notifiedRecord = undefined; }, true);
@@ -5094,6 +5192,11 @@ $('record-last-session').onclick = () => {
   if (!lastSession) return;
   notifiedRecord = undefined;
   renderRecords(lastSession);
+};
+$('record-match-loaded').onclick = () => {
+  if (!selected || !lap || Boolean(selected.evoId) !== isEvoWorkspace()) return;
+  notifiedRecord = undefined;
+  renderRecords(selected);
 };
 $('record-clear').onclick = () => {
   notifiedRecord = undefined;
@@ -6116,7 +6219,7 @@ function openRecentSession(session, initialView) {
   if (initialView === 'event-results' && eventRace.event) $('event-results-title').focus();
 }
 
-async function openSession(value, initialLap, comparison, bookmarkReference, {initialView = 'viewer', automatic = false, channels} = {}) {
+async function openSession(value, initialLap, comparison, bookmarkReference, {initialView = 'viewer', automatic = false, channels, compareBestLaps = false} = {}) {
   if (!value.laps.length) return;
   clearThirdLap();
   if (!automatic) cancelPendingTelemetryRetries();
@@ -6129,6 +6232,9 @@ async function openSession(value, initialLap, comparison, bookmarkReference, {in
   fitTrack();
   lap = initialLap || fastestValidLap(value) ||
     value.laps.find(item => item.time === value.best && item.time) || value.laps[0];
+  bestLapComparison = compareBestLaps && bookmarkReference
+    ? {sessionPath:value.path,lapId:lap.id,referencePath:bookmarkReference.path,referenceLapId:bookmarkReference.lapId}
+    : undefined;
   referenceSessionPath = bookmarkReference?.path;
   referenceSessionLapId = bookmarkReference?.lapId;
   if (referenceSessionPath) {
@@ -6159,7 +6265,8 @@ function resetLoadedTelemetry() {
   compatibleReferencesOnly = false;
   ready = referenceLoading = pinned = false;
   renderReferenceLoading();
-  selected = lap = reference = primary = secondary = undefined;
+  selected = lap = reference = primary = secondary = bestLapComparison = undefined;
+  renderBestLapComparisonTitles(false);
   updateResetSelectionButton();
   renderCompareButton();
   updateTrackZoomButtons(false);
@@ -6209,17 +6316,39 @@ function message(text = '') {
 }
 const exportBestLapButton = $('export-best-lap');
 let exportingBestLap = false;
+const evoShareUploadKey = (id,segment) => JSON.stringify(['evo',id,segment]);
+
 function updateBestLapExport() {
   const evo = selected?.evoId;
-  const label = evo ? 'Share Best Lap with Community Server' : 'Share Your Best Lap from This Session';
+  const segment = evo && evoPreferredSegment(selected);
+  const best = !evo && !selected?.imported && selected?.laps.find(item => item.time > 0 && item.time === selected.best);
+  let state;
+  if (settings.communityConfigured) {
+    if (evo && segment && !selected.communityId) {
+      state = recordUploadStates.get(evoShareUploadKey(evo,segment))?.state;
+    } else if (best && normaliseDriverName(settings.primaryDriver) === normaliseDriverName(selected.driver)) {
+      state = recordUploadStates.get(recordUploadKey(selected.path,best.id))?.state;
+      if (!state && sharedRecordLaps.has(sharedRecordLapKey(selected,best))) state = 'shared';
+    }
+  }
+  const action = {
+    uploading:['Uploading…','update'],
+    shared:['Shared with Community','check'],
+    failed:['Retry Upload','update']
+  }[state];
+  const [label,icon] = action ?? [
+    evo ? 'Share Best Lap with Community Server' : 'Share Your Best Lap from This Session','share'
+  ];
   if (exportBestLapButton.dataset.shareLabel !== label) {
     exportBestLapButton.dataset.shareLabel = label;
-    const text = [...exportBestLapButton.childNodes].find(child => child.nodeType === Node.TEXT_NODE);
-    if (text) text.nodeValue = label;
+    exportBestLapButton.textContent = label;
+    addButtonIcon(exportBestLapButton,icon);
   }
-  exportBestLapButton.disabled = evo
-    ? exportingBestLap || !settings.communityConfigured || Boolean(selected.communityId) || !evoPreferredSegment(selected)
-    : exportingBestLap || selected?.imported || !(selected?.best > 0);
+  exportBestLapButton.dataset.shareState = state ?? '';
+  exportBestLapButton.setAttribute('aria-busy',String(state === 'uploading'));
+  exportBestLapButton.disabled = exportingBestLap || state === 'uploading' ||
+    (evo ? !settings.communityConfigured || Boolean(selected.communityId) || !segment || state === 'shared'
+      : selected?.imported || !(selected?.best > 0));
 }
 const discordWebhookInput = $('discord-webhook');
 const discordWebhookStatus = $('discord-webhook-status');
@@ -6409,6 +6538,7 @@ lmu.onAutomaticRecordShareStatus?.(({sessionPath,lapId,details,state,error}) => 
     sharedRecordLookupActive = false;
     sharedRecordLaps.add(sharedRecordLapKey(details,details));
   }
+  updateBestLapExport();
   refreshRecordsFromScan();
 });
 lmu.onAutomaticRecordShareComplete?.(() => {
@@ -6445,6 +6575,27 @@ function resetBestLapReplacement() {
   bestLapReplace.textContent = 'Replace Shared Lap';
   bestLapReplace.classList.add('button-secondary');
 }
+function bestLapForExport(session, recordLapId) {
+  return session?.laps.find(item => recordLapId === undefined
+    ? item.time > 0 && item.time === session.best : item.id === recordLapId);
+}
+
+function updateBestLapUploadSummary(session) {
+  const summary = $('best-lap-upload-summary');
+  const lap = bestLapForExport(session,exportRecordLapId);
+  summary.hidden = !lap || bestLapExportCommunity.disabled;
+  if (summary.hidden) return;
+  const notes = [
+    exportLapNotes.checked && 'Lap notes',
+    exportSessionNotes.checked && 'Session notes'
+  ].filter(Boolean);
+  summary.textContent = ['Lap ' + lap.number,lapTime(lap.time),'Community Server',
+    notes.length ? notes.join(' and ') + ' included' : 'No notes included'].join(' · ');
+}
+$('best-lap-export-notes').addEventListener('change', () => {
+  updateBestLapUploadSummary(sessions.find(entry => entry.path === exportSessionPath));
+});
+
 function updateBestLapShareActions(session) {
   const primary = normaliseDriverName(settings.primaryDriver);
   const canShare = Boolean(primary && primary === normaliseDriverName(session?.driver));
@@ -6455,6 +6606,7 @@ function updateBestLapShareActions(session) {
   bestLapReplace.hidden = !canShare || !settings.communityConfigured || !sharedLapReplacements.length;
   bestLapReplace.disabled = exportingBestLap || Boolean(replacementLookup) ||
     (choosingLapReplacement && !bestLapReplacement.value);
+  updateBestLapUploadSummary(session);
   return canShare;
 }
 function openBestLapExport(session, recordLap) {
@@ -6464,7 +6616,7 @@ function openBestLapExport(session, recordLap) {
   exportRecordLapId = recordLap?.id;
   bestLapExportCancel.textContent = 'Cancel';
   $('best-lap-export-lap').textContent = [session.driver, session.track, lapTime(recordLap?.time ?? session.best)].filter(Boolean).join(' · ');
-  const exportLap = recordLap ?? session.laps.find(item => item.time > 0 && item.time === session.best);
+  const exportLap = recordLap ?? bestLapForExport(session);
   const notes = telemetryNotesFor(session);
   $('export-lap-notes-label').hidden = !exportLap || !notes.some(note => note.scope !== 'session' && note.lapId === exportLap.id);
   $('export-session-notes-label').hidden = !notes.some(note => note.scope === 'session');
@@ -6483,20 +6635,27 @@ exportBestLapButton.onclick = async () => {
   if (exportBestLapButton.disabled) return;
   if (!selected?.evoId) return openBestLapExport(selected);
   const {evoId} = selected;
+  const connection = friendConnectionGeneration;
   const segment = evoPreferredSegment(selected);
   if (!segment) return;
   const best = selected.laps.find(item => item.id === segment);
   if (!await confirmInApp(document,{title:'Share Best Lap?',
     detail:'Share ' + lapTime(best.time) + ' from this EVO session with your Community Server.',action:'Share Best Lap'})) return;
-  if (exportingBestLap) return;
+  if (exportingBestLap || connection !== friendConnectionGeneration) return;
+  const uploadKey = evoShareUploadKey(evoId,segment);
   exportingBestLap = true;
+  recordUploadStates.set(uploadKey,{state:'uploading'});
   updateBestLapExport();
   try {
     await lmu.evoCommunityLap('upload',evoId,segment);
+    if (connection === friendConnectionGeneration) recordUploadStates.set(uploadKey,{state:'shared'});
+    updateBestLapExport();
     if (isEvoWorkspace()) refreshEvoReferenceSuggestion(true);
     await confirmInApp(document,{title:'Lap Shared',
       detail:'Your lap was shared with the Community Server.'});
   } catch (error) {
+    if (connection === friendConnectionGeneration) recordUploadStates.set(uploadKey,{state:'failed'});
+    updateBestLapExport();
     await confirmInApp(document,{title:'Could Not Share Lap',detail:requestErrorText(error)});
   } finally {
     exportingBestLap = false;
@@ -6518,13 +6677,13 @@ async function exportBestLap(target,replacement) {
     replacement ? 'Preparing replacement…' : target === 'community' ? 'Preparing best lap…' : 'Uploading best lap…');
   const connection = friendConnectionGeneration;
   const session = sessions.find(entry => entry.path === exportSessionPath);
-  const exportedLap = session?.laps.find(lap => exportRecordLapId === undefined
-    ? lap.time > 0 && lap.time === session.best : lap.id === exportRecordLapId);
+  const exportedLap = bestLapForExport(session,exportRecordLapId);
   const uploadKey = target === 'community' && session && exportedLap
     ? recordUploadKey(session.path,exportedLap.id) : undefined;
   const tracksUpload = uploadKey && recordUploadStates.get(uploadKey)?.state !== 'uploading';
   if (tracksUpload) {
     recordUploadStates.set(uploadKey,{state:'uploading'});
+    updateBestLapExport();
     refreshRecordsFromScan();
   }
   try {
@@ -10963,6 +11122,15 @@ function renderHeaderLapGap(current, baseline) {
     return split;
   }) : []));
 }
+function renderBestLapComparisonTitles(showBestLaps) {
+  const sessionTitle = $('viewer-session-title');
+  const referenceTitle = $('viewer-reference-title');
+  const left = showBestLaps ? 'Your Best' : 'Session Lap';
+  const right = showBestLaps ? 'Community Best' : 'Reference Lap';
+  if (sessionTitle.textContent !== left) sessionTitle.textContent = left;
+  if (referenceTitle.textContent !== right) referenceTitle.textContent = right;
+}
+
 function updateActiveLapComparison() {
   renderReferenceLoading();
   updateGraphAxisButtons();
@@ -10979,6 +11147,9 @@ function updateActiveLapComparison() {
   dockedReferenceToggle.disabled = !secondary;
   renderVisualiserLaps();
   const comparing = !!(reference && secondary);
+  renderBestLapComparisonTitles(comparing && bestLapComparison &&
+    selected.path === bestLapComparison.sessionPath && lap.id === bestLapComparison.lapId &&
+    reference.session.path === bestLapComparison.referencePath && reference.lap.id === bestLapComparison.referenceLapId);
   renderHeaderLapGap(lap,comparing ? reference.lap : null);
   renderCompareButton(comparing ? reference.lap : null);
   if (!lap) return;

@@ -1156,6 +1156,7 @@ button[data-filter-idle]{visibility:hidden}
 :is(#community-laps-list,#community-setup-list) tr{height:var(--community-row-height)}
 #community-laps-table .loaded-reference-label{display:inline;margin-inline-start:6px}
 .community-lap-import-action{display:inline-block;inline-size:12em}
+.community-lap-import-action button{font-size:.82em;padding:3px 7px;white-space:nowrap;text-transform:none}
 @media(min-width:1440px){
   #community-laps-table table{table-layout:fixed}
   #community-laps-table thead th:first-child{width:11rem}
@@ -1338,6 +1339,15 @@ button{text-transform:capitalize}
 .corner-time-loss-resize{width:min(72px,100%);margin:6px auto 0}
 
 #export-best-lap,#best-lap-export-dialog button,#discord-webhook-form button{text-transform:none}
+#export-best-lap[data-share-state=uploading]{background:var(--raised);color:var(--fg);border:1px solid var(--rule);opacity:1}
+#export-best-lap[data-share-state=shared]{background:var(--raised);color:#9fe1b2;border:1px solid #58866a;opacity:1}
+#export-best-lap[data-share-state=failed]{background:transparent;color:#f0a479;border:1px solid #f0a479}
+
+#best-lap-export-dialog{width:min(680px,calc(100vw - 32px))}
+#best-lap-upload-summary{
+  margin:10px 0 12px;padding:9px 11px;border:1px solid var(--rule);border-radius:8px;
+  background:var(--raised);font-size:.9em;font-style:italic;color:var(--muted)
+}
 #best-lap-export-dialog .actions,#discord-webhook-form .actions{flex-wrap:wrap;margin-top:8px}
 #best-lap-export-notes{display:flex;flex-wrap:wrap;gap:6px 16px}
 #best-lap-export-notes label{display:flex;align-items:center;gap:6px}
@@ -1478,8 +1488,8 @@ button{text-transform:capitalize}
 #record-share-rows li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;border-top:1px solid var(--rule);padding:5px 0}
 #record-share-rows li small:not(.record-share-row-state){grid-column:1/-1;overflow-wrap:anywhere}
 #record-share-transfer-status:empty,#record-share-policy:empty,#record-share-rows:empty{display:none}
-.records-heading-actions{display:grid;width:100%;grid-template-columns:minmax(0,1fr) minmax(0,2fr) fit-content(50%);gap:12px}
-#record-last-session{justify-self:start;max-width:100%}
+.records-heading-actions{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) fit-content(50%);gap:12px}
+:is(#record-last-session,#record-match-loaded){max-width:100%}
 .records-session-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .records-session-actions .check{display:flex;align-items:center;gap:7px}
 .records-upload{display:grid;justify-items:center;gap:4px;text-align:center}
@@ -1550,6 +1560,8 @@ button.record-request{color:var(--reference);border-color:var(--reference);backg
 .requested-upload-progress progress{display:block;width:100%;height:9px;margin-top:4px;accent-color:var(--accent)}
 .notification-dialog-actions{display:flex;align-items:center;gap:8px}
 .telemetry-status{color:var(--muted)}
+.records-empty-row td{padding:13px 10px;text-align:start}
+.records-empty-row p{margin:0;font-style:italic}
 #records-table .record-telemetry{
   inline-size:calc(185px * var(--text-scale));min-inline-size:calc(185px * var(--text-scale));
   max-inline-size:calc(185px * var(--text-scale));text-align:center;white-space:normal
@@ -1563,6 +1575,21 @@ button.record-request{color:var(--reference);border-color:var(--reference);backg
 #records-table .session-comparison > button + button{margin-block-start:4px}
 .record-telemetry button{display:block;margin:4px auto 0;font-size:.8em;padding:3px 7px}
 #records-table .record-request{font-size:.82em;text-transform:none}
+#records-table .record-telemetry > :is(.record-open-telemetry,.record-request){
+  display:inline-flex;margin:0;white-space:nowrap
+}
+:is(#records-table,#community-laps-table) .record-open-telemetry{--button-fill:var(--telemetry-blue);--button-ink:#fff}
+#records-table .reference-add:not(.record-compare-best):enabled{
+  --button-fill:transparent;--button-ink:#91c8f7;border:1px solid #75aee0
+}
+#records-table .record-compare-best{
+  --button-fill:#694491;--button-ink:#fff
+}
+#records-table .record-telemetry > .telemetry-status{display:block}
+.record-no-telemetry,.record-reference-reason{font-size:.8em;color:var(--muted)}
+.record-no-telemetry{white-space:nowrap}
+.record-reference-reason{display:block;margin-top:3px}
+
 
 .library-filter-bar{padding-bottom:8px;border-bottom:1px solid var(--rule)}
 .lap-list-table tr:has(.loaded-lap-label:not([hidden])) > td:first-child{
