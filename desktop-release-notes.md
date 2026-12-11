@@ -1,5 +1,5 @@
-## Total Telemetry 1.5.084
+## Total Telemetry 1.5.085
 
-- Keeps loaded laps and loaded reference laps highlighted across the full row, with consistent status labels in all lap tables.
-- Aligns Community Laps action buttons and keeps the download outline amber across themes.
-- Gives Match Loaded Lap the theme’s primary button colour when a lap is loaded.
+- Adds separate, default-off minimise-on-launch settings for LMU and AC EVO. Live Engineer and telemetry monitoring continue when enabled.
+- Waits for LMU results XML to confirm laps before posting Ahead of notifications. Live calls remain available.
+- Explains when Race Gaps and LMU usage requests are unavailable, including non-race sessions, an empty side of the field, and missing readings.

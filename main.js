@@ -3108,12 +3108,14 @@ if (primaryInstance) app.whenReady().then(async () => {
   ipcMain.handle('launch-sim', async ({sender,senderFrame},game) => {
     if (sender !== win.webContents || senderFrame !== win.webContents.mainFrame ||
         !Object.hasOwn(steamGameIds,game) || !enabledGames().includes(game)) return;
+    const minimise = config[game + 'MinimiseOnLaunch'] === true;
     try {
       const mode = config[game + 'LaunchInVr'] === true ? '/openxr' : '';
       await shell.openExternal(`steam://launch/${steamGameIds[game]}${mode}`);
     } catch {
       throw new Error('Could not open Steam. Make sure Steam is installed.');
     }
+    if (minimise && !win.isDestroyed()) win.minimize();
   });
 
   const scheduleSources = {
@@ -3566,10 +3568,10 @@ if (primaryInstance) app.whenReady().then(async () => {
       configureSimTelemetry();
       return publicSettings();
     }
-    const vrLaunchChanges = Object.entries(changes).filter(([key,value]) =>
-      ['lmuLaunchInVr','evoLaunchInVr'].includes(key) && typeof value === 'boolean');
-    if (vrLaunchChanges.length) {
-      const next = {...config,...Object.fromEntries(vrLaunchChanges)};
+    const gameLaunchChanges = Object.entries(changes).filter(([key,value]) =>
+      ['lmuLaunchInVr','evoLaunchInVr','lmuMinimiseOnLaunch','evoMinimiseOnLaunch'].includes(key) && typeof value === 'boolean');
+    if (gameLaunchChanges.length) {
+      const next = {...config,...Object.fromEntries(gameLaunchChanges)};
       save(next);
       config = next;
       return publicSettings();

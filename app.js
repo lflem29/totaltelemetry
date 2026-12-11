@@ -3637,7 +3637,8 @@ function loadRecordNotifications() {
       recordNotifications['request-' + request[1] + '-outcome'] = entry;
       delete recordNotifications[key];
     }
-    if (['accepted','sent','uploaded','downloading','retry','download-error'].includes(request?.[2]) ||
+    if (key.startsWith('live-engineer:') ||
+        ['accepted','sent','uploaded','downloading','retry','download-error'].includes(request?.[2]) ||
         /^community-shared-|^request-error-[a-f0-9-]{36}-(?:accept|deny)$/.test(key) ||
         (key === 'system:track-record-sync' && entry.text === 'Friends’ records could not sync. Retrying automatically.') ||
         (key.startsWith('system:') && /^(Sent to Discord · |Uploaded to Community Server · |Lap saved to Imported Laps\.$)/.test(entry.text))) {
@@ -5814,6 +5815,7 @@ async function scan() {
     resultRecords = response.resultRecords || [];
     const previousResultEvents = resultEvents;
     resultEvents = response.resultEvents || [];
+    void confirmLmuLapNotifications();
     if (eventRace.event) {
       const current = resultEvents.find(event => event.path === eventRace.event.path && event.session === eventRace.event.session);
       if (current) {
@@ -16170,6 +16172,11 @@ function engineerTemperatureSpeech(value) {
   return Math.round(imperial ? value * 1.8 + 32 : value) + ' degrees';
 }
 
+function engineerRaceSession(info) {
+  if (info?.race === true || /^race$/i.test(info?.sessionType)) return true;
+  if (info?.race === false || info?.sessionType) return false;
+}
+
 function engineerInformationSpeech(action,info) {
   const unavailable = 'I cannot give you that now.';
   info ??= {};
@@ -16217,11 +16224,14 @@ function engineerInformationSpeech(action,info) {
     case 'tyre-wear':
       return engineerWorstTyre(info.tyreLife,false) || unavailable;
     case 'gaps': {
-      const gaps = [
-        Number.isFinite(info.gapAhead) && 'Ahead, ' + quantity(info.gapAhead) + ' seconds.',
-        Number.isFinite(info.gapBehind) && 'Behind, ' + quantity(info.gapBehind) + ' seconds.'
-      ].filter(Boolean);
-      return gaps.join(' ') || unavailable;
+      const race = engineerRaceSession(info);
+      if (race === false) return "You're not in a race.";
+      const ahead = info.position === 1 ? "There's no car ahead of you."
+        : Number.isFinite(info.gapAhead) ? 'Ahead, ' + quantity(info.gapAhead) + ' seconds.' : '';
+      const behind = info.position > 0 && info.position === info.fieldSize ? "There's no car behind you."
+        : Number.isFinite(info.gapBehind) ? 'Behind, ' + quantity(info.gapBehind) + ' seconds.' : '';
+      return [ahead,behind].filter(Boolean).join(' ') ||
+        (race ? "I don't have race gaps yet." : "I don't have current race timing from the game.");
     }
     case 'engine-temperatures': {
       const {coolant,oil,overheating} = info.temperatures ?? {};
@@ -16263,10 +16273,14 @@ function engineerInformationSpeech(action,info) {
     case 'usage-ahead':
     case 'usage-behind': {
       const side = action.slice('usage-'.length);
+      const race = engineerRaceSession(info);
+      if (race === false) return "You're not in a race.";
       const target = side === 'leader' ? 'The class leader' : 'The car ' + side + ' in class';
       const comparison = info.usageComparison?.[side];
-      if (comparison === 'leading') return 'You are leading your class.';
-      if (comparison === 'last') return 'No car behind you in class.';
+      if (comparison === 'leading') {
+        return side === 'ahead' ? "There's no car ahead of you." : 'You are leading your class.';
+      }
+      if (comparison === 'last') return "There's no car behind you.";
       const {gapSeconds,gapLaps,ownUsage,rivalUsage,resource} = comparison ?? {};
       const seconds = Number.isFinite(gapSeconds) ? Math.max(0.1,Number(quantity(gapSeconds))) : undefined;
       const gap = gapLaps ? gapLaps + (gapLaps === 1 ? ' lap' : ' laps') :
@@ -16275,7 +16289,10 @@ function engineerInformationSpeech(action,info) {
       const own = engineerUsageSpeech(ownUsage,resource);
       const rival = engineerUsageSpeech(rivalUsage,resource);
       const usage = own && rival ? 'Last lap, you used ' + own + '. ' + target + ' used ' + rival + '.' : '';
-      return [report,usage || (report ? 'Usage unavailable.' : '')].filter(Boolean).join(' ') || unavailable;
+      if (side === 'leader') return usage || "I don't have both usage readings yet.";
+      if (!report && !usage) return "I don't have the gap or usage readings yet.";
+      const gapSpeech = report || "I don't have the gap yet.";
+      return gapSpeech + ' ' + (usage || "I don't have both usage readings yet.");
     }
     default:
       return unavailable;
@@ -16516,8 +16533,12 @@ lmu.onEngineerControllerAction?.(({action,game,info,sectorReporting,lapReporting
     const now = Date.now();
     const available = reading && now - reading.at < 3500 && liveEngineerStates.get(game) !== 'closed'
       ? reading.info : now - requested < 3500 ? info : undefined;
-    const usageAvailable = ['driving','paused'].includes(available?.state);
-    return engineerInformationSpeech(action,action.startsWith('usage-') && !usageAvailable ? undefined : available);
+    if (action.startsWith('usage-') && engineerRaceSession(available) !== false &&
+        !['driving','paused'].includes(available?.state)) {
+      return available?.state ? "I can compare usage once you're on track."
+        : "I don't have current usage data from the game.";
+    }
+    return engineerInformationSpeech(action,available);
   },true,'liveEngineerFeedbackEnabled',game);
 });
 
@@ -16671,7 +16692,10 @@ async function refreshEvoRecords(force = false) {
 const gameControls = {lmu:$('enable-lmu'),evo:$('enable-evo')};
 const launchGameControl = $('launch-game');
 const raceControlStartupControl = $('racecontrol-startup-page');
-const vrLaunchControls = {lmuLaunchInVr:$('lmu-launch-in-vr'),evoLaunchInVr:$('evo-launch-in-vr')};
+const gameLaunchControls = {
+  lmuLaunchInVr:$('lmu-launch-in-vr'), evoLaunchInVr:$('evo-launch-in-vr'),
+  lmuMinimiseOnLaunch:$('lmu-minimise-on-launch'), evoMinimiseOnLaunch:$('evo-minimise-on-launch')
+};
 let savingGamePreferences = false;
 
 const launchSimButton = $('launch-sim');
@@ -16709,7 +16733,7 @@ function updateGameSettings() {
   $('racecontrol-startup-option').hidden = launchGameControl.value !== 'lmu:schedule';
   raceControlStartupControl.disabled = savingGamePreferences;
   raceControlStartupControl.value = settings.raceControlStartupPage === 'daily-races' ? 'daily-races' : 'schedule';
-  for (const [key,control] of Object.entries(vrLaunchControls)) {
+  for (const [key,control] of Object.entries(gameLaunchControls)) {
     control.disabled = savingGamePreferences;
     if (!savingGamePreferences) control.checked = settings[key] === true;
   }
@@ -16763,7 +16787,7 @@ async function saveGamePreferences(change) {
     settings.launchGame = saved.launchGame;
     settings.launchPage = saved.launchPage;
     settings.raceControlStartupPage = saved.raceControlStartupPage;
-    for (const key of Object.keys(vrLaunchControls)) settings[key] = saved[key];
+    for (const key of Object.keys(gameLaunchControls)) settings[key] = saved[key];
     if (!gameEnabled('lmu')) {
       pendingTelemetry.clear();
       scannedTelemetryFolder = undefined;
@@ -16789,7 +16813,7 @@ for (const control of Object.values(gameControls)) {
     else updateGameSettings();
   };
 }
-for (const [key,control] of Object.entries(vrLaunchControls)) {
+for (const [key,control] of Object.entries(gameLaunchControls)) {
   control.onchange = () => void saveGamePreferences({[key]:control.checked});
 }
 launchGameControl.onchange = raceControlStartupControl.onchange = () => {
@@ -20653,6 +20677,59 @@ function liveEngineerPbSector(lap,sector) {
   if (Number.isFinite(split) && split > 0) return split;
 }
 
+// Live timing can speak immediately. The notification bell uses only laps verified in a results XML.
+const pendingLmuLapNotifications = new Map();
+const pendingLmuResultsReads = new Set();
+
+async function confirmLmuLapNotifications() {
+  if (!pendingLmuLapNotifications.size || !lmu.eventResultsDetails) return;
+  for (const event of resultEvents) {
+    if (!event.hasOfficialTimedLap || !/\.xml$/i.test(event.path) || pendingLmuResultsReads.has(event)) continue;
+    const driver = normaliseDriverName(event.driver);
+    const record = {...event,track:event.trackName || event.track,layout:event.trackLayout || event.track};
+    const matches = [...pendingLmuLapNotifications.values()].filter(pending =>
+      pending.generation === friendConnectionGeneration && pending.driver === driver &&
+      !pending.results.some(previous => sameEventRevision(previous,event)) &&
+      liveEngineerMeetsCutoff('lmu',recordedGameVersion(event.gameVersion),pending.minimumGameVersion) &&
+      liveEngineerContest(pending.lap,[record]));
+    if (!matches.length) continue;
+    pendingLmuResultsReads.add(event);
+    try {
+      const {entries} = await lmu.eventResultsDetails(event.path,event.session);
+      if (!resultEvents.some(current => sameEventRevision(current,event))) continue;
+      const category = recordClassLabel(event);
+      const own = entries.find(entry =>
+        normaliseDriverName(entry.driver) === normaliseDriverName(event.resultsDriver || event.driver) &&
+        normaliseDriverName(entry.car) === normaliseDriverName(event.car));
+      const officialLaps = own?.laps.filter(lap => !lap.pit && lap.number > 0 && lap.time > 0) ?? [];
+      for (const pending of matches) {
+        const timeMs = pending.lap.timeMs;
+        if (pending.generation !== friendConnectionGeneration || !pendingLmuLapNotifications.has(pending.key) ||
+            !officialLaps.some(lap => Math.round(lap.time * 1000) === timeMs)) continue;
+        pendingLmuLapNotifications.delete(pending.key);
+        const details = [];
+        for (const rival of pending.crossed) {
+          let time = rival.time;
+          if (rival.live) {
+            const verified = entries.filter(entry => normaliseDriverName(entry.driver) === normaliseDriverName(rival.name) &&
+              resultsClassLabel(entry) === category).flatMap(entry => entry.laps)
+              .filter(lap => !lap.pit && lap.number > 0 && lap.time > 0);
+            if (!verified.length) continue;
+            time = Math.min(...verified.map(lap => Math.round(lap.time * 1000)));
+          }
+          if (time > timeMs) details.push(rival.name + ' (−' + ((time - timeMs) / 1000).toFixed(3) + ' s)');
+        }
+        if (details.length) addRecordNotification(pending.key,
+          'LMU · ' + lapTime(timeMs / 1000) + ' · Ahead of ' + details.join(', '),{quiet:true});
+      }
+    } catch {
+      // A results file can still be replaced while the index is being refreshed.
+    } finally {
+      pendingLmuResultsReads.delete(event);
+    }
+  }
+}
+
 function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords,sessionBest) {
   if (!liveEngineerFriendsEnabled() || !settings.communityConfigured || !snapshot?.community) return;
   const {game,timeMs} = lap;
@@ -20698,11 +20775,15 @@ function liveEngineerFriendsCallout(lap,driver,identity,snapshot,eligibleRecords
     .sort((a,b) => a.time - b.time);
   if (settings.liveEngineer === true && crossed.length) {
     const rank = 1 + [...friends.values()].filter(entry => entry.time < timeMs).length;
-    const details = crossed.map(entry => entry.name + ' (−' + ((entry.time - timeMs) / 1000).toFixed(3) + ' s)');
-    const gameName = game === 'evo' ? 'AC EVO' : 'LMU';
-    const label = [...friends.values()].some(entry => entry.live) ? gameName + ' · Live comparison' : gameName;
-    addRecordNotification('live-engineer:' + JSON.stringify([boardKey,lap.session,lap.sequence ?? lap.number,timeMs]),
-      label + ' · ' + lapTime(timeMs / 1000) + ' · Ahead of ' + details.join(', '),{quiet:true});
+    if (game === 'lmu') {
+      const key = 'xml-lap:' + JSON.stringify([boardKey,lap.lmuLiveRun ?? lap.session,lap.sequence ?? lap.number,timeMs]);
+      const pending = {key,driver,lap,crossed,minimumGameVersion,
+        generation:friendConnectionGeneration,results:resultEvents};
+      pendingLmuLapNotifications.set(key,pending);
+      if (pendingLmuLapNotifications.size > 100) {
+        pendingLmuLapNotifications.delete(pendingLmuLapNotifications.keys().next().value);
+      }
+    }
     const clip = liveEngineerClip(crossed.length,rank,crossed[0].time - timeMs);
     const named = crossed.length === 1;
     return {clip,text:liveEngineerSpeech(clip,named ? crossed[0].name : ''),named};

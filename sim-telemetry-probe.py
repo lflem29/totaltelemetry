@@ -1153,6 +1153,7 @@ def lmu_engineer_info(data, state, stint, race_usage=None):
     place = data[car + 199]
     if 0 < place <= count:
         info['position'] = place
+        info['fieldSize'] = count
         category = text(data, car + 200, 32).casefold()
         if category and category != 'lmp2':
             others = (LMU_SCORING_VEHICLES + index * LMU_SCORING_VEHICLE_SIZE for index in range(count))
@@ -1254,6 +1255,7 @@ def evo_engineer_info(read, graphics, state, stint):
                          remaining / last if remaining is not None and last else None),
             'race': 'race' in text(full, 2476, 33).casefold(),
             'position': position if 0 < position <= count <= 60 else None,
+            'fieldSize': count if 0 < position <= count <= 60 else None,
             'gapAhead': reading(3844, 0.01, 600) if position > 1 else None,
             'gapBehind': reading(3848, 0.01, 600) if 0 < position < count else None,
             **usage,
