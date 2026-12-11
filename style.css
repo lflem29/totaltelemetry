@@ -697,6 +697,13 @@ main{min-width:0;grid-area:2/1}
 .compare-with-row small{font-size:.82em;color:var(--muted)}
 .compare-with-row > small{grid-column:1;grid-row:2}
 .compare-with-row > .compare-with-row-meta{grid-column:2;grid-row:1 / span 2;color:var(--fg)}
+#compare-with-items:has(> .compare-with-row > .compare-with-trophy) > .compare-with-row{
+  grid-template-columns:1.25em minmax(0,1fr) max-content
+}
+#compare-with-items:has(> .compare-with-row > .compare-with-trophy) > .compare-with-row > :is(strong,small){grid-column:2}
+#compare-with-items:has(> .compare-with-row > .compare-with-trophy) > .compare-with-row > .compare-with-row-meta{grid-column:3}
+.compare-with-row > .compare-with-trophy{grid-column:1;grid-row:1 / span 2;justify-self:center;margin:0}
+.compare-with-row > .compare-with-trophy svg{width:1.12em;height:1.12em}
 .compare-with-menu-heading{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--rule);padding:3px 6px 6px}
 .compare-with-menu-heading button{padding:3px 6px}
 .compare-with-help{padding:8px 9px;color:var(--fg);font-size:.9em}

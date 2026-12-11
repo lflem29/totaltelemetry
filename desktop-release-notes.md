@@ -1,3 +1,3 @@
-## Total Telemetry 1.5.094
+## Total Telemetry 1.5.095
 
-- The dashed zero line in the full Time Delta and Distance Delta graphs now uses the reference lap colour.
+- Compare With → Other Drivers shows each driver's Records trophy for the same track, layout and class.

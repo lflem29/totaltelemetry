@@ -4588,6 +4588,14 @@ async function loadTrophyStandings() {
   }
 }
 
+function recordTrophyBadge(name) {
+  const badge = node('span',undefined,'record-driver-trophy record-' + name.toLowerCase());
+  badge.setAttribute('role','img');
+  badge.setAttribute('aria-label',name + ' Trophy');
+  badge.append(trophyIcon());
+  return badge;
+}
+
 function updateRecordTrophy(cell, contests) {
   const {trophyContest, trophyDriver, trophyCar, trophyTime} = cell.dataset;
   const award = contests?.get(trophyContest)?.medals[trophyDriver];
@@ -4601,11 +4609,8 @@ function updateRecordTrophy(cell, contests) {
   const label = name + ' Trophy';
   if (badge?.dataset.tooltip === label) return;
   badge?.remove();
-  const updated = node('span',undefined,'record-driver-trophy record-' + name.toLowerCase());
+  const updated = recordTrophyBadge(name);
   updated.dataset.tooltip = label;
-  updated.setAttribute('role','img');
-  updated.setAttribute('aria-label',label);
-  updated.append(trophyIcon());
   cell.prepend(updated);
 }
 
@@ -6259,7 +6264,27 @@ function chooseCompareWithLap({session,lap}) {
   compareWithButton.focus({preventScroll:true});
 }
 
-function browseCompareWithLaps(title, laps, emptyText, describe) {
+function updateCompareWithTrophies(options) {
+  const contests = activeTrophySnapshot()?.activityContests;
+  const evoClasses = new Map(contests && isEvoWorkspace()
+    ? evoSharedRecords.map(({car,carClass}) => [carNameKey(car),carClass]) : []);
+  for (const {button, session} of options) {
+    const [track,layout,carClass,car] = recordDimensions(session);
+    const contest = recordContestKey([track,layout,evoClasses.get(carNameKey(car)) ?? carClass]);
+    const award = contests?.get(contest)?.medals[normaliseDriverName(session.driver)];
+    const medal = trophyMedals[award?.medal];
+    const previous = button.querySelector('.compare-with-trophy');
+    if (previous?.getAttribute('aria-label') === (medal && medal.name + ' Trophy')) continue;
+    previous?.remove();
+    if (medal) {
+      const badge = recordTrophyBadge(medal.name);
+      badge.classList.add('compare-with-trophy');
+      button.prepend(badge);
+    }
+  }
+}
+
+function browseCompareWithLaps(title, laps, emptyText, describe, {showTrophies = false} = {}) {
   const open = compareWithRow(title,undefined,String(laps.length),() => {
     const heading = node('div',undefined,'compare-with-menu-heading');
     const back = node('button','← Back','button-secondary');
@@ -6277,13 +6302,25 @@ function browseCompareWithLaps(title, laps, emptyText, describe) {
       return;
     }
     const activeKey = secondary ? referenceKey(reference) : '';
-    for (const item of laps) {
+    const options = laps.map(item => {
       const [label,detail] = describe(item);
-      const option = compareWithRow(label,detail,lapTime(item.lap.time),() => chooseCompareWithLap(item));
-      if (referenceKey(item) === activeKey) option.setAttribute('aria-current','true');
-      compareWithItems.append(option);
+      const button = compareWithRow(label,detail,lapTime(item.lap.time),() => chooseCompareWithLap(item));
+      if (referenceKey(item) === activeKey) button.setAttribute('aria-current','true');
+      return {button, session:item.session};
+    });
+    compareWithItems.append(...options.map(({button}) => button));
+    if (showTrophies) {
+      updateCompareWithTrophies(options);
+      if (settings.communityConfigured) {
+        const evo = isEvoWorkspace();
+        const refresh = evo ? refreshEvoRecords() : refreshTrophyStandings();
+        void refresh.then(() => {
+          if (evo === isEvoWorkspace() && compareWithMenu.matches(':popover-open') &&
+              options[0].button.parentElement === compareWithItems) updateCompareWithTrophies(options);
+        }).catch(() => {});
+      }
     }
-    (compareWithItems.querySelector('[aria-current="true"]') ?? compareWithItems.children[1]).focus();
+    (compareWithItems.querySelector('[aria-current="true"]') ?? options[0].button).focus();
   });
   return open;
 }
@@ -6328,7 +6365,7 @@ function showCompareWithSources() {
       ownDriver ? 'No other recorded lap is available for this car and layout.' : 'Set your driver name to find your best recorded lap.');
   const otherDrivers = browseCompareWithLaps('Other Drivers',[...bestByDriver.values()],
     'No compatible telemetry from other drivers is available for this layout and class.',
-    item => [driver(item),[car(item),lapNumber(item)].filter(Boolean).join(' · ')]);
+    item => [driver(item),[car(item),lapNumber(item)].filter(Boolean).join(' · ')],{showTrophies:true});
   const importedLaps = browseCompareWithLaps('Imported Laps',imported,
     'Import or download a compatible lap in Sessions → Imported Laps.',
     item => [driver(item),[car(item),lapNumber(item)].filter(Boolean).join(' · ')]);
