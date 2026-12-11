@@ -505,7 +505,7 @@ function updateLoadedLapLabel(label) {
 }
 function addLoadedReferenceLabel(cell, sessionPath, lapId) {
   if (!sessionPath) return;
-  const label = node('small', 'Loaded Reference Lap', 'loaded-reference-label reference-color');
+  const label = node('small', 'Loaded Reference Lap', 'loaded-reference-label');
   label.dataset.referencePath = sessionPath;
   if (lapId != null) label.dataset.referenceLap = String(lapId);
   cell.append(label);
@@ -2684,12 +2684,12 @@ function importedLapRow(entry,open,referenceAction,remove,rowActionLabel) {
   const cells = referenceLapCells(entry.driver,entry.trackName || entry.track,entry.trackLayout || entry.track,
     entry.car,entry.lap?.time,entry.gameVersion);
   if (entry.evoId) cells.pop();
-  addLoadedLapLabel(cells[0],entry.path,entry.lap?.id);
+  addLoadedLapLabel(cells[1],entry.path,entry.lap?.id);
+  addLoadedReferenceLabel(cells[1],entry.path,entry.lap?.id);
   const actions = node('td');
   const controls = node('div',undefined,'imported-lap-actions');
   controls.append(referenceAction,remove);
   actions.append(controls);
-  addLoadedReferenceLabel(actions,entry.path,entry.lap?.id);
   row.append(...cells,actions);
   return row;
 }
@@ -3004,13 +3004,21 @@ function communityLapRow(lap, ownerActions) {
   const row = node('tr');
   const action = node('td');
   const importAction = node('span', undefined, 'community-lap-import-action');
-  action.append(importAction);
   const evo = isEvoWorkspace();
   const source = communityLapSource(lap.id);
   const origin = source && new URL(source).origin;
   const findImported = () => evo ? evoEntries.find(entry => entry.communityId === lap.id &&
     entry.communityOrigin === origin) : (settings.comparisonLaps ?? []).find(entry => entry.path === source);
   const imported = findImported();
+  const cells = referenceLapCells(lap.driver,lap.track,lap.layout,lap.car,lap.time,lap.gameVersion);
+  if (evo) cells.pop();
+  for (const cell of cells.slice(0,4)) cell.dataset.tooltip = cell.textContent;
+  const markLoadedLap = path => {
+    addLoadedLapLabel(cells[1],path);
+    addLoadedReferenceLabel(cells[1],path);
+  };
+  if (!evo) markLoadedLap(source);
+  else if (imported) markLoadedLap('evo:' + imported.id);
   const updateAvailable = !evo && imported && (imported.communityRevision ?? lap.id) !== (lap.revision ?? lap.id);
   const open = node('button','Open Telemetry','record-open-telemetry');
   open.type = 'button';
@@ -3046,6 +3054,7 @@ function communityLapRow(lap, ownerActions) {
         }
         const local = findImported();
         if (!local) throw new Error('The downloaded lap is unavailable.');
+        if (evo) markLoadedLap('evo:' + local.id);
         if (updateAvailable && selected?.imported && selected.path === source) {
           selected.notes = local.notes;
           renderTelemetryBookmarks();
@@ -3085,10 +3094,7 @@ function communityLapRow(lap, ownerActions) {
     };
     action.append(remove);
   }
-  if (!evo) addLoadedReferenceLabel(action, source);
-  const cells = referenceLapCells(lap.driver, lap.track, lap.layout, lap.car, lap.time, lap.gameVersion);
-  if (evo) cells.pop();
-  for (const cell of cells.slice(0,4)) cell.dataset.tooltip = cell.textContent;
+  action.append(importAction);
   row.append(...cells, action);
   return row;
 }
@@ -4947,9 +4953,12 @@ function renderRecords(lastSession) {
     const referenceCell = node('td', undefined, 'session-comparison');
     const telemetryCell = node('td', undefined, 'record-telemetry');
     let missingTelemetry = !friend && !session.path;
+    let telemetryPath, telemetryLapId;
     if (evo) {
       const matching = matchedEvoTelemetry(session,bestLap);
       if (matching) {
+        telemetryPath = 'evo:' + matching.recording.id;
+        telemetryLapId = matching.lapId;
         addRecordTelemetryOpen(row,telemetryCell,() => openEvoRecording(matching.recording,undefined,matching.lapId));
         if (matching.recordedTime) telemetryCell.append(node('span','MoTeC · ' + lapTime(matching.recordedTime),'telemetry-status'));
         referenceCell.append(evoReferenceButton(matching.recording,matching.lapId));
@@ -4990,7 +4999,8 @@ function renderRecords(lastSession) {
       }
       if (imported) {
         addRecordTelemetryOpen(row,telemetryCell,() => openImportedLap(imported));
-        addLoadedLapLabel(time,imported.path,imported.lap.id);
+        telemetryPath = imported.path;
+        telemetryLapId = imported.lap.id;
         const action = node('button',useAsReferenceLabel,'reference-add');
         action.type = 'button';
         addButtonIcon(action,'bookmark');
@@ -5002,7 +5012,6 @@ function renderRecords(lastSession) {
           selectReferenceSession(imported.path);
         };
         if (!canCompare) referenceCell.append(referenceControl(action,unavailable));
-        addLoadedReferenceLabel(referenceCell,imported.path);
       } else if (canAct) {
         const action = node('button',canDownload ? (downloadFailed ? 'Retry Download' : 'Download Telemetry') : 'Request Telemetry','record-request');
         action.type = 'button';
@@ -5049,7 +5058,8 @@ function renderRecords(lastSession) {
     } else {
       if (session.path) {
         addRecordTelemetryOpen(row,telemetryCell,() => openSession(session,bestLap));
-        addLoadedLapLabel(time,session.path,bestLap.id);
+        telemetryPath = session.path;
+        telemetryLapId = bestLap.id;
         const shared = settings.communityConfigured && sharedRecordLaps.has(sharedRecordLapKey(session,bestLap));
         const uploadState = settings.communityConfigured && recordUploadStates.get(recordUploadKey(session.path,bestLap.id));
         if (shared) telemetryCell.append(node('span','Shared on Server','telemetry-status'));
@@ -5086,7 +5096,6 @@ function renderRecords(lastSession) {
         selectReferenceSession(session.path, bestLap.id);
       };
       referenceCell.append(referenceControl(addReference,session.path ? unavailable : 'Recorded telemetry required.'));
-      addLoadedReferenceLabel(referenceCell, session.path, bestLap.id);
     }
     if (missingTelemetry && !evo) {
       const fallback = recordTelemetryAlternative(record,standings,localTelemetry,minimum);
@@ -5134,6 +5143,8 @@ function renderRecords(lastSession) {
     driverCell.dataset.trophyCar = normaliseDriverName(car);
     driverCell.dataset.trophyTime = String(Math.round(bestLap.time * 1000));
     updateRecordTrophy(driverCell,trophyContests);
+    addLoadedLapLabel(driverCell,telemetryPath,telemetryLapId);
+    addLoadedReferenceLabel(driverCell,telemetryPath,telemetryLapId);
     row.append(recordClassCell(session), driverCell, carLabel('td',car,session.car), time,...sectors,
       node('td', dateLabel(session.recorded, australianDate), 'record-date'),
       ...(evo ? [] : [node('td',version || 'Unknown')]), telemetryCell, referenceCell);
@@ -5542,7 +5553,7 @@ function recentSessionRow(session) {
   addLoadedLapLabel(track,session.path,undefined,session.resultsOnly ? session.session : undefined);
   const comparison = node('td', undefined, 'session-comparison');
   comparison.append(referenceControl(addReference,unavailable));
-  addLoadedReferenceLabel(comparison, session.path);
+  if (!session.resultsOnly) addLoadedReferenceLabel(track,session.path);
   const player = session.raceGaps?.find(entry => isRaceDriver(entry,session));
   const finish = player?.result?.classPosition ?? session.classFinish ?? event?.classFinish ?? Number(event?.qualifyingPosition ?? session.qualifyingPosition);
   const result = node('td',undefined,'numeric-cell');
@@ -17231,7 +17242,11 @@ function evoRecordingRow(recording, result, driver) {
     details.append(part);
   }
   if (parts.length) track.append(details);
-  if (resultsOnly ? evoResultId === recording.id : evoLoadedRecording?.id === recording.id) {
+  if (!resultsOnly) {
+    const sessionPath = 'evo:' + recording.id;
+    addLoadedLapLabel(track,sessionPath);
+    addLoadedReferenceLabel(track,sessionPath);
+  } else if (evoResultId === recording.id) {
     track.append(node('small','Loaded','loaded-lap-label'));
   }
   if (!resultsOnly && !recording.communityId && lmu.trashEvoRecording) {

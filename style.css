@@ -1154,8 +1154,9 @@ button[data-filter-idle]{visibility:hidden}
 :is(#community-laps-table,#community-setups-table) thead tr{height:var(--community-heading-height)}
 :is(#community-laps-table,#community-setups-table) thead th{position:sticky;top:0;z-index:1}
 :is(#community-laps-list,#community-setup-list) tr{height:var(--community-row-height)}
-#community-laps-table .loaded-reference-label{display:inline;margin-inline-start:6px}
-.community-lap-import-action{display:inline-block;inline-size:12em}
+#community-laps-list td:last-child{text-align:end}
+#community-laps-list .community-remove{margin-inline:0 6px}
+.community-lap-import-action{display:inline-block}
 .community-lap-import-action button{font-size:.82em;padding:3px 7px;white-space:nowrap;text-transform:none}
 @media(min-width:1440px){
   #community-laps-table table{table-layout:fixed}
@@ -1259,9 +1260,10 @@ button{text-transform:capitalize}
 .record-time-gap{text-align:left}
 .record-fastest svg{width:1em;height:1em;vertical-align:-.15em;margin-inline-end:4px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 #records-table .record-date{text-align:center;white-space:nowrap}
-.loaded-lap-label,.loaded-reference-label{display:block;margin-top:3px;font-weight:650;white-space:nowrap}
-.lap-list-table td .loaded-lap-label{color:var(--accent)}
-.lap-list-table td .loaded-reference-label{color:var(--reference)}
+:is(.lap-list-table,#community-laps-table) td :is(.loaded-lap-label,.loaded-reference-label){display:block;margin-top:3px;font-size:.85em;font-weight:650;white-space:normal;color:var(--accent)}
+:is(.lap-list-table,#community-laps-table) tr:has(:is(.loaded-lap-label,.loaded-reference-label):not([hidden])) > td{
+  background:color-mix(in srgb,var(--accent) 9%,var(--bg))
+}
 .record-result td{white-space:nowrap}
 .record-class-badge{
   display:inline-block;padding:3px 7px;border-radius:var(--compact-radius);
@@ -1490,6 +1492,7 @@ button{text-transform:capitalize}
 #record-share-transfer-status:empty,#record-share-policy:empty,#record-share-rows:empty{display:none}
 .records-heading-actions{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) fit-content(50%);gap:12px}
 :is(#record-last-session,#record-match-loaded){max-width:100%}
+#record-match-loaded:disabled{background:var(--control,transparent);color:var(--fg);border-color:var(--rule)}
 .records-session-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .records-session-actions .check{display:flex;align-items:center;gap:7px}
 .records-upload{display:grid;justify-items:center;gap:4px;text-align:center}
@@ -1549,6 +1552,7 @@ button{text-transform:capitalize}
 .record-driver-trophy{display:inline-block;margin-inline-end:.4em;vertical-align:-.15em}
 .record-driver-trophy svg{display:block;width:1em;height:1em;fill:currentColor}
 button.record-request{color:var(--reference);border-color:var(--reference);background:var(--panel)}
+#community-laps-list button.record-request{color:#f0a479;border-color:#f0a479}
 
 #owner-records-dialog{width:min(850px,90vw)}
 #owner-records-list{padding-inline-start:1.5em;max-height:60vh;overflow:auto}

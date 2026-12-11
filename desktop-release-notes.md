@@ -1,6 +1,5 @@
-## Total Telemetry 1.5.083
+## Total Telemetry 1.5.084
 
-- Makes lap actions explicit in Records and Community Laps, with download, retry and open kept in the same row.
-- Adds Match Latest Session and Match Loaded Lap filters, and labels the two best laps in Telemetry when opening a comparison.
-- Shows community upload results inline and previews which notes are included before sharing.
-- Keeps Records, Community Laps and Community Setups headers visible when filters return no results.
+- Keeps loaded laps and loaded reference laps highlighted across the full row, with consistent status labels in all lap tables.
+- Aligns Community Laps action buttons and keeps the download outline amber across themes.
+- Gives Match Loaded Lap the theme’s primary button colour when a lap is loaded.
