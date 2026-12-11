@@ -1,0 +1,59 @@
+name: Publish the verified Standard Windows desktop 1.5.084
+on:
+  push:
+    branches: [build-desktop-15084]
+    paths: [.github/workflows/upload-desktop-15084.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  upload:
+    if: github.repository == 'lflem29/totaltelemetry' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_COMMIT: 4950480a8fefab6728cc930f92f479c81c929f50
+      BUILD_RUN: '48720125989'
+      RELEASE_TAG: v1.5.084
+    steps:
+      - name: Verify the Windows checks and release tag
+        run: |
+          gh run view "$BUILD_RUN" -R "$GITHUB_REPOSITORY" --json headSha,conclusion,jobs |
+            jq -e --arg build "$BUILD_COMMIT" '.headSha == $build and .conclusion == "success" and
+              ([.jobs[] | select(.conclusion == "success") | .name] | sort == ["build", "smoke"])' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" |
+            jq -e --arg build "$BUILD_COMMIT" '.object.type == "commit" and .object.sha == $build' >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BUILD_COMMIT }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Total-Telemetry-1.5.084-Windows-test-build
+          path: packages
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+      - name: Verify package contents and publish
+        run: |
+          (cd packages && sha256sum -c desktop.sha256)
+          if ! command -v 7z >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y p7zip-full
+          fi
+          installer=packages/Total-Telemetry-1.5.084-Setup.exe
+          extract="$RUNNER_TEMP/desktop-contents"
+          7z x -y -tNsis "$installer" -o"$extract" resources/app/app.js resources/app/main.js resources/app/preload.js resources/app/sim-telemetry-probe.py resources/app/sim-telemetry-monitor.js resources/app/live-event-catalogue.js resources/app/index.html resources/app/style.css resources/app/live-voice-models/models.json resources/app/live-voice-models/jenny.json resources/app/live-voice-models/NOTICE.txt resources/app/ignition-button.webp resources/app/live-voice.js resources/app/telemetry.py resources/app/visualiser-car-profiles.webp resources/app/evo-car-wireframe.svg resources/app/evo-aero-outline.svg resources/app/package.json >/dev/null
+          for file in app.js main.js preload.js sim-telemetry-probe.py sim-telemetry-monitor.js live-event-catalogue.js index.html style.css live-voice-models/models.json live-voice-models/jenny.json live-voice-models/NOTICE.txt ignition-button.webp live-voice.js telemetry.py visualiser-car-profiles.webp evo-car-wireframe.svg evo-aero-outline.svg; do
+            cmp "$file" "$extract/resources/app/$file"
+          done
+          jq -e '.productName == "Total Telemetry" and .version == "1.5.084" and
+            ((.defaultDiscordWebhook // "") | length == 0) and
+            ((.defaultTrophyDiscordWebhook // "") | length == 0) and
+            ((.communityDefaults.key // "") | length == 0)' "$extract/resources/app/package.json" >/dev/null
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          test "$latest" = v1.5.083
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets |
+            jq -e --arg build "$BUILD_COMMIT" '.isDraft and (.isPrerelease | not) and
+              .targetCommitish == $build and (.assets | length == 0)' >/dev/null
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "$installer" packages/desktop.sha256
