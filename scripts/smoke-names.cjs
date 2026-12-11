@@ -736,7 +736,9 @@ async function main() {
       const imported = page.locator('#evo-imported-rows tr').first();
       await imported.waitFor();
       assert.deepEqual(await page.locator('#evo-imported-table th').allTextContents(),
-        (await page.locator('#imported-laps-table th').allTextContents()).filter(label => label !== 'Game Version'));
+        ['Driver','Track','Layout','Car','Best Lap','Actions']);
+      assert.deepEqual(await page.locator('#imported-laps-table th').allTextContents(),
+        ['Driver','Track','Layout','Car','Best Lap','Online','Game Version','Actions']);
       assert.equal(await imported.getByRole('button',{name:/Delete This Lap from My Database/}).count(),1);
       await imported.locator('td').first().click();
       await page.waitForFunction(() => ready && selected?.evoId && evoLoadedRecording);

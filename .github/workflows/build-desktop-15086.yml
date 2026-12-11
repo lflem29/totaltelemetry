@@ -5,6 +5,8 @@ on:
     paths-ignore:
       - '.github/workflows/build-desktop-15086.yml'
       - '.github/workflows/upload-desktop-15086.yml'
+      - 'scripts/smoke-names.cjs'
+      - '.github/workflows/verify-desktop-15086.yml'
 
 permissions:
   contents: read
