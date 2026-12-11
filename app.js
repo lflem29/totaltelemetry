@@ -16350,8 +16350,11 @@ function engineerInformationSpeech(action,info) {
     case 'sector-toggle':
       return ({times:'Sector times.',delta:'Sector deltas to your personal best.'})[info.sectorReporting] ?? 'Sector reporting off.';
     case 'laps-left': {
+      if (!Number.isFinite(laps) || laps < 0) return "I can't work that out yet.";
+      if (laps === 0) return info.raceFinished === true || info.state === 'finished'
+        ? 'No laps remaining.' : "I can't work that out yet.";
       const whole = Math.ceil(laps);
-      return Number.isFinite(whole) ? whole + (whole === 1 ? ' lap remaining.' : ' laps remaining.') : unavailable;
+      return whole + (whole === 1 ? ' lap remaining.' : ' laps remaining.');
     }
     case 'range': {
       if (!Number.isFinite(range)) return "I can't work that out yet.";
