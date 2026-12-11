@@ -2374,7 +2374,9 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 
   let stopControllerProbe, controllerCaptureTimer, testingControllerInputs = false, observingControllerInputs = false;
-  let foregroundControllerGame, controllerSetupGame, controllerGame, controllerCaptureDevice;
+  let controllerProbeRetry;
+  let controllerProbeRetryDelay = 1000;
+  let foregroundControllerGame, controllerSetupGame, controllerGame, controllerSessionGame, controllerCaptureDevice;
   let controllerDevices = [];
   const engineerInfo = new Map();
   const damageAnnouncements = createDamageAnnouncements((game,damage) => {
@@ -2398,21 +2400,29 @@ if (primaryInstance) app.whenReady().then(async () => {
   function resetLapReporting(game) {
     if (lapReportingOverrides.delete(game)) sendSimTelemetry('engineer-controller-action',{game});
   }
+  function controllerSetupFocused() {
+    const setup = popouts.get('events');
+    return Boolean(setup && setup === BrowserWindow.getFocusedWindow());
+  }
+
   function syncControllerGame() {
     let game;
     if (stopControllerProbe) {
       const focused = BrowserWindow.getFocusedWindow();
       const games = enabledGames();
-      const setup = focused && focused === popouts.get('events') && games.includes(controllerSetupGame)
-        ? controllerSetupGame : undefined;
+      const setup = controllerSetupFocused() && games.includes(controllerSetupGame) ? controllerSetupGame : undefined;
       const foreground = !focused && games.includes(foregroundControllerGame) ? foregroundControllerGame : undefined;
       const sessions = games.filter(game =>
         ['driving','pits','garage','waiting-player','waiting-location','paused','finished'].includes(simMonitor?.state(game)));
       const driving = sessions.filter(game => simMonitor.state(game) === 'driving');
       const active = driving.length ? driving : sessions;
-      // Keep routing to the live session when focus leaves the simulator.
-      const currentSession = [foreground,controllerGame].find(game => active.includes(game)) ?? active[0];
-      game = setup ?? currentSession ?? foreground;
+      const previous = games.includes(controllerSessionGame) ? controllerSessionGame : undefined;
+      const interrupted = previous && ['disconnected','unreadable'].includes(simMonitor?.state(previous));
+      controllerSessionGame = foreground ?? (active.includes(previous) ? previous : active[0]) ??
+        (interrupted ? previous : undefined);
+      game = setup ?? controllerSessionGame;
+    } else {
+      controllerSessionGame = undefined;
     }
     if (game !== controllerGame) {
       controllerGame = game;
@@ -2451,6 +2461,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       }) ||
         bindings.some(binding => [binding.single,binding.double].includes('braking-temperatures'))));
     if (!needed) {
+      clearTimeout(controllerProbeRetry);
+      controllerProbeRetry = undefined;
+      controllerProbeRetryDelay = 1000;
       const stop = stopControllerProbe;
       stopControllerProbe = undefined;
       controllerDevices = [];
@@ -2458,7 +2471,8 @@ if (primaryInstance) app.whenReady().then(async () => {
       stop?.();
       controllerGestures.cancel();
       syncControllerGame();
-    } else if (!stopControllerProbe) {
+    } else if (!stopControllerProbe && !controllerProbeRetry) {
+      const startedAt = Date.now();
       const stop = stopControllerProbe = startControllerProbe(path.join(__dirname,'runtime','python.exe'),press => {
         if (stopControllerProbe !== stop || !press) return;
         if (Object.hasOwn(press,'foregroundGame')) {
@@ -2480,13 +2494,14 @@ if (primaryInstance) app.whenReady().then(async () => {
         }
         const game = syncControllerGame();
         const binding = config.engineerControllerProfiles[game]?.bindings.find(item => item.device === device && item.button === button);
-        if (testingControllerInputs || observingControllerInputs && binding) {
+        const testing = testingControllerInputs && controllerSetupFocused();
+        if (testing || observingControllerInputs && binding) {
           sendSimTelemetry('engineer-controller-press',{device,name,button});
         }
-        if ((binding?.single || binding?.double) && !testingControllerInputs && config.backgroundActivityMode === 'driving-aware') {
+        if ((binding?.single || binding?.double) && !testing && config.backgroundActivityMode === 'driving-aware') {
           controllerGestures.press(controllerButtonKey(binding),binding);
         }
-      },() => {
+      },error => {
         if (stopControllerProbe !== stop) return;
         stopControllerProbe = undefined;
         controllerDevices = [];
@@ -2499,6 +2514,14 @@ if (primaryInstance) app.whenReady().then(async () => {
         controllerCaptureDevice = undefined;
         if (observingControllerInputs) sendSimTelemetry('engineer-controller-devices',controllerDevices);
         sendSimTelemetry('engineer-controller-capture',{error:'Could not read Windows controller buttons.'});
+        logRenderIssue('Controller input stopped' + (error instanceof Error ? ' (' + error.message + ')' : ''));
+        if (Date.now() - startedAt >= 30000) controllerProbeRetryDelay = 1000;
+        controllerProbeRetry = setTimeout(() => {
+          controllerProbeRetry = undefined;
+          refreshControllerProbe();
+        },controllerProbeRetryDelay);
+        controllerProbeRetry.unref();
+        controllerProbeRetryDelay = Math.min(15000,controllerProbeRetryDelay * 2);
       });
     }
   }

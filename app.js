@@ -16583,7 +16583,7 @@ lmu.onEngineerControllerAction?.(({action,game,info,sectorReporting,lapReporting
   if (settings.backgroundActivityMode !== 'driving-aware' || settings.liveEngineerFeedbackEnabled !== true) return;
   const regenSpeech = liveRegenButtonSpeech.get(action);
   if (regenSpeech) {
-    playLiveEvent(liveEventRequests[action],null,regenSpeech,true,'liveEngineerFeedbackEnabled',game);
+    playLiveEvent(liveEventRequests[action],null,regenSpeech,true,'liveEngineerFeedbackEnabled',game,true);
     return;
   }
   const requested = Date.now();
@@ -16601,7 +16601,7 @@ lmu.onEngineerControllerAction?.(({action,game,info,sectorReporting,lapReporting
         : "I don't have current usage data from the game.";
     }
     return engineerInformationSpeech(action,available);
-  },true,'liveEngineerFeedbackEnabled',game);
+  },true,'liveEngineerFeedbackEnabled',game,true);
 });
 
 async function refreshWindowsStartup(enabled) {
@@ -20113,13 +20113,13 @@ lmu.onLiveVoiceUnavailable?.(id => {
        settings.simTelemetryAnnouncement === true)) void prepareAnnouncementVoice({onDemand:true,recovering:true});
 });
 
-function waitBrieflyForVoice(promise) {
+function waitBrieflyForVoice(promise, milliseconds = urgentVoiceWait) {
   let timer;
-  const limit = new Promise(resolve => { timer = setTimeout(resolve,urgentVoiceWait); });
+  const limit = new Promise(resolve => { timer = setTimeout(resolve,milliseconds); });
   return Promise.race([promise,limit]).finally(() => clearTimeout(timer));
 }
 
-async function synthesizeAnnouncementVoice(text,stillNeeded,waitForRecovery = false) {
+async function synthesizeAnnouncementVoice(text,stillNeeded,waitForRecovery = false,retryRequested = false) {
   if (!lmu.speakLiveVoice || typeof text !== 'string' || !text.trim()) return null;
   const id = announcementVoice();
   while (announcementSynthesis) await announcementSynthesis;
@@ -20136,11 +20136,16 @@ async function synthesizeAnnouncementVoice(text,stillNeeded,waitForRecovery = fa
       await waitBrieflyForVoice(announcementVoiceSetup.promise);
     }
     if (!stillNeeded() || id !== announcementVoice()) return null;
-    return lmu.speakLiveVoice(id,text).catch(() => null);
+    const audio = await lmu.speakLiveVoice(id,text).catch(() => null);
+    if (audio || !retryRequested || !stillNeeded() || id !== announcementVoice()) return audio;
+    announcementVoiceReady = undefined;
+    const recovered = await waitBrieflyForVoice(prepareAnnouncementVoice({onDemand:true,recovering:true}),3500);
+    return recovered && stillNeeded() && id === announcementVoice()
+      ? lmu.speakLiveVoice(id,text).catch(() => null) : null;
   })();
   try {
     const audio = await request;
-    if (!audio && stillNeeded() && id === announcementVoice()) void prepareAnnouncementVoice({onDemand:true});
+    if (!audio && !retryRequested && stillNeeded() && id === announcementVoice()) void prepareAnnouncementVoice({onDemand:true});
     return audio;
   } finally {
     if (announcementSynthesis === request) announcementSynthesis = undefined;
@@ -20338,15 +20343,15 @@ function deferPlayingCommunityRecord() {
   liveEventSpeechTimer = setTimeout(flushLiveEventSpeech,125);
 }
 
-function playLiveEvent(id,filename,speech,named,group,game) {
+function playLiveEvent(id,filename,speech,named,group,game,requested = false) {
   const rank = liveEventRanks.indexOf(liveEventPriority(id,game));
   if (!liveEventEnabled(id,game) || rank < 0 || rank === liveEventRanks.indexOf('Silent')) return;
   const now = Date.now();
-  const event = {id,game,filename,speech,named,group};
+  const event = {id,game,filename,speech,named,group,requested};
   const record = isCommunityRecordSpeech(event);
   const timeReminder = id === 'time-reminders' || id === 'startup-time';
   // Allow for one earlier synthesis, a short worker recovery and then the urgent alert itself.
-  event.expires = now + (record || timeReminder ? 20000 : rank === 0 ? 9000 : rank === 1 ? 4000 : 6500);
+  event.expires = now + (record || timeReminder ? 20000 : requested ? 15000 : rank === 0 ? 9000 : rank === 1 ? 4000 : 6500);
   if (record && communityRecordsMuted()) return;
   if (record || id === 'pit-exit-greeting') event.readyAt = now + 250;
   if (id === 'pit-exit-greeting' && !liveEngineerAudioIdle() && !isCommunityRecordSpeech(playingLiveEvent)) return;
@@ -20369,7 +20374,8 @@ function flushLiveEventSpeech() {
   }
   const event = [...liveEventSpeechQueue.values()].sort((a,b) =>
     Number(isCommunityRecordSpeech(a)) - Number(isCommunityRecordSpeech(b)) ||
-    liveEventRanks.indexOf(liveEventPriority(a.id,a.game)) - liveEventRanks.indexOf(liveEventPriority(b.id,b.game)))[0];
+    liveEventRanks.indexOf(liveEventPriority(a.id,a.game)) - liveEventRanks.indexOf(liveEventPriority(b.id,b.game)) ||
+    Number(b.requested) - Number(a.requested))[0];
   if (!event) return;
   const record = isCommunityRecordSpeech(event);
   const priority = liveEventRanks.indexOf(liveEventPriority(event.id,event.game));
@@ -20417,7 +20423,8 @@ async function playSimTelemetryAnnouncement(filename = 'telemetry-ready.mp3', te
     let audio;
     if (id !== 'scottish' || named) {
       let waitingForVoice = true;
-      const speech = synthesizeAnnouncementVoice(text,() => waitingForVoice && current(),priority === 0 && !filename);
+      const speech = synthesizeAnnouncementVoice(text,() => waitingForVoice && current(),
+        priority === 0 && !filename,event?.requested && !filename);
       audio = priority === 0 && filename ? await waitBrieflyForVoice(speech) : await speech;
       waitingForVoice = false;
     }

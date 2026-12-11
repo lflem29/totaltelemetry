@@ -551,16 +551,19 @@ def windows_foreground_game():
     kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
-    last_window, game = None, None
+    last_window, game, retry_at = None, None, 0
 
     def read():
-        nonlocal last_window, game
+        nonlocal last_window, game, retry_at
         window = user.GetForegroundWindow()
-        if window == last_window:
+        now = time.monotonic()
+        if window == last_window and (not retry_at or now < retry_at):
             return game
-        last_window, game = window, None
+        last_window, game, retry_at = window, None, 0
         if not window:
             return None
+        # The foreground window can appear before Windows exposes its process.
+        retry_at = now + .25
         pid = wintypes.DWORD()
         if not user.GetWindowThreadProcessId(window, ctypes.byref(pid)):
             return None
@@ -572,6 +575,7 @@ def windows_foreground_game():
             size = wintypes.DWORD(len(path))
             if kernel.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
                 game = SIM_EXECUTABLES.get(ntpath.basename(path.value).casefold())
+                retry_at = 0
             return game
         finally:
             kernel.CloseHandle(process)
@@ -626,6 +630,7 @@ class DirectInputControllers:
         self.events = (Event * 64)()
         self.message = Message()
         self.state_size = DIRECTINPUT_HATS * 4 + DIRECTINPUT_BUTTONS
+        self.state = (ctypes.c_ubyte * self.state_size)()
         # DIDFT_OPTIONAL | DIDFT_ANYINSTANCE, with POVs followed by the button bytes.
         flags = 0x80ffff00
         formats = [ObjectFormat(None, i * 4, flags | 0x10, 0) for i in range(DIRECTINPUT_HATS)]
@@ -709,17 +714,35 @@ class DirectInputControllers:
         acquire()
         poll = self.method(handle, 25)
         read = self.method(handle, 10, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD), wintypes.DWORD)
-        self.devices[device] = (handle, name, acquire, poll, read, {})
+        read_state = self.method(handle, 9, wintypes.DWORD, ctypes.c_void_p)
+        self.devices[device] = (handle, name, acquire, poll, read, read_state, {})
+
+    def reset_button_state(self, read_state, previous):
+        previous.clear()
+        if read_state(self.state_size, self.state) < 0:
+            return
+        hat_bytes = DIRECTINPUT_HATS * 4
+        for offset in range(0, hat_bytes, 4):
+            button = directinput_button(offset, int.from_bytes(self.state[offset:offset + 4], 'little'))
+            if button is not None:
+                previous[offset] = button
+        for offset in range(hat_bytes, self.state_size):
+            button = directinput_button(offset, self.state[offset])
+            if button is not None:
+                previous[offset] = button
 
     def inputs(self):
         while self.user.PeekMessageW(ctypes.byref(self.message), self.window, 0, 0, 1):
             self.user.DispatchMessageW(ctypes.byref(self.message))
-        for device, (_, name, acquire, poll, read, previous) in self.devices.items():
+        for device, (_, name, acquire, poll, read, read_state, previous) in self.devices.items():
             poll()
             count = wintypes.DWORD(len(self.events))
-            if read(ctypes.sizeof(self.events._type_), self.events, ctypes.byref(count), 0) < 0:
+            result = read(ctypes.sizeof(self.events._type_), self.events, ctypes.byref(count), 0)
+            if result < 0:
                 previous.clear()
-                acquire()
+                if acquire() >= 0:
+                    poll()
+                    self.reset_button_state(read_state, previous)
                 continue
             for event in self.events[:count.value]:
                 button = directinput_button(event.offset, event.value)
@@ -728,6 +751,9 @@ class DirectInputControllers:
                 elif previous.get(event.offset) != button:
                     previous[event.offset] = button
                     yield {'device': device, 'name': name, 'button': button}
+            if result == 1:  # DI_BUFFEROVERFLOW
+                # A lost release can leave the next press looking like a duplicate.
+                self.reset_button_state(read_state, previous)
 
 
 def controller_buttons():

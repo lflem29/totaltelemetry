@@ -221,7 +221,7 @@ function startControllerProbe(python,onPress,onUnavailable) {
     onPress(press);
   });
   child.on('error',onUnavailable);
-  child.on('exit',onUnavailable);
+  child.on('exit',(code,signal) => onUnavailable(new Error(signal ?? 'Exit code ' + code)));
   return () => {
     lines.close();
     child.kill();

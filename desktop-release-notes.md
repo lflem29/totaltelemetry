@@ -1,5 +1,5 @@
-## Total Telemetry 1.5.086
+## Total Telemetry 1.5.087
 
-- Adds the Online column to LMU My Sessions, Records, Imported Laps and Community Laps. A green globe marks online laps, a red slashed globe marks offline laps, and a yellow question mark marks unknown status.
-- Adds an Online or Offline filter in LMU Records.
-- Syncs the status of matching older records and community uploads. Saved copies pick up verified status without another download. Shared backfill requires Community Server 1.5.006.
+- Improves Live Engineer controller input while LMU or AC EVO is in focus, including recovery from a temporary Windows controller or foreground-window interruption.
+- Keeps Test Buttons scoped to the focused setup window.
+- Gives button requests more time to play behind other announcements and retries the response once if the voice worker recovers.
