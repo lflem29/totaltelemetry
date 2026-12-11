@@ -17,7 +17,6 @@ const liveEventCatalogue = [
   ["live-standings", "Lap pace and records", "Live friend benchmarks", "Live", "Both", "Silent / in-app", "LMU reads opponent scoring. EVO receives provisional laps via the Community Server.", "Updates the benchmarks used for live comparisons."],
   ["official-record", "Lap pace and records", "Shared record beaten", "Live", "Both", "Silent / in-app", "Community Server sync finds a faster official record.", "Notification and optional chime. Keep separate from live in-session announcements."],
   ["last-lap", "Lap pace and records", "Last lap time", "Live", "Both", "Normal", "Complete a valid lap while lap reporting is on.", "Reads your completed lap time. Choose whether reporting starts on or off."],
-  ["invalid-lap", "Lap pace and records", "Lap invalidated", "Live", "Both", "Normal", "Game marks a lap invalid before the timing line.", "Says “Lap invalidated.”"],
   ["race-gaps", "Position, traffic and flags", "Race gaps on request", "Live", "Both", "On request", "Bound input during a race.", "Reads race gaps ahead and behind, or explains why a gap is unavailable."],
   ["race-range", "Fuel, Virtual Energy and pits", "Fuel or Virtual Energy range", "Live", "Both", "Normal", "At 25%, 50% and 75% of the race.", "Estimated laps of fuel or Virtual Energy remaining."],
   ["last-usage", "Fuel, Virtual Energy and pits", "Last-lap usage", "Live", "Both", "On request", "Press the bound input after completing a clean lap.", "Your fuel or Virtual Energy use on the last measured lap."],
@@ -69,7 +68,7 @@ const engineerEventLimits = {
   engineerTyreWarmLimit:{label:'Warm tyres',min:30,max:100,defaultValue:60,step:1},
   engineerTyreHotLimit:{label:'Hot tyres',min:75,max:150,defaultValue:90,step:1}
 };
-const liveEventReviewYes = new Set([ 'last-lap', 'sector-splits', 'invalid-lap', 'qualifying-gap', 'stint-best', 'catching-ahead',  'multiclass-traffic', 'yellow-flag', 'full-course-yellow', 'penalty', 'contact-candidate', 'fuel-used', 'fuel-threshold', 'pit-speed', 'pit-service', 'pit-exit', 'pit-rejoin', 'tyre-temps', 'tyre-pressure', 'tyre-wear', 'tyre-warmup', 'brake-warning', 'repair-estimate', 'hybrid-charge', 'adjustment-limit', 'rain', 'track-conditions', 'grip-transition']);
+const liveEventReviewYes = new Set([ 'last-lap', 'sector-splits', 'qualifying-gap', 'stint-best', 'catching-ahead',  'multiclass-traffic', 'yellow-flag', 'full-course-yellow', 'penalty', 'contact-candidate', 'fuel-used', 'fuel-threshold', 'pit-speed', 'pit-service', 'pit-exit', 'pit-rejoin', 'tyre-temps', 'tyre-pressure', 'tyre-wear', 'tyre-warmup', 'brake-warning', 'repair-estimate', 'hybrid-charge', 'adjustment-limit', 'rain', 'track-conditions', 'grip-transition']);
 const liveEventReviewNo = new Set(['session-expired', 'formation', 'segment-pace', 'pace-trend', 'pit-window', 'tyre-slip', 'current-settings', 'boost-ready', 'wind', 'reference-coaching', 'lift-coast', 'debrief']);
 
 const liveEventPreferenceKeys = {
@@ -104,7 +103,7 @@ const lapReportingEnabled = (overrides,override) => overrides?.['lap-toggle']?.e
 const sectorReportingModes = ['off','times','delta'];
 const sectorReportingStartMode = entry => sectorReportingModes.includes(entry?.startMode)
   ? entry.startMode : entry?.startEnabled === true ? 'times' : 'off';
-const liveEventNew = ['last-lap','invalid-lap','fuel-threshold','race-laps','race-range',
+const liveEventNew = ['last-lap','fuel-threshold','race-laps','race-range',
   'battery-low','engine-temp-warning','brake-temp-warning','brake-warmup','tyre-temp-warning','tyre-warmup','tyre-flat'];
 const liveEventRanks = ['Urgent','High','On request','Normal','Silent'];
 const liveEventControls = new Set([
@@ -119,7 +118,7 @@ const liveEngineerBooleanKeys = [
 const liveEventPresets = {
   Minimal:liveEventMinimal,
   'Race Engineer':[...liveEventMinimal,'damage-new'],
-  'Lap Practice':[...liveEventMinimal,'startup-time','time-reminders','last-lap','invalid-lap',...liveEventAdjustments],
+  'Lap Practice':[...liveEventMinimal,'startup-time','time-reminders','last-lap',...liveEventAdjustments],
   'All Available':[...liveEventControls].filter(id => !liveEventIndependentAnnouncements.includes(id))
 };
 function liveEventPresetSettings(ids) {
@@ -134,10 +133,11 @@ function liveEventPresetSettings(ids) {
 }
 function validLiveEventOverrides(value) {
   return value && typeof value === 'object' && !Array.isArray(value) &&
-    Object.entries(value).every(([id,entry]) => liveEventControls.has(id) && entry && typeof entry === 'object' &&
+    Object.entries(value).every(([id,entry]) => id === 'invalid-lap' ||
+      (liveEventControls.has(id) && entry && typeof entry === 'object' &&
       Object.keys(entry).every(key => key === 'enabled' && typeof entry.enabled === 'boolean' || key === 'priority' && liveEventRanks.includes(entry.priority) ||
         id === 'sector-toggle' && (key === 'startEnabled' && typeof entry.startEnabled === 'boolean' ||
-          key === 'startMode' && sectorReportingModes.includes(entry.startMode))));
+          key === 'startMode' && sectorReportingModes.includes(entry.startMode)))));
 }
 function validLiveEventPresets(value) {
   return Array.isArray(value) && value.length <= 30 && value.every(entry =>
@@ -162,8 +162,9 @@ function liveEngineerEventOptions(value) {
     if (Number.isInteger(number) && number >= min && number <= max && (number - min) % step === 0) options[key] = number;
   }
   if (validLiveEventOverrides(value?.liveEventOverrides)) {
+    // Earlier presets may still contain the retired lap invalidation callout.
     options.liveEventOverrides = Object.fromEntries(Object.entries(value.liveEventOverrides)
-      .filter(([id]) => !liveEventIndependentAnnouncements.includes(id)));
+      .filter(([id]) => id !== 'invalid-lap' && !liveEventIndependentAnnouncements.includes(id)));
   }
   return options;
 }

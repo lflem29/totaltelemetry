@@ -359,13 +359,6 @@ function createStintAnnouncements(onAnnouncement) {
       const previous = session.info;
       session.info = info;
       const requested = id => preferences.liveEventOverrides?.[id]?.enabled ?? (id === 'battery-low');
-      if (info.state === 'driving' && previous?.state === 'driving') {
-        if (requested('invalid-lap') && info.lap === previous.lap && Number.isFinite(info.lap) &&
-            previous.lapValid === true && info.lapValid === false && session.invalidLap !== info.lap) {
-          session.invalidLap = info.lap;
-          announce('invalid-lap',info);
-        }
-      }
       const driving = info.state === 'driving';
       if (['garage','pits'].includes(info.state)) session.pitGreetingReady = true;
       else if (driving) {

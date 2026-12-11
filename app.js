@@ -16500,7 +16500,6 @@ function engineerStintSpeech(kind,info,game) {
     engineerEventProfile(game).engineerBatteryLowPercent ?? engineerEventLimits.engineerBatteryLowPercent.defaultValue;
   return {
     'pit-exit-greeting':"Radio check. Ive got you.",
-    'invalid-lap':"Lap invalidated.",
     'fuel-threshold':(info.resource === 'virtual energy' ? 'Virtual Energy' : 'Fuel') + ' critical. You might not reach the pits.',
     'race-laps':engineerInformationSpeech('laps-left',info),
     'race-range':engineerInformationSpeech('range',info),
