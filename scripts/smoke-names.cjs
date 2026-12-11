@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = server ? '1.5.005' : '1.5.0';
+  const version = server ? '1.5.006' : '1.5.0';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -78,6 +78,19 @@ async function main() {
       });
       assert.equal(evoLaps.status, 200);
       assert.equal((await evoLaps.json()).total, 0);
+      const trackRecords = await fetch('http://127.0.0.1:' + port + '/v1/track-records', {
+        headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(10_000),
+      });
+      assert.equal(trackRecords.status,200);
+      const capabilities = await trackRecords.json();
+      assert.equal(capabilities.recordSessionMode,true);
+      assert.equal(capabilities.communityLapSessionMode,true);
+      const lapModes = await fetch('http://127.0.0.1:' + port + '/v1/laps/session-modes', {
+        method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+        body:JSON.stringify({ids:[]}),signal:AbortSignal.timeout(10_000),
+      });
+      assert.equal(lapModes.status,200);
+      assert.deepEqual(await lapModes.json(),{modes:[]});
       const evoRecords = await fetch('http://127.0.0.1:' + port + '/v1/evo/track-records', {
         method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
         body:JSON.stringify({client:null,records:[]}),signal:AbortSignal.timeout(10_000),
