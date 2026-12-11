@@ -316,6 +316,8 @@ const uiIconPaths = {
   unlock: 'M7 11V7a5 5 0 0 1 9-3m-4 11v2M6 11h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z',
   play: 'M7 4l14 8-14 8V4Z',
   pause: 'M7 5h3v14H7zm7 0h3v14h-3z',
+  question: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.3 9a2.75 2.75 0 1 1 5.2 1.2c-.6 1.2-2.5 1.5-2.5 3v.4m0 2.9v.1',
+  globeOff: 'M5 19a9 9 0 0 1 12-13m2 1A9 9 0 0 1 7 20M3 12h7m4 0h7M9 16a15 15 0 0 1 3-13m0 18a15 15 0 0 0 3-13M3 21 21 3',
   globe: 'M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0ZM3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Z'
 };
 function uiIcon(key) {
@@ -2684,6 +2686,7 @@ function importedLapRow(entry,open,referenceAction,remove,rowActionLabel) {
   const cells = referenceLapCells(entry.driver,entry.trackName || entry.track,entry.trackLayout || entry.track,
     entry.car,entry.lap?.time,entry.gameVersion);
   if (entry.evoId) cells.pop();
+  else cells.splice(-1,0,sessionModeCell(entry.sessionMode));
   addLoadedLapLabel(cells[1],entry.path,entry.lap?.id);
   addLoadedReferenceLabel(cells[1],entry.path,entry.lap?.id);
   const actions = node('td');
@@ -3012,6 +3015,13 @@ function communityLapRow(lap, ownerActions) {
   const imported = findImported();
   const cells = referenceLapCells(lap.driver,lap.track,lap.layout,lap.car,lap.time,lap.gameVersion);
   if (evo) cells.pop();
+  else {
+    cells.splice(-1,0,sessionModeCell(lap.sessionMode));
+    if (lap.sessionMode !== 'online' && lap.sessionMode !== 'offline') {
+      row.dataset.communityModeId = lap.id;
+      row.dataset.communityModeRevision = lap.revision ?? lap.id;
+    }
+  }
   for (const cell of cells.slice(0,4)) cell.dataset.tooltip = cell.textContent;
   const markLoadedLap = path => {
     addLoadedLapLabel(cells[1],path);
@@ -3157,8 +3167,9 @@ async function loadCommunityPage(page, message = '', append = false) {
     communityStatus.textContent = message || (!laps.length ? (target ? 'This alternate lap is no longer available on the server.' : 'No community laps match these filters.') :
       limited ? 'This server version shows up to 1,000 recent uploads. Update the server to search older laps.' : '');
     communityList.append(...laps.map(lap => communityLapRow(lap, ownerActions)));
+    if (game === 'lmu') void refreshCommunityLapModes();
     const shown = communityList.rows.length;
-    if (!shown && !laps.length && !message) communityList.append(emptyTableRow(communityStatus,game === 'evo' ? 6 : 7));
+    if (!shown && !laps.length && !message) communityList.append(emptyTableRow(communityStatus,game === 'evo' ? 6 : 8));
     communityPager.textContent = shown && shown < total ? shown + ' of ' + total + ' laps' : '';
     if (current < pageCount && laps.length) communityScroll.observe(communityList.lastElementChild);
   } catch (error) {
@@ -3384,7 +3395,8 @@ function updateRecordsLoading() {
   const initial = libraryLoading;
   recordsFilters.setAttribute('aria-busy', String(initial));
   for (const control of recordsFilters.querySelectorAll('select,button')) {
-    control.disabled = initial || (control.id === 'record-version' && settings.shareTrackRecords === true && settings.communityConfigured);
+    control.disabled = initial || (control.id === 'record-mode' && isEvoWorkspace()) ||
+      (control.id === 'record-version' && settings.shareTrackRecords === true && settings.communityConfigured);
   }
   $('record-clear').disabled = initial;
   $('records-status').hidden = initial;
@@ -4025,6 +4037,34 @@ let privateRequestsAvailable = false;
 let friendSyncAfter = 0;
 let friendConnectionGeneration = 0;
 
+let communityLapModeSyncBusy = false;
+async function refreshCommunityLapModes() {
+  if (communityLapModeSyncBusy || !lmu.syncCommunityLapModes || !settings.communityConfigured) return;
+  communityLapModeSyncBusy = true;
+  try {
+    const rows = [...communityList.querySelectorAll('[data-community-mode-id]')];
+    const result = await lmu.syncCommunityLapModes(rows.slice(0,2000).map(row => row.dataset.communityModeId));
+    if (!result || !settings.communityConfigured || new URL(communityLapSource('')).origin !== result.origin) return;
+    const modes = new Map(result.modes.map(mode => [mode.id,mode]));
+    for (const row of rows) {
+      const mode = modes.get(row.dataset.communityModeId);
+      if (!row.isConnected || !mode || mode.revision !== row.dataset.communityModeRevision) continue;
+      row.querySelector('.session-mode').replaceWith(sessionModeCell(mode.sessionMode));
+      delete row.dataset.communityModeId;
+      delete row.dataset.communityModeRevision;
+    }
+    const imports = new Map(result.imports.map(mode => [mode.path,mode]));
+    if (!imports.size) return;
+    settings.comparisonLaps = (settings.comparisonLaps ?? []).map(entry => {
+      const mode = imports.get(entry.path);
+      return mode && (entry.communityRevision ?? entry.path.split('/').at(-1)) === mode.revision
+        ? {...entry,sessionMode:mode.sessionMode} : entry;
+    });
+    if (view === 'library') renderComparisonLaps();
+  } catch { /* The next record sync retries the optional mode lookup. */ }
+  finally { communityLapModeSyncBusy = false; }
+}
+
 async function refreshFriendRecords(changed = false) {
   if (!automaticBackgroundWorkAllowed() || !gameEnabled('lmu') || !settings.communityConfigured || !lmu.syncTrackRecords) return;
   if (friendSyncBusy) {
@@ -4040,6 +4080,7 @@ async function refreshFriendRecords(changed = false) {
     const {records,minimumGameVersion} = Array.isArray(result) ? {records:result,minimumGameVersion:null} : result;
     if (!gameEnabled('lmu') || generation !== friendConnectionGeneration) return;
     communityServerVersion = result.serverVersion || '';
+    void refreshCommunityLapModes();
     const availabilityChanged = privateRequestsAvailable !== (result.privateRequestsAvailable === true);
     privateRequestsAvailable = result.privateRequestsAvailable === true;
     const policyChanged = typeof minimumGameVersion === 'string' && minimumGameVersion !== communityMinimumGameVersion;
@@ -4710,6 +4751,20 @@ function recordTelemetryAlternative(row, standings, localTelemetry, minimum) {
   return available.sort((a,b) => a.time - b.time)[0];
 }
 
+function sessionModeCell(mode) {
+  const cell = node('td',undefined,'session-mode');
+  const icons = {online:'globe',offline:'globeOff',unknown:'question'};
+  const labels = {online:'Online session',offline:'Offline session',unknown:'Online status unknown'};
+  const kind = mode === 'online' || mode === 'offline' ? mode : 'unknown';
+  const icon = uiIcon(icons[kind]);
+  icon.dataset.mode = kind;
+  icon.removeAttribute('aria-hidden');
+  icon.setAttribute('role','img');
+  icon.setAttribute('aria-label',labels[kind]);
+  cell.append(icon);
+  return cell;
+}
+
 const recordTimingLabels = ['Lap','Sector 1','Sector 2','Sector 3'];
 
 function recordTimingCell(milliseconds, benchmark, index) {
@@ -4842,6 +4897,9 @@ function renderRecords(lastSession) {
   }
 
   const minimum = evo ? '' : versionSelect.value;
+  const modeSelect = $('record-mode');
+  modeSelect.disabled = evo || libraryLoading;
+  const mode = evo ? '' : modeSelect.value;
   updateListFilterState(recordsFilters,$('record-clear'),$('hide-friend-records').checked || compatibleReferencesOnly);
   if (locked && serverMinimum === null) candidates.length = 0;
   renderRecordMedals();
@@ -4880,7 +4938,8 @@ function renderRecords(lastSession) {
       ? JSON.stringify([contest,driverKey,row.dimensions[3].trim().toLowerCase()])
       : JSON.stringify([contest,distinguishDriver ? driverKey : null]);
     if (scopeFilters.every((value,index) => !value || value === row.dimensions[index])) hasScopedRecords = true;
-    if ((driverSelect.value && driverSelect.value !== driverKey) ||
+    if ((mode && mode !== row.session.sessionMode) ||
+        (driverSelect.value && driverSelect.value !== driverKey) ||
         filters.some((value,index) => value && value !== row.dimensions[index])) continue;
 
     const meetsMinimum = recordMeetsMinimum(row.session,minimum);
@@ -4933,6 +4992,7 @@ function renderRecords(lastSession) {
   const rows = [];
   let notifiedRow;
   let previousTrack;
+  const columns = evo ? 10 : 12;
   const trophyContests = snapshot?.activityContests;
   for (const record of records) {
     const {session,bestLap,dimensions,version,friend,times,benchmarks} = record;
@@ -4941,7 +5001,7 @@ function renderRecords(lastSession) {
     if (previousTrack !== trackKey) {
       const group = node('tr', undefined, 'records-track-group');
       const title = trackLabel('th',layout !== track ? track + ' · ' + layout : track,track);
-      title.colSpan = evo ? 10 : 11;
+      title.colSpan = columns;
       group.append(title);
       rows.push(group);
       previousTrack = trackKey;
@@ -5148,7 +5208,7 @@ function renderRecords(lastSession) {
     addLoadedReferenceLabel(driverCell,telemetryPath,telemetryLapId);
     row.append(recordClassCell(session), driverCell, carLabel('td',car,session.car), time,...sectors,
       node('td', dateLabel(session.recorded, australianDate), 'record-date'),
-      ...(evo ? [] : [node('td',version || 'Unknown')]), telemetryCell, referenceCell);
+      ...(evo ? [] : [sessionModeCell(session.sessionMode),node('td',version || 'Unknown')]), telemetryCell, referenceCell);
     rows.push(row);
   }
   const recordRows = $('record-rows');
@@ -5156,7 +5216,7 @@ function renderRecords(lastSession) {
   const status = $('records-status');
   const emptyState = $('records-empty-state');
   if (!rows.length && !libraryLoading) {
-    rows.push(emptyTableRow(status,evo ? 10 : 11));
+    rows.push(emptyTableRow(status,columns));
   } else {
     emptyState.append(status);
   }
@@ -5188,7 +5248,7 @@ $('record-each-car').onchange = ({target}) => {
   gameRecordFilters[isEvoWorkspace() ? 'evo' : 'lmu'].eachCar = target.checked;
   renderRecords();
 };
-$('record-driver').onchange = () => renderRecords();
+$('record-driver').onchange = $('record-mode').onchange = () => renderRecords();
 for (const [key] of recordFields) {
   $('record-' + key).onchange = () => {
     if (key === 'track') $('record-layout').value = '';
@@ -5218,6 +5278,7 @@ $('record-clear').onclick = () => {
   gameRecordFilters[isEvoWorkspace() ? 'evo' : 'lmu'].eachCar = false;
   for (const [key] of recordFields) $('record-' + key).value = '';
   $('record-driver').value = '';
+  if (!isEvoWorkspace()) $('record-mode').value = '';
   unlockedRecordVersions[isEvoWorkspace() ? 'evo' : 'lmu'] = '';
   renderRecords();
 };
@@ -5595,6 +5656,7 @@ function recentSessionRow(session) {
   }));
   row.append(
     timestamp,
+    sessionModeCell(session.sessionMode),
     track,
     recentSessionTypeCell(session.session),
     result,

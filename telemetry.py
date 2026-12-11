@@ -567,6 +567,11 @@ def matching_laps(complete, driver, name):
     return (len(comparable), len(mapping)), mapping
 
 
+def results_session_mode(result):
+    setting = normalize(result['event'][1])
+    return {'multiplayer': 'online', 'race weekend': 'offline'}.get(setting)
+
+
 def correlate(recording, results):
     candidates = []
     nearby = []
@@ -637,7 +642,7 @@ def correlate(recording, results):
         else:
             lap.update(time=None, validity='no official time')
     match = dict(path=result['path'], stage=driver['stage'], resultDriver=driver['driver'], model=driver['model'], carClass=driver['carClass'], gameVersion=result['gameVersion'], event=tuple(result['event']),
-                 qualifyingPosition=driver['qualifyingPosition'],
+                 qualifyingPosition=driver['qualifyingPosition'], sessionMode=results_session_mode(result),
                  lmp2Variant=results_lmp2_variant(driver['carClass'], driver.get('carCategory', '')))
     if recording['session'].lower().startswith('race'):
         match['raceGaps'] = race_gaps(row for row in result['drivers'] if row['stage'] == driver['stage'])
@@ -736,7 +741,7 @@ def event_history(results, recordings, matches, primary_driver, previous_driver,
             variant = results_lmp2_variant(driver['carClass'], driver['carCategory'])
             event = dict(
                 path=result['path'], filename=Path(result['path']).name, session=stage,
-                recorded=result['recorded'], gameVersion=result['gameVersion'],
+                recorded=result['recorded'], gameVersion=result['gameVersion'], sessionMode=results_session_mode(result),
                 track=result['track'], trackName=result['venue'] or result['track'],
                 trackLayout=result['track'], driver=recording['driver'] if recording else driver['driver'],
                 resultsDriver=driver['driver'], car=driver['car'],
@@ -868,7 +873,7 @@ def results_track_records(results, recordings, primary_driver):
             records[key] = dict(trackName=track, trackLayout=layout, driver=name, model=model,
                                 carClass=category, lmp2Variant=variant,
                                 gameVersion=result['gameVersion'], recorded=result['recorded'],
-                                resultOnly=True, bestSectors=best_sectors,
+                                resultOnly=True, bestSectors=best_sectors, sessionMode=results_session_mode(result),
                                 laps=[dict(number=best['number'], kind='complete', validity='official',
                                            time=best['time'], sectors=sectors)])
     return list(records.values())
@@ -965,6 +970,7 @@ def index(payload):
         item['results'] = match['path'] if match else None
         item['resultsStage'] = match['stage'] if match else None
         item['resultsDriver'] = match['resultDriver'] if match else None
+        item['sessionMode'] = match['sessionMode'] if match else None
         if match and 'raceGaps' in match:
             item['raceGaps'] = match['raceGaps']
         item['model'] = ((match['model'].strip() if match else '') or
@@ -1490,11 +1496,16 @@ def export_lap(payload):
                             writer.writerow([*prefix, component, csv_cell(value), rate, csv_cell(payload.get('carClass', '')), csv_cell(payload.get('driver', '')),
                                              *(csv_cell(payload.get(key) or '') for key in ('trackName', 'trackLayout', 'gameVersion', 'lmp2Variant'))])
             sectors = comparison_sectors(payload.get('sectors'), payload['time'])
+            lap_metadata = {}
             if any(value is not None for value in sectors):
+                lap_metadata['sectors'] = sectors
+            if payload.get('sessionMode') in ('online', 'offline'):
+                lap_metadata['sessionMode'] = payload['sessionMode']
+            if lap_metadata:
                 metadata_name = 'lap-metadata.json'
                 # Community Laps uses the ZIP hash so retrying the same request must reuse the same entry timestamp.
                 metadata_entry = zipfile.ZipInfo(metadata_name) if payload.get('stableArchive') else metadata_name
-                archive.writestr(metadata_entry, json.dumps({'sectors': sectors}), compress_type=zipfile.ZIP_DEFLATED)
+                archive.writestr(metadata_entry, json.dumps(lap_metadata), compress_type=zipfile.ZIP_DEFLATED)
             if note_bytes:
                 notes_entry = zipfile.ZipInfo(LAP_NOTES_MEMBER) if payload.get('stableArchive') else LAP_NOTES_MEMBER
                 archive.writestr(notes_entry, note_bytes, compress_type=zipfile.ZIP_DEFLATED)
@@ -1505,16 +1516,16 @@ def export_lap(payload):
     return {'saved': True}
 
 
-def read_comparison_sectors(archive):
+def read_comparison_metadata(archive):
     try:
         entry = archive.getinfo('lap-metadata.json')
         if entry.file_size <= 1024:
             metadata = json.loads(archive.read(entry))
             if isinstance(metadata, dict):
-                return metadata.get('sectors')
+                return metadata
     except (KeyError, ValueError, RuntimeError, zipfile.BadZipFile):
         pass
-    return None
+    return {}
 
 
 def read_lap_notes(archive):
@@ -1536,7 +1547,7 @@ def open_comparison_lap(path):
     if path.suffix.lower() == '.csv':
         # Earlier app versions stored imported laps as plain CSV in app data.
         with path.open(encoding='utf-8-sig', newline='') as file:
-            yield file, None, None
+            yield file, {}, None
         return
     if path.suffix.lower() != '.zip':
         raise ValueError('Choose a Total Telemetry ZIP.')
@@ -1548,9 +1559,9 @@ def open_comparison_lap(path):
                 raise ValueError('The ZIP must contain exactly one lap CSV.')
             if members[0].file_size > 512 * 1024 * 1024:
                 raise ValueError('The lap CSV exceeds 512 MiB when expanded from the ZIP.')
-            sectors = read_comparison_sectors(archive)
+            metadata = read_comparison_metadata(archive)
             with archive.open(members[0]) as member, io.TextIOWrapper(member, encoding='utf-8-sig', newline='') as file:
-                yield file, sectors, read_lap_notes(archive)
+                yield file, metadata, read_lap_notes(archive)
     except zipfile.BadZipFile as error:
         raise ValueError('This is not a readable Total Telemetry ZIP.') from error
 
@@ -1569,7 +1580,7 @@ def import_comparison_lap(payload):
     last_samples = {}
     fields = ('track', 'car', 'lap', 'lap_time_s', 'validity')
     required = {*fields, 'elapsed_s', 'channel', 'unit', 'component', 'value'}
-    with open_comparison_lap(path) as (file, sectors, notes):
+    with open_comparison_lap(path) as (file, lap_metadata, notes):
         reader = csv.reader(file)
         columns = next(reader, [])
         index = {name: position for position, name in enumerate(columns)}
@@ -1645,7 +1656,9 @@ def import_comparison_lap(payload):
               'trackName':first_metadata.get('track_name') or track, 'trackLayout':first_metadata.get('track_layout') or track,
               'gameVersion':first_metadata.get('game_version') or '',
               'lap':{'id':0, 'number':number, 'time':duration, 'validity':validity,
-                     'start':0, 'end':end, 'kind':'complete', 'sectors':comparison_sectors(sectors, duration)}}
+                     'start':0, 'end':end, 'kind':'complete', 'sectors':comparison_sectors(lap_metadata.get('sectors'), duration)}}
+    if lap_metadata.get('sessionMode') in ('online', 'offline'):
+        result['sessionMode'] = lap_metadata['sessionMode']
     shared_notes = portable_lap_notes(notes, end)
     if shared_notes:
         result['notes'] = shared_notes

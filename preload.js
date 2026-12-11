@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld('lmu', {
   syncEvoTrackRecords: () => ipcRenderer.invoke('sync-evo-track-records'),
   evoLocalTrackRecords: cutoff => ipcRenderer.invoke('evo-local-track-records',cutoff),
   syncTrackRecords: () => ipcRenderer.invoke('sync-track-records'),
+  syncCommunityLapModes: ids => ipcRenderer.invoke('sync-community-lap-modes',ids),
   listCommunityLaps: (filters,game) => ipcRenderer.invoke('list-community-laps', filters,game),
   evoCommunityLap: (action,id,segment) => ipcRenderer.invoke('evo-community-lap',action,id,segment),
   removeCommunityLap: (id,game) => ipcRenderer.invoke('remove-community-lap', id,game),

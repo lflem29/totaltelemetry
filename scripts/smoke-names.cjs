@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.085';
+  const version = '1.5.086';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -775,7 +775,8 @@ async function main() {
       assert.match(await sessionData.innerText(),/MoTeC recording/);
       await sessionData.getByRole('button',{name:'Close'}).click();
       await sessionData.waitFor({state:'hidden'});
-      assert.equal(await page.locator('#session-wrap thead th').nth(5).textContent(),'Laps');
+      assert.equal(await page.locator('#session-wrap thead th').nth(1).textContent(),'Online');
+      assert.equal(await page.locator('#session-wrap thead th').nth(6).textContent(),'Laps');
       await page.locator('#evo-session-rows').getByRole('button',{name:'Open Telemetry'}).click();
       await page.waitForFunction(() => ready && selected?.evoId && primary?.channels['Ground Speed'] && primary?.channels['Throttle Pos']);
       assert.equal(await page.locator('#viewer').isVisible(),true);

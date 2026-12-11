@@ -1,5 +1,5 @@
-## Total Telemetry 1.5.085
+## Total Telemetry 1.5.086
 
-- Adds separate, default-off minimise-on-launch settings for LMU and AC EVO. Live Engineer and telemetry monitoring continue when enabled.
-- Waits for LMU results XML to confirm laps before posting Ahead of notifications. Live calls remain available.
-- Explains when Race Gaps and LMU usage requests are unavailable, including non-race sessions, an empty side of the field, and missing readings.
+- Adds the Online column to LMU My Sessions, Records, Imported Laps and Community Laps. A green globe marks online laps, a red slashed globe marks offline laps, and a yellow question mark marks unknown status.
+- Adds an Online or Offline filter in LMU Records.
+- Syncs the status of matching older records and community uploads. Saved copies pick up verified status without another download. Shared backfill requires Community Server 1.5.006.

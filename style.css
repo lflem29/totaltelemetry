@@ -1162,8 +1162,9 @@ button[data-filter-idle]{visibility:hidden}
   #community-laps-table table{table-layout:fixed}
   #community-laps-table thead th:first-child{width:11rem}
   #community-laps-table thead th:nth-child(5){width:6rem}
-  #community-laps-table thead th:nth-child(6){width:7rem}
-  #community-laps-table thead th:last-child{width:27rem}
+  #community-laps-table thead th.lmu-version-field{width:7rem}
+  #community-laps-table thead th:last-child{width:12rem}
+  #community-laps-table:has(.community-remove) thead th:last-child{width:27rem}
   #community-laps-list td:last-child button{font-size:.85em}
   #community-laps-list td:nth-child(-n+4){overflow:hidden;text-overflow:ellipsis}
   .community-filters > .filter-actions{grid-column:auto}
@@ -1181,6 +1182,7 @@ button[data-filter-idle]{visibility:hidden}
 .records-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px 60px}
 .records-filters{margin-top:10px}
 .records-filters > label{flex:1 1 8em;min-width:min(100%,7em)}
+.records-filters > .lmu-session-mode{flex:0 1 7em;min-width:min(100%,6.5em)}
 .record-version-filter{display:grid;gap:3px;flex:0 0 auto;min-width:0;max-width:100%}
 .record-version-controls{display:flex;align-items:center;gap:8px}
 .record-version-select{position:relative}
@@ -1210,25 +1212,25 @@ button[data-filter-idle]{visibility:hidden}
 .recent-session-table :is(th,td){padding-inline:8px}
 .recent-session-table td{padding-block:4px}
 .recent-session-table thead th:first-child{width:14em}
-.recent-session-table thead th:nth-child(3){width:8em}
-.recent-session-table thead th:nth-child(4){width:8em}
-.recent-session-table thead th:nth-child(5){width:6.5em}
-.recent-session-table thead th:nth-child(6){width:4.5em}
-.recent-session-table thead th:nth-child(7){width:8.5em}
-.recent-session-table thead th:nth-child(8){width:14em}
+.recent-session-table thead th:nth-child(3 of :not(.session-mode)){width:8em}
+.recent-session-table thead th:nth-child(4 of :not(.session-mode)){width:8em}
+.recent-session-table thead th:nth-child(5 of :not(.session-mode)){width:6.5em}
+.recent-session-table thead th:nth-child(6 of :not(.session-mode)){width:4.5em}
+.recent-session-table thead th:nth-child(7 of :not(.session-mode)){width:8.5em}
+.recent-session-table thead th:nth-child(8 of :not(.session-mode)){width:14em}
 .recent-session-table thead .session-actions{width:var(--session-action-width)}
 .recent-session-table thead th{box-sizing:border-box}
 .recent-session-table .recent-session-track > :is(strong,small){white-space:normal;overflow-wrap:anywhere}
 .recent-session-table .session-comparison :is(.reference-explanation-trigger,.reference-add){max-inline-size:100%}
-.recent-session-table :is(th,td):nth-child(-n+2){text-align:left}
-.recent-session-table :is(th,td):nth-child(n+3):nth-child(-n+8){text-align:center}
+.recent-session-table :is(th,td):nth-child(-n+2 of :not(.session-mode)){text-align:left}
+.recent-session-table :is(th,td):nth-child(n+3 of :not(.session-mode)):nth-child(-n+8 of :not(.session-mode)){text-align:center}
 .recent-session-table .session-actions{
   position:sticky;inset-inline-end:0;z-index:1;text-align:right;box-shadow:-1px 0 var(--rule)
 }
 .recent-session-table thead .session-actions{z-index:2}
 .recent-session-table tbody .session-actions{background:var(--bg)}
 .recent-session-table tbody .session-row:is(:hover,:focus-within) .session-actions{background:var(--raised)}
-.recent-session-table td:nth-child(n+4):nth-child(-n+7){font-size:1.25em}
+.recent-session-table td:nth-child(n+4 of :not(.session-mode)):nth-child(-n+7 of :not(.session-mode)){font-size:1.25em}
 .lap-list-table tbody tr:hover{background:var(--bg)}
 .lap-list-table tbody .session-row:is(:hover,:focus-within){background:var(--raised)}
 .lap-list-table td small{font-size:.85em;color:var(--muted)}
@@ -1251,6 +1253,12 @@ button{text-transform:capitalize}
 #records-table :is(th,td){padding-inline:8px}
 #records-table :is(thead tr,.record-result) > :is(th,td):nth-child(n+4):not(:last-child){text-align:center}
 #records-table .record-reading{display:inline-flex;align-items:baseline;gap:4px}
+th.session-mode{width:4em;white-space:nowrap}
+:is(#session-wrap,#records-table) :is(th,td).session-mode{text-align:center}
+.session-mode svg{width:1.1em;height:1.1em;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.session-mode svg[data-mode=online]{color:#83cf8a}
+.session-mode svg[data-mode=offline]{color:#ff8588}
+.session-mode svg[data-mode=unknown]{color:#f3ce69}
 #records-table .record-timing:nth-child(n+5):nth-child(-n+7):not(:has(.record-fastest)){font-size:.85em}
 #records-table .record-timing:nth-child(4) .record-time:not(.record-fastest){color:var(--fg);font-weight:650}
 #records-table th .record-reading{font:inherit}
@@ -2567,7 +2575,7 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
 
 #evo-library-content:has(> #evo-sessions[hidden]){display:none}
 
-:root[data-active-evo] .lmu-version-field{display:none}
+:root[data-active-evo] :is(.lmu-version-field,.lmu-session-mode){display:none}
 
 :is(#third-lap-dialog,#telemetry-segment-dialog) > form{display:flex;flex-direction:column;align-items:start;gap:12px}
 #telemetry-segment-dialog label{align-self:stretch;display:grid;gap:6px}

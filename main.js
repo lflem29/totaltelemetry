@@ -93,7 +93,8 @@ async function exportLapZip(session, lap, destination, {stableArchive = false, n
     track:session.track, car:session.model || session.car, carClass:session.carClass,
     lmp2Variant:session.lmp2Variant,
     trackName:session.trackName, trackLayout:session.trackLayout, gameVersion:session.gameVersion,
-    driver:session.driver, lap:lap.number, time:lap.time, validity:lap.validity, sectors:lap.sectors, stableArchive, notes
+    driver:session.driver, lap:lap.number, time:lap.time, validity:lap.validity, sectors:lap.sectors,
+    sessionMode:session.sessionMode, stableArchive, notes
   });
 }
 
@@ -467,7 +468,7 @@ function telemetryCleanupGroup(session) {
   return JSON.stringify(dimensions);
 }
 
-function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, supportsLmp2Variants) {
+function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, supportsLmp2Variants, supportsSessionMode = false) {
   const records = new Map();
   for (const session of supportsResultOnly ? [...sessionIndex,...resultRecordIndex] : sessionIndex) {
     if (driverIdentity(session.driver) !== driverIdentity(config.primaryDriver)) continue;
@@ -504,7 +505,9 @@ function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, 
       },Infinity);
       return Number.isFinite(best) ? best : null;
     });
+    const sessionMode = supportsSessionMode && ['online','offline'].includes(session.sessionMode) ? session.sessionMode : undefined;
     records.set(key,{...fields,lapKey:session.resultOnly ? '' : recordLapKey(session,lap),
+      ...(sessionMode && {sessionMode}),
       ...(session.resultOnly && {resultOnly:true}),time:lap.time,sectors:lap.sectors?.slice(0,3),bestSectors,validity:lap.validity});
   }
   return records;
@@ -560,8 +563,11 @@ async function refreshTrackRecords(signal) {
     /^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(capabilities.serverVersion) ? capabilities.serverVersion : '';
   const privateRequestsAvailable = capabilities.privateRecordProtocol === 1;
   const supportsLmp2Variants = capabilities.lmp2Variants === true;
-  if (state.supportsLmp2Variants !== supportsLmp2Variants) state.sent.clear();
+  const supportsSessionMode = capabilities.recordSessionMode === true;
+  if (state.supportsLmp2Variants !== supportsLmp2Variants || state.supportsSessionMode !== supportsSessionMode) state.sent.clear();
   state.supportsLmp2Variants = supportsLmp2Variants;
+  state.supportsSessionMode = supportsSessionMode;
+  state.communityLapSessionMode = capabilities.communityLapSessionMode === true;
   state.privateRequestsAvailable = privateRequestsAvailable;
   const identity = privateRequestsAvailable ? trackRecordIdentity() : null;
   const catalogGeneration = generation;
@@ -576,11 +582,12 @@ async function refreshTrackRecords(signal) {
     if (!identity || config.trackRecordClientId !== identity.client || !shareTrackRecords() || !catalogCurrent()) return [];
     eligibility = {excludedSessions:0,eligibleRecords:0};
     const records = localTrackRecords(state.minimumGameVersion,eligibility,capabilities.resultOnlyTrackRecords === true,
-      supportsLmp2Variants);
+      supportsLmp2Variants,supportsSessionMode);
     eligibility.eligibleRecords = records.size;
     return [...records].filter(([key,record]) => {
       const sent = state.sent.get(key);
-      return !sent || sent.time > record.time || (sent.time === record.time && !sent.lapKey && record.lapKey);
+      return !sent || sent.time > record.time || (sent.time === record.time &&
+        ((!sent.lapKey && record.lapKey) || (record.sessionMode && !sent.sessionMode)));
     });
   };
   let pending = [];
@@ -646,11 +653,15 @@ async function refreshTrackRecords(signal) {
   return {records:[...state.received.values()],minimumGameVersion:state.minimumGameVersion,privateRequestsAvailable,eligibility,serverVersion};
 }
 
+function lapSessionMode(mode) {
+  return mode === 'online' || mode === 'offline' ? mode : undefined;
+}
+
 function communityLapDetails(session,lap) {
   const details = {
     track:session.trackName || session.track, layout:session.trackLayout || session.track,
     driver:session.driver, car:session.model || session.car, gameVersion:session.gameVersion, time:lap.time,
-    carClass:session.carClass, lmp2Variant:session.lmp2Variant
+    carClass:session.carClass, lmp2Variant:session.lmp2Variant, sessionMode:lapSessionMode(session.sessionMode)
   };
   for (const key of ['track','layout','driver','car','gameVersion','carClass','lmp2Variant']) {
     details[key] = String(details[key] ?? '').slice(0,160);
@@ -658,17 +669,122 @@ function communityLapDetails(session,lap) {
   return details;
 }
 
+function communityLapProof(session,lap,secret) {
+  return createHmac('sha256',secret).update('community-lap:' + recordLapKey(session,lap)).digest('hex');
+}
+
 function communityLapHeaders(session,lap) {
   const details = communityLapDetails(session,lap);
   const headers = {'x-tt-lap':Buffer.from(JSON.stringify(details)).toString('base64url')};
   try {
     const identity = trackRecordIdentity();
-    if (identity) headers['x-tt-lap-proof'] = createHmac('sha256',identity.secret)
-      .update('community-lap:' + recordLapKey(session,lap)).digest('hex');
+    if (identity) headers['x-tt-lap-proof'] = communityLapProof(session,lap,identity.secret);
   } catch {
     // Public upload remains available on systems without secure credential storage.
   }
   return headers;
+}
+
+function communityLapTimingKey(lap) {
+  return JSON.stringify([lap.time,...['driver','track','layout','car','gameVersion','carClass','lmp2Variant']
+    .map(key => String(lap[key] ?? '').trim().toLowerCase())]);
+}
+
+async function backfillCommunityLapModes(state,identity,signal) {
+  const driver = config.primaryDriver;
+  const indexed = sessionIndex;
+  const attempts = state.communityModeBackfill;
+  if (attempts?.driver === driver && attempts.indexed === indexed && Date.now() < attempts.next) return;
+  const local = new Map();
+  for (const recording of sessionIndex) {
+    const sessionMode = lapSessionMode(recording.sessionMode);
+    if (!sessionMode || driverIdentity(recording.driver) !== driverIdentity(driver)) continue;
+    const session = primaryLapForSharing(recording);
+    for (const lap of recording.laps) {
+      if (!(lap.time > 0)) continue;
+      const key = communityLapTimingKey(communityLapDetails(session,lap));
+      const matches = local.get(key) ?? [];
+      matches.push({session,lap,sessionMode});
+      local.set(key,matches);
+    }
+  }
+  const current = () => indexed === sessionIndex && driver === config.primaryDriver && !movingTelemetry &&
+    indexedTelemetryGeneration === generation && state === trackRecordSyncState;
+  let page = 1;
+  let pageCount = 0;
+  const updates = new Map();
+  if (local.size) do {
+    if (!current()) return;
+    const params = new URLSearchParams({driver,match:'exact',page:String(page),revisions:'1',missingSessionMode:'1'});
+    const response = await communityFetch(state,'?' + params,{signal});
+    const data = JSON.parse((await readCommunityBody(response,2*1024*1024)).toString('utf8'));
+    if (!Array.isArray(data.laps) || !Number.isSafeInteger(data.pageCount) || data.page !== page) {
+      // The catalog can shrink while another uploader fills in their laps.
+      if (Number.isSafeInteger(data.page) && data.page < page) break;
+      throw new Error('Invalid community lap mode catalog.');
+    }
+    pageCount = data.pageCount;
+    for (const entry of data.laps) {
+      if (!communityId.test(entry?.id ?? '') || !communityId.test(entry.revision ?? '') || lapSessionMode(entry.sessionMode)) continue;
+      for (const {session,lap,sessionMode} of local.get(communityLapTimingKey(entry)) ?? []) {
+        const proof = communityLapProof(session,lap,identity.secret);
+        updates.set(entry.id + ':' + proof,{id:entry.id,revision:entry.revision,proof,sessionMode});
+      }
+    }
+  } while (page++ < pageCount);
+  const pending = [...updates.values()];
+  while (pending.length && current()) {
+    await fetchCommunityLapModes(state,signal,{updates:pending.splice(0,100)});
+  }
+  if (current()) state.communityModeBackfill = {driver,indexed,next:Date.now() + 300_000};
+}
+
+async function fetchCommunityLapModes(server,signal,body) {
+  const response = await communityFetch(server,'/session-modes',{
+    method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+  });
+  const {modes} = JSON.parse((await readCommunityBody(response,128*1024)).toString('utf8'));
+  if (!Array.isArray(modes)) throw new Error('Invalid community lap modes.');
+  return modes.filter(mode => communityId.test(mode?.id ?? '') && communityId.test(mode.revision ?? '') &&
+    lapSessionMode(mode.sessionMode));
+}
+
+async function syncCommunityLapModes(ids) {
+  const state = trackRecordSyncState;
+  const signal = recordSyncConnection.signal;
+  const server = configuredCommunity();
+  if (state?.communityLapSessionMode !== true || state.origin !== server.origin || state.token !== server.token) return;
+  const importPrefix = server.origin + '/v1/laps/';
+  const wanted = new Set(ids);
+  for (const entry of config.comparisonLaps ?? []) {
+    if (!lapSessionMode(entry.sessionMode) && entry.path?.startsWith(importPrefix)) {
+      const id = entry.path.slice(importPrefix.length);
+      if (communityId.test(id)) wanted.add(id);
+    }
+  }
+  if (config.primaryDriver && config.trackRecordSecretEncrypted) {
+    // An import lookup can still succeed if the owner backfill fails.
+    await Promise.resolve().then(() => backfillCommunityLapModes(state,trackRecordIdentity(),signal)).catch(() => {});
+  }
+  const pending = [...wanted];
+  const modes = [];
+  while (pending.length) modes.push(...await fetchCommunityLapModes(state,signal,{ids:pending.splice(0,100)}));
+  signal.throwIfAborted();
+  if (state !== trackRecordSyncState) return;
+  const byId = new Map(modes.map(mode => [importPrefix + mode.id,mode]));
+  const imports = [];
+  const comparisonLaps = (config.comparisonLaps ?? []).map(entry => {
+    const match = byId.get(entry.path);
+    if (!match || lapSessionMode(entry.sessionMode) || (entry.communityRevision ?? match.id) !== match.revision) return entry;
+    imports.push({path:entry.path,revision:match.revision,sessionMode:match.sessionMode});
+    return {...entry,sessionMode:match.sessionMode};
+  });
+  if (imports.length) {
+    const next = {...config,comparisonLaps};
+    save(next);
+    config = next;
+  }
+  return {modes,imports,origin:state.origin};
 }
 
 async function uploadCommunityLap(server, source, session, lap, sender, replacement, recordShare = false) {
@@ -1747,7 +1863,7 @@ async function readTelemetryLap(command, payload, cacheable = true) {
 function comparisonStoragePath(filename) {
   return path.join(app.getPath('userData'), 'comparison-laps', filename);
 }
-async function storeComparisonLap(source, migrate = false, sourceKey = source, communityRevision) {
+async function storeComparisonLap(source, migrate = false, sourceKey = source, communityRevision, sessionMode) {
   const stats = await fs.promises.stat(source);
   const extension = path.extname(source).toLowerCase();
   if ((extension !== '.zip' && !(migrate && extension === '.csv')) || !stats.isFile() || stats.size > 200_000_000) {
@@ -1761,7 +1877,8 @@ async function storeComparisonLap(source, migrate = false, sourceKey = source, c
     const lap = await backend('import-comparison-lap', {path:destination});
     const entries = config.comparisonLaps ?? [];
     const previous = entries.find(item => item.path === sourceKey);
-    const entry = {...lap, path:sourceKey, storedFile, ...(communityRevision && {communityRevision})};
+    const entry = {...lap, path:sourceKey, storedFile, ...(communityRevision && {communityRevision}),
+      ...(lapSessionMode(sessionMode) && {sessionMode})};
     const comparisonLaps = migrate
       ? entries.map(item => item === previous ? entry : item)
       : [...entries.filter(item => item.path !== sourceKey), entry];
@@ -4814,6 +4931,11 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (sender !== win.webContents) throw new Error('Track Records are available from the main window.');
     return syncTrackRecords();
   });
+  ipcMain.handle('sync-community-lap-modes', ({sender},ids) => {
+    if (sender !== win.webContents || !Array.isArray(ids) || ids.length > 2000 ||
+        ids.some(id => typeof id !== 'string' || !communityId.test(id))) return;
+    return syncCommunityLapModes(ids);
+  });
   ipcMain.handle('read-trophy-standings', async ({sender}) => {
     if (sender !== win.webContents) throw new Error('Trophy Standings are available from the main window.');
     if (!publicSettings().communityConfigured) throw new Error('Connect a Community Server to see Trophy Standings.');
@@ -5036,6 +5158,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const clean = items => items.filter(item => item && typeof item.id === 'string' && communityId.test(item.id) &&
       Number.isFinite(item.time) && item.time > 0).map(item => ({
         id:item.id, time:item.time, revision:communityId.test(item.revision ?? '') ? item.revision : item.id,
+        ...(!evo && lapSessionMode(item.sessionMode) && {sessionMode:item.sessionMode}),
         ...Object.fromEntries(['track','layout','driver','car','gameVersion','carClass','lmp2Variant'].map(key =>
           [key, typeof item[key] === 'string' ? item[key].slice(0, 160) : '']))
       }));
@@ -5112,7 +5235,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       temporary = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tt-community-'));
       const source = path.join(temporary, 'lap.zip');
       await fs.promises.writeFile(source, archive);
-      await storeComparisonLap(source, false, sourceKey, digest);
+      await storeComparisonLap(source,false,sourceKey,digest,response.headers.get('x-tt-session-mode'));
       return config.comparisonLaps;
     } finally {
       communityImports.delete(sourceKey);
