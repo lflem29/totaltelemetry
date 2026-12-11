@@ -2398,7 +2398,7 @@ function compatibleReferenceSessions(first, second) {
 }
 
 function referenceUnavailableReason(session, hasTelemetry, isCurrentLap = false) {
-  if (!selected || !lap) return 'Load a session to choose a reference lap.';
+  if (!selected || !lap) return 'Load a session first.';
   if (lap.kind !== 'complete') return 'Select a complete lap before choosing a reference.';
   if (isCurrentLap) return 'This lap is already the loaded lap.';
   if (!hasTelemetry) return 'No complete telemetry lap is available as a reference.';
@@ -4828,8 +4828,10 @@ function sessionModeCell(mode) {
 
 const recordTimingLabels = ['Lap','Sector 1','Sector 2','Sector 3'];
 
-function recordTimingCell(milliseconds, benchmark, index) {
+function recordTimingCell(milliseconds, benchmark, index, validity) {
+  const isLap = index === 0;
   const cell = node('td',undefined,'numeric-cell record-timing');
+  cell.classList.toggle('record-lap-timing',isLap);
   const reading = node('span',undefined,'record-reading');
   cell.append(reading);
   if (milliseconds === undefined) {
@@ -4837,18 +4839,23 @@ function recordTimingCell(milliseconds, benchmark, index) {
     return cell;
   }
   const seconds = milliseconds / 1000;
-  const time = node('span',index === 0 ? lapTime(seconds) : number(seconds,3),'record-time');
+  const time = node('span',isLap ? lapTime(seconds) : number(seconds,3),'record-time');
   reading.append(time);
   const label = recordTimingLabels[index];
   if (milliseconds === benchmark) {
     time.classList.add('record-fastest');
     time.dataset.tooltip = 'Fastest ' + label;
-    if (index === 0) time.prepend(uiIcon('watch'));
+    if (isLap) time.prepend(uiIcon('watch'));
   }
+  const details = isLap ? node('span',undefined,'record-lap-details') : reading;
   if (milliseconds > benchmark) {
-    const delta = node('span',timeGapLabel((milliseconds - benchmark) / 1000,index === 0),'record-time-gap corner-loss');
+    const delta = node('span',timeGapLabel((milliseconds - benchmark) / 1000,isLap),'record-time-gap corner-loss');
     delta.dataset.tooltip = 'Gap to Fastest ' + label;
-    reading.append(delta);
+    details.append(delta);
+  }
+  if (isLap) {
+    if (validity === 'unconfirmed') details.append(node('span','Validity Unconfirmed','record-lap-validity'));
+    if (details.hasChildNodes()) reading.append(details);
   }
   return cell;
 }
@@ -5078,7 +5085,7 @@ function renderRecords(lastSession) {
     const row = node('tr', undefined, 'record-result');
     row.dataset.focusKey = record.focusKey;
     const [time,...sectors] = times.map((value,index) =>
-      recordTimingCell(value,benchmarks[index],index));
+      recordTimingCell(value,benchmarks[index],index,bestLap.validity));
     const referenceCell = node('td', undefined, 'session-comparison');
     const telemetryCell = node('td', undefined, 'record-telemetry');
     let missingTelemetry = !friend && !session.path;
@@ -5240,7 +5247,7 @@ function renderRecords(lastSession) {
         event.stopPropagation();
         selectReferenceSession(session.path, bestLap.id);
       };
-      referenceCell.append(referenceControl(addReference,session.path ? unavailable : 'Recorded telemetry required.'));
+      referenceCell.append(referenceControl(addReference,session.path ? unavailable : 'Telemetry required.'));
     }
     if (missingTelemetry && !evo) {
       const fallback = recordTelemetryAlternative(record,standings,localTelemetry,minimum);
@@ -5276,11 +5283,10 @@ function renderRecords(lastSession) {
     }
     if ((evo || missingTelemetry) && !telemetryCell.querySelector('button')) {
       if (!telemetryCell.textContent) telemetryCell.append(node('em','No telemetry recorded','record-no-telemetry explanatory-text'));
-      if (!referenceCell.children.length) referenceCell.append(unavailableRecordReference('Recorded telemetry required.'));
+      if (!referenceCell.children.length) referenceCell.append(unavailableRecordReference('Telemetry required.'));
     }
     const referenceReason = referenceCell.querySelector('.reference-explanation-trigger')?.getAttribute('aria-description');
     if (referenceReason) referenceCell.append(node('em',referenceReason,'record-reference-reason explanatory-text'));
-    if (bestLap.validity === 'unconfirmed') time.append(node('small', 'Validity Unconfirmed'));
     const driverCell = node('td');
     driverCell.append(node('strong',session.driver || 'Unknown Driver'));
     driverCell.dataset.trophyContest = recordContestKey(dimensions);

@@ -1248,7 +1248,10 @@ button[data-filter-idle]{visibility:hidden}
 .recent-session-type[data-type="practice"]{color:#83c3f4}
 .recent-session-type[data-type="qual"]{color:#e9c675}
 .recent-session-type[data-type="race"]{color:#92d6a8}
-.lap-list-table .session-best{color:var(--accent);font-weight:650}
+:is(.recent-session-table,.imported-lap-table,#community-laps-table) .session-best,
+#records-table .record-lap-timing .record-time{
+  color:var(--accent);font-size:calc(21.25px * var(--text-scale));font-weight:650
+}
 .lap-list-table td button{font-size:.8em;padding:3px 7px}
 body.panel-popout{grid-template-rows:minmax(0,1fr);overflow:hidden}
 .panel-popout .session-summary{max-height:none;height:100%}
@@ -1267,7 +1270,10 @@ th.session-mode{width:4em;white-space:nowrap}
 .session-mode svg[data-mode=offline]{color:#ff8588}
 .session-mode svg[data-mode=unknown]{color:#f3ce69}
 #records-table .record-timing:nth-child(n+5):nth-child(-n+7):not(:has(.record-fastest)){font-size:.85em}
-#records-table .record-timing:nth-child(4) .record-time:not(.record-fastest){color:var(--fg);font-weight:650}
+#records-table .record-lap-timing .record-reading{flex-direction:column;align-items:center;gap:0;line-height:1.2}
+.record-lap-details{display:inline-flex;align-items:baseline;gap:4px}
+.record-lap-validity{font-size:.85em;color:var(--muted)}
+#records-table .record-lap-timing .record-fastest svg{color:var(--fastest-lap,#c084fc)}
 #records-table th .record-reading{font:inherit}
 #records-table th .record-reading strong{font:inherit}
 #records-table td .record-reading{color:var(--fg)}

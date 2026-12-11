@@ -2916,6 +2916,9 @@ if (primaryInstance) app.whenReady().then(async () => {
       }
       if (focus === publishedFocus) return;
       publishedFocus = focus;
+      if (focus === 'main' && win.isVisible() && !win.webContents.isCrashed()) {
+        win.webContents.invalidate();
+      }
       win.webContents.send('window-focus',focus);
     }, 50);
   }
