@@ -2914,11 +2914,11 @@ if (primaryInstance) app.whenReady().then(async () => {
           panel.webContents.setBackgroundThrottling(throttle);
         }
       }
-      if (focus === publishedFocus) return;
-      publishedFocus = focus;
       if (focus === 'main' && win.isVisible() && !win.webContents.isCrashed()) {
         win.webContents.invalidate();
       }
+      if (focus === publishedFocus) return;
+      publishedFocus = focus;
       win.webContents.send('window-focus',focus);
     }, 50);
   }
