@@ -13082,7 +13082,9 @@ function baseChart(row, width, height, ratio) {
     if (limits) paintSpeedActivations(ctx,x,value => bottom-(value-limits[0])/(limits[1]-limits[0])*(bottom-top));
   }
   if (name === 'delta') {
-    ctx.setLineDash([3,3]);ctx.strokeStyle=(elementColour('graph-axis',lightGraphBackground ? '#253329' : '#a4b3a7'));ctx.beginPath();
+    ctx.setLineDash([3,3]);
+    ctx.strokeStyle = comparison[0];
+    ctx.beginPath();
     ctx.moveTo(left,y(0));ctx.lineTo(right,y(0));ctx.stroke();
     paintDeltaHeadings(ctx, left, right, top, bottom, row.referenceLabel);
   }
