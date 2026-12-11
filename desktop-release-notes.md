@@ -1,3 +1,3 @@
-## Total Telemetry 1.5.092
+## Total Telemetry 1.5.093
 
-- Adds Cameron M to Settings → About → Contributors.
+- The time delta graph uses the reference lap colour for the dashed zero line and its 0 s label.

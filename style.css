@@ -1011,7 +1011,7 @@ button[data-filter-idle]{visibility:hidden}
 #header-lap-delta-wrap{position:relative;width:100%;height:calc(84px * var(--text-scale));margin-block-start:3px}
 #header-lap-delta{display:block;width:100%;height:100%}
 #header-lap-delta-zero-label{position:absolute;top:calc(50 / 84 * 100%);right:calc(100% + 6px);transform:translateY(-50%);
-  color:var(--muted);font-size:.72em;line-height:1;white-space:nowrap;pointer-events:none}
+  color:var(--reference);font-size:.72em;line-height:1;white-space:nowrap;pointer-events:none}
 #header-lap-selected-range{fill:var(--session-map-range);fill-opacity:.11;
   stroke:var(--session-map-range);stroke-opacity:.72;vector-effect:non-scaling-stroke}
 #header-lap-sector-dividers{stroke:var(--muted);stroke-opacity:.32;stroke-width:1;vector-effect:non-scaling-stroke}
@@ -1027,7 +1027,7 @@ button[data-filter-idle]{visibility:hidden}
 #header-lap-delta-sectors > button[aria-pressed="true"] span{color:var(--fg);font-weight:700}
 #header-lap-delta-sectors > button:focus-visible{outline-offset:-2px}
 #header-lap-delta-sectors strong:empty{display:none}
-.lap-delta-zero{stroke:var(--muted);stroke-opacity:.38;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.lap-delta-zero{stroke:var(--reference);stroke-opacity:.6;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
 .lap-delta-area{fill:var(--lap-delta-colour,transparent);fill-opacity:.15}
 .lap-delta-line{fill:none;stroke:var(--lap-delta-colour,transparent);stroke-width:1.8;stroke-linecap:round;
   stroke-linejoin:round;vector-effect:non-scaling-stroke}
