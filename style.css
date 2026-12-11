@@ -1127,16 +1127,15 @@ button[data-filter-idle]{visibility:hidden}
 .imported-laps-actions{justify-content:flex-start;flex-wrap:wrap;margin-bottom:8px}
 .session-library-tabs .community-library-tab{flex:0 0 auto;text-transform:none}
 .imported-lap-table table{table-layout:fixed;min-width:68em}
-.imported-lap-table th:nth-child(1){width:10%}
-.imported-lap-table th:nth-child(2){width:17.5%}
-.imported-lap-table th:nth-child(3){width:15.5%}
-.imported-lap-table th:nth-child(4){width:14%}
-.imported-lap-table th:nth-child(5){width:7%}
-.imported-lap-table th:nth-child(6){width:8%}
+.imported-lap-table th:nth-child(1){width:12%}
+.imported-lap-table th:nth-child(2){width:24%}
+.imported-lap-table th:nth-child(3){width:18%}
+.imported-lap-table th:nth-child(4){width:8%}
+.imported-lap-table th.lmu-session-mode{width:9%}
 .imported-lap-table :is(th,td){overflow-wrap:anywhere}
 .imported-lap-actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px}
 #evo-imported-action-status:empty{display:none}
-:is(#imported-laps-table,#evo-imported-table,#community-laps-table) :is(th,td):nth-child(n+5):not(:last-child){text-align:center}
+:is(#imported-laps-table,#evo-imported-table,#community-laps-table) :is(th,td):nth-child(n+4):not(:last-child){text-align:center}
 :is(#imported-laps-table,#evo-imported-table,#community-laps-table) :is(th,td):last-child{text-align:right}
 .imported-lap-table .reference-add[inert]{visibility:hidden}
 #community-setups-dialog{width:min(1760px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 32px)}
@@ -1166,12 +1165,12 @@ button[data-filter-idle]{visibility:hidden}
 @media(min-width:1440px){
   #community-laps-table table{table-layout:fixed}
   #community-laps-table thead th:first-child{width:11rem}
-  #community-laps-table thead th:nth-child(5){width:6rem}
+  #community-laps-table thead th:nth-child(4){width:6rem}
   #community-laps-table thead th.lmu-version-field{width:7rem}
   #community-laps-table thead th:last-child{width:12rem}
   #community-laps-table:has(.community-remove) thead th:last-child{width:27rem}
   #community-laps-list td:last-child button{font-size:.85em}
-  #community-laps-list td:nth-child(-n+4){overflow:hidden;text-overflow:ellipsis}
+  #community-laps-list td:nth-child(-n+3):not(.track-layout-cell){overflow:hidden;text-overflow:ellipsis}
   .community-filters > .filter-actions{grid-column:auto}
 }
 .community-remove{margin-inline-start:6px;background:var(--raised);color:#ffb2a6;border-color:var(--rule)}
@@ -1227,7 +1226,6 @@ button[data-filter-idle]{visibility:hidden}
 .recent-session-table thead th:nth-child(8){width:14em}
 .recent-session-table thead .session-actions{width:var(--session-action-width)}
 .recent-session-table thead th{box-sizing:border-box}
-.recent-session-table .recent-session-track > :is(strong,small){white-space:normal;overflow-wrap:anywhere}
 .recent-session-table .session-comparison :is(.reference-explanation-trigger,.reference-add){max-inline-size:100%}
 .recent-session-table :is(th,td):nth-child(-n+2){text-align:left}
 .recent-session-table :is(th,td):nth-child(n+3):nth-child(-n+8){text-align:center}
@@ -1241,9 +1239,10 @@ button[data-filter-idle]{visibility:hidden}
 .lap-list-table tbody tr:hover{background:var(--bg)}
 .lap-list-table tbody .session-row:is(:hover,:focus-within){background:var(--raised)}
 .lap-list-table td small{font-size:.85em;color:var(--muted)}
-.recent-session-track > :is(strong,small){white-space:nowrap}
-.recent-session-track > strong{display:block}
-.recent-session-track .record-class-badge{padding-block:1px}
+.track-layout-cell > :is(strong,small){white-space:normal;overflow-wrap:anywhere}
+.track-layout-cell > :is(strong,.track-layout-name){display:block}
+.track-layout-name{font-size:.85em;color:var(--muted);line-height:1.2}
+.recent-session-table .track-layout-cell .record-class-badge{padding-block:1px}
 .recent-session-type{display:inline-flex;align-items:center;gap:.4em;white-space:nowrap}
 .recent-session-type[data-type="practice"]{color:#83c3f4}
 .recent-session-type[data-type="qual"]{color:#e9c675}

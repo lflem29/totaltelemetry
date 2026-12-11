@@ -159,6 +159,14 @@ function trackCountryFlag(track, fallback) {
 function trackLayoutTitle(track, layout) {
   return layout && trackCountryKey(layout) !== trackCountryKey(track) ? track + ' · ' + layout : track;
 }
+function trackLayoutCell(track,layout) {
+  const cell = node('td',undefined,'track-layout-cell');
+  cell.append(trackLabel('strong',track || 'Unknown',track || layout));
+  if (layout && trackCountryKey(layout) !== trackCountryKey(track)) {
+    cell.append(node('small',layout,'track-layout-name'));
+  }
+  return cell;
+}
 function trackLabel(tag, text, venue) {
   const label = node(tag,text);
   const flag = trackCountryFlag(venue,text);
@@ -523,8 +531,7 @@ function updateLoadedReferenceLabel(label) {
   label.textContent = loaded ? 'Loaded Reference Lap' : 'Reference Lap Selected';
 }
 function referenceLapCells(driver, track, layout, car, time, version) {
-  return [node('td', driver || 'Unknown Driver'), trackLabel('td', track || 'Unknown',track || layout),
-    node('td', layout || 'Unknown'), carLabel('td', car || 'Unknown'),
+  return [node('td', driver || 'Unknown Driver'), trackLayoutCell(track,layout), carLabel('td', car || 'Unknown'),
     node('td', lapTime(time), 'numeric-cell session-best'), node('td', version || 'Unknown')];
 }
 function renderSessionDetailsMatchup(session, currentLap, comparison) {
@@ -2340,12 +2347,13 @@ function updateListFilterState(bar, reset, hasExtraFilter = false) {
 function filterLibraryEntries(id, entries, fields = id === 'imported-lap-filters'
   ? [...recordFields, ['driver', 'All Drivers', entry => entry.driver]] : recordFields) {
   const controls = $(id);
-  const filters = fields.map(([key, label, read]) => {
+  const filters = [];
+  for (const [key, label, read] of fields) {
     const select = controls.querySelector('[name="' + key + '"]');
     const valueOf = entry => read(entry)?.trim() || 'Unknown';
-    const track = controls.querySelector('[name="track"]').value;
-    const available = key === 'layout' && track
-      ? entries.filter(entry => (fields[0][2](entry)?.trim() || 'Unknown') === track) : entries;
+    const parentKey = key === 'layout' ? 'track' : key === 'car' ? 'class' : undefined;
+    const parent = filters.find(filter => filter.key === parentKey);
+    const available = parent?.value ? entries.filter(entry => parent.valueOf(entry) === parent.value) : entries;
     const values = [...new Set(available.map(valueOf))].sort((a, b) => a.localeCompare(b));
     if (select.options.length !== values.length + 1 ||
         values.some((value, index) => select.options[index + 1]?.value !== value)) {
@@ -2355,8 +2363,8 @@ function filterLibraryEntries(id, entries, fields = id === 'imported-lap-filters
       for (const value of values) option(select, value, value);
       if (values.includes(prior)) select.value = prior;
     }
-    return {key, value:select.value, valueOf};
-  });
+    filters.push({key, value:select.value, valueOf});
+  }
   const matches = entries.filter(entry => filters.every(({value, valueOf}) => !value || value === valueOf(entry)));
   const sortKey = controls.querySelector('[name="sort"]').value;
   const sort = filters.find(({key}) => key === sortKey);
@@ -3017,7 +3025,9 @@ function communityLapRow(lap, ownerActions) {
       row.dataset.communityModeRevision = lap.revision ?? lap.id;
     }
   }
-  for (const cell of cells.slice(0,4)) cell.dataset.tooltip = cell.textContent;
+  cells[0].dataset.tooltip = cells[0].textContent;
+  cells[1].dataset.tooltip = trackLayoutTitle(lap.track || 'Unknown',lap.layout);
+  cells[2].dataset.tooltip = cells[2].textContent;
   const markLoadedLap = path => {
     addLoadedLapLabel(cells[1],path);
     addLoadedReferenceLabel(cells[1],path);
@@ -3164,7 +3174,7 @@ async function loadCommunityPage(page, message = '', append = false) {
     communityList.append(...laps.map(lap => communityLapRow(lap, ownerActions)));
     if (game === 'lmu') void refreshCommunityLapModes();
     const shown = communityList.rows.length;
-    if (!shown && !laps.length && !message) communityList.append(emptyTableRow(communityStatus,game === 'evo' ? 6 : 8));
+    if (!shown && !laps.length && !message) communityList.append(emptyTableRow(communityStatus,game === 'evo' ? 5 : 7));
     communityPager.textContent = shown && shown < total ? shown + ' of ' + total + ' laps' : '';
     if (current < pageCount && laps.length) communityScroll.observe(communityList.lastElementChild);
   } catch (error) {
@@ -4932,8 +4942,13 @@ function renderRecords(lastSession) {
     const select = $('record-' + key);
     const current = lastDimensions ? (key === 'car' ? '' : lastDimensions[index]) : select.value;
     const selectedTrack = $('record-track').value;
-    const available = key === 'layout' && selectedTrack
-      ? candidates.filter(row => row.dimensions[0] === selectedTrack) : candidates;
+    const selectedClass = $('record-class').value;
+    let available = candidates;
+    if (key === 'layout' && selectedTrack) {
+      available = candidates.filter(row => row.dimensions[0] === selectedTrack);
+    } else if (key === 'car' && selectedClass) {
+      available = candidates.filter(row => row.dimensions[2] === selectedClass);
+    }
     const values = new Set(available.map(row => row.dimensions[index]));
     if (lastDimensions && current) values.add(current);
     setRecordOptions(select, label, [...values].sort((a, b) => a.localeCompare(b)), current);
@@ -5665,11 +5680,10 @@ function recentSessionRow(session) {
   const row = node('tr');
   row.dataset.focusKey = recentSessionKey(session);
   const timestamp = sessionDateCell(session.recorded);
-  const track = node('td',undefined,'recent-session-track');
   const venue = session.trackName || session.track || session.filename;
   const layout = session.trackLayout || session.track;
+  const track = trackLayoutCell(venue,layout);
   const trackTitle = trackLayoutTitle(venue,layout);
-  const trackName = trackLabel('strong',trackTitle,venue);
   const addReference = node('button', useAsReferenceLabel, 'reference-add');
   addButtonIcon(addReference, 'bookmark');
   const hasReferenceTelemetry = !session.resultsOnly && session.laps.some(item =>
@@ -5703,7 +5717,7 @@ function recentSessionRow(session) {
     details.append(part);
   }
   if (session.resultsOnly) details.append(' · ',node('span','Results Only','results-only-label'));
-  track.append(trackName,details);
+  track.append(details);
   addLoadedLapLabel(track,session.path,undefined,session.resultsOnly ? session.session : undefined);
   const comparison = node('td', undefined, 'session-comparison');
   comparison.append(referenceControl(addReference,unavailable));
@@ -17419,7 +17433,6 @@ function evoRecordingRow(recording, result, driver) {
   } else if (resultsOnly || (result && rowAction === 'results')) {
     bindOpenableRow(row,openResults,'Show Detailed Results');
   } else bindOpenableRow(row,openTelemetry);
-  const venue = [recording.track,recording.layout].filter(Boolean).join(' · ') || recording.name;
   const actions = node('td',undefined,'session-actions');
   const buttons = node('div',undefined,'session-action-buttons');
   actions.append(buttons);
@@ -17446,8 +17459,9 @@ function evoRecordingRow(recording, result, driver) {
   reference.append(resultsOnly ? '—' : evoReferenceButton(recording));
   const car = recording.car || driver?.car_name;
   const carClass = resultsOnly ? evoMetadataClass(car,driver) : evoMetadataClass(car,recording);
-  const track = node('td',undefined,'recent-session-track');
-  track.append(trackLabel('strong',venue,recording.track));
+  const venue = recording.track || recording.layout || recording.name;
+  const track = trackLayoutCell(venue,recording.layout);
+  const trackTitle = trackLayoutTitle(venue,recording.layout);
   const parts = [evoClassBadge(carClass,car) ?? carClass,car && carLabel('span',car,car)].filter(Boolean);
   const details = node('small');
   for (const [index,part] of parts.entries()) {
@@ -17466,17 +17480,17 @@ function evoRecordingRow(recording, result, driver) {
     buttons.append(deleteSessionTelemetryButton({
       evoId:recording.id,path:'evo:'+recording.id,sourcePath:recording.path,recorded:recording.recorded,laps:timed,
       best:Math.min(...timed.map(lap => lap.time))
-    },venue));
+    },trackTitle));
   }
   buttons.append(sessionFavouriteButton('evoFavouriteSessions',recording.id,showEvoFavourites,
     renderEvoLibrary,evoFavouritesOnly));
   const checks = evoSessionDataChecks(recording,result,driver,timed.length);
-  buttons.append(sessionDataButton(venue,recording.recorded,checks,() => {
+  buttons.append(sessionDataButton(trackTitle,recording.recorded,checks,() => {
     sessionDataSession = {path:'evo:'+recording.id};
     sessionDataRowKey = row.dataset.focusKey;
     evoSessionData = {
       checks,
-      details:[venue,evoSessionLabel(result) || recording.session,recording.driver || evoDriverName(driver),
+      details:[trackTitle,evoSessionLabel(result) || recording.session,recording.driver || evoDriverName(driver),
         dateLabel(recording.recorded)].filter(Boolean).join(' · '),
       openResults:result && openResults,
       openTelemetry:!resultsOnly && recording.intervals.length && openTelemetry,
