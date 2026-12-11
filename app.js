@@ -615,7 +615,6 @@ function renderLoadedSessions() {
   $('clear-loaded-reference').hidden = $('remove-reference-session').hidden = !(comparisonSession || referenceSessionPath);
   document.querySelectorAll('.loaded-reference-label').forEach(updateLoadedReferenceLabel);
   document.querySelectorAll('.loaded-lap-label').forEach(updateLoadedLapLabel);
-  document.querySelectorAll('.reference-match-guide').forEach(guide => { guide.hidden = !ready; });
   if (!$('telemetry-bookmarks').hidden) renderTelemetryBookmarks();
   refreshSessionComparison();
 }
@@ -2732,9 +2731,6 @@ function renderComparisonLaps() {
     compatibleReferencesOnly ? noCompatibleReferences : 'No saved laps match these filters.';
   $('imported-laps-table').hidden = !entries.length;
   const loadOnly = (settings.sessionRowAction ?? 'load') === 'load';
-  $('imported-load-guide').hidden = !entries.length;
-  $('imported-load-guide').firstChild.textContent = loadOnly
-    ? 'Click on a session to load it. ' : 'Click on a session to open it. ';
   $('imported-laps-empty').hidden = Boolean(entries.length);
   body.replaceChildren(...entries.map(entry => {
     const add = node('button', useAsReferenceLabel, 'reference-add');
@@ -5333,7 +5329,6 @@ function renderRecords(lastSession) {
       notifiedRecord.scrollPending = false;
     }
   }
-  $('records-load-guide').hidden = !rows.some(row => row.classList.contains('session-row'));
   status.textContent = evo && !records.length && evoRecordsError ? evoRecordsError
     : locked && serverMinimum === null ? 'Waiting for the Community Server minimum game version.'
     : notifiedRecord && !notifiedRow ? 'That record is currently unavailable.'
@@ -5467,11 +5462,6 @@ function renderLibrary({resetRecentSessions = false} = {}) {
   const telemetryPaths = [settings.telemetry,settings.secondaryTelemetry].filter(Boolean);
   $('empty-recording-guide').hidden = scanKey === undefined || !telemetryPaths.length || recentEntries.length > 0;
   recentSessionTable.hidden = !matches.length;
-  $('recent-row-action-guide').textContent = settings.sessionRowAction === 'results'
-    ? 'Click a session to open its results when available.'
-    : settings.sessionRowAction === 'load' ? 'Click on a session to load it.'
-    : 'Click a session to open its telemetry when available.';
-  $('recent-load-guide').hidden = !matches.length;
   const configuredFolders = telemetryPaths.length > 0 || Boolean(settings.results);
   $('empty-title').textContent = configuredFolders ? 'No LMU Sessions Found' : 'Choose Your LMU Folders';
   $('empty-text').textContent = configuredFolders
@@ -17582,10 +17572,6 @@ function renderEvoSessions(recordings, results) {
       return evoRecordingRow(entry,result,driverFor(entry));
     }));
     $(imported ? 'evo-imported-table' : 'evo-session-wrap').hidden = !matches.length;
-    $(imported ? 'evo-imported-guide' : 'evo-load-guide').hidden = !matches.length;
-    const rowVerb = (settings.sessionRowAction ?? 'load') === 'load' ? 'load' : 'open';
-    if (imported) $('evo-imported-guide').firstChild.textContent = `Click on a session to ${rowVerb} it. `;
-    else $('evo-load-guide').textContent = `Click on a session to ${rowVerb} it.`;
     const empty = $(imported ? 'evo-imported-empty' : 'evo-sessions-empty');
     empty.hidden = Boolean(matches.length);
     if (imported) {
