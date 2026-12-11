@@ -1,7 +1,6 @@
-## Total Telemetry Community Server 1.5.006
+## Total Telemetry Community Server 1.5.007
 
-- Adds LMU online and offline status to Track Records and Community Laps.
-- Triggers a one-time Track Records resync to backfill matching results XML while preserving times and telemetry links.
-- Updates eligible existing community uploads and imported copies through metadata sync, without downloading the lap again.
+- Preserves LMU session type and online or offline status for Track Records and Community Laps.
+- Fills in missing session types when the exact original recording or result can be matched. Existing records, archives and telemetry links keep their identities.
 
 Stop the running Community Server, then extract the new Windows ZIP and open the server executable. Existing user data and shared storage settings carry over.

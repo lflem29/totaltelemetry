@@ -23,6 +23,20 @@ function lapSessionMode(mode) {
   return mode === 'online' || mode === 'offline' ? mode : undefined;
 }
 
+const lapSessionTypes = new Set(['Practice','Qualifying','Race','Warmup','Test Day']);
+
+function lapSessionStatus(value) {
+  const sessionMode = lapSessionMode(value.sessionMode);
+  const sessionType = lapSessionTypes.has(value.sessionType) ? value.sessionType : undefined;
+  return {...(sessionMode && {sessionMode}),...(sessionType && {sessionType})};
+}
+
+function missingLapSessionStatus(previous,incoming) {
+  const have = lapSessionStatus(previous);
+  const {sessionMode,sessionType} = lapSessionStatus(incoming);
+  return {...(!have.sessionMode && sessionMode && {sessionMode}),...(!have.sessionType && sessionType && {sessionType})};
+}
+
 function metadata(header,isLmu = true) {
   if (typeof header !== 'string' || header.length > 8192) throw new Error('Missing lap details.');
   const value = JSON.parse(Buffer.from(header, 'base64url').toString('utf8'));
@@ -37,7 +51,7 @@ function metadata(header,isLmu = true) {
   if (lmp2) result.carClass = 'LMP2';
   const variant = typeof value.lmp2Variant === 'string' ? value.lmp2Variant.trim().toUpperCase() : '';
   return {...result, ...(lmp2 && ['WEC','ELMS'].includes(variant) ? {lmp2Variant:variant} : {}), time:value.time,
-    ...(isLmu && lapSessionMode(value.sessionMode) && {sessionMode:value.sessionMode})};
+    ...(isLmu && lapSessionStatus(value))};
 }
 
 async function readLapDetails(root, id) {
@@ -138,7 +152,7 @@ async function upload(request, response, root, replacement, publish, recordShare
       return;
     }
     const id = hash.digest('hex');
-    if (replacement) return await publish(() => commitLapReplacement(response,root,temporary,archive,id,replacement,details.sessionMode));
+    if (replacement) return await publish(() => commitLapReplacement(response,root,temporary,archive,id,replacement,details));
     return await publish(async () => {
       if (recordShare) {
         const {minimumGameVersion} = recordShare;
@@ -181,18 +195,18 @@ function lapArchive(root, lap) {
   return path.join(root, lap.id, lap.revision ? 'lap-' + lap.revision + '.zip' : 'lap.zip');
 }
 
-async function commitLapReplacement(response,root,temporary,archive,revision,previous,sessionMode) {
+async function commitLapReplacement(response,root,temporary,archive,revision,previous,details) {
   const current = await readLapDetails(root, previous.id);
   if (!current) return reply(response,404,{error:'This lap is no longer available.'});
   if ((current.revision ?? current.id) !== (previous.revision ?? previous.id)) {
     return reply(response,409,{error:'This lap changed. Look up the shared lap again.'});
   }
-  const mode = lapSessionMode(current.sessionMode) ?? sessionMode;
+  const status = missingLapSessionStatus(current,details);
   if (revision === (current.revision ?? current.id)) {
-    if (mode && !lapSessionMode(current.sessionMode)) await writeLapSessionMode(root,current,mode);
+    if (Object.keys(status).length) await writeLapSessionStatus(root,current,status);
     return reply(response,200,{id:current.id,revision});
   }
-  const updated = {...current, revision, ...(mode && {sessionMode:mode})};
+  const updated = {...current,revision,...status};
   const pendingDetails = path.join(temporary,'details.json');
   await files.writeFile(pendingDetails,JSON.stringify(updated));
   await files.rename(archive,lapArchive(root,updated));
@@ -231,7 +245,8 @@ async function downloadLap(response,root,lap) {
         const stats = await archive.stat();
         response.writeHead(200,{'Content-Type':'application/zip','Content-Length':stats.size,
           'Cache-Control':'no-store','X-TT-Archive-SHA256':lap.revision ?? lap.id,
-          ...(lapSessionMode(lap.sessionMode) && {'X-TT-Session-Mode':lap.sessionMode})});
+          ...(lapSessionMode(lap.sessionMode) && {'X-TT-Session-Mode':lap.sessionMode}),
+          ...(lapSessionTypes.has(lap.sessionType) && {'X-TT-Session-Type':lap.sessionType})});
         return await pipeline(archive.createReadStream({autoClose:false}),response);
       } finally {
         await archive.close();
@@ -241,11 +256,11 @@ async function downloadLap(response,root,lap) {
   return reply(response,404,{error:'Lap is unavailable.'});
 }
 
-async function writeLapSessionMode(root,lap,sessionMode) {
+async function writeLapSessionStatus(root,lap,status) {
   const directory = path.join(root,lap.id);
   const temporary = path.join(directory,'.mode-' + randomUUID());
   try {
-    await files.writeFile(temporary,JSON.stringify({...lap,sessionMode}),{flag:'wx'});
+    await files.writeFile(temporary,JSON.stringify({...lap,...status}),{flag:'wx'});
     await files.rename(temporary,path.join(directory,'details.json'));
   } finally {
     await files.rm(temporary,{force:true});
@@ -266,17 +281,21 @@ async function syncLapSessionModes(request,response,root,publish) {
     if (!Array.isArray(ids) || ids.length > 100 || ids.some(id => typeof id !== 'string' || !validId.test(id)) ||
         !Array.isArray(updates) || updates.length > 100 || updates.some(update => !update ||
         ![update.id,update.revision,update.proof].every(value => typeof value === 'string' && validId.test(value)) ||
-        !lapSessionMode(update.sessionMode))) throw new Error('Invalid lap mode batch.');
+        (update.sessionMode !== undefined && !lapSessionMode(update.sessionMode)) ||
+        (update.sessionType !== undefined && !lapSessionTypes.has(update.sessionType)) ||
+        (update.sessionMode === undefined && update.sessionType === undefined))) throw new Error('Invalid lap mode batch.');
   } catch {
     return reply(response,400,{error:'Invalid lap mode batch.'});
   }
 
   if (updates.length) await publish(async () => {
-    for (const {id,revision,proof,sessionMode} of updates) {
+    for (const update of updates) {
+      const {id,revision,proof} = update;
       const lap = await readLapDetails(root,id);
-      if (!lap || (lap.revision ?? id) !== revision || lapSessionMode(lap.sessionMode) ||
+      if (!lap || (lap.revision ?? id) !== revision ||
           !ownsRecordIdentity(lap.uploaderHash && {hash:lap.uploaderHash},proof)) continue;
-      await writeLapSessionMode(root,lap,sessionMode);
+      const status = missingLapSessionStatus(lap,update);
+      if (Object.keys(status).length) await writeLapSessionStatus(root,lap,status);
     }
   });
   const modes = [];
@@ -284,12 +303,14 @@ async function syncLapSessionModes(request,response,root,publish) {
   for (const id of new Set([...ids,...updates.map(update => update.id)])) {
     const lap = await readLapDetails(root,id);
     if (!lap) aliases.add(id);
-    else if (lapSessionMode(lap.sessionMode)) modes.push({id,revision:lap.revision ?? id,sessionMode:lap.sessionMode});
+    else if (lapSessionMode(lap.sessionMode) || lapSessionTypes.has(lap.sessionType)) {
+      modes.push({id,revision:lap.revision ?? id,...lapSessionStatus(lap)});
+    }
   }
   if (aliases.size) {
     const laps = await listLaps(root,new URLSearchParams(),{unpaged:true,select:lap =>
-      aliases.has(lap.revision) && lapSessionMode(lap.sessionMode)});
-    for (const lap of laps) modes.push({id:lap.revision,revision:lap.revision,sessionMode:lap.sessionMode});
+      aliases.has(lap.revision) && (lapSessionMode(lap.sessionMode) || lapSessionTypes.has(lap.sessionType))});
+    for (const lap of laps) modes.push({id:lap.revision,revision:lap.revision,...lapSessionStatus(lap)});
   }
   return reply(response,200,{modes});
 }
@@ -573,9 +594,8 @@ function timingRecord(raw, isLmu) {
   const sectors = key => [0,1,2].map(index => validTime(raw[key]?.[index]) ? raw[key][index] : null);
   const lapKey = recordLapKeyPattern.test(raw.lapKey ?? '') ? raw.lapKey : '';
   const variant = record.carClass.toLowerCase() === 'lmp2' && ['WEC','ELMS'].includes(raw.lmp2Variant) ? raw.lmp2Variant : '';
-  const sessionMode = isLmu && ['online','offline'].includes(raw.sessionMode) ? raw.sessionMode : undefined;
   return {...record,...(variant && {lmp2Variant:variant}),lapKey,...(!lapKey && raw.resultOnly === true && {resultOnly:true}),
-    ...(sessionMode && {sessionMode}),
+    ...(isLmu && lapSessionStatus(raw)),
     time:raw.time,sectors:sectors('sectors'),bestSectors:sectors('bestSectors'),
     validity:raw.validity === 'official' ? 'official' : 'unconfirmed'};
 }
@@ -954,11 +974,13 @@ function trackRecordsStore(root, minimumGameVersion, onRecordsChanged, minimumRe
         const sameLap = previous && exactTrackRecordKey(previous.record) === exactTrackRecordKey(record);
         if (!previous || !eligible(previous.record) || previous.record.time > record.time ||
             (previous.record.time === record.time && (previous.record.resultOnly || previous.telemetryUnavailable) && record.lapKey)) {
-          const sessionMode = sameLap && previous.record.sessionMode;
           changes[key] = {client:data.client,revision:++revision,
-            record:sessionMode ? {...record,sessionMode} : record};
-        } else if (sameLap && !previous.removed && record.sessionMode && !previous.record.sessionMode) {
-          changes[key] = {...previous,revision:++revision,record:{...previous.record,sessionMode:record.sessionMode}};
+            record:sameLap ? {...record,...lapSessionStatus(previous.record)} : record};
+        } else if (sameLap && !previous.removed) {
+          const status = missingLapSessionStatus(previous.record,record);
+          if (Object.keys(status).length) {
+            changes[key] = {...previous,revision:++revision,record:{...previous.record,...status}};
+          }
         }
       }
       const unavailable = new Set(verified ? data.unavailableLapKeys : []);
@@ -1231,7 +1253,8 @@ async function serve(request, response, {root, setupRoot, evoSetupRoot, evoLapRo
     return liveEvo.exchange(request,response);
   }
   if (url.pathname === '/v1/track-records' && request.method === 'GET') {
-    return reply(response,200,{privateRecordProtocol:1,resultOnlyTrackRecords:true,lmp2Variants:true,telemetryAvailability:true,recordSessionMode:true,communityLapSessionMode:true,serverVersion});
+    return reply(response,200,{privateRecordProtocol:1,resultOnlyTrackRecords:true,lmp2Variants:true,telemetryAvailability:true,recordSessionMode:true,communityLapSessionMode:true,
+      recordSessionType:true,communityLapSessionType:true,serverVersion});
   }
   if (url.pathname === '/v1/track-records' && request.method === 'POST') return syncTrackRecords(request,response);
   if (url.pathname === '/v1/track-records/requests' && request.method === 'GET') return syncTrackRecords(request,response,['list']);
@@ -1270,8 +1293,10 @@ async function serve(request, response, {root, setupRoot, evoSetupRoot, evoLapRo
     if (request.method === 'POST' && !url.search) return upload(request,response,root,undefined,publish);
     if (request.method === 'GET') {
       const unknownMode = url.searchParams.get('missingSessionMode') === '1';
+      const unknownType = url.searchParams.get('missingSessionType') === '1';
       const result = await listLaps(root,url.searchParams,{select:lap =>
-        !unknownMode || Boolean(lap.uploaderHash && !lapSessionMode(lap.sessionMode))});
+        !(unknownMode || unknownType) || Boolean(lap.uploaderHash &&
+          ((unknownMode && !lapSessionMode(lap.sessionMode)) || (unknownType && !lapSessionTypes.has(lap.sessionType))))});
       return reply(response, 200, Array.isArray(result) ? result : {...result, ownerActions:Boolean(owner)});
     }
   }
