@@ -1,4 +1,4 @@
-## Total Telemetry 1.5.102
+## Total Telemetry 1.5.103
 
 - Combines LMU session type and connection status in My Sessions, Records, Imported Laps and Community Laps. The second line shows Online, Offline or Unknown with its icon.
 - Centres the best lap time in Records and keeps the purple stopwatch alongside the fastest lap.

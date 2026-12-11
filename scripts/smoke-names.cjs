@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.102';
+  const version = '1.5.103';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -736,9 +736,12 @@ async function main() {
       const imported = page.locator('#evo-imported-rows tr').first();
       await imported.waitFor();
       assert.deepEqual(await page.locator('#evo-imported-table th').allTextContents(),
-        ['Driver','Track','Layout','Car','Best Lap','Actions']);
-      assert.deepEqual(await page.locator('#imported-laps-table th').allTextContents(),
-        ['Driver','Track','Layout','Car','Best Lap','Online','Game Version','Actions']);
+        ['Driver','Track','Car','Best Lap','Actions']);
+      for (const table of ['#imported-laps-table','#community-laps-table']) {
+        assert.deepEqual(await page.locator(table + ' th').allTextContents(),
+          ['Driver','Track','Car','Best Lap','Session Type','Game Version','Actions']);
+      }
+      assert.equal(await imported.locator('.track-layout-cell > strong').textContent(),'Road Atlanta');
       assert.equal(await imported.getByRole('button',{name:/Delete This Lap from My Database/}).count(),1);
       await imported.locator('td').first().click();
       await page.waitForFunction(() => ready && selected?.evoId && evoLoadedRecording);
@@ -777,8 +780,8 @@ async function main() {
       assert.match(await sessionData.innerText(),/MoTeC recording/);
       await sessionData.getByRole('button',{name:'Close'}).click();
       await sessionData.waitFor({state:'hidden'});
-      assert.equal(await page.locator('#session-wrap thead th').nth(1).textContent(),'Online');
-      assert.equal(await page.locator('#session-wrap thead th').nth(6).textContent(),'Laps');
+      assert.deepEqual(await page.locator('#session-wrap thead th').allTextContents(),
+        ['Date and Time','Track','Session Type','Session Result','Best Lap','Laps','Distance Driven','Reference','Actions']);
       await page.locator('#evo-session-rows').getByRole('button',{name:'Open Telemetry'}).click();
       await page.waitForFunction(() => ready && selected?.evoId && primary?.channels['Ground Speed'] && primary?.channels['Throttle Pos']);
       assert.equal(await page.locator('#viewer').isVisible(),true);
