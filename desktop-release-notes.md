@@ -1,5 +1,5 @@
-## Total Telemetry 1.5.087
+## Total Telemetry 1.5.088
 
-- Improves Live Engineer controller input while LMU or AC EVO is in focus, including recovery from a temporary Windows controller or foreground-window interruption.
-- Keeps Test Buttons scoped to the focused setup window.
-- Gives button requests more time to play behind other announcements and retries the response once if the voice worker recovers.
+- LMU Records checks Community Laps before asking for private telemetry. A matching upload can be downloaded directly from Records.
+- Compare Best Laps can download the shared lap and open it against your compatible recorded best lap in one click.
+- Existing imported copies can be reused, and private requests remain available for laps without a matching upload.

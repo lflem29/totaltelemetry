@@ -823,15 +823,13 @@ function setView(name, recordScope) {
   if (!showTelemetry) stop();
   if (name === 'library') { renderLibrary(); renderLoadedSessions(); }
   if (name === 'records') {
+    if (changingView && !isEvoWorkspace()) void refreshSharedRecordLaps();
     renderRecords(recordScope);
     if (changingView) refreshRecordShareCount();
     if (isEvoWorkspace()) void refreshEvoRecords();
     else {
       void refreshFriendRecords();
-      if (changingView) {
-        void refreshSharedRecordLaps();
-        void refreshTrophyStandings().catch(() => {});
-      }
+      if (changingView) void refreshTrophyStandings().catch(() => {});
     }
   }
   if (name === 'trophies' && changingView) {
@@ -3255,7 +3253,7 @@ $('community-server-form').onsubmit = async event => {
     friendSyncAfter = 0;
     friendRecords = [];
     sharedRecordLaps = new Set();
-    sharedRecordCatalog = [];
+    sharedRecordCatalog = undefined;
     updateBestLapExport();
     sharedRecordLookup++;
     sharedRecordLookupActive = false;
@@ -4644,7 +4642,7 @@ function importedFriendRecordLap(friend, request) {
 let sharedRecordLaps = new Set();
 const recordUploadStates = new Map();
 const recordUploadKey = (path,id) => JSON.stringify([path,id]);
-let sharedRecordCatalog = [];
+let sharedRecordCatalog;
 const recordLapDownloads = new Set();
 let sharedRecordLookup = 0;
 let sharedRecordLookupActive = false;
@@ -4672,15 +4670,17 @@ async function refreshSharedRecordLaps(force = false) {
       catalog.push(...result.laps);
       pageCount = result.pageCount;
     }
+    sharedRecordLaps = shared;
+    sharedRecordCatalog = catalog;
+    updateBestLapExport();
   } catch {
-    return;
+    // Keep the last successful catalog if the server is temporarily unavailable.
   } finally {
-    if (lookup === sharedRecordLookup) sharedRecordLookupActive = false;
+    if (lookup === sharedRecordLookup) {
+      sharedRecordLookupActive = false;
+      refreshRecordsFromScan();
+    }
   }
-  sharedRecordLaps = shared;
-  sharedRecordCatalog = catalog;
-  updateBestLapExport();
-  refreshRecordsFromScan();
 }
 
 function rememberSharedRecordLap(session, lap) {
@@ -4689,6 +4689,62 @@ function rememberSharedRecordLap(session, lap) {
   sharedRecordLaps.add(sharedRecordLapKey(session,lap));
   refreshRecordsFromScan();
   if (view === 'records') void refreshSharedRecordLaps();
+}
+
+function indexSharedRecordLaps() {
+  const indexed = new Map();
+  if (!settings.communityConfigured || !lmu.importCommunityLap) return indexed;
+  for (const entry of sharedRecordCatalog ?? []) {
+    const key = sharedRecordLapKey(entry,entry);
+    const matches = indexed.get(key) ?? [];
+    matches.push(entry);
+    indexed.set(key,matches);
+  }
+  return indexed;
+}
+
+function sharedFriendRecordLap(friend,indexed) {
+  const matches = indexed.get(sharedRecordLapKey(friend,friend))?.filter(entry =>
+    !entry.sessionMode || !friend.sessionMode || entry.sessionMode === friend.sessionMode);
+  if (!matches) return;
+  const category = normaliseDriverName(recordClassLabel(friend));
+  return matches.find(entry => normaliseDriverName(recordClassLabel(entry)) === category) ??
+    (friend.carClass?.toUpperCase() === 'LMP2' ? undefined : matches.find(entry => !entry.carClass));
+}
+
+function importedSharedRecordLap(friend,shared) {
+  if (!shared) return;
+  const source = communityLapSource(shared.id);
+  const revisionSource = communityLapSource(shared.revision ?? shared.id);
+  const key = sharedRecordLapKey(friend,friend);
+  return settings.comparisonLaps?.find(entry => entry.path && (entry.path === source || entry.path === revisionSource) &&
+    entry.lap?.kind === 'complete' && entry.lap.validity === 'official' &&
+    (!entry.sessionMode || !friend.sessionMode || entry.sessionMode === friend.sessionMode) &&
+    sharedRecordLapKey(entry,entry.lap) === key &&
+    recordContestKey(recordDimensions(entry)) === friendContestKey(friend));
+}
+
+async function downloadSharedRecordLap(friend,shared) {
+  const {id,revision} = shared;
+  if (recordLapDownloads.has(id)) return;
+  const connection = friendConnectionGeneration;
+  recordRequestErrors.delete(friend.id);
+  recordLapDownloads.add(id);
+  refreshRecordsFromScan();
+  try {
+    const imports = await lmu.importCommunityLap(id,revision);
+    if (connection !== friendConnectionGeneration) return;
+    if (!Array.isArray(imports)) throw new Error('The Community Server did not return a downloaded lap.');
+    settings.comparisonLaps = imports;
+    const imported = importedSharedRecordLap(friend,shared);
+    if (!imported) throw new Error('This lap does not match the shared Track Records entry.');
+    return imported;
+  } catch (error) {
+    if (connection === friendConnectionGeneration) recordRequestErrors.set(friend.id,requestErrorText(error));
+  } finally {
+    recordLapDownloads.delete(id);
+    refreshRecordsFromScan();
+  }
 }
 
 function recordTelemetryAlternative(row, standings, localTelemetry, minimum) {
@@ -4721,7 +4777,7 @@ function recordTelemetryAlternative(row, standings, localTelemetry, minimum) {
     const normalize = value => String(value ?? '').trim().toLowerCase();
     const [track,layout] = row.dimensions.map(normalize);
     const cars = [row.session.car,row.session.model].map(normalize).filter(Boolean);
-    for (const entry of sharedRecordCatalog) {
+    for (const entry of sharedRecordCatalog ?? []) {
       const sameClass = entry.carClass
         ? (entry.carClass !== 'LMP2' || ['WEC','ELMS'].includes(entry.lmp2Variant)) &&
           normalize(recordClassLabel(entry)) === normalize(row.dimensions[2])
@@ -4836,6 +4892,8 @@ function renderRecords(lastSession) {
     }
   }
   const localBest = new Map();
+  const sharedLaps = evo ? new Map() : indexSharedRecordLaps();
+  const checkingSharedLaps = !evo && sharedRecordLookupActive && !sharedRecordCatalog && Boolean(lmu.importCommunityLap);
   const recordedDrivers = new Set((evo ? candidates.map(row => row.session) : sessions).map(session => normaliseDriverName(session.driver)));
   const activeFriends = evo ? (snapshot ? evoSharedRecords : []) : friendRecords;
   if (!$('hide-friend-records').checked) {
@@ -4944,10 +5002,14 @@ function renderRecords(lastSession) {
 
     const meetsMinimum = recordMeetsMinimum(row.session,minimum);
     if (!meetsMinimum && !locked) continue;
+    const shared = !evo && row.friend ? sharedFriendRecordLap(row.friend,sharedLaps) : undefined;
     let compatible = true;
     if (compatibleReferencesOnly) {
       const candidate = evo ? matchedEvoTelemetry(row.session,row.bestLap,false)?.recording
-        : row.friend ? importedFriendRecordLap(row.friend,latestTrackRecordRequest(row.friend)) : row.session;
+        : row.friend
+          ? importedFriendRecordLap(row.friend,latestTrackRecordRequest(row.friend)) ??
+            (shared && {...row.session,path:communityLapSource(shared.id)})
+          : row.session;
       const session = evo && candidate ? evoViewerSession(candidate) : candidate;
       compatible = Boolean(session?.path && (evo ? matchesReferenceSession(session)
         : session.path === selected?.path || matchesReferenceSession(session)));
@@ -4960,10 +5022,11 @@ function renderRecords(lastSession) {
     hasMatchingRecords = true;
     if (!compatible) continue;
     const previous = fastest.get(key);
-    const hasTelemetry = row.session.path || row.friend?.requestable;
+    const hasTelemetry = row.session.path || row.friend?.requestable || shared;
     if (!previous || row.bestLap.time < previous.bestLap.time ||
-        (row.bestLap.time === previous.bestLap.time && hasTelemetry && !previous.session.path && !previous.friend?.requestable)) {
-      fastest.set(key, {...row, focusKey:key, version:recordedGameVersion(row.session.gameVersion)});
+        (row.bestLap.time === previous.bestLap.time && hasTelemetry &&
+          !previous.session.path && !previous.friend?.requestable && !previous.shared)) {
+      fastest.set(key, {...row,shared,focusKey:key,version:recordedGameVersion(row.session.gameVersion)});
     }
   }
 
@@ -4995,7 +5058,7 @@ function renderRecords(lastSession) {
   const columns = evo ? 10 : 12;
   const trophyContests = snapshot?.activityContests;
   for (const record of records) {
-    const {session,bestLap,dimensions,version,friend,times,benchmarks} = record;
+    const {session,bestLap,dimensions,version,friend,shared,times,benchmarks} = record;
     const [track, layout, , car] = dimensions;
     const trackKey = JSON.stringify([track, layout]);
     if (previousTrack !== trackKey) {
@@ -5032,12 +5095,14 @@ function renderRecords(lastSession) {
         row.classList.add('record-notification-target');
       }
       const request = latestTrackRecordRequest(friend);
-      const imported = importedFriendRecordLap(friend,request);
+      const imported = importedFriendRecordLap(friend,request) ?? importedSharedRecordLap(friend,shared);
       const ownRecord = localBest.get(recordContestKey(dimensions));
-      const canCompare = ownRecord?.session.path && compatibleReferenceSessions(ownRecord.session,imported);
+      const canCompare = ownRecord?.session.path && compatibleReferenceSessions(ownRecord.session,imported ?? (shared && session));
       const canRequest = friend.requestable && privateRequestsAvailable && primaryDriver && lmu.trackRecordRequest;
       const canDownload = request?.status === 'uploaded';
-      missingTelemetry = !imported && !friend.requestable && !canDownload;
+      const checking = !imported && !shared && !canDownload && canRequest && checkingSharedLaps;
+      const downloadingShared = shared && recordLapDownloads.has(shared.id);
+      missingTelemetry = !imported && !shared && !friend.requestable && !canDownload;
       const transferring = pendingRecordRequests.has(friend.id) || pendingRecordTransfers.has(request?.id);
       const downloadFailed = canDownload && Object.hasOwn(recordNotifications,'request-' + request.id + '-download-failed');
       const requestError = recordRequestErrors.get(friend.id);
@@ -5046,11 +5111,12 @@ function renderRecords(lastSession) {
         : {pending:'Request Sent',accepted:'Request Accepted',denied:'Request Denied',revoked:'Access Revoked',expired:'Request Expired'}[request?.status];
       const downloadStatus = downloadFailed ? 'Download Failed' : requestedLapFailures.has(request?.id) ?
         'Download Failed · Retrying Automatically' : 'Ready to Download';
-      const status = imported ? 'Ready to Open' : transferring ? (canDownload ? 'Downloading Lap…' : 'Sending Request…') :
+      const status = imported ? 'Ready to Open' : checking ? 'Checking Shared Telemetry…' :
+        transferring ? (canDownload ? 'Downloading Lap…' : 'Sending Request…') :
         requestStatus ?? (canDownload ? downloadStatus : friend.requestable ? 'Request Required' :
           friend.resultOnly ? 'No Telemetry' : 'Unavailable');
-      const canAct = (canDownload || (canRequest && (!requestStatus || request.status === 'expired'))) && !transferring;
-      if (!imported && !canAct && (!missingTelemetry || status !== 'No Telemetry')) {
+      const canAct = (canDownload || (canRequest && (!requestStatus || request.status === 'expired'))) && !transferring && !checking;
+      if (!imported && !shared && !canAct && (!missingTelemetry || status !== 'No Telemetry')) {
         telemetryCell.append(node('span',status,'telemetry-status'));
       }
       if (requestError) {
@@ -5073,6 +5139,15 @@ function renderRecords(lastSession) {
           selectReferenceSession(imported.path);
         };
         if (!canCompare) referenceCell.append(referenceControl(action,unavailable));
+      } else if (shared) {
+        const action = node('button',downloadingShared ? 'Downloading Lap…' : requestError ? 'Retry Download' : 'Download Telemetry','record-request');
+        action.type = 'button';
+        action.disabled = Boolean(downloadingShared);
+        action.dataset.focusAction = 'download';
+        addButtonIcon(action,'download');
+        action.onclick = () => downloadSharedRecordLap(friend,shared);
+        telemetryCell.prepend(action);
+        if (!canCompare) referenceCell.append(unavailableRecordReference('Download the lap first.'));
       } else if (canAct) {
         const action = node('button',canDownload ? (downloadFailed ? 'Retry Download' : 'Download Telemetry') : 'Request Telemetry','record-request');
         action.type = 'button';
@@ -5107,13 +5182,17 @@ function renderRecords(lastSession) {
         addButtonIcon(compare,'wave');
         compare.dataset.tooltipDefault = '';
         compare.dataset.tooltip = 'Compare your best lap with ' + friend.driver + ' at ' + track;
-        compare.onclick = event => {
+        compare.disabled = Boolean(downloadingShared);
+        compare.onclick = async event => {
           event.stopPropagation();
+          const generation = loadGeneration;
+          const target = imported ?? await downloadSharedRecordLap(friend,shared);
+          if (!target || view !== 'records' || generation !== loadGeneration || isEvoWorkspace()) return;
           void openSession(ownRecord.session,ownRecord.bestLap,undefined,
-            {path:imported.path,lapId:imported.lap.id},{compareBestLaps:true});
+            {path:target.path,lapId:target.lap.id},{compareBestLaps:true});
         };
         referenceCell.prepend(compare);
-      } else if (imported && ownRecord?.session.resultOnly) {
+      } else if ((imported || shared) && ownRecord?.session.resultOnly) {
         referenceCell.prepend(node('small','Your Best Lap Has No Telemetry'));
       }
     } else {
@@ -21237,8 +21316,8 @@ function updateWindowFocus(focus) {
   if (updateInProgress && canDownloadUpdatesInBackground()) resumeUpdateOnFocus = true;
   else void checkTprUpdate(false,true);
   if (view === 'records') {
-    refreshRecordsFromScan();
     void refreshSharedRecordLaps();
+    refreshRecordsFromScan();
     void refreshTrophyStandings().catch(() => {});
   }
   if (view === 'trophies') void refreshTrophyStandings().catch(() => {});
