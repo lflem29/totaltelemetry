@@ -341,6 +341,7 @@ for (const button of document.querySelectorAll('[data-ui-icon]')) {
   addButtonIcon(button, button.dataset.uiIcon);
 }
 $('record-version').before(uiIcon('lock'));
+$('evo-record-date-policy').before(uiIcon('lock'));
 
 const activeLoads = new Map();
 const screenLoadKeys = new Set(['startup','session-index','primary-lap',
@@ -4956,9 +4957,8 @@ function renderRecords(lastSession) {
   const locked = settings.shareTrackRecords === true && settings.communityConfigured;
   const serverMinimum = evo ? '' : communityMinimumGameVersion;
   const cutoff = evo && snapshot?.minimumRecordedDate;
-  const datePolicy = $('evo-record-date-policy');
-  datePolicy.hidden = !cutoff;
-  datePolicy.textContent = cutoff ? 'From ' + dateLabel(cutoff, recordCutoffDate).replace(/\bSept\b/, 'Sep') : '';
+  $('evo-record-date-filter').hidden = !cutoff;
+  $('evo-record-date-policy').value = cutoff ? dateLabel(cutoff, recordCutoffDate).replace(/\bSept\b/, 'Sep') : '';
   versionSelect.disabled = locked;
   const versionLock = $('record-version-lock');
   versionLock.hidden = !locked;

@@ -14,7 +14,7 @@
 }
 :root { --telemetry-blue:#21588a; --interface-colour:#2a6204; --button-fill:#2a6204; --button-ink:#fff; --button-shade:#000; --text-scale:.9; color-scheme: dark; --bg:#101513; --panel:#171e1a; --raised:#1d2721; --rule:var(--raised); --fg:#ecf2e9; --muted:#a4b3a7; --accent:#c6f36c; --reference:#f0a479; font:calc(19.6px * var(--text-scale))/1.45 "Manrope",Geist,"Segoe UI",system-ui,sans-serif }
 *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);display:grid;grid-template-rows:auto minmax(0,1fr);height:calc(100dvh - var(--taskbar-overlap,0px))} [hidden]{display:none!important}
-.explanatory-text,.table-load-guide,#announcements-monitoring-status[data-state="off"]{font-style:italic}
+.explanatory-text,#announcements-monitoring-status[data-state="off"]{font-style:italic}
 @media (forced-colors:none) {
   *{scrollbar-width:none}
   .scroll-thumb{position:fixed;z-index:6;border-radius:4px;background:var(--muted);
@@ -759,7 +759,6 @@ button.session-favourites-filter[aria-pressed="true"]:hover:not(:disabled){backg
 .explanation-tooltip-rows [data-tone="error"]{color:var(--warning,#ff8787)}
 .reference-add{font-size:.75em;text-transform:none;white-space:nowrap;overflow-wrap:normal;min-inline-size:max-content}
 .reference-add:disabled{background:var(--raised);color:var(--muted);border-color:var(--rule)}
-.table-load-guide{flex:1 1 18em;color:var(--muted);font-size:.85em;margin:0}
 
 
 .map-card .card-head h2{font-size:calc(25.2px * var(--text-scale))}
@@ -914,7 +913,6 @@ button[data-filter-idle]{visibility:hidden}
 .filter-bar :is(.compatible-reference-filter,.record-car-filter){display:inline-flex;align-items:center;gap:6px;font-size:.85em}
 @media(min-width:1600px){
   .library-filter-bar > .filter-actions{min-width:0;flex-wrap:nowrap}
-  .library-filter-bar > .filter-actions > .table-load-guide{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
   .library-filter-bar > .filter-actions > .list-result-actions{flex:0 0 auto;max-width:60%}
   .library-filter-bar > .filter-actions > :is(.compatible-reference-filter,.record-car-filter){flex:none}
 }
@@ -1190,19 +1188,21 @@ button[data-filter-idle]{visibility:hidden}
 .records-filters{margin-top:10px}
 .records-filters > label{flex:1 1 8em;min-width:min(100%,7em)}
 .records-filters > .lmu-session-mode{flex:0 1 7em;min-width:min(100%,6.5em)}
-.record-version-filter{display:grid;gap:3px;flex:0 0 auto;min-width:0;max-width:100%}
+:is(.record-version-filter,.record-date-filter){display:grid;gap:3px;flex:0 0 auto;min-width:0;max-width:100%}
 .record-version-controls{display:flex;align-items:center;gap:8px}
-.record-version-select{position:relative}
-.record-version-select select{width:auto;min-width:7em}
-.record-version-controls:has(#record-version-lock[hidden]) > .record-version-select{flex:1}
+.record-filter-control{position:relative}
+.record-filter-control select{width:auto;min-width:7em}
+.record-version-controls:has(#record-version-lock[hidden]) > .record-filter-control{flex:1}
 .record-version-controls:has(#record-version-lock[hidden]) select{width:100%}
-.record-version-select > svg{
+.record-filter-control > svg{
   display:none;position:absolute;inset-inline-start:7px;inset-block-start:50%;transform:translateY(-50%);
   width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;
   stroke-linejoin:round;color:var(--fg);pointer-events:none
 }
-.record-version-controls:has(#record-version-lock:not([hidden])) .record-version-select > svg{display:block}
-.record-version-controls:has(#record-version-lock:not([hidden])) .record-version-select select{padding-inline-start:calc(1em + 12px)}
+:is(.record-version-controls:has(#record-version-lock:not([hidden])),.record-date-filter) .record-filter-control > svg{display:block}
+.record-version-controls:has(#record-version-lock:not([hidden])) .record-filter-control select,
+.record-date-filter .record-filter-control input{padding-inline-start:calc(1em + 12px)}
+.record-date-filter{width:9em}
 #record-version-lock{color:var(--muted);font-size:.9em;white-space:nowrap}
 .records-feedback{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 12px}
 #records-status{color:inherit}

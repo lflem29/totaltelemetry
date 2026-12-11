@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.100</title>
+<title>Total Telemetry · v1.5.101</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -712,14 +712,19 @@
       <div class="record-version-filter lmu-version-field">
         <label for="record-version">Min. Version</label>
         <div class="record-version-controls">
-          <span class="record-version-select">
+          <span class="record-filter-control">
             <select id="record-version" aria-label="Minimum game version" aria-describedby="record-version-lock"><option value="">All Versions</option></select>
           </span>
           <span id="record-version-lock" hidden class="explanatory-text">Set by Community Server</span>
         </div>
       </div>
+      <div id="evo-record-date-filter" class="record-date-filter" hidden>
+        <label for="evo-record-date-policy">From Date</label>
+        <span class="record-filter-control">
+          <input id="evo-record-date-policy" type="text" readonly aria-description="Set by Community Server">
+        </span>
+      </div>
       <div id="records-list-toolbar" class="filter-actions">
-        <p id="evo-record-date-policy" class="table-load-guide" role="status" hidden></p>
         <label class="record-car-filter"><input id="record-each-car" type="checkbox" autocomplete="off"> Show Each Car Once for a Driver</label>
         <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="records-list-actions" class="list-result-actions"><button id="record-clear" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
       </div>
