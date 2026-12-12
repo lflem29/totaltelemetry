@@ -284,6 +284,8 @@ function serviceSettings(next) {
   const webhook = config.useBundledWebhook ? bundledTrophyWebhook() :
     config.protectedWebhook && discordWebhook(safeStorage.decryptString(Buffer.from(config.protectedWebhook,'base64')));
   if (config.events?.length && !webhook) throw new Error('The saved Trophy Discord webhook is unavailable.');
+  // Store the configured URL. The service adds the Discord response option when it loads the URL.
+  webhook?.searchParams.delete('wait');
   return {...next, httpsHostname:next.httpsEnabled ? next.httpsHostname : '',
     updatesFolder:updatesDirectory() || publicUpdatesDirectory(),
     certificates:next.httpsEnabled ? path.join(app.getPath('userData'),'Caddy','certificates') : undefined,

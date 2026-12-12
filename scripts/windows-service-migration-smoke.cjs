@@ -16,7 +16,7 @@ const privateFolder = path.join(root,'resources','service','private');
 const manager = path.join(root,'manage-windows-service.ps1');
 const key = 'dashboard-test-shared-key-value';
 const owner = 'dashboard-test-owner-password';
-const webhook = 'https://discord.com/api/webhooks/123/fake-dashboard-only';
+const webhook = 'https://discord.com/api/webhooks/123/fake-dashboard-only?thread_id=456';
 
 async function main() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(),'service-dashboard-'));
@@ -105,7 +105,7 @@ async function main() {
     assert.equal(saved.key,key);
     assert.equal(saved.ownerPassword,owner);
     assert.deepEqual(saved.trophyDiscordEvents,['earned']);
-    assert.equal(saved.trophyDiscordWebhook,webhook + '?wait=true');
+    assert.equal(saved.trophyDiscordWebhook,webhook);
     assert.equal(await fs.readFile(path.join(saved.directory,'existing.txt'),'utf8'),'existing community storage');
     assert.ok((await fs.stat(saved.updatesFolder)).isDirectory());
     if (tpr) {
