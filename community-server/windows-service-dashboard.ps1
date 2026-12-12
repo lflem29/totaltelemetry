@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('Install','Reinstall','Start','Stop')][string]$Action)
+param([Parameter(Mandatory)][ValidateSet('Install','Reinstall','Update','Start','Stop')][string]$Action)
 
 $ErrorActionPreference = 'Stop'
 $programFiles = [IO.Path]::GetFullPath($env:ProgramW6432).TrimEnd('\') + '\'
@@ -14,7 +14,7 @@ $requestFile = $null
 try {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     $isAdministrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    if ($Action -in 'Install','Reinstall' -and !$isAdministrator) {
+    if ($Action -in 'Install','Reinstall','Update' -and !$isAdministrator) {
         throw 'Close the dashboard and run the Community Server EXE as administrator before installing the service.'
     }
     $options = @{ Action = $Action }

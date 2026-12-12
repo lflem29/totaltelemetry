@@ -195,7 +195,11 @@ $('open-tpr-updates').onclick = async () => {
 function renderServerRelease() {
   const version = githubUpdate?.serverRelease;
   const disabled = !version || githubUpdate.busy;
+  const serviceInstalled = Boolean(state?.windowsServiceAvailable && state?.windowsServiceInstalled);
+  $('install-server-update').hidden = serviceInstalled;
+  $('update-windows-service').hidden = !serviceInstalled;
   $('open-server-download').disabled = $('install-server-update').disabled = disabled;
+  $('update-windows-service').disabled = disabled || busy;
   $('server-release-status').textContent = githubUpdate?.serverDownloadStatus ||
     (version ? 'Server ' + version + ' is available as a ZIP download.' : 'No server update available.');
 }
@@ -236,7 +240,7 @@ $('github-updates-form').onsubmit = event => {
 };
 $('remove-github-token').onclick = () => saveGithubUpdates(true);
 $('check-github-updates').onclick = () => communityHost.checkGithubUpdates();
-for (const [id,action] of [['open-server-download','downloadServer'],['install-server-update','installServer']]) {
+for (const [id,action] of [['open-server-download','downloadServer'],['install-server-update','installServer'],['update-windows-service','updateWindowsService']]) {
   $(id).onclick = async () => {
     try {
       await communityHost[action]();

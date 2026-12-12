@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('communityHost', {
   githubState: () => ipcRenderer.invoke('community-host-github-state'),
   saveGithubUpdates: options => ipcRenderer.invoke('community-host-github-save',options),
   downloadServer: () => ipcRenderer.invoke('community-host-download-server'),
+  updateWindowsService: () => ipcRenderer.invoke('community-host-update-service'),
   installServer: () => ipcRenderer.invoke('community-host-install-server'),
   checkGithubUpdates: () => ipcRenderer.invoke('community-host-github-check'),
   onGithubStatus: callback => ipcRenderer.on('community-host-github-status',(_,state) => callback(state)),

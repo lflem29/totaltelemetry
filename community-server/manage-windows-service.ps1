@@ -1,7 +1,7 @@
 # Run in an elevated Windows PowerShell from the extracted package.
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Reinstall','Start','Stop','Restart','Status','Uninstall')]
+    [ValidateSet('Install','Reinstall','Update','Start','Stop','Restart','Status','Uninstall')]
     [string]$Action = 'Status',
     [string]$StorageFolder,
     [ValidateRange(1,65535)]
@@ -89,11 +89,14 @@ function Copy-Certificates {
 }
 
 function Start-CommunityService {
-    $saved = Get-Content -LiteralPath $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    param([string]$ConfigurationFile = $settingsFile,
+          [string]$ReadyDirectory = $runtimeFolder,
+          [string]$ExpectedVersion = $manifest.version)
+    $saved = Get-Content -LiteralPath $ConfigurationFile -Raw -Encoding UTF8 | ConvertFrom-Json
     $service = Get-Service -Name $serviceName
     try {
         if ($service.Status -eq 'Stopped') {
-            Remove-Item -LiteralPath (Join-Path $runtimeFolder 'ready') -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $ReadyDirectory 'ready') -Force -ErrorAction SilentlyContinue
             Start-Service -Name $serviceName
         }
     } finally { $service.Dispose() }
@@ -104,12 +107,12 @@ function Start-CommunityService {
         try {
             $headers = @{ Authorization = "Bearer $($saved.key)" }
             $reply = Invoke-RestMethod -Uri "http://127.0.0.1:$($saved.port)/v1/track-records" -Headers $headers -TimeoutSec 2
-            if ($reply.serverVersion -eq $manifest.version -and
-                (Test-Path -LiteralPath (Join-Path $runtimeFolder 'ready'))) { return }
+            if ($reply.serverVersion -eq $ExpectedVersion -and
+                (Test-Path -LiteralPath (Join-Path $ReadyDirectory 'ready'))) { return }
         } catch {}
         Start-Sleep -Milliseconds 300
     }
-    throw "The service did not become ready. Check the logs in $runtimeFolder."
+    throw "The service did not become ready. Check the logs in $ReadyDirectory."
 }
 
 $registered = Get-RegisteredService
@@ -122,10 +125,10 @@ $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsI
 if (!$admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run this command in Windows PowerShell as administrator.'
 }
-if ($Action -ne 'Reinstall' -and $registered -and $registered.PathName.Trim('"') -ne $wrapper) {
+if ($Action -notin 'Reinstall','Update' -and $registered -and $registered.PathName.Trim('"') -ne $wrapper) {
     throw 'Manage the service from the copy of the package shown by -Action Status.'
 }
-if ($Action -notin 'Install','Reinstall') {
+if ($Action -notin 'Install','Reinstall','Update') {
     if (!$registered) { throw 'Install the Windows service first.' }
     if ($Action -in 'Stop','Restart','Uninstall') {
         Stop-Service -Name $serviceName
@@ -148,7 +151,8 @@ for ($folder = Get-Item -LiteralPath $serviceFolder; $folder; $folder = $folder.
         throw 'Install from a physical folder under Program Files.'
     }
 }
-$repair = $Action -eq 'Reinstall'
+$updating = $Action -eq 'Update'
+$repair = $Action -in 'Reinstall','Update'
 if ($repair -and !$registered) { throw 'The service is no longer registered. Use Install as Windows Service.' }
 if (!$repair -and $registered -and $registered.State -ne 'Stopped') { throw 'Stop the service before changing its settings.' }
 if (!$repair -and $registered -and !$Configure) { throw 'The service is already installed. Use -Configure to replace its settings.' }
@@ -172,6 +176,17 @@ if ($repair) {
         [IO.Path]::GetFullPath($oldWrapper) -ne $oldWrapper) {
         throw 'The registered service does not point to a Community Server package under Program Files.'
     }
+    if ($updating) {
+        if ($registered.State -notin 'Running','Stopped' -or $registered.StartMode -notin 'Auto','Manual') {
+            throw 'Resolve the service state with Reinstall Windows Service before updating.'
+        }
+        $oldRoot = Split-Path (Split-Path (Split-Path $oldWrapper -Parent) -Parent) -Parent
+        $oldManifestFile = Join-Path $oldRoot 'resources\app\package.json'
+        $oldManifest = Get-Content -LiteralPath $oldManifestFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($oldManifest.productName -ne $edition -or [version]$manifest.version -le [version]$oldManifest.version) {
+            throw 'The Windows service is already on this version or a later one.'
+        }
+    }
     $oldPrivate = Join-Path ([IO.Path]::GetDirectoryName($oldWrapper)) 'private'
     $oldSettings = Join-Path $oldPrivate 'settings.json'
     $ancestor = $oldSettings
@@ -185,6 +200,8 @@ if ($repair) {
     if (Test-Path -LiteralPath $oldSettings -PathType Leaf) {
         $existingSettings = $oldSettings
         $certificates = Join-Path $oldPrivate 'runtime\Caddy\certificates'
+    } elseif ($updating) {
+        throw 'The registered service has no saved settings. Reinstall it before updating.'
     } elseif (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
         $existingSettings = $settingsFile
     } elseif (!$DashboardRequest) {
@@ -330,16 +347,6 @@ try {
         throw 'The service runtime folder must be a physical directory.'
     }
     [IO.File]::WriteAllText($wrapperConfig,$xml,$utf8)
-    if ($repair) {
-        $serviceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName
-        $delayedStart = (Get-ItemProperty -LiteralPath $serviceKey -Name DelayedAutoStart -ErrorAction SilentlyContinue).DelayedAutoStart
-        $change = Invoke-CimMethod -InputObject $registered -MethodName Change -Arguments @{
-            PathName = '"' + $wrapper + '"'
-            StartMode = 'Manual'
-        }
-        if ($change.ReturnValue -ne 0) { throw "Windows could not repair the service registration (code $($change.ReturnValue))." }
-        $serviceChanged = $true
-    }
     if (!$registered) {
         Invoke-Native $wrapper @('install') | Out-Null
         $installed = $true
@@ -366,10 +373,27 @@ try {
         }
         $settingsChanged = $true
     }
+    if ($repair) {
+        $serviceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName
+        $delayedStart = (Get-ItemProperty -LiteralPath $serviceKey -Name DelayedAutoStart -ErrorAction SilentlyContinue).DelayedAutoStart
+        $registration = @{PathName = '"' + $wrapper + '"'}
+        if (!$updating) { $registration.StartMode = 'Manual' }
+        $change = Invoke-CimMethod -InputObject $registered -MethodName Change -Arguments $registration
+        if ($change.ReturnValue -ne 0) { throw "Windows could not repair the service registration (code $($change.ReturnValue))." }
+        $serviceChanged = $true
+    }
     Remove-Item -LiteralPath (Join-Path $runtimeFolder 'stop') -Force -ErrorAction SilentlyContinue
     Start-CommunityService
-    Invoke-Native $sc @('config',$serviceName,'start=','delayed-auto') | Out-Null
-    Write-Output "$edition is running and will start automatically with Windows."
+    if ($updating) {
+        if ($registered.State -eq 'Stopped') {
+            Stop-Service -Name $serviceName
+            Wait-ServiceState Stopped
+        }
+        Write-Output "$edition $($manifest.version) was verified and the previous hosting state was restored."
+    } else {
+        Invoke-Native $sc @('config',$serviceName,'start=','delayed-auto') | Out-Null
+        Write-Output "$edition is running and will start automatically with Windows."
+    }
 } catch {
     $failure = $_
     if ($installed -or $serviceChanged) {
@@ -393,7 +417,17 @@ try {
                 Invoke-Native $sc @('config',$serviceName,'start=','delayed-auto') | Out-Null
             }
         }
-        if ($registered.State -eq 'Running') { Start-Service -Name $serviceName -ErrorAction SilentlyContinue }
+        if ($registered.State -eq 'Running') {
+            if ($updating) {
+                try {
+                    Start-CommunityService $existingSettings (Join-Path $oldPrivate 'runtime') $oldManifest.version
+                } catch {
+                    throw "The update failed and the previous service could not be verified. $failure"
+                }
+                throw "The update failed. The previous service is running. $failure"
+            }
+            Start-Service -Name $serviceName -ErrorAction SilentlyContinue
+        }
     }
     throw $failure
 } finally {

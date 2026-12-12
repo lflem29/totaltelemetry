@@ -44,10 +44,10 @@ async function verifyServerZip(release,archive,signal) {
   const stat = await storedPath(archive);
   if (!stat) throw new Error('Download the server ZIP before installing.');
   const mismatch = 'The ZIP in Downloads does not match this release. Move it before trying again.';
-  if (!stat.isFile() || stat.size !== release.asset.size) throw new Error(mismatch);
+  if (!stat.isFile() || stat.size !== release.asset.size) throw Object.assign(new Error(mismatch),{code:'SERVER_ZIP_MISMATCH'});
   const hash = createHash('sha256');
   for await (const chunk of fs.createReadStream(archive,{signal})) hash.update(chunk);
-  if (hash.digest('hex') !== releaseDigest(release)) throw new Error(mismatch);
+  if (hash.digest('hex') !== releaseDigest(release)) throw Object.assign(new Error(mismatch),{code:'SERVER_ZIP_MISMATCH'});
 }
 
 async function unpackServerRelease(release,archive,root,signal,report,expand,edition) {
@@ -92,20 +92,6 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       cached = cachedBeta = cachedServer = etag = undefined;
       retryAfter = 0;
     }
-    if (serverDownload?.extractRoot || serverDownload?.install) {
-      if (cachedServer?.version !== serverDownload.version) {
-        throw new Error('Check for updates again before installing the server.');
-      }
-      const archive = path.join(serverDownload.directory,cachedServer.asset.name);
-      report('Verifying Community Server ' + cachedServer.version + '…');
-      await verifyServerZip(cachedServer,archive,signal);
-      if (serverDownload.install) {
-        signal.throwIfAborted();
-        report('Installing Community Server in Program Files…');
-        return serverDownload.install(archive,releaseDigest(cachedServer),cachedServer.version);
-      }
-      return unpackServerRelease(cachedServer,archive,serverDownload.extractRoot,signal,report,expand,edition);
-    }
     if (Date.now() < retryAfter) throw new Error('GitHub asked us to retry after ' + new Date(retryAfter).toLocaleTimeString() + '.');
 
     const headers = {...(token ? {Authorization:'Bearer ' + token} : {}), 'User-Agent':'Total-Telemetry-' + edition,
@@ -122,6 +108,37 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
         throw new Error('GitHub rate limited this check. Retrying after ' + new Date(retryAfter).toLocaleTimeString() + '.');
       }
       return response;
+    }
+
+    if (serverDownload?.extractRoot || serverDownload?.install) {
+      if (cachedServer?.version !== serverDownload.version) {
+        throw new Error('Check for updates again before installing the server.');
+      }
+      let archive = path.join(serverDownload.directory,cachedServer.asset.name);
+      let retryDirectory;
+      try {
+        if (serverDownload.downloadIfMissing && !(await storedPath(archive))) {
+          await downloadRelease(cachedServer,serverDownload.directory,'Community Server');
+        }
+        report('Verifying Community Server ' + cachedServer.version + '…');
+        try {
+          await verifyServerZip(cachedServer,archive,signal);
+        } catch (error) {
+          if (!serverDownload.downloadIfMissing || error.code !== 'SERVER_ZIP_MISMATCH') throw error;
+          retryDirectory = await fs.promises.mkdtemp(path.join(serverDownload.directory,'.server-verified-update-'));
+          await downloadRelease(cachedServer,retryDirectory,'Community Server');
+          archive = path.join(retryDirectory,cachedServer.asset.name);
+          await verifyServerZip(cachedServer,archive,signal);
+        }
+        if (serverDownload.install) {
+          signal.throwIfAborted();
+          report('Installing Community Server in Program Files…');
+          return await serverDownload.install(archive,releaseDigest(cachedServer),cachedServer.version);
+        }
+        return unpackServerRelease(cachedServer,archive,serverDownload.extractRoot,signal,report,expand,edition);
+      } finally {
+        if (retryDirectory) await fs.promises.rm(retryDirectory,{recursive:true,force:true}).catch(console.error);
+      }
     }
 
     const releases = await github(api + '/releases?per_page=30',{headers:{...headers,

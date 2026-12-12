@@ -134,7 +134,7 @@ function reportGithubUpdate(status) {
 }
 
 async function checkGithubUpdates(serverDownload) {
-  if (!canCheckGithubUpdates() || githubCheck || pending) return;
+  if (!canCheckGithubUpdates() || githubCheck || pending && !serverDownload?.updateService) return;
   const check = new AbortController();
   githubCheck = check;
   const report = serverDownload ? status => {
@@ -428,6 +428,50 @@ else {
         install: (archive,digest,version) => installServerUpdate(archive,digest,serverDisplayName() + ' V' + version)
       } : {extractRoot:downloads};
       return checkGithubUpdates({version:serverRelease,directory:downloads,...target});
+    });
+    handle('community-host-update-service', async () => {
+      if (pending || githubCheck) throw new Error('Wait for the current server operation to finish.');
+      if (!serviceController || !serverRelease || !canCheckGithubUpdates()) {
+        throw new Error('Check for an available server update first.');
+      }
+      serviceController.ensureAvailable();
+      pending = true;
+      let nextDashboard;
+      try {
+        if (!await canSetUpWindowsService()) return;
+        await refreshServiceStatus();
+        if (!['running','stopped'].includes(serviceStatus)) {
+          throw new Error('Use Reinstall Windows Service to recover the current service before updating.');
+        }
+        const version = serverRelease;
+        const confirm = await dialog.showMessageBox(window,{
+          type:'question',title:'Update Windows Service',message:'Update the Windows service to ' + version + '?',
+          detail:'Hosting continues during the download. Windows will briefly restart the service to verify the update.',
+          buttons:['Update','Cancel'],defaultId:1,cancelId:1
+        });
+        if (confirm.response !== 0) return;
+        const edition = serverDisplayName();
+        await checkGithubUpdates({
+          version,directory:app.getPath('downloads'),updateService:true,downloadIfMissing:true,
+          install: async (archive,digest,releaseVersion) => {
+            const target = await installServerUpdate(archive,digest,edition + ' V' + releaseVersion,{stageForService:true});
+            serverDownloadStatus = 'Verifying Windows service ' + releaseVersion + '…';
+            reportGithubUpdate(githubStatus);
+            const name = edition.endsWith(' TPR Edition') ? 'TotalTelemetryCommunityTPR' : 'TotalTelemetryCommunity';
+            const executable = path.join(target,edition + '.exe');
+            if (!fs.existsSync(executable)) throw new Error('The new server package is incomplete.');
+            await windowsService(target,name).change('Update');
+            nextDashboard = executable;
+            return 'Updated Windows service to ' + releaseVersion + '. Reopening the dashboard…';
+          }
+        });
+      } finally {
+        pending = false;
+      }
+      if (nextDashboard) {
+        app.relaunch({execPath:nextDashboard,args:process.argv.slice(1)});
+        setImmediate(() => app.quit());
+      }
     });
     handle('community-host-github-save', async ({enabled, token, remove}) => {
       if (!githubPuller) throw new Error('GitHub updates are unavailable in this server build.');

@@ -2,15 +2,23 @@
 
 const {execFile} = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
+const {randomUUID} = require('node:crypto');
 const {promisify} = require('node:util');
 
 const runFile = promisify(execFile);
 const encode = script => Buffer.from(script,'utf16le').toString('base64');
 
-async function installServerUpdate(archive, digest, folderName) {
+async function installServerUpdate(archive, digest, folderName, {stageForService = false} = {}) {
   if (!path.isAbsolute(archive) || !/^[a-f0-9]{64}$/i.test(digest) ||
       !/^Total Telemetry Community Server(?: TPR Edition)? V\d+\.\d+\.\d+$/.test(folderName)) {
     throw new Error('Invalid server release details.');
+  }
+  if (stageForService) {
+    const programFiles = process.env.ProgramW6432 || process.env.ProgramFiles;
+    if (fs.existsSync(path.join(programFiles,folderName))) {
+      folderName += ' Update ' + randomUUID().slice(0,8);
+    }
   }
   const request = Buffer.from(JSON.stringify({archive,digest,folderName})).toString('base64');
   const install = String.raw`
@@ -74,10 +82,15 @@ try {
   const powershell = path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
   try {
     const {stdout} = await runFile(powershell,['-NoProfile','-NonInteractive','-EncodedCommand',encode(launch)],{windowsHide:true});
-    return 'Installed Community Server to ' + stdout.trim() + '.';
+    const directory = stdout.trim();
+    return stageForService ? directory : 'Installed Community Server to ' + directory + '.';
   } catch (error) {
     if (error.code === 2) throw new Error('Windows administrator approval was cancelled. The ZIP is still in Downloads.');
-    if (error.code === 3) return error.stdout.trim() + ' already exists. The ZIP is still in Downloads.';
+    if (error.code === 3) {
+      const message = error.stdout.trim() + ' already exists. The ZIP is still in Downloads.';
+      if (stageForService) throw new Error(message);
+      return message;
+    }
     if (error.code === 4) throw new Error('The ZIP failed checksum verification. Download a fresh copy before installing.');
     throw new Error('Could not install the server in Program Files. The verified ZIP is still in Downloads.');
   }

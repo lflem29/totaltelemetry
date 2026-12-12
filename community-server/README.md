@@ -26,6 +26,10 @@ Use **Start Server** and **Stop Server** in the dashboard to control the Windows
 
 Open the server dashboard as administrator from the package you want to use under **Program Files** and click **Reinstall Windows Service**. The app repairs the registration and starts the service, using the registered copy's saved settings and HTTPS certificates. Shared files and the original package's settings stay in place. If the registration never saved settings, the dashboard supplies its existing settings.
 
+### Update an installed service
+
+Open the dashboard as administrator, check for server updates, and choose **Update Windows Service**. It downloads and verifies the ZIP, then stages the new copy in **Program Files** before stopping the old service. The new service must respond on the existing port before the update completes. If startup fails, Windows switches back to the previous package. The update keeps the storage folder, credentials, HTTPS certificate, startup type, and running or stopped state. The dashboard reopens from the new package after success.
+
 ### Install from PowerShell
 
 1. In the server dashboard, note the **Community Storage Folder**, port, network mode, shared key, owner password, and any record cutoffs. Stop hosting and close the dashboard.
