@@ -22,6 +22,10 @@ Extract the full ZIP to a permanent folder under **Program Files**, then open th
 
 Use **Start Server** and **Stop Server** in the dashboard to control the Windows service. The status also updates when Windows Services starts or stops it. The desktop updates downloader remains available in the dashboard. If your TPR installers were stored next to a server in a custom location, use **Choose Existing Folder** under **TPR Updates** before switching to the service.
 
+### Reinstall a registered service
+
+Open the server dashboard from the package you want to use under **Program Files** and click **Reinstall Windows Service**. Approve the Windows prompt. The app repairs the registration and starts the service, using the registered copy's saved settings and HTTPS certificates. Shared files and the original package's settings stay in place. If the registration never saved settings, the dashboard supplies its existing settings.
+
 ### Install from PowerShell
 
 1. In the server dashboard, note the **Community Storage Folder**, port, network mode, shared key, owner password, and any record cutoffs. Stop hosting and close the dashboard.

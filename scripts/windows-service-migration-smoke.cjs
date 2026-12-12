@@ -10,7 +10,7 @@ const {promisify} = require('node:util');
 const {_electron:electron} = require('playwright');
 
 const run = promisify(execFile);
-const [executable] = process.argv.slice(2);
+const [executable,repairExecutable] = process.argv.slice(2);
 const root = path.dirname(executable);
 const privateFolder = path.join(root,'resources','service','private');
 const manager = path.join(root,'manage-windows-service.ps1');
@@ -39,7 +39,7 @@ async function main() {
     port,scope:'local',directory,httpsEnabled:false,minimumGameVersion:'1.400',minimumEvoRecordDate:'2026-09-01'
   }));
 
-  let app, installed;
+  let app, installed, registeredManager = manager;
   console.log('Opening the packaged dashboard with existing settings.');
   try {
     app = await electron.launch({executablePath:executable,args:['--disable-gpu','--user-data-dir=' + profile]});
@@ -125,6 +125,43 @@ async function main() {
     await assertStatus('Stopped');
     await start.click();
     await assertStatus('Running');
+    if (repairExecutable) {
+      const reinstall = async (dashboard,page) => {
+        await dashboard.evaluate(({dialog}) => {
+          dialog.showMessageBox = async () => ({response:0});
+        });
+        await page.getByRole('button',{name:'Reinstall Windows Service',exact:true}).click();
+        await Promise.race([
+          page.getByText('Windows service reinstalled and running.',{exact:true}).waitFor({timeout:55_000}),
+          page.locator('#message.error').waitFor({timeout:55_000})
+            .then(async () => { throw new Error(await page.locator('#message').textContent()); })
+        ]);
+      };
+      await stop.click();
+      await assertStatus('Stopped');
+      const name = tpr ? 'TotalTelemetryCommunityTPR' : 'TotalTelemetryCommunity';
+      await run('powershell.exe',['-NoProfile','-Command','Set-Service -Name ' + name + ' -StartupType Disabled']);
+      await reinstall(app,page);
+      assert.equal((await health()).status,200);
+      assert.deepEqual(JSON.parse(await fs.readFile(path.join(privateFolder,'settings.json'),'utf8')),saved);
+
+      const relative = path.join('runtime','Caddy','certificates','sample.crt');
+      const certificate = path.join(privateFolder,relative);
+      await fs.mkdir(path.dirname(certificate),{recursive:true});
+      await fs.writeFile(certificate,'existing certificate fixture');
+      await app.close();
+      app = await electron.launch({executablePath:repairExecutable,args:['--disable-gpu','--user-data-dir=' + profile]});
+      const repairPage = await app.firstWindow();
+      await reinstall(app,repairPage);
+      registeredManager = path.join(path.dirname(repairExecutable),'manage-windows-service.ps1');
+      const repairedPrivate = path.join(path.dirname(repairExecutable),'resources','service','private');
+      assert.deepEqual(JSON.parse(await fs.readFile(path.join(repairedPrivate,'settings.json'),'utf8')),saved);
+      assert.equal(await fs.readFile(path.join(repairedPrivate,relative),'utf8'),'existing certificate fixture');
+      assert.equal(await fs.readFile(certificate,'utf8'),'existing certificate fixture');
+      assert.equal(await fs.readFile(path.join(saved.directory,'existing.txt'),'utf8'),'existing community storage');
+      assert.equal((await health()).status,200);
+      console.log('Repaired a disabled service and verified recovery from a different installed copy.');
+    }
     console.log('Closing the dashboard while the service is running.');
     await app.close();
     app = undefined;
@@ -132,7 +169,7 @@ async function main() {
   } finally {
     try { app?.process().kill(); }
     finally {
-      if (installed) await run('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',manager,'-Action','Uninstall']);
+      if (installed) await run('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',registeredManager,'-Action','Uninstall']);
       await fs.rm(profile,{recursive:true,force:true,maxRetries:3}).catch(() => {});
     }
   }
@@ -140,7 +177,7 @@ async function main() {
 const deadline = setTimeout(() => {
   console.error('The Windows dashboard migration test exceeded its deadline.');
   process.exit(1);
-},120_000);
+},180_000);
 main().then(() => {
   clearTimeout(deadline);
 },error => {

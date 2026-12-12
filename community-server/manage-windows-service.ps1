@@ -1,7 +1,7 @@
 # Run in an elevated Windows PowerShell from the extracted package.
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Start','Stop','Restart','Status','Uninstall')]
+    [ValidateSet('Install','Reinstall','Start','Stop','Restart','Status','Uninstall')]
     [string]$Action = 'Status',
     [string]$StorageFolder,
     [ValidateRange(1,65535)]
@@ -122,10 +122,10 @@ $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsI
 if (!$admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run this command in Windows PowerShell as administrator.'
 }
-if ($registered -and $registered.PathName.Trim('"') -ne $wrapper) {
+if ($Action -ne 'Reinstall' -and $registered -and $registered.PathName.Trim('"') -ne $wrapper) {
     throw 'Manage the service from the copy of the package shown by -Action Status.'
 }
-if ($Action -ne 'Install') {
+if ($Action -notin 'Install','Reinstall') {
     if (!$registered) { throw 'Install the Windows service first.' }
     if ($Action -in 'Stop','Restart','Uninstall') {
         Stop-Service -Name $serviceName
@@ -148,9 +148,11 @@ for ($folder = Get-Item -LiteralPath $serviceFolder; $folder; $folder = $folder.
         throw 'Install from a physical folder under Program Files.'
     }
 }
-if ($registered -and $registered.State -ne 'Stopped') { throw 'Stop the service before changing its settings.' }
-if ($registered -and !$Configure) { throw 'The service is already installed. Use -Configure to replace its settings.' }
-if (!$DashboardRequest -and (Get-Process -Name $edition -ErrorAction SilentlyContinue)) {
+$repair = $Action -eq 'Reinstall'
+if ($repair -and !$registered) { throw 'The service is no longer registered. Use Install as Windows Service.' }
+if (!$repair -and $registered -and $registered.State -ne 'Stopped') { throw 'Stop the service before changing its settings.' }
+if (!$repair -and $registered -and !$Configure) { throw 'The service is already installed. Use -Configure to replace its settings.' }
+if (!$repair -and !$DashboardRequest -and (Get-Process -Name $edition -ErrorAction SilentlyContinue)) {
     throw 'Close the Community Server desktop window before configuring the service.'
 }
 
@@ -162,7 +164,34 @@ if (!(Test-Path -LiteralPath $packageExe -PathType Leaf) -or !(Test-Path -Litera
     throw 'The Community Server package is incomplete.'
 }
 $certificates = $null
-if ($DashboardRequest) {
+$existingSettings = $null
+if ($repair) {
+    $oldWrapper = $registered.PathName.Trim('"')
+    if (!$oldWrapper.StartsWith($programFiles,[StringComparison]::OrdinalIgnoreCase) -or
+        $oldWrapper -notmatch '\\resources\\service\\CommunityService\.exe$' -or
+        [IO.Path]::GetFullPath($oldWrapper) -ne $oldWrapper) {
+        throw 'The registered service does not point to a Community Server package under Program Files.'
+    }
+    $oldPrivate = Join-Path ([IO.Path]::GetDirectoryName($oldWrapper)) 'private'
+    $oldSettings = Join-Path $oldPrivate 'settings.json'
+    $ancestor = $oldSettings
+    while ($ancestor) {
+        if ((Test-Path -LiteralPath $ancestor) -and
+            ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'The registered service settings include a redirected path.'
+        }
+        $ancestor = [IO.Path]::GetDirectoryName($ancestor)
+    }
+    if (Test-Path -LiteralPath $oldSettings -PathType Leaf) {
+        $existingSettings = $oldSettings
+        $certificates = Join-Path $oldPrivate 'runtime\Caddy\certificates'
+    } elseif (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
+        $existingSettings = $settingsFile
+    } elseif (!$DashboardRequest) {
+        throw 'No saved service settings were found. Run the repair from the dashboard.'
+    }
+}
+if ($DashboardRequest -and !$existingSettings) {
     Add-Type -AssemblyName System.Security
     $encrypted = [IO.File]::ReadAllBytes($DashboardRequest)
     $plain = [Security.Cryptography.ProtectedData]::Unprotect(
@@ -191,7 +220,10 @@ if ($HttpsHostname -and ($HttpsHostname.Length -gt 253 -or
 }
 
 $reuse = !$DashboardRequest -and !$Configure -and !$StorageFolder -and (Test-Path -LiteralPath $settingsFile -PathType Leaf)
-if ($reuse) {
+if ($existingSettings) {
+    $settings = Get-Content -LiteralPath $existingSettings -Raw | ConvertFrom-Json
+    $reuse = $existingSettings -eq $settingsFile
+} elseif ($reuse) {
     $settings = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
 } else {
     if (!$StorageFolder) { $StorageFolder = Read-Host 'Community Storage Folder' }
@@ -249,16 +281,6 @@ foreach ($principal in 'S-1-5-18','S-1-5-32-544') {
     $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
     $directoryAcl.AddAccessRule($rule)
 }
-[void][IO.Directory]::CreateDirectory($privateFolder,$directoryAcl)
-if ((Get-Item -LiteralPath $privateFolder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-    throw 'The private service folder must be a physical directory.'
-}
-Set-Acl -LiteralPath $privateFolder -AclObject $directoryAcl
-[void][IO.Directory]::CreateDirectory($runtimeFolder)
-if ((Get-Item -LiteralPath $runtimeFolder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-    throw 'The service runtime folder must be a physical directory.'
-}
-
 # All paths in this XML are relative to the bundled wrapper. Credentials stay in its private folder.
 $xml = @"
 <service>
@@ -280,13 +302,44 @@ $xml = @"
   <log mode="roll-by-size"><sizeThreshold>10240</sizeThreshold><keepFiles>3</keepFiles></log>
 </service>
 "@
-[IO.File]::WriteAllText([IO.Path]::ChangeExtension($wrapper,'xml'),$xml,$utf8)
+$wrapperConfig = [IO.Path]::ChangeExtension($wrapper,'xml')
 
 $installed = $false
 $temporarySettings = $settingsFile + '.pending'
 $backupSettings = $settingsFile + '.previous'
 $settingsChanged = $false
+$serviceChanged = $false
+$previousXml = $null
 try {
+    if ($repair) {
+        if ($registered.State -ne 'Stopped') {
+            Stop-Service -Name $serviceName
+            Wait-ServiceState Stopped
+        }
+        if ($oldWrapper -eq $wrapper -and (Test-Path -LiteralPath $wrapperConfig -PathType Leaf)) {
+            $previousXml = [IO.File]::ReadAllBytes($wrapperConfig)
+        }
+    }
+    [void][IO.Directory]::CreateDirectory($privateFolder,$directoryAcl)
+    if ((Get-Item -LiteralPath $privateFolder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'The private service folder must be a physical directory.'
+    }
+    Set-Acl -LiteralPath $privateFolder -AclObject $directoryAcl
+    [void][IO.Directory]::CreateDirectory($runtimeFolder)
+    if ((Get-Item -LiteralPath $runtimeFolder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'The service runtime folder must be a physical directory.'
+    }
+    [IO.File]::WriteAllText($wrapperConfig,$xml,$utf8)
+    if ($repair) {
+        $serviceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\' + $serviceName
+        $delayedStart = (Get-ItemProperty -LiteralPath $serviceKey -Name DelayedAutoStart -ErrorAction SilentlyContinue).DelayedAutoStart
+        $change = Invoke-CimMethod -InputObject $registered -MethodName Change -Arguments @{
+            PathName = '"' + $wrapper + '"'
+            StartMode = 'Manual'
+        }
+        if ($change.ReturnValue -ne 0) { throw "Windows could not repair the service registration (code $($change.ReturnValue))." }
+        $serviceChanged = $true
+    }
     if (!$registered) {
         Invoke-Native $wrapper @('install') | Out-Null
         $installed = $true
@@ -318,7 +371,8 @@ try {
     Invoke-Native $sc @('config',$serviceName,'start=','delayed-auto') | Out-Null
     Write-Output "$edition is running and will start automatically with Windows."
 } catch {
-    if (Get-RegisteredService) {
+    $failure = $_
+    if ($installed -or $serviceChanged) {
         Stop-Service -Name $serviceName -ErrorAction SilentlyContinue
         Wait-ServiceState Stopped
         if ($installed) { Invoke-Native $wrapper @('uninstall') | Out-Null }
@@ -326,7 +380,22 @@ try {
     if ($settingsChanged -and (Test-Path -LiteralPath $backupSettings -PathType Leaf)) {
         [IO.File]::Replace($backupSettings,$settingsFile,$null)
     }
-    throw
+    if ($repair) {
+        if ($previousXml) { [IO.File]::WriteAllBytes($wrapperConfig,$previousXml) }
+        if ($serviceChanged) {
+            $startMode = if ($registered.StartMode -eq 'Auto') { 'Automatic' } else { $registered.StartMode }
+            $restored = Invoke-CimMethod -InputObject (Get-RegisteredService) -MethodName Change -Arguments @{
+                PathName = $registered.PathName
+                StartMode = $startMode
+            }
+            if ($restored.ReturnValue -ne 0) { throw "Service repair failed and Windows could not restore its registration. $failure" }
+            if ($delayedStart -and $startMode -eq 'Automatic') {
+                Invoke-Native $sc @('config',$serviceName,'start=','delayed-auto') | Out-Null
+            }
+        }
+        if ($registered.State -eq 'Running') { Start-Service -Name $serviceName -ErrorAction SilentlyContinue }
+    }
+    throw $failure
 } finally {
     Remove-Item -LiteralPath $temporarySettings,$backupSettings -Force -ErrorAction SilentlyContinue
 }

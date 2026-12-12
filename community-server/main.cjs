@@ -539,6 +539,29 @@ else {
         pending = false;
       }
     });
+    handle('community-host-reinstall-service', async () => {
+      if (pending || server) throw new Error('The server is changing state.');
+      if (!serviceController) throw new Error('Windows service hosting is unavailable.');
+      serviceController.ensureAvailable();
+      pending = true;
+      try {
+        await refreshServiceStatus();
+        if (serviceStatus === 'absent') throw new Error('The service is no longer registered. Use Install as Windows Service.');
+        const confirm = await dialog.showMessageBox(window,{
+          type:'question',title:'Reinstall Windows Service',message:'Reinstall Windows Service?',
+          detail:'Hosting may briefly pause. Saved settings and shared files will be kept.',
+          buttons:['Reinstall','Cancel'],defaultId:1,cancelId:1
+        });
+        if (confirm.response !== 0) return null;
+        let fallback;
+        try { fallback = serviceSettings(settings); } catch {}
+        await serviceController.change('Reinstall',fallback);
+        serviceStatus = 'running';
+        return snapshot();
+      } finally {
+        pending = false;
+      }
+    });
     handle('community-host-start', async values => {
       if (pending || server) throw new Error('The server is already running or changing state.');
       pending = true;

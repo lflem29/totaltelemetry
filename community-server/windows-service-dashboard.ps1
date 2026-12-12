@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('Install','Start','Stop')][string]$Action)
+param([Parameter(Mandatory)][ValidateSet('Install','Reinstall','Start','Stop')][string]$Action)
 
 $ErrorActionPreference = 'Stop'
 $programFiles = [IO.Path]::GetFullPath($env:ProgramW6432).TrimEnd('\') + '\'
@@ -13,10 +13,11 @@ if ((Get-Item -LiteralPath $manager).Attributes -band [IO.FileAttributes]::Repar
 $requestFile = $null
 try {
     $options = @{ Action = $Action }
-    if ($Action -eq 'Install') {
+    $request = if ($Action -in 'Install','Reinstall') { [Console]::In.ReadToEnd() } else { '' }
+    if ($request) {
         Add-Type -AssemblyName System.Security
         # DPAPI ties the temporary request to this Windows account. Secrets never appear in process arguments.
-        $inputBytes = [Convert]::FromBase64String([Console]::In.ReadToEnd())
+        $inputBytes = [Convert]::FromBase64String($request)
         $encrypted = [Security.Cryptography.ProtectedData]::Protect(
             $inputBytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
         $requestFile = Join-Path ([IO.Path]::GetTempPath()) ('tt-service-' + [guid]::NewGuid() + '.bin')

@@ -36,6 +36,8 @@ function render() {
   $('server-state').dataset.state = busy || moving ? 'busy' : running ? 'running' : 'stopped';
   $('install-windows-service').hidden = !state?.windowsServiceAvailable || managed;
   $('install-windows-service').disabled = busy || moving;
+  $('reinstall-windows-service').hidden = !state?.windowsServiceAvailable || !managed || serviceStatus === 'unavailable';
+  $('reinstall-windows-service').disabled = busy || moving;
   $('server-settings').disabled = busy || !state || managed || running;
   for (const id of ['minimum-game-version','minimum-evo-record-date']) $(id).disabled = $('server-settings').disabled;
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
@@ -124,7 +126,9 @@ async function changeServer(action, success, label) {
   showMessage('');
   render();
   try {
-    state = await action();
+    const next = await action();
+    if (!next) return;
+    state = next;
     showMessage(success);
     void refreshRecordSummary();
   } catch (error) {
@@ -169,6 +173,9 @@ $('install-windows-service').onclick = () => {
   if (!$('server-form').reportValidity()) return;
   const options = serverFormSettings();
   void changeServer(() => communityHost.installWindowsService(options),'Windows service installed and running.','Installing…');
+};
+$('reinstall-windows-service').onclick = () => {
+  void changeServer(() => communityHost.reinstallWindowsService(),'Windows service reinstalled and running.','Reinstalling…');
 };
 $('choose-tpr-updates').onclick = async () => {
   try {
