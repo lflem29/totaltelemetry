@@ -40,6 +40,7 @@ async function main() {
   }));
 
   let app, installed;
+  console.log('Opening the packaged dashboard with existing settings.');
   try {
     app = await electron.launch({executablePath:executable,args:['--disable-gpu','--user-data-dir=' + profile]});
     const page = await app.firstWindow();
@@ -65,12 +66,14 @@ async function main() {
     await page.locator('#save-trophy-discord').click();
     await page.locator('#trophy-discord-status').filter({hasText:'Trophy activity posting is enabled.'}).waitFor();
     await page.keyboard.press('Escape');
+    console.log('Starting the existing desktop server.');
     await start.click();
     await assertStatus('Running');
     assert.equal((await health()).status,200);
 
     const wrapper = path.join(root,'resources','service','CommunityService.exe');
     const heldWrapper = wrapper + '.test-held';
+    console.log('Checking rollback when service installation fails.');
     await fs.rename(wrapper,heldWrapper);
     try {
       await install.click();
@@ -122,6 +125,7 @@ async function main() {
     await assertStatus('Stopped');
     await start.click();
     await assertStatus('Running');
+    console.log('Closing the dashboard while the service is running.');
     await app.close();
     app = undefined;
     assert.equal((await health()).status,200);
@@ -133,7 +137,13 @@ async function main() {
     }
   }
 }
-main().catch(error => {
+const deadline = setTimeout(() => {
+  console.error('The Windows dashboard migration test exceeded its deadline.');
+  process.exit(1);
+},120_000);
+main().then(() => {
+  clearTimeout(deadline);
+},error => {
   console.error(error);
-  process.exitCode = 1;
+  process.exit(1);
 });
