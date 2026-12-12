@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 let state, githubUpdate, busy = false, actionLabel = '', checkingConnection = false;
+let lmuGameVersions = [];
 
 const confirmHostClose = $('confirm-host-close');
 window.communityHost.onConfirmClose(() => {
@@ -118,7 +119,7 @@ function loadSettings() {
   $('enable-https').checked = state.httpsEnabled && state.caddyAvailable;
   $('https-hostname').value = state.httpsHostname ?? '';
   renderConnectionMode();
-  renderLmuVersionOptions([],state.minimumGameVersion ?? '');
+  renderLmuVersionOptions(lmuGameVersions,state.minimumGameVersion ?? '');
   $('minimum-evo-record-date').value = state.minimumEvoRecordDate ?? '';
   $('scope').value = state.scope;
   $('directory').value = state.directory;
@@ -339,7 +340,10 @@ async function refreshRecordSummary() {
     const current = JSON.stringify([game,records,telemetry,setups,drivers,gameVersions]);
     if (lastSummary === current) return;
     lastSummary = current;
-    if (game === 'lmu') renderLmuVersionOptions(gameVersions,$('minimum-game-version').value);
+    if (game === 'lmu') {
+      lmuGameVersions = gameVersions;
+      renderLmuVersionOptions(lmuGameVersions,$('minimum-game-version').value);
+    }
     $('shared-record-count').textContent = records.toLocaleString();
     $('shared-telemetry-count').textContent = telemetry.toLocaleString();
     $('shared-setup-count').textContent = setups.toLocaleString();
