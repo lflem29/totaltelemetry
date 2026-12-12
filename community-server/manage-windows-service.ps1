@@ -430,6 +430,7 @@ $wrapperConfig = [IO.Path]::ChangeExtension($wrapper,'xml')
 $installed = $false
 $temporarySettings = $settingsFile + '.pending'
 $backupSettings = $settingsFile + '.previous'
+$failedSettings = $settingsFile + '.failed'
 $settingsChanged = $false
 $serviceChanged = $false
 $previousXml = $null
@@ -526,7 +527,7 @@ try {
         if ($installed) { Invoke-Native $wrapper @('uninstall') | Out-Null }
     }
     if ($settingsChanged -and (Test-Path -LiteralPath $backupSettings -PathType Leaf)) {
-        [IO.File]::Replace($backupSettings,$settingsFile,$null)
+        [IO.File]::Replace($backupSettings,$settingsFile,$failedSettings)
     }
     if ($repair) {
         if ($previousXml) { [IO.File]::WriteAllBytes($wrapperConfig,$previousXml) }
@@ -555,5 +556,5 @@ try {
     }
     throw $failure
 } finally {
-    Remove-Item -LiteralPath $temporarySettings,$backupSettings -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $temporarySettings,$backupSettings,$failedSettings -Force -ErrorAction SilentlyContinue
 }
