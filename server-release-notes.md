@@ -1,7 +1,8 @@
-## Total Telemetry Community Server 1.5.010
+## Total Telemetry Community Server 1.5.011
 
-- Adds optional Windows service hosting. The service starts with Windows and keeps hosting without a signed-in user or an open dashboard.
-- The dashboard shows **Managed by Windows** when the service is installed. Use Windows Services to start or stop it.
-- Includes the service setup script and instructions for reusing your existing storage folder, port, and credentials.
+- Adds **Install as Windows Service** to the dashboard. The switch reuses the shared storage folder, port, credentials, HTTPS settings, record cutoffs, and Trophy Discord settings.
+- Adds **Start Server** and **Stop Server** controls for service hosting. The status updates when the service changes in Windows Services.
+- If installation fails while desktop hosting is active, the app restores desktop hosting.
+- TPR hosts can pick their existing updates folder before migration.
 
-For desktop hosting, stop the server, extract the Windows x64 ZIP, and launch the app from the extracted folder. For Windows service hosting, follow **Run as a Windows service** in the bundled README.
+Open the server from a permanent folder under **Program Files** and approve the Windows administrator prompt with the same account. If you've already installed the service, stop it and replace the package files in its existing folder. Keep the `resources/service/private` folder and your community storage folder.

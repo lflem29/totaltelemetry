@@ -22,7 +22,9 @@ async function main() {
     const page = await app.firstWindow();
     const state = page.locator('#server-state-label');
     if (mode === 'managed') {
-      await page.getByText('Managed by Windows',{exact:true}).waitFor();
+      await state.filter({hasText:/^Running$/}).waitFor();
+      assert.match(await page.locator('#host-mode-help').textContent(),/^Windows service/);
+      assert.equal(await page.locator('#stop').isEnabled(),true);
       assert.ok(await page.locator('#start').isDisabled());
       assert.ok(await page.locator('#port').isDisabled());
     } else {
@@ -35,9 +37,12 @@ async function main() {
       await page.locator('#stop').click();
       await page.locator('#start:enabled').waitFor();
     }
+  } catch (error) {
+    app.process().kill();
+    throw error;
   } finally {
-    try { await app.close(); }
-    finally { await fs.rm(profile,{recursive:true,force:true,maxRetries:3}); }
+    try { await app.close().catch(() => {}); }
+    finally { await fs.rm(profile,{recursive:true,force:true,maxRetries:3}).catch(() => {}); }
   }
 }
 
