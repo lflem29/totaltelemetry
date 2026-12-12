@@ -133,7 +133,7 @@ async function main() {
     try { app?.process().kill(); }
     finally {
       if (installed) await run('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',manager,'-Action','Uninstall']);
-      await fs.rm(profile,{recursive:true,force:true,maxRetries:3});
+      await fs.rm(profile,{recursive:true,force:true,maxRetries:3}).catch(() => {});
     }
   }
 }

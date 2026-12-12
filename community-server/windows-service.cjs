@@ -43,6 +43,10 @@ function windowsService(packageRoot, name) {
       await child;
     } catch (error) {
       if (error.code === 2) throw new Error('Windows administrator approval was cancelled.');
+      const reason = error.stderr?.trim();
+      if (reason && reason.length <= 480 && !/[\r\n]/.test(reason)) {
+        throw new Error('Windows could not ' + action.toLowerCase() + ' the service. ' + reason);
+      }
       throw new Error('Windows could not ' + action.toLowerCase() +
         ' the service. Open the copy installed under Program Files and check Windows Services or the service logs.');
     }
