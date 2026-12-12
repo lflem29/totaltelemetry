@@ -1,33 +1,26 @@
 'use strict';
 
 const {app, BrowserWindow, screen, Menu, clipboard, dialog, shell, ipcMain, safeStorage} = require('electron');
-const {spawn} = require('node:child_process');
+const {execFile} = require('node:child_process');
+const {promisify} = require('node:util');
 const {randomBytes, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {createCommunityServer, sharedLapSummary, trophyEventTypes, trophyEvents, trophyDiscordEmbeds} = require('./server.cjs');
+const {createCommunityServer, sharedLapSummary, trophyEventTypes} = require('./server.cjs');
 const {createReleasePuller} = require('./github-updates.cjs');
+const {createCaddyHost} = require('./caddy-host.cjs');
+const {discordWebhook, createTrophyPoster} = require('./trophy-discord.cjs');
+const runFile = promisify(execFile);
 const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json');
 
 let window, server, pending = false;
-let settings, proxy;
+let settings, caddy;
 let githubConfig = {}, githubPuller, githubCheck;
 let githubStatus = '', appQuitting = false, serverRelease, serverDownloadStatus = '';
 let closeApproved = false, closePromptOpen = false;
-let trophyDiscord = {}, trophyDiscordStatus = '', trophyPosts = Promise.resolve();
+let trophyDiscord = {}, trophyDiscordStatus = '';
 const trophyDiscordPath = () => path.join(app.getPath('userData'),'trophy-discord.json');
-
-function discordWebhook(value) {
-  const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : null;
-  if (url?.origin !== 'https://discord.com' || url.username || url.password || url.hash ||
-      !/^\/api(?:\/v\d+)?\/webhooks\/\d+\/[A-Za-z0-9_-]+$/.test(url.pathname) ||
-      [...url.searchParams].some(([key,id]) => key !== 'thread_id' || !/^\d+$/.test(id))) {
-    throw new Error('Enter a valid Discord webhook URL.');
-  }
-  url.searchParams.set('wait','true');
-  return url;
-}
 
 function bundledTrophyWebhook() {
   if (!app.isPackaged || app.getName() !== 'Total Telemetry Community Server TPR Edition' || !defaultTrophyDiscordWebhook) return;
@@ -59,87 +52,28 @@ function trophyDiscordState() {
     eventTypes:trophyEventTypes,status:trophyDiscordStatus};
 }
 
-function queueTrophyPosts(previous, current, minimumGameVersion) {
-  const config = trophyDiscord;
-  if (!(config.protectedWebhook || config.useBundledWebhook) || !config.events?.length) return;
-  const events = trophyEvents(previous,current,minimumGameVersion)
-    .filter(event => config.events.includes(event.type) || event.platinumAward && config.events.includes('platinumAward'));
-  if (!events.length) return;
-  trophyPosts = trophyPosts.then(async () => {
-    if (trophyDiscord !== config) return;
-    const url = config.useBundledWebhook ? bundledTrophyWebhook() :
-      discordWebhook(safeStorage.decryptString(Buffer.from(config.protectedWebhook,'base64')));
-    if (!url) return;
-    for (const embed of trophyDiscordEmbeds(events)) {
-      for (let attempt = 0; ; attempt++) {
-        if (trophyDiscord !== config) return;
-        const response = await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15_000),
-          headers:{'Content-Type':'application/json'},body:JSON.stringify({embeds:[embed],allowed_mentions:{parse:[]}})});
-        await response.body?.cancel();
-        if (response.ok) break;
-        const retryAfter = response.status === 429 ? Number(response.headers.get('Retry-After')) : 0;
-        if (attempt || !(retryAfter > 0 && retryAfter <= 60)) throw new Error();
-        await new Promise(resolve => setTimeout(resolve,Math.ceil(retryAfter * 1000)));
-      }
-      trophyDiscordStatus = 'Trophy activity posted to Discord.';
-    }
-  }).catch(() => {
-    if (trophyDiscord === config) trophyDiscordStatus = 'Trophy activity could not be posted. Check the saved Discord webhook.';
-  });
-}
+const queueTrophyPosts = createTrophyPoster(() => trophyDiscord,
+  config => config.useBundledWebhook ? bundledTrophyWebhook() :
+    config.protectedWebhook && discordWebhook(safeStorage.decryptString(Buffer.from(config.protectedWebhook,'base64'))),
+  status => { trophyDiscordStatus = status; });
 
 const githubConfigPath = () => path.join(app.getPath('userData'),'github-updates.json');
 const tprHostname = 'TorrensPlaceRacing.asuscomm.com';
 const caddyPath = () => path.join(process.resourcesPath,'caddy','caddy.exe');
 const hasCaddy = () => app.isPackaged && process.platform === 'win32' && fs.existsSync(caddyPath());
 
-function startCaddy(hostname,port) {
-  const directory = path.join(app.getPath('userData'),'Caddy');
-  fs.mkdirSync(directory,{recursive:true});
-  const file = path.join(directory,'Caddyfile');
-  const storage = JSON.stringify(path.join(directory,'certificates').replaceAll('\\','/'));
-  fs.writeFileSync(file,[
-    '{','  admin off','  storage file_system {','    root ' + storage,'  }','}',
-    hostname + ' {','  reverse_proxy 127.0.0.1:' + port,'}',''
-  ].join('\n'));
-  const child = spawn(caddyPath(),['run','--config',file,'--adapter','caddyfile'],{
-    cwd:directory,windowsHide:true,stdio:['ignore','ignore','pipe']
-  });
-  proxy = child;
-  return new Promise((resolve,reject) => {
-    let output = '';
-    let started = false;
-    const timer = setTimeout(() => reject(new Error('Caddy did not report a successful start. ' + output)),10_000);
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data',chunk => {
-      output = (output + chunk).slice(-3000);
-      if (!started && output.includes('serving initial configuration')) {
-        started = true;
-        clearTimeout(timer);
-        resolve();
-      }
-    });
-    child.once('error',error => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.once('exit',() => {
-      clearTimeout(timer);
-      if (!started) reject(new Error('Caddy could not start. ' + output));
-      else if (proxy === child) {
-        proxy = undefined;
-        server?.close();
-        server = undefined;
-        if (window && !window.isDestroyed()) window.webContents.send('community-host-proxy-exit',output);
-      }
-    });
-  });
+function serviceName() {
+  return serverDisplayName().endsWith(' TPR Edition') ? 'TotalTelemetryCommunityTPR' : 'TotalTelemetryCommunity';
 }
 
-function stopCaddy() {
-  const child = proxy;
-  proxy = undefined;
-  if (child && child.exitCode === null) child.kill();
+async function isServiceInstalled() {
+  try {
+    await runFile(path.join(process.env.SystemRoot,'System32','sc.exe'),['query',serviceName()],{windowsHide:true});
+    return true;
+  } catch (error) {
+    if (error.code === 1060 || /\b1060\b/.test(error.stdout ?? '')) return false;
+    throw error;
+  }
 }
 
 function updatesDirectory() {
@@ -163,7 +97,7 @@ function addresses() {
 }
 
 function snapshot() {
-  return {...settings, displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
+  return {...settings, windowsServiceAvailable:app.isPackaged && process.platform === 'win32' && fs.existsSync(path.join(process.resourcesPath,'service','CommunityService.exe')), displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
 }
 
 function protectKey(key) {
@@ -279,6 +213,13 @@ else {
   app.whenReady().then(() => {
     settings = loadSettings();
     trophyDiscord = loadTrophyDiscord();
+    if (hasCaddy()) {
+      caddy = createCaddyHost(caddyPath(),path.join(app.getPath('userData'),'Caddy'),output => {
+        server?.close();
+        server = undefined;
+        if (window && !window.isDestroyed()) window.webContents.send('community-host-proxy-exit',output);
+      });
+    }
     const updateFolder = updatesDirectory() || publicUpdatesDirectory();
     if (updateFolder) {
       githubPuller = createReleasePuller(updateFolder,undefined,undefined,app.getVersion(),Boolean(publicUpdatesDirectory()));
@@ -466,16 +407,19 @@ else {
       pending = true;
       let listener;
       try {
+        if (app.isPackaged && process.platform === 'win32' && await isServiceInstalled()) {
+          throw new Error('This edition is installed as a Windows service. Use Windows Services to start or stop it.');
+        }
         listener = createCommunityServer({...next, serverVersion:app.getVersion(),
           updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), onRecordsChanged:queueTrophyPosts, onError:message => console.error(message)});
         await listen(listener, port, useHttps || scope === 'local' ? '127.0.0.1' : '0.0.0.0');
-        if (useHttps) await startCaddy(hostname,port);
+        if (useHttps) await caddy.start(hostname,port);
         saveSettings(next);
         settings = next;
         server = listener;
         return snapshot();
       } catch (error) {
-        stopCaddy();
+        await caddy?.stop();
         if (listener?.listening) listener.close();
         if (error.code === 'EADDRINUSE') throw new Error('Port ' + port + ' is already in use. Choose another port.');
         throw error;
@@ -488,7 +432,7 @@ else {
       if (!server) return snapshot();
       pending = true;
       try {
-        stopCaddy();
+        await caddy?.stop();
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
         server = null;
         return snapshot();
@@ -520,6 +464,6 @@ app.on('before-quit',event => {
   }
   appQuitting = true;
   githubCheck?.abort();
-  stopCaddy();
+  void caddy?.stop();
 });
 app.on('window-all-closed', () => app.quit());

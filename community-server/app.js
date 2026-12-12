@@ -22,6 +22,7 @@ function showMessage(text, error = false) {
 
 function render() {
   const running = Boolean(state?.running);
+  $('windows-service-help').hidden = !state?.windowsServiceAvailable;
   $('server-version').textContent = state?.version ? 'v' + state.version : '';
   $('server-state-label').textContent = busy ? (running ? 'Stopping…' : 'Starting…') :
     !state ? 'Unavailable' : running ? 'Running' : 'Stopped';

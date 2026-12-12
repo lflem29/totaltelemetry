@@ -1,0 +1,269 @@
+# Run in an elevated Windows PowerShell from the extracted package.
+[CmdletBinding()]
+param(
+    [ValidateSet('Install','Start','Stop','Restart','Status','Uninstall')]
+    [string]$Action = 'Status',
+    [string]$StorageFolder,
+    [ValidateRange(1,65535)]
+    [int]$Port = 8787,
+    [ValidateSet('local','network')]
+    [string]$ListenOn = 'local',
+    [string]$HttpsHostname,
+    [string]$MinimumGameVersion,
+    [string]$MinimumEvoRecordDate,
+    [string]$UpdatesFolder,
+    [SecureString]$SharedKey,
+    [SecureString]$OwnerPassword,
+    [string[]]$TrophyDiscordEvents,
+    [SecureString]$TrophyDiscordWebhook,
+    [switch]$Configure
+)
+
+$ErrorActionPreference = 'Stop'
+$packageRoot = $PSScriptRoot
+$serviceFolder = Join-Path $packageRoot 'resources\service'
+$wrapper = Join-Path $serviceFolder 'CommunityService.exe'
+$worker = Join-Path $packageRoot 'resources\app\service-host.cjs'
+$manifest = Get-Content -LiteralPath (Join-Path $packageRoot 'resources\app\package.json') -Raw | ConvertFrom-Json
+$edition = $manifest.productName
+$serviceName = if ($edition.EndsWith(' TPR Edition')) { 'TotalTelemetryCommunityTPR' } else { 'TotalTelemetryCommunity' }
+$privateFolder = Join-Path $serviceFolder 'private'
+$runtimeFolder = Join-Path $privateFolder 'runtime'
+$settingsFile = Join-Path $privateFolder 'settings.json'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$sc = Join-Path $env:SystemRoot 'System32\sc.exe'
+
+function Get-RegisteredService {
+    Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+}
+
+function Invoke-Native {
+    param([string]$File, [string[]]$Arguments)
+    $output = & $File @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($File)) failed. $output" }
+    $output
+}
+
+function Wait-ServiceState {
+    param([System.ServiceProcess.ServiceControllerStatus]$State)
+    $service = Get-Service -Name $serviceName
+    try { $service.WaitForStatus($State,[TimeSpan]::FromSeconds(45)) }
+    finally { $service.Dispose() }
+}
+
+function Get-FullLocalFolder {
+    param([string]$Folder)
+    if ($Folder -notmatch '^[A-Za-z]:\\') { throw 'Use an absolute local drive path.' }
+    $full = [IO.Path]::GetFullPath($Folder)
+    if ($full -eq [IO.Path]::GetPathRoot($full)) { throw 'Choose a folder within the drive.' }
+    $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($full))
+    if ($drive.DriveType -ne 'Fixed' -or $drive.DriveFormat -ne 'NTFS') { throw 'Choose a local NTFS folder.' }
+    $full.TrimEnd('\')
+}
+
+function Read-SecureText {
+    param([SecureString]$Value)
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Value)
+    try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+}
+
+function Set-ServiceAccess {
+    param([string]$Folder, [System.Security.Principal.SecurityIdentifier]$Sid, [string]$Rights)
+    $permission = '*{0}:(OI)(CI){1}' -f $Sid.Value,$Rights
+    Invoke-Native (Join-Path $env:SystemRoot 'System32\icacls.exe') @($Folder,'/grant:r',$permission) | Out-Null
+}
+
+function Start-CommunityService {
+    $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+    $service = Get-Service -Name $serviceName
+    try {
+        if ($service.Status -eq 'Stopped') {
+            Remove-Item -LiteralPath (Join-Path $runtimeFolder 'ready') -Force -ErrorAction SilentlyContinue
+            Start-Service -Name $serviceName
+        }
+    } finally { $service.Dispose() }
+    Wait-ServiceState Running
+    # WinSW can report Running before the application has bound its port.
+    $limit = [DateTime]::UtcNow.AddSeconds(25)
+    while ([DateTime]::UtcNow -lt $limit) {
+        try {
+            $headers = @{ Authorization = "Bearer $($saved.key)" }
+            $reply = Invoke-RestMethod -Uri "http://127.0.0.1:$($saved.port)/v1/track-records" -Headers $headers -TimeoutSec 2
+            if ($reply.serverVersion -eq $manifest.version -and
+                (Test-Path -LiteralPath (Join-Path $runtimeFolder 'ready'))) { return }
+        } catch {}
+        Start-Sleep -Milliseconds 300
+    }
+    throw "The service did not become ready. Check the logs in $runtimeFolder."
+}
+
+$registered = Get-RegisteredService
+if ($Action -eq 'Status') {
+    if ($registered) { $registered | Select-Object Name,DisplayName,State,StartMode,PathName }
+    else { Write-Output "$edition is not installed as a Windows service." }
+    return
+}
+$admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+if (!$admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run this command in Windows PowerShell as administrator.'
+}
+if ($registered -and $registered.PathName.Trim('"') -ne $wrapper) {
+    throw 'Manage the service from the copy of the package shown by -Action Status.'
+}
+if ($Action -ne 'Install') {
+    if (!$registered) { throw 'Install the Windows service first.' }
+    if ($Action -in 'Stop','Restart','Uninstall') {
+        Stop-Service -Name $serviceName
+        Wait-ServiceState Stopped
+    }
+    if ($Action -in 'Start','Restart') { Start-CommunityService }
+    if ($Action -eq 'Uninstall') {
+        Invoke-Native $wrapper @('uninstall')
+        Write-Output 'Service removed. Settings and shared content were kept.'
+    }
+    return
+}
+
+$programFiles = [IO.Path]::GetFullPath($env:ProgramW6432).TrimEnd('\') + '\'
+if (!$packageRoot.StartsWith($programFiles,[StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Extract the service package under Program Files before installing.'
+}
+for ($folder = Get-Item -LiteralPath $serviceFolder; $folder; $folder = $folder.Parent) {
+    if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Install from a physical folder under Program Files.'
+    }
+}
+if ($registered -and $registered.State -ne 'Stopped') { throw 'Stop the service before changing its settings.' }
+if ($registered -and !$Configure) { throw 'The service is already installed. Use -Configure to replace its settings.' }
+if (Get-Process -Name $edition -ErrorAction SilentlyContinue) {
+    throw 'Close the Community Server desktop window before configuring the service.'
+}
+
+$packageExe = Join-Path $packageRoot "$edition.exe"
+if ((Get-FileHash -LiteralPath $wrapper).Hash -ne 'b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f') {
+    throw 'The bundled Windows service wrapper failed its checksum.'
+}
+if (!(Test-Path -LiteralPath $packageExe -PathType Leaf) -or !(Test-Path -LiteralPath $worker -PathType Leaf)) {
+    throw 'The Community Server package is incomplete.'
+}
+if ($HttpsHostname -and ($HttpsHostname.Length -gt 253 -or
+    $HttpsHostname -notmatch '^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$' -or $Port -in 80,443)) {
+    throw 'Use a valid HTTPS hostname and a backend port other than 80 or 443.'
+}
+
+$reuse = !$Configure -and !$StorageFolder -and (Test-Path -LiteralPath $settingsFile -PathType Leaf)
+if ($reuse) {
+    $settings = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+} else {
+    if (!$StorageFolder) { $StorageFolder = Read-Host 'Community Storage Folder' }
+    if (!$SharedKey) { $SharedKey = Read-Host 'Shared Access Key' -AsSecureString }
+    if (!$OwnerPassword) { $OwnerPassword = Read-Host 'Owner Password' -AsSecureString }
+    if ($TrophyDiscordEvents -and !$TrophyDiscordWebhook) {
+        $TrophyDiscordWebhook = Read-Host 'Trophy Discord Webhook' -AsSecureString
+    }
+    $settings = [ordered]@{
+        directory = Get-FullLocalFolder $StorageFolder
+        port = $Port
+        scope = $ListenOn
+        key = Read-SecureText $SharedKey
+        ownerPassword = Read-SecureText $OwnerPassword
+        httpsHostname = $HttpsHostname
+        minimumGameVersion = $MinimumGameVersion
+        minimumEvoRecordDate = $MinimumEvoRecordDate
+        updatesFolder = if ($UpdatesFolder) { Get-FullLocalFolder $UpdatesFolder } else { '' }
+        trophyDiscordEvents = @($TrophyDiscordEvents | Where-Object { $_ })
+        trophyDiscordWebhook = if ($TrophyDiscordWebhook) { Read-SecureText $TrophyDiscordWebhook } else { '' }
+    }
+    if ($settings.key -cnotmatch '^[!-~]{24,256}$' -or $settings.ownerPassword -cnotmatch '^[!-~]{12,256}$' -or
+        $settings.key -ceq $settings.ownerPassword) {
+        throw 'Use a valid shared key and a separate owner password of at least 12 characters.'
+    }
+    if ($MinimumGameVersion -and $MinimumGameVersion -notmatch '^\d{1,9}(\.\d{1,9}){1,5}$') {
+        throw 'Use a valid LMU game version.'
+    }
+    if ($MinimumEvoRecordDate) {
+        [void][DateTime]::ParseExact($MinimumEvoRecordDate,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+    }
+}
+
+$directoryAcl = [Security.AccessControl.DirectorySecurity]::new()
+$directoryAcl.SetAccessRuleProtection($true,$false)
+foreach ($principal in 'S-1-5-18','S-1-5-32-544') {
+    $sid = [Security.Principal.SecurityIdentifier]::new($principal)
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow')
+    $directoryAcl.AddAccessRule($rule)
+}
+[void][IO.Directory]::CreateDirectory($privateFolder,$directoryAcl)
+if ((Get-Item -LiteralPath $privateFolder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw 'The private service folder must be a physical directory.'
+}
+Set-Acl -LiteralPath $privateFolder -AclObject $directoryAcl
+[void][IO.Directory]::CreateDirectory($runtimeFolder)
+
+# All paths in this XML are relative to the bundled wrapper. Credentials stay in its private folder.
+$xml = @"
+<service>
+  <id>$serviceName</id>
+  <name>$edition</name>
+  <description>Hosts community telemetry, track records and setups without an open desktop window.</description>
+  <executable>%BASE%\..\..\$edition.exe</executable>
+  <startarguments>"%BASE%\..\app\service-host.cjs" run "%BASE%\private\settings.json" "%BASE%\private\runtime"</startarguments>
+  <stoparguments>"%BASE%\..\app\service-host.cjs" stop "%BASE%\private\settings.json" "%BASE%\private\runtime"</stoparguments>
+  <env name="ELECTRON_RUN_AS_NODE" value="1"/>
+  <workingdirectory>%BASE%</workingdirectory>
+  <serviceaccount><domain>NT AUTHORITY</domain><user>LocalService</user></serviceaccount>
+  <startmode>Manual</startmode>
+  <onfailure action="restart" delay="15 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <onfailure action="none"/>
+  <resetfailure>1 hour</resetfailure>
+  <logpath>%BASE%\private\runtime</logpath>
+  <log mode="roll-by-size"><sizeThreshold>10240</sizeThreshold><keepFiles>3</keepFiles></log>
+</service>
+"@
+[IO.File]::WriteAllText([IO.Path]::ChangeExtension($wrapper,'xml'),$xml,$utf8)
+
+$installed = $false
+$temporarySettings = $settingsFile + '.pending'
+$backupSettings = $settingsFile + '.previous'
+$settingsChanged = $false
+try {
+    if (!$registered) {
+        Invoke-Native $wrapper @('install') | Out-Null
+        $installed = $true
+    }
+    Invoke-Native $sc @('sidtype',$serviceName,'unrestricted') | Out-Null
+    $serviceSid = [Security.Principal.NTAccount]::new('NT SERVICE',$serviceName).Translate([Security.Principal.SecurityIdentifier])
+    Set-ServiceAccess $privateFolder $serviceSid 'RX'
+    Set-ServiceAccess $runtimeFolder $serviceSid 'M'
+    foreach ($folder in @($settings.directory,$settings.updatesFolder) | Where-Object { $_ }) {
+        [void][IO.Directory]::CreateDirectory($folder)
+        Set-ServiceAccess $folder $serviceSid 'M'
+    }
+    if (!$reuse) {
+        [IO.File]::WriteAllText($temporarySettings,($settings | ConvertTo-Json),$utf8)
+        if (Test-Path -LiteralPath $settingsFile -PathType Leaf) {
+            [IO.File]::Replace($temporarySettings,$settingsFile,$backupSettings)
+        } else {
+            [IO.File]::Move($temporarySettings,$settingsFile)
+        }
+        $settingsChanged = $true
+    }
+    Remove-Item -LiteralPath (Join-Path $runtimeFolder 'stop') -Force -ErrorAction SilentlyContinue
+    Start-CommunityService
+    Invoke-Native $sc @('config',$serviceName,'start=','delayed-auto') | Out-Null
+    Write-Output "$edition is running and will start automatically with Windows."
+} catch {
+    if (Get-RegisteredService) {
+        Stop-Service -Name $serviceName -ErrorAction SilentlyContinue
+        Wait-ServiceState Stopped
+        if ($installed) { Invoke-Native $wrapper @('uninstall') | Out-Null }
+    }
+    if ($settingsChanged -and (Test-Path -LiteralPath $backupSettings -PathType Leaf)) {
+        [IO.File]::Replace($backupSettings,$settingsFile,$null)
+    }
+    throw
+} finally {
+    Remove-Item -LiteralPath $temporarySettings,$backupSettings -Force -ErrorAction SilentlyContinue
+}

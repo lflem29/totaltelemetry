@@ -1,0 +1,47 @@
+name: Test Windows Community Server service
+on:
+  push:
+    branches: [windows-community-service]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      APP_KIND: server
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the headless host and community API
+        run: node --test scripts/community-service-test.cjs scripts/evo-live-timing-test.cjs scripts/beta-update-release-test.cjs scripts/lmp2-results-only-server-test.cjs scripts/ic-setup-filter-test.cjs
+      - name: Package the server
+        run: bash scripts/package-names.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-community-service-test
+          path: packages/*
+          retention-days: 2
+  windows-service:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-community-service-test
+          path: packages
+      - name: Verify the archive checksum
+        shell: bash
+        run: cd packages && sha256sum -c server.sha256
+      - name: Exercise the installed Windows service
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:ProgramFiles 'Total Telemetry service smoke'
+          $archive = Get-ChildItem -Path packages -Filter '*.zip' | Select-Object -First 1
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $folder
+          & ./scripts/windows-service-smoke.ps1 -Package $folder

@@ -12,6 +12,25 @@ Community Server is a separate app that hosts shared lap ZIPs, track records, pr
 
 **Shared Activity** shows totals and per-driver counts for shared telemetry, records, and setups. It updates while the app is open, so counts may take a short time to reflect a new upload or removal.
 
+## Run as a Windows service
+
+A service starts automatically with Windows and keeps hosting when nobody is signed in. It uses the same server API and can host your existing storage folder.
+
+1. In the server dashboard, note the **Community Storage Folder**, port, network mode, shared key, owner password, and any record cutoffs. Stop hosting and close the dashboard.
+2. Extract the full ZIP to a permanent folder under **Program Files**. Open **Windows PowerShell** as administrator and change to the extracted folder.
+3. Run the setup command with your existing port. The script prompts for the storage folder, shared key, and owner password. Use the original values for a migration so members can keep their connection details.
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\manage-windows-service.ps1 -Action Install -Port 8787
+   ```
+
+The default binding is **This PC Only**. Include `-ListenOn network` for direct LAN or VPN access, or `-HttpsHostname your.server.example` to use bundled Caddy on ports 80 and 443 with a local backend. For record cutoffs, include `-MinimumGameVersion 1.4.0.0` and/or `-MinimumEvoRecordDate 2026-09-01`. For Discord, include `-TrophyDiscordEvents earned,platinumAward` when running the script directly in PowerShell. It prompts privately for the webhook. The service stores its configuration in an access-restricted folder under `resources\service\private`.
+
+Use **Services** in Windows or run the script with **Status**, **Start**, **Stop**, **Restart**, or **Uninstall**. The script writes logs under `resources\service\private\runtime`. To change settings, stop the service and run **Install** with `-Configure` and the full set of desired values. To upgrade, stop the service, update the package files in the same folder, preserve `resources\service\private`, and start it again. Uninstalling the service keeps the configuration and shared storage.
+
+Select the same **Public Updates** or **TPR Updates** folder with `-UpdatesFolder` if the service should serve installers kept there. Optional automatic downloads from GitHub are managed by the dashboard. You can return to desktop hosting by uninstalling the service and opening the desktop app.
+
+
 ## Connect desktop clients
 
 Under **Desktop App Connection**, select an address if several are listed. **Copy Host** copies the hostname or IP address. Send members that host, the displayed port, the shared key from **Copy Key**, and whether they should use HTTPS.
