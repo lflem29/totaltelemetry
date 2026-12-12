@@ -1,0 +1,61 @@
+name: Build and verify Community Server 1.5.010
+on:
+  push:
+    branches: [build-server-15010]
+
+permissions:
+  contents: read
+
+env:
+  APP_KIND: server
+  EDITION: public
+  RELEASE_TAG: community-server-v1.5.010
+
+jobs:
+  package:
+    if: github.repository == 'lflem29/totaltelemetry' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the headless host and community API
+        run: node --test scripts/community-service-test.cjs scripts/evo-live-timing-test.cjs scripts/beta-update-release-test.cjs scripts/lmp2-results-only-server-test.cjs scripts/ic-setup-filter-test.cjs
+      - name: Package the server
+        run: bash scripts/package-names.sh
+      - name: Stage the checked archive on its draft release
+        run: |
+          (cd packages && sha256sum -c server.sha256)
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish |
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' >/dev/null
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" packages/*
+  windows-service:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the exact archive from its draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish |
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' >/dev/null
+          gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --dir packages
+          cd packages
+          sha256sum -c server.sha256
+      - name: Install the dashboard test dependency
+        run: npm install --no-save --no-audit --no-fund playwright@1.56.1
+      - name: Exercise the installed Windows service
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:ProgramFiles 'Total Telemetry service smoke'
+          $archive = Get-ChildItem -Path packages -Filter '*.zip' | Select-Object -First 1
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $folder
+          & ./scripts/windows-service-smoke.ps1 -Package $folder

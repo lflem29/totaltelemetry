@@ -1,6 +1,7 @@
-## Total Telemetry Community Server 1.5.009
+## Total Telemetry Community Server 1.5.010
 
-- Shows the full dotted version in the Minimum Game Version list populated from synced LMU Track Records.
-- Saves the cutoff in LMU's compact format and accepts existing compact, XML and dotted thresholds. For example, 1.400, 1.4000 and 1.4.0.0 enforce the same minimum.
+- Adds optional Windows service hosting. The service starts with Windows and keeps hosting without a signed-in user or an open dashboard.
+- The dashboard shows **Managed by Windows** when the service is installed. Use Windows Services to start or stop it.
+- Includes the service setup script and instructions for reusing your existing storage folder, port, and credentials.
 
-Stop the running Community Server, then extract the new Windows ZIP and open the server executable. Existing user data and shared storage settings carry over.
+For desktop hosting, stop the server, extract the Windows x64 ZIP, and launch the app from the extracted folder. For Windows service hosting, follow **Run as a Windows service** in the bundled README.
