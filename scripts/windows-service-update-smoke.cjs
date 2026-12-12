@@ -74,6 +74,9 @@ async function main() {
     await service.change('Update');
     current = target;
     assert.equal(await service.status(),'stopped');
+    if (process.env.EDITION === 'tpr' && !original.updatesFolder) {
+      original.updatesFolder = path.join(process.env.ProgramData,'Total Telemetry','TPR Updates');
+    }
     assert.deepEqual(JSON.parse(await promises.readFile(localFile(target,'settings.json'),'utf8')),original);
     assert.equal(await promises.readFile(localFile(target,ssl),'utf8'),'existing certificate fixture');
     assert.equal(await promises.readFile(contains,'utf8'),'existing community data');

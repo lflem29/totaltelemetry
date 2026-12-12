@@ -1,7 +1,5 @@
-## Total Telemetry Community Server 1.5.018
+## Total Telemetry Community Server 1.5.019
 
-- Adds **Uninstall Windows Service** to the dashboard. Return directly to desktop hosting, or uninstall the registration and leave hosting stopped.
-- Restores the service settings to the dashboard while preserving the shared storage, service settings backup and HTTPS certificates.
-- Adds **Check Connection** to verify whether the local HTTP backend and HTTPS listener respond independently of Windows service status.
-
-Open the dashboard using **Run as administrator** to remove the service or check its configured connection.
+- Makes Windows service installation an explicit choice with a confirmation. Fresh dashboards open in desktop hosting mode.
+- Keeps shared hosting available when the desktop updates folder cannot be opened.
+- On TPR, uses the fixed ProgramData updates folder and copies installers from legacy default folders during service reinstall or update. Custom folders and shared community storage are preserved.
