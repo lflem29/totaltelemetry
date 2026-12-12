@@ -1,48 +1,68 @@
 # Total Telemetry
 
-Total Telemetry is a Windows telemetry viewer for **Le Mans Ultimate**. Open recorded sessions, compare laps against a reference, and see where time was gained or lost.
+Total Telemetry is a Windows desktop app for **Le Mans Ultimate** and **Assetto Corsa EVO** (beta support). Compare laps against your own best or a community reference, see where time changed, and share telemetry with your group.
 
-- Compare speed, braking, throttle, and time delta with linked charts and a track map.
-- Review lap and sector consistency, corner time loss, and speed through and after a corner.
-- Export graph images and share best laps as ZIP files. Import reference laps locally or use a Community Server.
-- Back up Display and Temperature settings separately from the Settings dialog.
+**[Download the Windows desktop installer](https://github.com/lflem29/totaltelemetry/releases/latest)** · **[Community Server for hosts](https://github.com/lflem29/totaltelemetry/releases/tag/community-server-v1.5.009)** · [Hosting guide](community-server/README.md)
 
-## Install on Windows
+Use the Standard desktop and server packages from this repository.
 
-Download and run the Windows setup executable from [Releases](https://github.com/lflem29/totaltelemetry/releases). Enable **Automatically Record Telemetry** in Le Mans Ultimate. If Total Telemetry cannot find your recording folders, select them under **Settings → LMU Folders**.
+![Two fictional drivers comparing laps at Monza in Total Telemetry, with a time delta, speed and throttle charts, and linked track maps](docs/images/telemetry-comparison.webp)
 
-For Discord exports or Community Server access, enter your own connection details under **Settings → Sharing**.
+*Screenshots use fictional driver names and demonstration data.*
 
-## Record and Open a Session
+## Get started
 
-1. In Le Mans Ultimate, enable **Automatically Record Telemetry** in gameplay settings and drive a session with timed laps.
-2. Launch the app. If the recording does not appear, open **Settings → LMU Folders** and select the LMU installation or set the telemetry and results folders separately.
-3. Open **Session Library → My Recent Sessions** and click a session row. Use **Track**, **Track Layout**, **Class**, and **Car** to narrow the list. **Show How Many Recent Sessions** limits the rows displayed after filtering.
-4. In **Telemetry Viewer**, use **Select Lap** to open the lap you want to review.
+1. Install the desktop app on Windows x64. A 1920 × 1080 display or larger gives the telemetry panels room to fit. The installer includes the runtime required to read recordings.
+2. **Le Mans Ultimate** · Turn on **Automatically Record Telemetry** in Gameplay Settings. If Total Telemetry needs help finding the installation, go to **Settings → LMU → Driver & Folders**. The usual folders are `UserData/Telemetry` for DuckDB recordings and `UserData/Log/Results` for XML results.
+3. **Assetto Corsa EVO** · Enable the game under **Settings → System**, then check **Settings → AC EVO → Driver & Folders**. In the game, set **Telemetry Laps** above zero under **Electronics** in the car setup. The app reads EVO’s MoTeC telemetry and session results.
+4. Open **Sessions → My Sessions**. Use the blue telemetry or green results shortcut, or choose what opening a row does under **Settings → General**. Confirm your driver name if prompted.
 
-## Compare and Analyse Laps
+Local sessions, results, and setup viewing work without a Community Server. In **My Sessions**, the class badge sits above the car model, and kilometres sit below the lap count. **Results** shows class positions and class places gained or lost, even in the **Overall** view. Available LMU race results also include position history, race gaps, driver lap times, and stint information.
 
-1. Choose a reference using **Change Reference** or the reference dropdown. **Automatic** selects a compatible timed lap when one is available. To use a lap from a file or a server, import it and click **Use as Reference** in **Imported Laps**.
-2. Check both lap names and times in the **Comparing Laps** strip. Read **Time Delta** at the same distance along the lap. A positive value means the selected lap is behind the reference.
-3. Drag across a graph to zoom the linked graphs, click to pin the cursor, and use **Reset Zoom** in the bottom toolbar to see the full lap again. Open **Select Active Telemetry Graphs** to choose which graphs are visible.
-4. Expand a row in **Corner Time Loss** to highlight the corner on the map and charts. Compare entry, mid-corner, and exit time changes, plus braking, throttle, and speeds. **Post Corner Max Speed** measures the highest speed reached after exit and before the next brake application. **Previous Corner** and **Next Corner** navigate in track order.
-5. Under **Session Summary → Driver Performance**, use **Overview** to find the least consistent corners and the largest post-corner speed spreads. Click a corner to compare the relevant laps. **Lap and Sector Consistency** compares time spreads around the median. Use the stint and track-condition filters for comparable laps. **Vehicle Performance** shows recorded data such as tyre, brake, and engine temperatures.
+## Compare a lap
 
-## Import, Export, and Back Up
+- Open **Telemetry** and choose a lap. Pick a reference in Telemetry or use **Use as Reference Lap** on a suitable session, imported lap, or record. References must match the track, layout, and class.
+- Follow **Time Delta**, speed, braking, and throttle together on the map and charts. A positive time delta means the current lap is behind the reference. Choose a sector or drag a range to see the delta for that section. **Reset Selection** returns to the full lap.
+- Use **Corner Time Loss** to find where the gap changed. Click **Top Speed** to lock the cursor at the speed peak. Save sections and add notes to a lap, point, or selected range.
+- Under **Summary → Driver Performance**, switch between **Corners & Straights** and **Lap and Sector Consistency**. Both share the adjustable cold tyre cutoff. **Vehicle Performance** shows available tyre, brake, engine, and other recorded channels.
+- Use **Active Graphs** and **Add Channels** to configure your comparison. Save graph presets, export PNGs, or pop panels out. **Aero** and **Suspension** show ride height, rake, and suspension behaviour when the recording supplies the required signals.
 
-- **Import a reference lap.** Open **Session Library → Imported Laps**. Use the local import button for a saved lap ZIP, or **Browse the Community Server for Laps to Import** for a shared lap. Click **Import Lap** in the server browser, then **Use as Reference** in Imported Laps.
-- **Share a lap.** Open a timed session and click **Export the Best Lap from This Session to Share**. Choose **Export Locally** to save a ZIP, **Export to Discord** to post through a configured webhook, or **Upload to Community Server** to add it to a shared library.
-- **Save a chart.** Click **Export Image** on a graph. The PNG captures the visible chart section, including expanded details when visible.
-- **Back up your settings.** Use the import and export buttons under **Settings → Display** and **Settings → Temperatures**. Each uses its own JSON file. Display includes appearance, graph and channel preferences, and presets. Temperatures includes threshold settings. Folder paths and sharing credentials are excluded.
+## Community records and telemetry
 
-## Set Up a Community Server
+Enable **Share Track Records With Community Server** under **Settings → Sharing** after confirming your driver. **Records** shows eligible best laps and sectors by track, layout, and class. Use **Match Loaded Lap**, **Match Latest Session**, or **Show Compatible Reference Sessions Only** to narrow the list. **Trophies** shows community standings and awards.
 
-1. Download the [Community Server Windows x64 ZIP](https://github.com/lflem29/totaltelemetry/releases/tag/community-server-v1.0.1), extract the whole folder, and open **Total Telemetry Community Server.exe**.
-2. Choose a lap storage folder and port. Use **Local Network** for other devices on a trusted LAN or VPN, or **This PC Only** for local access or an HTTPS proxy on the host. Click **Start Server** and leave the app running while others use it.
-3. Share the server address, port, and shared access key privately. Keep the separate owner password to yourself.
-4. On each desktop, enter the address, port, and shared key under **Settings → Sharing → Community Server**. Enable **Use HTTPS** if the endpoint uses HTTPS. Configure a webhook separately under **Sharing** if you want Discord exports.
+![Track Records with fictional drivers, best laps, sector gaps, session types, and telemetry request buttons](docs/images/track-records.webp)
 
-See the [Community Server guide](community-server/README.md) for hosting and lap removal details.
+- **Compare Best Laps** opens your best lap alongside the community best when compatible traces are available. An eligible results-only entry can appear in Records. Access to a trace depends on its recording and sharing status.
+- **Request Telemetry** asks the driver for access when a trace is requestable. **Download Telemetry** saves an available trace, and **Open Telemetry** opens a saved copy. Those actions also appear where applicable in the community lap browser.
+- To publish a lap, use **Share Your Best Lap from This Session → Upload to Community Server**. The same dialog supports a local ZIP and Discord export through a configured webhook. Choose which lap or session notes to include.
+- Find shared laps in **Sessions → Browse Community Server**. Download a trace, then open it or use a compatible saved copy as a reference from **Imported Laps**. You can also import a ZIP from disk.
+- LMU records and shared laps show Practice, Qualifying, or Race and the Online, Offline, or Unknown status when available. Older shared entries can gain missing details during a normal owner sync when the original local session can be matched.
+
+![Community Laps with fictional drivers, a loaded reference, and separate Open Telemetry and Download Telemetry buttons](docs/images/community-laps.webp)
+
+## Setups and Live Engineer
+
+- **Setups** shows available local files and compatible comparisons. Open **Community Setups** to browse, preview, share, or download setups for the selected game. Check the track variant, class, and car before choosing a setup.
+- **Live Engineer** can announce supported session events and answer requests from bound controller buttons. In **Settings → System → Performance**, set **Background Activity** to **Live Monitoring**, then use **Live Engineer Setup** to choose calls, bind buttons, and test the voice. Available calls and channels depend on the game and session.
+- **Settings → Display** controls themes, graph layout, units, text scale, and pop-outs. Under **Settings → LMU → Driver & Folders**, a secondary telemetry folder can keep older recordings on another drive. **Clean Up Telemetry** can free disk space while keeping favourites and recordings with your fastest valid laps per car and track layout.
+
+- Export and import appearance and graph preferences under **Settings → Display**, and temperature thresholds under **Settings → Temperatures**. Each uses its own JSON file.
+
+## Connect to a Community Server
+
+Ask the host for the host name or IP, port, shared key, and whether to use HTTPS. In **Settings → Sharing → Community Server Connection**, enter the host and port separately and select **Save Community Server**. The connection indicator shows server communication history.
+
+Hosts can install the [Community Server ZIP](https://github.com/lflem29/totaltelemetry/releases/tag/community-server-v1.5.009). See the [hosting guide](community-server/README.md) for LMU and EVO record cutoffs, storage, HTTPS, and upgrades.
+
+## Troubleshooting
+
+- **A session is missing.** Check the game’s recording setting, the telemetry and results folders, and **Files That Did Not Import**. Results can appear before a matching telemetry recording is available.
+- **A lap cannot be used as a reference.** Check the track layout and class, and make sure the source has a complete lap with telemetry.
+- **A community download fails.** Check the connection indicator and confirm the host, port, key, and HTTPS setting with your server operator.
+- **A blank window or an update problem persists.** Include the edition, version, and what the app was showing. If present, attach `render-diagnostics.log` or `last-update.log` from the edition’s folder under Windows `%APPDATA%`. Keep sharing keys, passwords, and webhooks private.
+
+See [Releases](https://github.com/lflem29/totaltelemetry/releases) for installers and release notes.
 
 ## Run from source
 
@@ -55,5 +75,3 @@ npm start
 ```
 
 Use `python3` in the first command on platforms where Python 3 is installed under that name. The Windows release includes its Python runtime.
-
-For the optional companion server, see the [Community Server guide](community-server/README.md).
