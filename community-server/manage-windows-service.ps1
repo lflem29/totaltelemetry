@@ -77,34 +77,14 @@ function Set-ServiceAccess {
 
 function Copy-Certificates {
     param([string]$Source,[string]$Destination)
-    if (!(Test-Path -LiteralPath $Source -PathType Container) -or (Test-Path -LiteralPath $Destination)) { return }
-    for ($folder = Get-Item -LiteralPath $Source; $folder; $folder = $folder.Parent) {
-        if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The certificate folder must be a physical directory.' }
-    }
-    $parent = Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($Destination))
-    if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The service certificate folder is redirected.' }
-    $pending = $Destination + '.' + [guid]::NewGuid()
+    $helper = Join-Path $packageRoot 'resources\app\certificate-copy.cjs'
+    $previous = $env:ELECTRON_RUN_AS_NODE
     try {
-        [void][IO.Directory]::CreateDirectory($pending)
-        # Copy through a staging folder and reject redirected files or directory entries.
-        $folders = [Collections.Generic.Queue[string]]::new()
-        $folders.Enqueue($Source)
-        while ($folders.Count) {
-            $folder = $folders.Dequeue()
-            foreach ($item in Get-ChildItem -LiteralPath $folder -Force) {
-                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The certificate folder contains a redirected item.' }
-                $copy = Join-Path $pending ($item.FullName.Substring($Source.Length + 1))
-                if ($item.PSIsContainer) {
-                    [void][IO.Directory]::CreateDirectory($copy)
-                    $folders.Enqueue($item.FullName)
-                } else {
-                    [IO.File]::Copy($item.FullName,$copy)
-                }
-            }
-        }
-        [IO.Directory]::Move($pending,$Destination)
+        # Electron's bundled Node runtime handles long Windows paths in the certificate tree.
+        $env:ELECTRON_RUN_AS_NODE = '1'
+        Invoke-Native $packageExe @($helper,$Source,$Destination) | Out-Null
     } finally {
-        if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending -Force -Recurse }
+        $env:ELECTRON_RUN_AS_NODE = $previous
     }
 }
 

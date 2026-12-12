@@ -2,7 +2,7 @@
 set -euo pipefail
 destination=$1
 app="$destination/resources/app"
-for file in app.js main.cjs preload.cjs index.html style.css server.cjs github-updates.cjs caddy-host.cjs service-host.cjs trophy-discord.cjs windows-service.cjs; do
+for file in app.js main.cjs preload.cjs index.html style.css server.cjs github-updates.cjs caddy-host.cjs service-host.cjs trophy-discord.cjs windows-service.cjs certificate-copy.cjs; do
   cp "community-server/$file" "$app/"
 done
 mkdir -p "$destination"/resources/service
