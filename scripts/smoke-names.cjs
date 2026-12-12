@@ -18,7 +18,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = server ? '1.5.007' : '1.5.0';
+  const version = server ? '1.5.008' : '1.5.0';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -34,6 +34,7 @@ async function main() {
     if (server) {
       await fs.writeFile(path.join(profile, 'server-settings.json'), JSON.stringify({
         port, scope: 'local', directory: path.join(profile, 'storage'), httpsEnabled: false,
+        minimumGameVersion: '1.400',
       }));
     } else {
       const telemetry = path.join(profile, 'Telemetry');
@@ -58,6 +59,9 @@ async function main() {
     if (server) {
       await page.locator('#start:enabled').waitFor();
       assert.equal(await page.locator('#server-version').textContent(), 'v' + version);
+      const minimum = page.locator('#minimum-game-version');
+      assert.equal(await minimum.inputValue(),'1.400');
+      assert.equal(await minimum.locator('option:checked').textContent(),'1.4.0.0');
       const key = 'isolated-windows-smoke-access-key';
       await page.locator('#key').fill(key);
       await page.locator('#owner-password').fill('isolated-windows-smoke-owner-password');
@@ -85,6 +89,12 @@ async function main() {
       const capabilities = await trackRecords.json();
       assert.equal(capabilities.recordSessionMode,true);
       assert.equal(capabilities.communityLapSessionMode,true);
+      const policy = await fetch('http://127.0.0.1:' + port + '/v1/track-records', {
+        method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+        body:JSON.stringify({client:null,records:[]}),signal:AbortSignal.timeout(10_000),
+      });
+      assert.equal(policy.status,200);
+      assert.equal((await policy.json()).minimumGameVersion,'1.400');
       const lapModes = await fetch('http://127.0.0.1:' + port + '/v1/laps/session-modes', {
         method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
         body:JSON.stringify({ids:[]}),signal:AbortSignal.timeout(10_000),

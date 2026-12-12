@@ -1,7 +1,7 @@
 {
   "name": "total-telemetry-community-server",
   "productName": "Total Telemetry Community Server",
-  "version": "1.5.007",
+  "version": "1.5.008",
   "private": true,
   "main": "main.cjs",
   "scripts": {
