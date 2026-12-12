@@ -1,6 +1,6 @@
-## Total Telemetry Community Server 1.5.012
+## Total Telemetry Community Server 1.5.013
 
-- Fixes Windows service installation when an existing Caddy HTTPS certificate has a long path.
-- Keeps the existing HTTPS certificates and shared data when switching from desktop hosting.
+- Adds **Install to Program Files** to the server updater and requests Windows administrator approval when needed.
+- Fixes Windows service migration when an existing Caddy HTTPS certificate has a long path.
 
-Extract the Windows ZIP into a permanent folder under **Program Files** and click **Install as Windows Service**. If the service is already installed, stop it before replacing the package files in its existing folder. Keep `resources/service/private` and your community storage folder.
+Download the server ZIP from the dashboard, then click **Install to Program Files**. Open the new copy from its install folder. If you already host through the Windows service, stop it and replace the files in its existing package folder to update that service. Keep `resources/service/private` and your community storage folder.

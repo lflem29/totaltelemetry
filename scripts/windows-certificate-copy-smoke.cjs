@@ -17,7 +17,7 @@ const relative = path.join('certificates','acme-v02.api.letsencrypt.org-director
 
 function copy(from = source, to = destination) {
   execFileSync(executable,[helper,from,to],{
-    env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},windowsHide:true
+    encoding:'utf8',env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},windowsHide:true
   });
 }
 

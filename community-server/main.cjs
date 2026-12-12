@@ -10,6 +10,7 @@ const {createReleasePuller} = require('./github-updates.cjs');
 const {createCaddyHost} = require('./caddy-host.cjs');
 const {discordWebhook, createTrophyPoster} = require('./trophy-discord.cjs');
 const {windowsService} = require('./windows-service.cjs');
+const {installServerUpdate} = require('./install-server-update.cjs');
 const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json');
 
 let window, server, pending = false;
@@ -140,7 +141,7 @@ async function checkGithubUpdates(serverDownload) {
     serverDownloadStatus = status;
     reportGithubUpdate(githubStatus);
   } : reportGithubUpdate;
-  report(serverDownload?.extractRoot ? 'Preparing server installation…' :
+  report((serverDownload?.extractRoot || serverDownload?.install) ? 'Preparing server installation…' :
     serverDownload ? 'Preparing server download…' : 'Checking GitHub for ' + (publicUpdatesDirectory() ? 'Total Telemetry' : 'TPR') + ' releases…');
   let status;
   try {
@@ -423,8 +424,10 @@ else {
     handle('community-host-install-server', () => {
       if (!serverRelease) return;
       const downloads = app.getPath('downloads');
-      const extractRoot = process.platform === 'win32' ? 'C:\\' : downloads;
-      return checkGithubUpdates({version:serverRelease,directory:downloads,extractRoot});
+      const target = process.platform === 'win32' ? {
+        install: (archive,digest,version) => installServerUpdate(archive,digest,serverDisplayName() + ' V' + version)
+      } : {extractRoot:downloads};
+      return checkGithubUpdates({version:serverRelease,directory:downloads,...target});
     });
     handle('community-host-github-save', async ({enabled, token, remove}) => {
       if (!githubPuller) throw new Error('GitHub updates are unavailable in this server build.');

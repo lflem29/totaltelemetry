@@ -6,11 +6,11 @@ const path = require('node:path');
 const nativePath = filename => path.toNamespacedPath(filename);
 
 function physicalDirectory(directory) {
-  for (let folder = directory; ; folder = path.dirname(folder)) {
+  const root = path.parse(directory).root;
+  for (let folder = directory; folder !== root; folder = path.dirname(folder)) {
     if (!fs.lstatSync(nativePath(folder)).isDirectory()) {
       throw new Error('The certificate folder must be a physical directory.');
     }
-    if (folder === path.dirname(folder)) return;
   }
 }
 

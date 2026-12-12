@@ -92,13 +92,18 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       cached = cachedBeta = cachedServer = etag = undefined;
       retryAfter = 0;
     }
-    if (serverDownload?.extractRoot) {
+    if (serverDownload?.extractRoot || serverDownload?.install) {
       if (cachedServer?.version !== serverDownload.version) {
         throw new Error('Check for updates again before installing the server.');
       }
       const archive = path.join(serverDownload.directory,cachedServer.asset.name);
       report('Verifying Community Server ' + cachedServer.version + '…');
       await verifyServerZip(cachedServer,archive,signal);
+      if (serverDownload.install) {
+        signal.throwIfAborted();
+        report('Installing Community Server in Program Files…');
+        return serverDownload.install(archive,releaseDigest(cachedServer),cachedServer.version);
+      }
       return unpackServerRelease(cachedServer,archive,serverDownload.extractRoot,signal,report,expand,edition);
     }
     if (Date.now() < retryAfter) throw new Error('GitHub asked us to retry after ' + new Date(retryAfter).toLocaleTimeString() + '.');
