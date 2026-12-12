@@ -2,7 +2,9 @@
 
 The Community Server is an optional Windows x64 companion to the [Total Telemetry desktop app](../README.md). It hosts shared telemetry, track records, private lap requests, trophies, and setups for Le Mans Ultimate and Assetto Corsa EVO.
 
-**[Download the Community Server Windows ZIP](https://github.com/lflem29/totaltelemetry/releases/tag/community-server-v1.5.009)** · **[Desktop releases](https://github.com/lflem29/totaltelemetry/releases)**
+**[Download the Community Server Windows ZIP](https://github.com/lflem29/totaltelemetry/releases/tag/community-server-v1.5.010)** · **[Desktop releases](https://github.com/lflem29/totaltelemetry/releases)**
+
+To start Community Server automatically with Windows, follow the [Windows service setup](https://github.com/lflem29/totaltelemetry/blob/community-server-v1.5.010/community-server/README.md#run-as-a-windows-service).
 
 ## Start hosting
 

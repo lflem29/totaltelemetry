@@ -2,7 +2,7 @@
 
 Total Telemetry is a Windows desktop app for **Le Mans Ultimate** and **Assetto Corsa EVO** (beta support). Compare laps against your own best or a community reference, see where time changed, and share telemetry with your group.
 
-**[Download the Windows desktop installer](https://github.com/lflem29/totaltelemetry/releases/latest)** · **[Community Server for hosts](https://github.com/lflem29/totaltelemetry/releases/tag/community-server-v1.5.009)** · [Hosting guide](community-server/README.md)
+**[Download the Windows desktop installer](https://github.com/lflem29/totaltelemetry/releases/latest)** · **[Community Server for hosts](https://github.com/lflem29/totaltelemetry/releases/tag/community-server-v1.5.010)** · [Hosting guide](community-server/README.md)
 
 Use the Standard desktop and server packages from this repository.
 
@@ -53,7 +53,7 @@ Enable **Share Track Records With Community Server** under **Settings → Sharin
 
 Ask the host for the host name or IP, port, shared key, and whether to use HTTPS. In **Settings → Sharing → Community Server Connection**, enter the host and port separately and select **Save Community Server**. The connection indicator shows server communication history.
 
-Hosts can install the [Community Server ZIP](https://github.com/lflem29/totaltelemetry/releases/tag/community-server-v1.5.009). See the [hosting guide](community-server/README.md) for LMU and EVO record cutoffs, storage, HTTPS, and upgrades.
+Hosts can install the [Community Server ZIP](https://github.com/lflem29/totaltelemetry/releases/tag/community-server-v1.5.010). See the [hosting guide](community-server/README.md) for LMU and EVO record cutoffs, storage, HTTPS, and upgrades.
 
 ## Troubleshooting
 
