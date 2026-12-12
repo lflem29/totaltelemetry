@@ -1,0 +1,32 @@
+name: Verify the dashboard working folder
+on:
+  push:
+    branches: [server-upgrade-working-folder]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the verified Windows package
+        shell: bash
+        run: |
+          gh release download 'community-server-v1.5.026' -R "$GITHUB_REPOSITORY" --pattern 'Total-Telemetry-Community-Server-1.5.026-win-x64.zip'
+          echo 'd89d455e635d6257a54b163fce6a75f349f04dcb2ea25ab7687e66eb58cdf3f8  Total-Telemetry-Community-Server-1.5.026-win-x64.zip' | sha256sum -c
+      - name: Install the dashboard test dependency
+        run: npm install --no-save --no-audit --no-fund playwright@1.56.1
+      - name: Launch the dashboard from another working folder
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:ProgramFiles 'Total Telemetry dashboard working folder test'
+          Expand-Archive -LiteralPath 'Total-Telemetry-Community-Server-1.5.026-win-x64.zip' -DestinationPath $folder
+          Copy-Item -LiteralPath 'community-server/main.cjs' -Destination (Join-Path $folder 'resources/app/main.cjs') -Force
+          node scripts/windows-service-dashboard-smoke.cjs (Join-Path $folder 'Total Telemetry Community Server.exe') portable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

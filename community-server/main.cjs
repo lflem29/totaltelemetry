@@ -408,6 +408,9 @@ function serverWindowLimits({workArea,scaleFactor}) {
   };
 }
 
+// A dashboard launched by an older package can inherit that package's working folder.
+if (app.isPackaged && process.platform === 'win32') process.chdir(path.dirname(process.execPath));
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => {
@@ -609,6 +612,8 @@ else {
         pending = false;
       }
       if (nextDashboard) {
+        // Electron's relauncher inherits the working directory on Windows.
+        process.chdir(path.dirname(nextDashboard));
         app.relaunch({execPath:nextDashboard,args:process.argv.slice(1)});
         setImmediate(() => app.quit());
       }

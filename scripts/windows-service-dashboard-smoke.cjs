@@ -17,9 +17,11 @@ async function main() {
   await fs.writeFile(path.join(profile,'server-settings.json'),JSON.stringify({
     port,scope:'local',directory:path.join(profile,'storage'),httpsEnabled:false
   }));
-  const app = await electron.launch({executablePath:executable,args:['--disable-gpu','--user-data-dir=' + profile]});
+  const app = await electron.launch({executablePath:executable,cwd:profile,args:['--disable-gpu','--user-data-dir=' + profile]});
   try {
     const page = await app.firstWindow();
+    const workingDirectory = await app.evaluate(() => process.cwd());
+    assert.equal(path.resolve(workingDirectory).toLowerCase(),path.dirname(path.resolve(executable)).toLowerCase());
     const state = page.locator('#server-state-label');
     if (mode === 'managed') {
       await state.filter({hasText:/^Running$/}).waitFor();
