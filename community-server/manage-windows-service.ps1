@@ -89,7 +89,7 @@ function Copy-Certificates {
 }
 
 function Start-CommunityService {
-    $saved = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+    $saved = Get-Content -LiteralPath $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
     $service = Get-Service -Name $serviceName
     try {
         if ($service.Status -eq 'Stopped') {
@@ -221,10 +221,10 @@ if ($HttpsHostname -and ($HttpsHostname.Length -gt 253 -or
 
 $reuse = !$DashboardRequest -and !$Configure -and !$StorageFolder -and (Test-Path -LiteralPath $settingsFile -PathType Leaf)
 if ($existingSettings) {
-    $settings = Get-Content -LiteralPath $existingSettings -Raw | ConvertFrom-Json
+    $settings = Get-Content -LiteralPath $existingSettings -Raw -Encoding UTF8 | ConvertFrom-Json
     $reuse = $existingSettings -eq $settingsFile
 } elseif ($reuse) {
-    $settings = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+    $settings = Get-Content -LiteralPath $settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
 } else {
     if (!$StorageFolder) { $StorageFolder = Read-Host 'Community Storage Folder' }
     if (!$SharedKey) { $SharedKey = Read-Host 'Shared Access Key' -AsSecureString }
