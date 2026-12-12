@@ -9145,9 +9145,9 @@ function renderLapConsistency(laps, measured, stats, slowLaps) {
   return section;
 }
 
-function renderConsistencySpreads(measured, lapConsistency) {
+function renderConsistencySpreads(measured, lapConsistency, heading) {
   const section = node('section', undefined, 'practice-section practice-spreads');
-  section.append(node('h3', 'Lap and Sector Consistency'), lapConsistency);
+  section.append(heading, lapConsistency);
   const timings = [
     ['Lap', measured.map(({lap}) => lap.time), lapTime],
     ...[0, 1, 2].map(index => ['Sector ' + (index + 1),
@@ -9214,6 +9214,28 @@ function practiceComparisonLaps(rows, temperatures, threshold) {
 
 const practiceColdTemperatures = [76,74,72,70,68,66,64,62,60,58,56,54,52,50,40,30,20,10,0];
 
+function practiceReviewHeading(title, request, showCutoff) {
+  const heading = node('div',undefined,'practice-review-heading');
+  heading.append(node('h3',title));
+  if (!showCutoff) return heading;
+  const coldControl = node('label',undefined,'practice-cold-control');
+  const cutoff = node('select');
+  option(cutoff,'All Laps','');
+  for (const celsius of practiceColdTemperatures) {
+    option(cutoff,temperatureInputValue(celsius) + ' ' + displayUnit('','°C'),celsius);
+  }
+  cutoff.value = practiceColdThreshold;
+  cutoff.onchange = () => {
+    const panel = cutoff.closest('[role=tabpanel]');
+    practiceColdThreshold = cutoff.value;
+    renderPracticeReview(request);
+    panel?.querySelector('.practice-cold-control select')?.focus({preventScroll:true});
+  };
+  coldControl.append('Consider Tyres Cold When at or Below',cutoff);
+  heading.append(coldControl);
+  return heading;
+}
+
 function renderPracticeReview(request) {
   const {session, laps, corners, samples} = request;
   const status = $('practice-status');
@@ -9240,23 +9262,9 @@ function renderPracticeReview(request) {
   }).filter(row => row.count > 1)
     .sort((a, b) => b.spread - a.spread || b.count - a.count || a.index - b.index).slice(0, 3);
 
+  const showCutoff = !session.evoId || Boolean(Object.keys(tyreTemperatures ?? {}).length);
   const overview = node('section', undefined, 'practice-section practice-overview');
-  const coldControl = node('label',undefined,'practice-cold-control');
-  coldControl.hidden = Boolean(session.evoId && !Object.keys(tyreTemperatures ?? {}).length);
-  const cutoff = node('select');
-  option(cutoff,'All Laps','');
-  for (const celsius of practiceColdTemperatures) {
-    option(cutoff,temperatureInputValue(celsius) + ' ' + displayUnit('','°C'),celsius);
-  }
-  cutoff.value = practiceColdThreshold;
-  cutoff.onchange = () => {
-    practiceColdThreshold = cutoff.value;
-    renderPracticeReview(request);
-    $('practice-overview').querySelector('.practice-cold-control select')?.focus({preventScroll:true});
-  };
-  coldControl.append('Consider Tyres Cold When at or Below',cutoff);
-  const heading = node('div',undefined,'practice-overview-heading');
-  heading.append(node('h3','Driver Overview'),coldControl);
+  const heading = practiceReviewHeading('Driver Overview', request, showCutoff);
   const lapConsistency = renderLapConsistency(session.laps.filter(lap => lap.kind === 'complete'),measured,lapStats,slowLaps);
   if (warmed.length < allRows.length) {
     lapConsistency.append(node('p', warmed.length + ' of ' + allRows.length +
@@ -9332,7 +9340,8 @@ function renderPracticeReview(request) {
       'Speed spreads need at least two laps with recorded speeds through the next braking point.', 'explanatory-text'));
   }
 
-  const consistency = renderConsistencySpreads(measured, lapConsistency);
+  const consistency = renderConsistencySpreads(measured, lapConsistency,
+    practiceReviewHeading('Lap and Sector Consistency', request, showCutoff));
   $('practice-overview').append(overview);
   $('practice-consistency').append(consistency);
 }

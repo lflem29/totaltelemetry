@@ -1,6 +1,3 @@
-## Total Telemetry 1.5.105
+## Total Telemetry 1.5.106
 
-- Spreads the My Sessions columns across the available space on wider screens.
-- Displays AC EVO Time Attack on a separate line in Session Type.
-- Shows class positions and class places gained or lost in Results, including in the Overall view.
-- Renames the Records filter to Show Compatible Reference Sessions Only.
+- Adds the cold tyre dropdown to Lap and Sector Consistency. Both Driver Performance tabs share the cutoff and update their comparisons when it changes.

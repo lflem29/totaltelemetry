@@ -1420,8 +1420,8 @@ th.lmu-session-mode{white-space:nowrap}
 #practice-overview{display:flex;flex-direction:column;min-height:100%}
 .practice-overview{display:flex;flex-direction:column;flex:1 0 auto}
 .practice-lap-consistency{display:flex;flex-direction:column;flex:0 0 auto;margin-bottom:8px}
-.practice-overview-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
-.practice-overview-heading h3{margin:0}
+.practice-review-heading{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.practice-review-heading h3{margin:0}
 .practice-cold-control{margin-inline-start:auto;display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:.85em}
 .practice-cold-control select{min-inline-size:6em;padding:3px 5px}
 .practice-overview button{padding:2px 6px}
