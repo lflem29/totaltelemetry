@@ -190,7 +190,11 @@ function createReleasePuller(directory, request = fetch, expand = expandWindowsZ
       if (!supportsDesktopUpdate(serverVersion,minimumServerVersion)) {
         return 'Update the Community Server to v' + minimumServerVersion + ' before staging ' + label + ' ' + version + '.';
       }
-      await fs.promises.mkdir(directory,{recursive:true});
+      try {
+        await fs.promises.mkdir(directory,{recursive:true});
+      } catch {
+        return updatesLabel + ' folder is unavailable: ' + directory + '. Check that it exists and this Windows account can write to it.';
+      }
       const file = path.join(directory,asset.name);
       const published = {size:asset.size,sha256:releaseDigest(release)};
       const recorded = await publishedInstallerMetadata(file);

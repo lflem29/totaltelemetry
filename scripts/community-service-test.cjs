@@ -10,7 +10,8 @@ const path = require('node:path');
 const test = require('node:test');
 
 const entry = path.join(__dirname,'..','community-server','service-host.cjs');
-const {version} = require('../community-server/package.json');
+const {productName,version} = require('../community-server/package.json');
+const updatesRoute = productName.endsWith(' TPR Edition') ? '/v1/tpr-updates' : '/v1/public-updates';
 
 async function waitFor(action) {
   for (let attempt = 0; attempt < 80; attempt++) {
@@ -34,8 +35,10 @@ test('service uses existing storage and credentials and shuts down cleanly', {ti
   await new Promise(resolve => reserved.listen(0,'127.0.0.1',resolve));
   const {port} = reserved.address();
   t.after(() => reserved.close());
+  const updatesFolder = path.join(root,'Desktop Updates');
+  await fs.writeFile(updatesFolder,'This file blocks the updates folder from opening.');
   await fs.writeFile(config,JSON.stringify({port,scope:'local',directory,key,ownerPassword:'service-test-owner-password',
-    minimumGameVersion:'1.400',minimumEvoRecordDate:null}));
+    minimumGameVersion:'1.400',minimumEvoRecordDate:null,updatesFolder}));
   const args = [config,root];
   const start = () => {
     const child = spawn(process.execPath,[entry,'run',...args],{stdio:['ignore','pipe','pipe']});
@@ -65,6 +68,15 @@ test('service uses existing storage and credentials and shuts down cleanly', {ti
       const response = await fetch(url,{headers:{Authorization:'Bearer ' + key}});
       assert.equal(response.status,200);
       assert.equal((await response.json()).serverVersion,version);
+      const updates = () => fetch('http://127.0.0.1:' + port + updatesRoute,{headers:{Authorization:'Bearer ' + key}});
+      if (attempt === 0) {
+        assert.equal((await updates()).status,503);
+        await fs.unlink(updatesFolder);
+        await fs.mkdir(updatesFolder,{recursive:true});
+      }
+      const updateResponse = await updates();
+      assert.equal(updateResponse.status,200);
+      assert.equal((await updateResponse.json()).update,null);
       const stopper = spawn(process.execPath,[entry,'stop',...args]);
       assert.deepEqual(await once(stopper,'exit'),[0,null]);
       assert.deepEqual(await running.exit,[0,null]);

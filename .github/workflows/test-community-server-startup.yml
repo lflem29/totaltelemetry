@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           for folder in '/c/Program Files/Total Telemetry startup test' '/c/Program Files/Total Telemetry startup recovery'; do
-            cp community-server/{main.cjs,app.js} "$folder/resources/app/"
+            cp community-server/{main.cjs,app.js,server.cjs,github-updates.cjs} "$folder/resources/app/"
           done
       - name: Install the dashboard test dependency
         run: npm install --no-save --no-audit --no-fund playwright@1.56.1

@@ -1164,7 +1164,15 @@ function desktopUpdates(directory,serverVersion,publicEdition = false) {
     if (filename && !requestPattern.test(filename) && !(allowBeta && betaRequestPattern.test(filename))) {
       return reply(response,404,{error:'Update unavailable.'});
     }
-    const entries = await files.readdir(directory,{withFileTypes:true});
+    let entries;
+    try {
+      entries = await files.readdir(directory,{withFileTypes:true});
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return filename ? reply(response,404,{error:'Update unavailable.'}) : reply(response,200,{update:null,serverVersion});
+      }
+      return reply(response,503,{error:'The desktop updates folder is unavailable.'});
+    }
     const releases = entries.flatMap(entry => {
       if (!entry.isFile()) return [];
       const stable = sourcePattern.exec(entry.name);
@@ -1373,8 +1381,14 @@ function createCommunityServer({directory, key, ownerPassword, minimumGameVersio
   fs.mkdirSync(evoRecordRoot,{recursive:true});
   fs.mkdirSync(setupRoot,{recursive:true});
   fs.mkdirSync(evoSetupRoot,{recursive:true});
-  if (updatesDirectory) fs.mkdirSync(updatesDirectory,{recursive:true});
-  if (publicUpdatesDirectory) fs.mkdirSync(publicUpdatesDirectory,{recursive:true});
+  for (const folder of [updatesDirectory,publicUpdatesDirectory]) {
+    if (!folder) continue;
+    try {
+      fs.mkdirSync(folder,{recursive:true});
+    } catch (error) {
+      onError('The desktop updates folder is unavailable. ' + error.message);
+    }
+  }
   const serveUpdates = updatesDirectory ? desktopUpdates(updatesDirectory,serverVersion) : null;
   const servePublicUpdates = publicUpdatesDirectory ? desktopUpdates(publicUpdatesDirectory,serverVersion,true) : null;
   let publication = Promise.resolve();
