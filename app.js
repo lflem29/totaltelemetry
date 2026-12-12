@@ -5359,7 +5359,8 @@ function renderRecords(lastSession) {
     : notifiedRecord && !notifiedRow ? 'That record is currently unavailable.'
     : records.length ? ''
     : versionLockExcludedMatch ? 'Matching records exist, but they’re below the Community Server’s minimum game version (' + gameVersionLabel(serverMinimum) + ').'
-    : compatibleReferencesOnly && hasMatchingRecords ? (hasMatchingTelemetry ? noCompatibleReferences
+    : compatibleReferencesOnly && hasMatchingRecords ? (hasMatchingTelemetry
+      ? 'No compatible references match your filters. Uncheck Show Compatible Reference Sessions Only to include other results.'
       : 'Matching records exist, but none have telemetry available to open.')
     : !hasScopedRecords && scopeFilters.every(Boolean) && !$('hide-friend-records').checked ? 'No records have been posted for this track layout and class yet.'
     : 'No records match these filters. Clear a filter to see more laps.';
@@ -8365,8 +8366,9 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
   rows.sort((a,b) => a.position - b.position || a.best - b.best);
   const classes = new Map();
   for (const row of rows) {
-    if (!row.classLabel) continue;
-    const key = raceIdentity(row.classLabel);
+    const singleMake = evo && row.entry.car && evoDisplayClass(row.classLabel,row.entry.car) === 'Single Make';
+    const key = raceIdentity(singleMake ? row.entry.car : row.classLabel);
+    if (!key) continue;
     if (!classes.has(key)) classes.set(key,{label:row.classLabel,rows:[]});
     classes.get(key).rows.push(row);
   }
@@ -8395,7 +8397,7 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     positionDisplay.append(positionLabel,placesChanged);
     positionCell.append(positionDisplay);
     const carClass = {carClass:entry.category || entry.carClass,lmp2Variant:entry.lmp2Variant};
-    const podium = model.classPlace ?? place(fields.ClassPosition || fields.Position);
+    const podium = model.classPlace ?? place(fields.ClassPosition);
     if (event.race && Number.isInteger(podium) && podium >= 1 && podium <= 3) {
       const cup = trophyIcon();
       cup.classList.add(['record-gold','record-silver','record-bronze'][podium - 1]);
@@ -8482,8 +8484,8 @@ function renderEventClassification(entries, event, raceGaps = [], selectedClass)
     const fastest = Math.min(...scoped.map(row => row.best));
     for (const model of scoped) {
       const {entry,positionLabel,placesChanged,ledCell,timeCell,lapCell,best} = model;
-      const position = classRace ? model.classPlace : model.position;
-      const grid = classRace ? model.classGrid : place(entry.fields.GridPos);
+      const position = model.classPlace ?? place(entry.fields.ClassPosition);
+      const grid = model.classGrid ?? place(entry.fields.ClassGridPos);
       const progress = Number.isFinite(grid) && Number.isFinite(position) ? grid - position : undefined;
       positionLabel.textContent = Number.isFinite(position) ? position : '—';
       placesChanged.replaceChildren();
@@ -17532,7 +17534,11 @@ function evoRecordingRow(recording, result, driver) {
     : timed.length || undefined;
   const length = evoTrackLengthKm(recording.track,recording.layout);
   const distance = length && laps !== undefined ? length * laps : undefined;
-  row.append(sessionDateCell(recording.recorded),track,vehicle,recentSessionTypeCell(evoSessionLabel(result) || recording.session),
+  const label = evoSessionLabel(result) || recording.session || '';
+  const [stage, ...modes] = label.split(' · ');
+  const type = recentSessionTypeCell(stage);
+  if (modes.length) type.append(node('small',modes.join(' · '),'recent-session-subtype'));
+  row.append(sessionDateCell(recording.recorded),track,vehicle,type,
     finish,node('td',best > 0 ? lapTime(best) : '—','session-metric session-best numeric-cell'),
     sessionLapsCell(laps,distance,'Estimated from completed laps and circuit length'),reference,actions);
   return row;

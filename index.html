@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.104</title>
+<title>Total Telemetry · v1.5.105</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -192,7 +192,7 @@
       <div class="results-classification-layout">
         <div id="evo-results-table" class="table-wrap results-classification-table" role="region" aria-label="Session classification" tabindex="0" hidden>
           <table aria-label="Session classification"><thead><tr>
-            <th scope="col">Pos.</th><th scope="col">Class</th><th scope="col" class="classification-text">Driver</th>
+            <th scope="col">Class Pos.</th><th scope="col">Class</th><th scope="col" class="classification-text">Driver</th>
             <th scope="col" class="classification-text">Car</th><th scope="col">Laps</th>
             <th scope="col" id="evo-results-race-time" hidden>Total Time / Gap</th><th scope="col">Best Lap</th>
             <th scope="col">S1</th><th scope="col">S2</th><th scope="col">S3</th>
@@ -645,7 +645,7 @@
           <div id="event-classification" class="table-wrap results-classification-table" role="region" aria-label="Session classification" tabindex="0" hidden>
             <table aria-label="Session classification">
               <thead><tr>
-                <th scope="col" data-tooltip="Finishing position and places gained or lost">Pos.</th><th scope="col">Class</th>
+                <th scope="col" data-tooltip="Position and places gained or lost within the class">Class Pos.</th><th scope="col">Class</th>
                 <th scope="col">Driver</th><th scope="col">Car</th><th scope="col">Laps</th><th scope="col">Led</th>
                 <th scope="col">Total Time / Gap</th><th scope="col">Best Lap</th><th scope="col">Top Speed</th>
               </tr></thead>
@@ -726,7 +726,7 @@
       </div>
       <div id="records-list-toolbar" class="filter-actions">
         <label class="record-car-filter"><input id="record-each-car" type="checkbox" autocomplete="off"> Show Each Car Once for a Driver</label>
-        <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible References Only</label><div id="records-list-actions" class="list-result-actions"><button id="record-clear" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
+        <label class="compatible-reference-filter" hidden><input type="checkbox"> Show Compatible Reference Sessions Only</label><div id="records-list-actions" class="list-result-actions"><button id="record-clear" data-filter-idle class="button-secondary" type="button">Reset Filters</button></div>
       </div>
     </div>
     <div class="records-feedback">

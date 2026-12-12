@@ -1,5 +1,6 @@
-## Total Telemetry 1.5.104
+## Total Telemetry 1.5.105
 
-- Gives My Sessions a Car column with the class badge and car model, and shows distance below the lap count.
-- Uses the full dotted LMU version in Records, Imported Laps, Community Laps and the version selectors.
-- Treats compact, XML and dotted LMU versions equivalently when applying the Community Server cutoff. For example, 1.400 and 1.4000 both represent 1.4.0.0.
+- Spreads the My Sessions columns across the available space on wider screens.
+- Displays AC EVO Time Attack on a separate line in Session Type.
+- Shows class positions and class places gained or lost in Results, including in the Overall view.
+- Renames the Records filter to Show Compatible Reference Sessions Only.

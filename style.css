@@ -1210,7 +1210,7 @@ button[data-filter-idle]{visibility:hidden}
 .lap-list-table{--table-edge-padding:clamp(8px,1vw,14px)}
 .lap-list-table :is(th,td){padding:10px var(--table-edge-padding);border-color:var(--rule)}
 .lap-list-table thead th{position:sticky;top:0;z-index:1;font-size:.9em;color:var(--muted);background:var(--panel)}
-.recent-session-table{scrollbar-gutter:stable}
+.recent-session-table{container-type:inline-size;scrollbar-gutter:stable}
 .recent-session-table table{
   --session-action-width:calc(4 * max(36px,calc(41.65px * var(--text-scale))) + 80px);
   table-layout:fixed;min-width:calc(73em + var(--session-action-width));line-height:1.2
@@ -2585,8 +2585,19 @@ input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),textar
   padding-inline-end:max(var(--table-edge-padding,15px),var(--corner-inline-inset))
 }
 
-#evo-session-wrap thead th:nth-child(3){width:10em}
+#evo-session-wrap thead th:nth-child(4){width:10em}
+@container (min-width:75em){
+  .recent-session-table thead th:first-child{width:12%}
+  .recent-session-table thead th:nth-child(3){width:17%}
+  .recent-session-table thead th:nth-child(4){width:9%}
+  .recent-session-table thead th:nth-child(5){width:8%}
+  .recent-session-table thead th:nth-child(6){width:6.5%}
+  .recent-session-table thead th:nth-child(7){width:4.5%}
+  .recent-session-table thead th:nth-child(8){width:13%}
+  #evo-session-wrap thead th:nth-child(4){width:9%}
+}
 #evo-session-wrap .recent-session-type{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start}
+.recent-session-subtype{display:block;white-space:nowrap}
 #evo-folder-status{overflow-wrap:anywhere}
 
 #evo-workspace:has(#evo-schedule:not([hidden])){padding:0}
