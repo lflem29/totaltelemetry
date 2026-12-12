@@ -10,7 +10,6 @@ $ruleName = "$service-Caddy-HTTPS"
 $manager = 'manage-windows-service.ps1'
 $firstManager = Join-Path $First $manager
 $secondManager = Join-Path $Second $manager
-$activeManager = $firstManager
 $root = Join-Path $env:RUNNER_TEMP ('service-firewall-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
@@ -49,6 +48,7 @@ $manifest.version = '{0}.{1}.{2:D3}' -f $newVersion.Major,$newVersion.Minor,($ne
 [IO.File]::WriteAllText($secondManifest,($manifest | ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
 
 try {
+    Write-Output "Checking local-only service install."
     & $firstManager -Action Install @options
     if (Get-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -ErrorAction SilentlyContinue) {
         throw 'Local-only hosting created an inbound firewall rule.'
@@ -56,6 +56,7 @@ try {
     & $firstManager -Action Stop
     & $firstManager -Action Install -Configure -HttpsHostname firewall-smoke.invalid @options
     Assert-Firewall $First
+    Write-Output "Checking firewall preservation during a failed service upgrade."
 
     $worker = Join-Path $Second 'resources\app\service-host.cjs'
     $originalWorker = [IO.File]::ReadAllBytes($worker)
@@ -70,8 +71,8 @@ try {
     }
     Assert-Firewall $First
 
+    Write-Output "Checking firewall handoff during a successful service upgrade."
     & $secondManager -Action Update
-    $activeManager = $secondManager
     Assert-Firewall $Second
 
     Add-Type -AssemblyName System.Security
@@ -84,13 +85,20 @@ try {
     Assert-Firewall $First
 
     & $firstManager -Action Install
-    $activeManager = $firstManager
-    & $firstManager -Action Uninstall
+        & $firstManager -Action Uninstall
     if (Get-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -ErrorAction SilentlyContinue) {
         throw 'Uninstall left a service firewall rule behind.'
     }
+} catch {
+    Write-Host $_.ToString()
+    throw
 } finally {
-    if (Get-Service -Name $service -ErrorAction SilentlyContinue) { & $activeManager -Action Uninstall }
+    $registered = Get-CimInstance Win32_Service -Filter "Name='$service'"
+    if ($registered) {
+        $current = Split-Path (Split-Path (Split-Path $registered.PathName.Trim('"') -Parent) -Parent) -Parent
+        try { & (Join-Path $current $manager) -Action Uninstall }
+        catch { Write-Warning $_.ToString() }
+    }
     Get-NetFirewallRule -PolicyStore PersistentStore -Name $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Remove-Item -LiteralPath $root -Recurse -Force
 }

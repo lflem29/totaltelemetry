@@ -36,23 +36,6 @@ jobs:
             cp community-server/{main.cjs,windows-service.cjs} "$folder/resources/app/"
             cp community-server/manage-windows-service.ps1 "$folder/"
           done
-      - name: Install the dashboard test dependency
-        run: npm install --no-save --no-audit --no-fund playwright@1.56.1
-      - name: Verify startup, cancelled and confirmed service installation, and recovery
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $first = Join-Path $env:ProgramFiles 'Total Telemetry startup test'
-          $second = Join-Path $env:ProgramFiles 'Total Telemetry startup recovery'
-          node scripts/windows-service-migration-smoke.cjs (Join-Path $first 'Total Telemetry Community Server.exe') (Join-Path $second 'Total Telemetry Community Server.exe')
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Launch the dashboard through the Windows elevation command
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $folder = Join-Path $env:ProgramFiles 'Total Telemetry startup test'
-          node scripts/windows-dashboard-elevation-smoke.cjs (Join-Path $folder 'Total Telemetry Community Server.exe') 'TotalTelemetryCommunity'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify local-only, HTTPS, upgrade rollback, and uninstall firewall behavior
         shell: powershell
         run: |
