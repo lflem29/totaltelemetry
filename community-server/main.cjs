@@ -585,8 +585,8 @@ else {
         }
         const version = serverRelease;
         const confirm = await dialog.showMessageBox(window,{
-          type:'question',title:'Update Windows Service',message:'Update the Windows service to ' + version + '?',
-          detail:'Hosting continues during the download. Windows will briefly restart the service to verify the update.',
+          type:'question',title:'Update Server App and Service',message:'Update the server app and Windows service to ' + version + '?',
+          detail:'Hosting continues during the download. Windows briefly restarts the service to verify the update, then the server app reopens from the new version.',
           buttons:['Update','Cancel'],defaultId:1,cancelId:1
         });
         if (confirm.response !== 0) return;
@@ -602,7 +602,7 @@ else {
             if (!fs.existsSync(executable)) throw new Error('The new server package is incomplete.');
             await windowsService(target,name).change('Update');
             nextDashboard = executable;
-            return 'Updated Windows service to ' + releaseVersion + '. Reopening the dashboard…';
+            return 'Updated the server app and Windows service to ' + releaseVersion + '. Reopening the dashboard…';
           }
         });
       } finally {

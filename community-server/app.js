@@ -231,8 +231,10 @@ function renderServerRelease() {
   $('update-windows-service').hidden = !serviceInstalled;
   $('open-server-download').disabled = $('install-server-update').disabled = disabled;
   $('update-windows-service').disabled = disabled || busy;
-  $('server-release-status').textContent = githubUpdate?.serverDownloadStatus ||
-    (version ? 'Server ' + version + ' is available as a ZIP download.' : 'No server update available.');
+  const available = version && (serviceInstalled
+    ? 'Server ' + version + ' is available for the app and Windows service.'
+    : 'Server ' + version + ' is available as a ZIP download.');
+  $('server-release-status').textContent = githubUpdate?.serverDownloadStatus || available || 'No server update available.';
 }
 
 function renderGithubUpdates(update, refreshSettings = false) {

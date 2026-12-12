@@ -20,7 +20,7 @@ Desktop hosting is the default on a fresh setup. Opening the dashboard leaves ho
 
 Extract the full ZIP to a permanent folder under **Program Files**, then open the Community Server EXE and approve the Windows administrator prompt using your usual server administration account. If you cancel the prompt, the dashboard closes. Check the existing host settings and choose **Install as Windows Service**, then confirm with **Install Service**. The dashboard reuses the current storage and updates folders, port, credentials, network and HTTPS settings, record cutoffs, and Trophy Discord settings. This keeps the existing shared records, laps and setups in their current location. If you were hosting in the dashboard, the server briefly stops while Windows takes over.
 
-Use **Start Server** and **Stop Server** in the dashboard to control the Windows service. The status also updates when Windows Services starts or stops it. The desktop updates downloader remains available in the dashboard. TPR uses `%ProgramData%\Total Telemetry\TPR Updates` by default. Desktop hosting copies installers from the old default when it opens. An existing TPR service moves to the fixed folder when you choose **Reinstall Windows Service** or **Update Windows Service** from an updated package. The old installers and explicitly selected custom folders are kept. If your TPR installers were stored next to a server in a custom location, use **Choose Existing Folder** under **TPR Updates** before switching to the service.
+Use **Start Server** and **Stop Server** in the dashboard to control the Windows service. The status also updates when Windows Services starts or stops it. The desktop updates downloader remains available in the dashboard. TPR uses `%ProgramData%\Total Telemetry\TPR Updates` by default. Desktop hosting copies installers from the old default when it opens. An existing TPR service moves to the fixed folder when you choose **Reinstall Windows Service** or **Update Server App and Service** from an updated package. The old installers and explicitly selected custom folders are kept. If your TPR installers were stored next to a server in a custom location, use **Choose Existing Folder** under **TPR Updates** before switching to the service.
 
 ### Reinstall a registered service
 
@@ -28,7 +28,7 @@ Open the server dashboard as administrator from the package you want to use unde
 
 ### Update an installed service
 
-Open the dashboard as administrator, check for server updates, and choose **Update Windows Service**. It downloads and verifies the ZIP, then stages the new copy in **Program Files** before stopping the old service. The new service must respond on the existing port before the update completes. If startup fails, Windows switches back to the previous package. The update keeps the storage folder, credentials, HTTPS certificate, startup type, and running or stopped state. The dashboard reopens from the new package after success.
+Open the dashboard as administrator, check for server updates, and choose **Update Server App and Service**. It downloads and verifies the ZIP, then stages the new copy in **Program Files** before stopping the old service. The new service must respond on the existing port before the update completes. If startup fails, Windows switches back to the previous package. The update keeps the storage folder, credentials, HTTPS certificate, startup type, and running or stopped state. The dashboard reopens from the new package after success.
 
 ### Return to desktop hosting
 
