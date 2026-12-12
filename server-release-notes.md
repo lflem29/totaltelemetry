@@ -1,4 +1,5 @@
-## Total Telemetry Community Server 1.5.026
+## Total Telemetry Community Server 1.5.027
 
-- Creates a version-independent desktop shortcut for the current Windows user during installation.
-- Updates the shortcut after the new service passes verification. A failed upgrade leaves the previous shortcut in place.
+- Notifies Windows Explorer when setup creates or updates the desktop shortcut.
+- Opens the dashboard with the newly installed package as its working folder after upgrades.
+- Keeps synced LMU game versions available in the minimum-version dropdown when dashboard settings reload.
