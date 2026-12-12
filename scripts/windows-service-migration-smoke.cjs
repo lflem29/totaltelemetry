@@ -97,7 +97,7 @@ async function main() {
     assert.ok(await page.locator('#port').isDisabled());
     assert.equal((await health()).status,200);
     const saved = JSON.parse(await fs.readFile(path.join(privateFolder,'settings.json'),'utf8'));
-    assert.equal(saved.directory,directory);
+    assert.equal(await fs.realpath(saved.directory),await fs.realpath(directory));
     assert.equal(saved.port,port);
     assert.equal(saved.scope,'local');
     assert.equal(saved.minimumGameVersion,'1.400');
@@ -109,7 +109,7 @@ async function main() {
     assert.equal(await fs.readFile(path.join(saved.directory,'existing.txt'),'utf8'),'existing community storage');
     assert.ok((await fs.stat(saved.updatesFolder)).isDirectory());
     if (tpr) {
-      assert.equal(saved.updatesFolder,oldUpdates);
+      assert.equal(await fs.realpath(saved.updatesFolder),await fs.realpath(oldUpdates));
       assert.equal(await fs.readFile(path.join(oldUpdates,'existing.txt'),'utf8'),'existing updates folder');
     }
 

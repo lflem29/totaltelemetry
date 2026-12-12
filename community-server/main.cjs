@@ -5,7 +5,7 @@ const {randomBytes, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {createCommunityServer, sharedLapSummary, trophyEventTypes, installerPattern, betaInstallerPattern} = require('./server.cjs');
+const {createCommunityServer, sharedLapSummary, trophyEventTypes} = require('./server.cjs');
 const {createReleasePuller} = require('./github-updates.cjs');
 const {createCaddyHost} = require('./caddy-host.cjs');
 const {discordWebhook, createTrophyPoster} = require('./trophy-discord.cjs');
@@ -74,30 +74,7 @@ function loadTprUpdatesFolder() {
     const saved = JSON.parse(fs.readFileSync(tprUpdatesPath(),'utf8'));
     if (typeof saved === 'string' && path.isAbsolute(saved)) return saved;
   } catch {}
-  const containsInstallers = folder => {
-    try {
-      return fs.readdirSync(folder,{withFileTypes:true}).some(entry =>
-        entry.isFile() && (installerPattern.test(entry.name) || betaInstallerPattern.test(entry.name)));
-    } catch {
-      return false;
-    }
-  };
-  if (containsInstallers(defaultFolder)) return defaultFolder;
-
-  // Older automatic server updates extracted each version into its own folder on the system drive.
-  const candidates = [];
-  for (const root of new Set([path.dirname(packageRoot),path.parse(packageRoot).root])) {
-    let names;
-    try { names = fs.readdirSync(root,{withFileTypes:true}); } catch { continue; }
-    for (const entry of names) {
-      const match = /^Total Telemetry Community Server TPR Edition V(\d+\.\d+\.\d+)$/i.exec(entry.name);
-      if (!entry.isDirectory() || !match) continue;
-      const folder = path.join(root,entry.name,'TPR Updates');
-      if (containsInstallers(folder)) candidates.push({folder,version:match[1]});
-    }
-  }
-  candidates.sort((a,b) => b.version.localeCompare(a.version,'en',{numeric:true}));
-  return candidates[0]?.folder || defaultFolder;
+  return defaultFolder;
 }
 
 function saveTprUpdatesFolder(folder) {
