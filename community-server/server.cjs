@@ -739,13 +739,19 @@ async function trackRecordRequest(request,response,root,store,client,action,id) 
 }
 
 
+function unpackLmuGameVersion(raw) {
+  const version = String(raw ?? '').trim();
+  const packed = /^(\d+)\.(\d)(\d{2,3})$/.exec(version);
+  return packed ? [packed[1],packed[2],...packed[3].replace(/0+$/, '')].join('.') : version;
+}
+
 function meetsMinimumGameVersion(raw, minimum) {
   if (!minimum) return true;
-  const packed = /^(\d+)\.(\d)(\d{3})$/.exec(raw);
-  const version = packed ? [packed[1],packed[2],...packed[3].replace(/0+$/, '')].join('.') : raw;
-  if (!/^\d+(\.\d+)*$/.test(version)) return false;
+  const version = unpackLmuGameVersion(raw);
+  const cutoff = unpackLmuGameVersion(minimum);
+  if (!/^\d+(\.\d+)*$/.test(version) || !/^\d+(\.\d+)*$/.test(cutoff)) return false;
   const actual = version.split('.').map(Number);
-  const required = minimum.split('.').map(Number);
+  const required = cutoff.split('.').map(Number);
   for (let index = 0; index < Math.max(actual.length,required.length); index++) {
     const difference = (actual[index] ?? 0) - (required[index] ?? 0);
     if (difference) return difference > 0;

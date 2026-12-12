@@ -531,8 +531,9 @@ function updateLoadedReferenceLabel(label) {
   label.textContent = loaded ? 'Loaded Reference Lap' : 'Reference Lap Selected';
 }
 function referenceLapCells(driver, track, layout, car, time, version) {
+  const versionLabel = gameVersionLabel(String(version ?? '')) || 'Unknown';
   return [node('td', driver || 'Unknown Driver'), trackLayoutCell(track,layout), carLabel('td', car || 'Unknown'),
-    node('td', lapTime(time), 'numeric-cell session-best'), node('td', version || 'Unknown')];
+    node('td', lapTime(time), 'numeric-cell session-best'), node('td', versionLabel)];
 }
 function renderSessionDetailsMatchup(session, currentLap, comparison) {
   const matchup = $('session-details-matchup');
@@ -3122,7 +3123,7 @@ function updateCommunityFilterChoices(choices) {
     const selected = communityQuery[key] ?? select.value;
     select.replaceChildren();
     option(select, label, '');
-    for (const value of choices[key] ?? []) option(select, value, value);
+    for (const value of choices[key] ?? []) option(select, key === 'gameVersion' ? gameVersionLabel(value) : value, value);
     if ([...select.options].some(entry => entry.value === selected)) select.value = selected;
     if (communityQuery[key] && !choices[key]?.includes(communityQuery[key])) {
       delete communityQuery[key];
@@ -3366,12 +3367,20 @@ function recordClassCell(session) {
 
 function recordedGameVersion(raw) {
   const trimmed = (raw || '').trim();
-  const packed = /^(\d+)\.(\d)(\d{3})$/.exec(trimmed);
+  const packed = /^(\d+)\.(\d)(\d{2,3})$/.exec(trimmed);
   if (packed) {
     const [, major, minor, patch] = packed;
     return [major, minor, ...patch.replace(/0+$/, '')].join('.');
   }
   return /^\d+(\.\d+)*$/.test(trimmed) ? trimmed : '';
+}
+
+function gameVersionLabel(raw) {
+  const version = recordedGameVersion(raw);
+  if (!version) return raw;
+  const parts = version.split('.');
+  while (parts.length < 4) parts.push('0');
+  return parts.join('.');
 }
 
 function compareVersions(actual, expected) {
@@ -3420,12 +3429,12 @@ recordsFilters.addEventListener('focusout', () => {
   });
 });
 
-function setRecordOptions(select, label, values, current) {
+function setRecordOptions(select, label, values, current, format = value => value) {
   const existing = [...select.options];
   if (existing.length !== values.length + 1 || values.some((value, index) => existing[index + 1].value !== value)) {
     select.replaceChildren();
     option(select, label, '');
-    for (const value of values) option(select, value, value);
+    for (const value of values) option(select, format(value), value);
   }
   const value = values.includes(current) ? current : '';
   if (select.value !== value) select.value = value;
@@ -4121,7 +4130,7 @@ async function refreshFriendRecords(changed = false) {
     else if (settings.shareTrackRecords && result.eligibility?.eligibleRecords === 0) {
       syncStatus = result.eligibility.excludedSessions
         ? 'No eligible records to share. Your official laps are below the server minimum game version (' +
-          minimumGameVersion + ') or have no recognised game version.'
+          gameVersionLabel(minimumGameVersion) + ') or have no recognised game version.'
         : 'No official laps for your primary driver are available to share. Check that the LMU Results folder is set.';
     }
     const requests = lmu.trackRecordRequest ? await lmu.trackRecordRequest('list') : null;
@@ -4198,7 +4207,7 @@ function friendDriverContestKey(record) {
 }
 function recordMeetsMinimum(session, minimum) {
   const version = recordedGameVersion(session.gameVersion);
-  return !minimum || Boolean(version && compareVersions(version, minimum) >= 0);
+  return !minimum || Boolean(version && compareVersions(version, recordedGameVersion(minimum) || minimum) >= 0);
 }
 function notifyBeatenRecords(records) {
   let previous;
@@ -4978,17 +4987,18 @@ function renderRecords(lastSession) {
   const versionLock = $('record-version-lock');
   versionLock.hidden = !locked;
   if (locked) {
-    versionSelect.replaceChildren(new Option(serverMinimum ||
+    versionSelect.replaceChildren(new Option(gameVersionLabel(serverMinimum) ||
       (serverMinimum === null ? 'Waiting for Server' : 'No Minimum Set'), serverMinimum ?? ''));
   } else {
     const currentVersion = lastSession ? recordedGameVersion(lastSession.gameVersion) : unlockedRecordVersions[game];
     const versions = new Set([...(evo ? [] : resultGameVersions), ...candidates.map(({session}) => session.gameVersion)]
       .map(recordedGameVersion).filter(Boolean));
-    setRecordOptions(versionSelect, 'All Versions', [...versions].sort((a, b) => compareVersions(b, a)), currentVersion);
+    setRecordOptions(versionSelect, 'All Versions', [...versions].sort((a, b) => compareVersions(b, a)),
+      currentVersion, gameVersionLabel);
     unlockedRecordVersions[game] = versionSelect.value;
   }
 
-  const minimum = evo ? '' : versionSelect.value;
+  const minimum = evo ? '' : recordedGameVersion(versionSelect.value) || versionSelect.value;
   const modeSelect = $('record-mode');
   modeSelect.disabled = evo || libraryLoading;
   const mode = evo ? '' : modeSelect.value;
@@ -5321,7 +5331,7 @@ function renderRecords(lastSession) {
     addLoadedReferenceLabel(driverCell,telemetryPath,telemetryLapId);
     row.append(recordClassCell(session), driverCell, carLabel('td',car,session.car), time,...sectors,
       node('td', dateLabel(session.recorded, australianDate), 'record-date'),
-      ...(evo ? [] : [sessionStatusCell(session.sessionType || session.session || session.resultsStage,session.sessionMode),node('td',version || 'Unknown')]), telemetryCell, referenceCell);
+      ...(evo ? [] : [sessionStatusCell(session.sessionType || session.session || session.resultsStage,session.sessionMode),node('td',gameVersionLabel(version) || 'Unknown')]), telemetryCell, referenceCell);
     rows.push(row);
   }
   const recordRows = $('record-rows');
@@ -5348,7 +5358,7 @@ function renderRecords(lastSession) {
     : locked && serverMinimum === null ? 'Waiting for the Community Server minimum game version.'
     : notifiedRecord && !notifiedRow ? 'That record is currently unavailable.'
     : records.length ? ''
-    : versionLockExcludedMatch ? 'Matching records exist, but they’re below the Community Server’s minimum game version (' + serverMinimum + ').'
+    : versionLockExcludedMatch ? 'Matching records exist, but they’re below the Community Server’s minimum game version (' + gameVersionLabel(serverMinimum) + ').'
     : compatibleReferencesOnly && hasMatchingRecords ? (hasMatchingTelemetry ? noCompatibleReferences
       : 'Matching records exist, but none have telemetry available to open.')
     : !hasScopedRecords && scopeFilters.every(Boolean) && !$('hide-friend-records').checked ? 'No records have been posted for this track layout and class yet.'
@@ -5542,9 +5552,9 @@ function sessionDataChecks(session, event) {
       ? 'The session has timed laps, but the results did not confirm an official lap for this recording.'
       : 'This session has no official timed laps to contribute to Track Records.');
   } else if (minimum && !gameVersion) {
-    records = missing('Track Records','Game version unknown',`The Community Server requires game version ${minimum} or newer.`);
+    records = missing('Track Records','Game version unknown',`The Community Server requires game version ${gameVersionLabel(minimum)} or newer.`);
   } else if (minimum && !recordMeetsMinimum({gameVersion},minimum)) {
-    records = missing('Track Records','Below server minimum',`Recorded in ${gameVersion}. The Community Server requires ${minimum} or newer.`);
+    records = missing('Track Records','Below server minimum',`Recorded in ${gameVersionLabel(gameVersion)}. The Community Server requires ${gameVersionLabel(minimum)} or newer.`);
   } else {
     records = found('Track Records','Official timing available',session.resultsOnly
       ? 'An eligible lap can appear as a timing record. A telemetry trace requires a matching recording.'
@@ -5676,6 +5686,33 @@ function sessionFavouriteButton(setting,keys,isFiltered,refresh,filterButton) {
   return button;
 }
 
+function sessionCarCell(carClass,model,resultsOnly = false) {
+  const cell = node('td',undefined,'session-car');
+  if (carClass) {
+    const badge = node('span',undefined,'session-car-class');
+    badge.append(carClass);
+    cell.append(badge);
+  }
+  const details = node('small',undefined,'session-car-model');
+  if (model) details.append(model);
+  if (resultsOnly) {
+    if (model) details.append(' · ');
+    details.append(node('span','Results Only','results-only-label'));
+  }
+  if (details.hasChildNodes()) cell.append(details);
+  return cell;
+}
+
+function sessionLapsCell(laps,distanceKm,distanceTooltip) {
+  const cell = node('td',laps ?? '—','session-metric numeric-cell');
+  if (Number.isFinite(distanceKm)) {
+    const distance = node('small',measurement(distanceKm,'km',0),'session-lap-distance');
+    distance.dataset.tooltip = distanceTooltip;
+    cell.append(distance);
+  }
+  return cell;
+}
+
 function recentSessionRow(session) {
   const row = node('tr');
   row.dataset.focusKey = recentSessionKey(session);
@@ -5708,16 +5745,9 @@ function recentSessionRow(session) {
   } else if (event && (!hasTelemetry || rowAction === 'results')) {
     bindOpenableRow(row,openResults,'Show Detailed Results');
   } else if (hasTelemetry) bindOpenableRow(row,openTelemetry);
-  const details = node('small');
   const carModel = session.model || session.car;
-  const parts = [recordClassBadge(session) ?? recordClassLabel(session),
-    carModel && carLabel('span',carModel,session.model,session.car)].filter(Boolean);
-  for (const [index, part] of parts.entries()) {
-    if (index) details.append(' · ');
-    details.append(part);
-  }
-  if (session.resultsOnly) details.append(' · ',node('span','Results Only','results-only-label'));
-  track.append(details);
+  const car = sessionCarCell(recordClassBadge(session) ?? recordClassLabel(session),
+    carModel && carLabel('span',carModel,session.model,session.car),session.resultsOnly);
   addLoadedLapLabel(track,session.path,undefined,session.resultsOnly ? session.session : undefined);
   const comparison = node('td', undefined, 'session-comparison');
   comparison.append(referenceControl(addReference,unavailable));
@@ -5727,7 +5757,6 @@ function recentSessionRow(session) {
   const result = node('td',undefined,'numeric-cell');
   if (Number.isInteger(finish) && finish > 0) result.append(node('strong',racePositionLabel(finish)));
   else result.textContent = '—';
-  const distance = Number.isFinite(session.distanceKm) ? measurement(session.distanceKm,'km',0) : '—';
   const actionCell = node('td',undefined,'session-actions');
   const actions = node('div',undefined,'session-action-buttons');
   actionCell.append(actions);
@@ -5763,11 +5792,11 @@ function recentSessionRow(session) {
   row.append(
     timestamp,
     track,
+    car,
     sessionStatusCell(session.session || session.resultsStage,session.sessionMode),
     result,
     node('td', lapTime(session.best), 'session-metric session-best numeric-cell'),
-    node('td', session.timed, 'session-metric numeric-cell'),
-    node('td', distance, 'session-metric numeric-cell'),
+    sessionLapsCell(session.timed,session.distanceKm,'Estimated from recorded speed over time'),
     comparison,
     actionCell
   );
@@ -6652,7 +6681,7 @@ function renderRecordShare() {
   $('record-share-progress').textContent = progress;
   recordShareSummary.textContent = recordShareReviewing ? 'Checking your record laps…' :
     [progress,...parts].filter(Boolean).join(' · ') || 'No eligible laps with telemetry to share.';
-  $('record-share-policy').textContent = batch ? 'Minimum game version: ' + (batch.minimumGameVersion || 'Any version') : '';
+  $('record-share-policy').textContent = batch ? 'Minimum game version: ' + (gameVersionLabel(batch.minimumGameVersion) || 'Any version') : '';
   $('record-share-rows').replaceChildren(...rows.map(lap => {
     const row = node('li');
     const name = [lap.track,lap.layout !== lap.track && lap.layout,recordClassLabel(lap),lapTime(lap.time)].filter(Boolean).join(' · ');
@@ -17462,13 +17491,7 @@ function evoRecordingRow(recording, result, driver) {
   const venue = recording.track || recording.layout || recording.name;
   const track = trackLayoutCell(venue,recording.layout);
   const trackTitle = trackLayoutTitle(venue,recording.layout);
-  const parts = [evoClassBadge(carClass,car) ?? carClass,car && carLabel('span',car,car)].filter(Boolean);
-  const details = node('small');
-  for (const [index,part] of parts.entries()) {
-    if (index) details.append(' · ');
-    details.append(part);
-  }
-  if (parts.length) track.append(details);
+  const vehicle = sessionCarCell(evoClassBadge(carClass,car) ?? carClass,car && carLabel('span',car,car));
   if (!resultsOnly) {
     const sessionPath = 'evo:' + recording.id;
     addLoadedLapLabel(track,sessionPath);
@@ -17508,14 +17531,10 @@ function evoRecordingRow(recording, result, driver) {
     ? (Number.isInteger(reportedLaps) && reportedLaps >= 0 ? reportedLaps : undefined)
     : timed.length || undefined;
   const length = evoTrackLengthKm(recording.track,recording.layout);
-  const distance = node('td','—','session-metric numeric-cell');
-  if (length && laps !== undefined) {
-    distance.textContent = measurement(length * laps,'km',0);
-    distance.dataset.tooltip = 'Estimated from completed laps and circuit length';
-  }
-  row.append(sessionDateCell(recording.recorded),track,recentSessionTypeCell(evoSessionLabel(result) || recording.session),
+  const distance = length && laps !== undefined ? length * laps : undefined;
+  row.append(sessionDateCell(recording.recorded),track,vehicle,recentSessionTypeCell(evoSessionLabel(result) || recording.session),
     finish,node('td',best > 0 ? lapTime(best) : '—','session-metric session-best numeric-cell'),
-    node('td',laps ?? '—','session-metric numeric-cell'),distance,reference,actions);
+    sessionLapsCell(laps,distance,'Estimated from completed laps and circuit length'),reference,actions);
   return row;
 }
 

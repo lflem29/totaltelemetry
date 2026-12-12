@@ -68,11 +68,25 @@ function render() {
   $('address-label').htmlFor = hasChoices ? address.id : addressText.id;
 }
 
+function lmuMinimumVersion(raw) {
+  if (!raw) return '';
+  const packed = /^(\d+)\.(\d)(\d{2,3})$/.exec(raw);
+  const parts = packed ? [packed[1],packed[2],...packed[3].replace(/0+$/, '')] : raw.split('.');
+  while (parts.length < 4) parts.push('0');
+  return parts.join('.');
+}
+
+function lmuMinimumVersionValue(version) {
+  return version.replace(/^(\d+)\.(\d)\.(\d)\.(\d)$/,'$1.$2$3$4');
+}
+
 function renderLmuVersionOptions(versions, selected) {
   const select = $('minimum-game-version');
-  const values = [...new Set([...versions,selected].filter(Boolean))];
-  select.replaceChildren(new Option('No minimum',''),...values.map(version => new Option(version,version)));
-  select.value = selected;
+  const minimum = lmuMinimumVersion(selected);
+  const values = [...new Set([...versions.map(lmuMinimumVersion),minimum].filter(Boolean))];
+  select.replaceChildren(new Option('No minimum',''),
+    ...values.map(version => new Option(version,lmuMinimumVersionValue(version))));
+  select.value = lmuMinimumVersionValue(minimum);
 }
 
 function loadSettings() {

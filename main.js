@@ -121,7 +121,7 @@ function discordLapMessage(session, lap) {
     ['Session Duration', Number.isFinite(session.durationSeconds) ? lapTime(session.durationSeconds) : null],
     ['Distance Driven', Number.isFinite(session.distanceKm) ? session.distanceKm.toFixed(1) + ' km' : null],
     ['Recorded', Number.isFinite(+date) ? date.toLocaleString('en-AU') : recorded],
-    ['LMU Version', session.gameVersion]
+    ['LMU Version', lmuGameVersionLabel(session.gameVersion)]
   ];
   return fields.filter(([, value]) => value !== null && value !== undefined && String(value).trim())
     .map(([label, value]) => '**' + label + '** · ' + String(value).replace(/\s+/g, ' ').trim()
@@ -287,6 +287,24 @@ function shareTrackRecords() {
   return config.shareTrackRecords ?? (app.getName() === 'Total Telemetry TPR Edition');
 }
 
+
+function unpackLmuGameVersion(raw) {
+  const version = String(raw ?? '').trim();
+  const packed = /^(\d+)\.(\d)(\d{2,3})$/.exec(version);
+  return packed ? [packed[1],packed[2],...packed[3].replace(/0+$/, '')].join('.') : version;
+}
+
+function lmuGameVersionLabel(raw) {
+  const version = unpackLmuGameVersion(raw);
+  if (!/^\d+(\.\d+)*$/.test(version)) return version;
+  const parts = version.split('.');
+  while (parts.length < 4) parts.push('0');
+  return parts.join('.');
+}
+
+function meetsLmuMinimumGameVersion(raw, minimum) {
+  return meetsMinimumGameVersion(unpackLmuGameVersion(raw),unpackLmuGameVersion(minimum));
+}
 
 function meetsMinimumGameVersion(raw, minimum) {
   if (!minimum) return true;
@@ -491,7 +509,7 @@ function localTrackRecords(minimumGameVersion, eligibility, supportsResultOnly, 
     const laps = officialTimedLaps(session);
     const lap = laps.reduce((best,entry) => !best || entry.time < best.time ? entry : best,null);
     if (!lap) continue;
-    if (!meetsMinimumGameVersion(fields.gameVersion, minimumGameVersion)) {
+    if (!meetsLmuMinimumGameVersion(fields.gameVersion, minimumGameVersion)) {
       if (eligibility) eligibility.excludedSessions++;
       continue;
     }
@@ -880,7 +898,7 @@ async function planRecordShare(server,driver) {
     const details = communityLapDetails(session,lap);
     const group = recordShareGroup(details);
     if (!group) continue;
-    if (!meetsMinimumGameVersion(details.gameVersion,minimumGameVersion)) {
+    if (!meetsLmuMinimumGameVersion(details.gameVersion,minimumGameVersion)) {
       excluded.add(group);
       continue;
     }

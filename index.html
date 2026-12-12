@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.103</title>
+<title>Total Telemetry · v1.5.104</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -143,8 +143,8 @@
         </div>
         <div class="table-wrap lap-list-table recent-session-table" id="evo-session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden>
           <table aria-labelledby="evo-sessions-title"><thead><tr>
-            <th scope="col">Date and Time</th><th scope="col">Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th>
-            <th scope="col" class="numeric-cell">Best Lap</th><th scope="col" class="numeric-cell">Laps</th><th scope="col" class="numeric-cell">Distance Driven</th>
+            <th scope="col">Date and Time</th><th scope="col">Track</th><th scope="col">Car</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th>
+            <th scope="col" class="numeric-cell">Best Lap</th><th scope="col" class="numeric-cell">Laps</th>
             <th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th>
           </tr></thead><tbody id="evo-session-rows"></tbody></table>
         </div>
@@ -454,7 +454,7 @@
             </figure>
             <button id="empty-folders">Choose Folder</button>
           </div>
-          <div class="table-wrap lap-list-table recent-session-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th>Track</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Laps</th><th class="numeric-cell" data-tooltip="Estimated from recorded speed over time">Distance Driven</th><th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
+          <div class="table-wrap lap-list-table recent-session-table" id="session-wrap" role="region" aria-label="My Recent Sessions Table" tabindex="0" hidden><table aria-labelledby="recent-sessions-title"><thead><tr><th>Date and Time</th><th>Track</th><th scope="col">Car</th><th scope="col">Session Type</th><th scope="col" class="numeric-cell">Session Result</th><th class="numeric-cell">Best Lap</th><th class="numeric-cell">Laps</th><th scope="col" class="session-comparison">Reference</th><th scope="col" class="session-actions">Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
           <details id="issues" hidden><summary>Files That Did Not Import</summary><ul id="issue-list"></ul>
             <button type="button" class="button-secondary" id="trash-failed-imports" hidden>Clean Up Files That Did Not Import</button>
             <p id="trash-failed-imports-status" role="status"></p>

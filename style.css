@@ -1213,36 +1213,39 @@ button[data-filter-idle]{visibility:hidden}
 .recent-session-table{scrollbar-gutter:stable}
 .recent-session-table table{
   --session-action-width:calc(4 * max(36px,calc(41.65px * var(--text-scale))) + 80px);
-  table-layout:fixed;min-width:calc(66em + var(--session-action-width));line-height:1.2
+  table-layout:fixed;min-width:calc(73em + var(--session-action-width));line-height:1.2
 }
 .recent-session-table :is(th,td){padding-inline:8px}
 .recent-session-table td{padding-block:4px}
-.recent-session-table thead th:first-child{width:14em}
-.recent-session-table thead th:nth-child(3){width:8em}
+.recent-session-table thead th:first-child{width:12.5em}
+.recent-session-table thead th:nth-child(3){width:17em}
 .recent-session-table thead th:nth-child(4){width:8em}
-.recent-session-table thead th:nth-child(5){width:6.5em}
-.recent-session-table thead th:nth-child(6){width:4.5em}
-.recent-session-table thead th:nth-child(7){width:8.5em}
-.recent-session-table thead th:nth-child(8){width:14em}
+.recent-session-table thead th:nth-child(5){width:8em}
+.recent-session-table thead th:nth-child(6){width:6.5em}
+.recent-session-table thead th:nth-child(7){width:5.5em}
+.recent-session-table thead th:nth-child(8){width:13em}
 .recent-session-table thead .session-actions{width:var(--session-action-width)}
 .recent-session-table thead th{box-sizing:border-box}
 .recent-session-table .session-comparison :is(.reference-explanation-trigger,.reference-add){max-inline-size:100%}
-.recent-session-table :is(th,td):nth-child(-n+2){text-align:left}
-.recent-session-table :is(th,td):nth-child(n+3):nth-child(-n+8){text-align:center}
+.recent-session-table :is(th,td):nth-child(-n+3){text-align:left}
+.recent-session-table :is(th,td):nth-child(n+4):nth-child(-n+8){text-align:center}
 .recent-session-table .session-actions{
   position:sticky;inset-inline-end:0;z-index:1;text-align:right;box-shadow:-1px 0 var(--rule)
 }
 .recent-session-table thead .session-actions{z-index:2}
 .recent-session-table tbody .session-actions{background:var(--bg)}
 .recent-session-table tbody .session-row:is(:hover,:focus-within) .session-actions{background:var(--raised)}
-.recent-session-table td:nth-child(n+4):nth-child(-n+7){font-size:1.25em}
+.recent-session-table td:nth-child(n+5):nth-child(-n+7){font-size:1.25em}
 .lap-list-table tbody tr:hover{background:var(--bg)}
 .lap-list-table tbody .session-row:is(:hover,:focus-within){background:var(--raised)}
 .lap-list-table td small{font-size:.85em;color:var(--muted)}
 .track-layout-cell > :is(strong,small){white-space:normal;overflow-wrap:anywhere}
 .track-layout-cell > :is(strong,.track-layout-name){display:block}
 .track-layout-name{font-size:.85em;color:var(--muted);line-height:1.2}
-.recent-session-table .track-layout-cell .record-class-badge{padding-block:1px}
+.session-car-class,.session-car-model,.session-lap-distance{display:block}
+.session-car-model{overflow-wrap:anywhere}
+.session-car-class .record-class-badge{padding-block:1px}
+.recent-session-table td .session-lap-distance{font-size:.68em;white-space:nowrap}
 .recent-session-type{display:inline-flex;align-items:center;gap:.4em;white-space:nowrap}
 .recent-session-type[data-type="practice"]{color:#83c3f4}
 .recent-session-type[data-type="qual"]{color:#e9c675}

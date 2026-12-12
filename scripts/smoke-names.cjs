@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.103';
+  const version = '1.5.104';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -61,6 +61,12 @@ async function main() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     if (!server) {
+      const versions = await page.evaluate(() => [
+        gameVersionLabel('1.4000'), gameVersionLabel('1.5010'),
+        recordMeetsMinimum({gameVersion:'1.3990'},'1.400'),
+        recordMeetsMinimum({gameVersion:'1.4000'},'1.400')
+      ]);
+      assert.deepEqual(versions,['1.4.0.0','1.5.0.1',false,true]);
       const windowMinimum = await app.evaluate(({BrowserWindow,screen}) => {
         const win = BrowserWindow.getAllWindows()[0];
         const {workArea} = screen.getDisplayMatching(win.getBounds());
@@ -781,7 +787,7 @@ async function main() {
       await sessionData.getByRole('button',{name:'Close'}).click();
       await sessionData.waitFor({state:'hidden'});
       assert.deepEqual(await page.locator('#session-wrap thead th').allTextContents(),
-        ['Date and Time','Track','Session Type','Session Result','Best Lap','Laps','Distance Driven','Reference','Actions']);
+        ['Date and Time','Track','Car','Session Type','Session Result','Best Lap','Laps','Reference','Actions']);
       await page.locator('#evo-session-rows').getByRole('button',{name:'Open Telemetry'}).click();
       await page.waitForFunction(() => ready && selected?.evoId && primary?.channels['Ground Speed'] && primary?.channels['Throttle Pos']);
       assert.equal(await page.locator('#viewer').isVisible(),true);
