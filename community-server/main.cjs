@@ -15,7 +15,7 @@ const runFile = promisify(execFile);
 const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json');
 
 let window, server, pending = false;
-let settings, caddy;
+let settings, caddy, windowsServiceInstalled = false;
 let githubConfig = {}, githubPuller, githubCheck;
 let githubStatus = '', appQuitting = false, serverRelease, serverDownloadStatus = '';
 let closeApproved = false, closePromptOpen = false;
@@ -66,7 +66,13 @@ function serviceName() {
   return serverDisplayName().endsWith(' TPR Edition') ? 'TotalTelemetryCommunityTPR' : 'TotalTelemetryCommunity';
 }
 
+function hasWindowsServicePackage() {
+  return app.isPackaged && process.platform === 'win32' &&
+    fs.existsSync(path.join(process.resourcesPath,'service','CommunityService.exe'));
+}
+
 async function isServiceInstalled() {
+  if (!app.isPackaged || process.platform !== 'win32') return false;
   try {
     await runFile(path.join(process.env.SystemRoot,'System32','sc.exe'),['query',serviceName()],{windowsHide:true});
     return true;
@@ -97,7 +103,7 @@ function addresses() {
 }
 
 function snapshot() {
-  return {...settings, windowsServiceAvailable:app.isPackaged && process.platform === 'win32' && fs.existsSync(path.join(process.resourcesPath,'service','CommunityService.exe')), displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
+  return {...settings, windowsServiceAvailable:hasWindowsServicePackage(), windowsServiceInstalled, displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
 }
 
 function protectKey(key) {
@@ -326,7 +332,14 @@ else {
       trophyDiscordStatus = next.events.length ? 'Trophy activity posting is enabled.' : 'Trophy activity posting is off.';
       return trophyDiscordState();
     });
-    handle('community-host-state', snapshot);
+    handle('community-host-state', async () => {
+      try {
+        windowsServiceInstalled = await isServiceInstalled();
+      } catch (error) {
+        console.error('Could not check Windows service registration.',error.message);
+      }
+      return snapshot();
+    });
     handle('community-host-github-state', githubUpdateState);
     handle('community-host-github-check', () => checkGithubUpdates());
     handle('community-host-download-server', () => {
@@ -407,7 +420,8 @@ else {
       pending = true;
       let listener;
       try {
-        if (app.isPackaged && process.platform === 'win32' && await isServiceInstalled()) {
+        windowsServiceInstalled = await isServiceInstalled();
+        if (windowsServiceInstalled) {
           throw new Error('This edition is installed as a Windows service. Use Windows Services to start or stop it.');
         }
         listener = createCommunityServer({...next, serverVersion:app.getVersion(),

@@ -1,0 +1,47 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const {_electron:electron} = require('playwright');
+
+async function main() {
+  const [executable, mode] = process.argv.slice(2);
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(),'community-dashboard-'));
+  const listener = net.createServer();
+  await new Promise((resolve,reject) => listener.once('error',reject).listen(0,'127.0.0.1',resolve));
+  const {port} = listener.address();
+  await new Promise(resolve => listener.close(resolve));
+  await fs.writeFile(path.join(profile,'server-settings.json'),JSON.stringify({
+    port,scope:'local',directory:path.join(profile,'storage'),httpsEnabled:false
+  }));
+  const app = await electron.launch({executablePath:executable,args:['--disable-gpu','--user-data-dir=' + profile]});
+  try {
+    const page = await app.firstWindow();
+    const state = page.locator('#server-state-label');
+    if (mode === 'managed') {
+      await page.getByText('Managed by Windows',{exact:true}).waitFor();
+      assert.ok(await page.locator('#start').isDisabled());
+      assert.ok(await page.locator('#server-settings').isDisabled());
+    } else {
+      await page.locator('#start:enabled').waitFor();
+      assert.equal(await state.textContent(),'Stopped');
+      await page.locator('#key').fill('windows-dashboard-test-shared-key');
+      await page.locator('#owner-password').fill('windows-dashboard-test-owner-password');
+      await page.locator('#start').click();
+      await page.getByText('Running',{exact:true}).waitFor();
+      await page.locator('#stop').click();
+      await page.locator('#start:enabled').waitFor();
+    }
+  } finally {
+    try { await app.close(); }
+    finally { await fs.rm(profile,{recursive:true,force:true,maxRetries:3}); }
+  }
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

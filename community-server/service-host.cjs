@@ -29,6 +29,7 @@ async function runService(configFile, runtimeDirectory, stopFile) {
   const caddy = createCaddyHost(path.join(__dirname,'..','caddy','caddy.exe'),path.join(runtimeDirectory,'Caddy'),output => {
     void stop(1,'Caddy stopped. ' + output);
   });
+  process.once('exit',() => { void caddy.stop(); });
   let server, timer, stopping;
   const sockets = new Set();
 

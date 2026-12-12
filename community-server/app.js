@@ -22,12 +22,17 @@ function showMessage(text, error = false) {
 
 function render() {
   const running = Boolean(state?.running);
-  $('windows-service-help').hidden = !state?.windowsServiceAvailable;
+  const managed = Boolean(state?.windowsServiceInstalled);
+  $('host-mode-help').textContent = managed
+    ? 'Use Windows Services to start or stop hosting.'
+    : state?.windowsServiceAvailable
+      ? 'Keep this app open while hosting. For hosting at startup, see Windows service setup in the bundled README.'
+      : 'Keep this app open while hosting.';
   $('server-version').textContent = state?.version ? 'v' + state.version : '';
   $('server-state-label').textContent = busy ? (running ? 'Stopping…' : 'Starting…') :
-    !state ? 'Unavailable' : running ? 'Running' : 'Stopped';
+    !state ? 'Unavailable' : managed ? 'Managed by Windows' : running ? 'Running' : 'Stopped';
   $('server-state').dataset.state = busy ? 'busy' : running ? 'running' : 'stopped';
-  $('server-settings').disabled = busy || !state || running;
+  $('server-settings').disabled = busy || !state || managed || running;
   for (const id of ['minimum-game-version','minimum-evo-record-date']) $(id).disabled = $('server-settings').disabled;
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
   document.documentElement.toggleAttribute('data-public-edition',publicUpdates);
@@ -50,7 +55,7 @@ function render() {
     $(id).parentElement.hidden = $('tpr-updates').hidden;
   }
   renderServerRelease();
-  $('start').disabled = busy || !state || running;
+  $('start').disabled = busy || !state || managed || running;
   $('stop').disabled = busy || !running;
   for (const id of ['address','address-text','copy-address','copy-key','copy-owner']) $(id).disabled = !running;
   const address = $('address');

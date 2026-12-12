@@ -37,6 +37,8 @@ jobs:
       - name: Verify the archive checksum
         shell: bash
         run: cd packages && sha256sum -c server.sha256
+      - name: Install the dashboard test dependency
+        run: npm install --no-save --no-audit --no-fund playwright@1.56.1
       - name: Exercise the installed Windows service
         shell: powershell
         run: |

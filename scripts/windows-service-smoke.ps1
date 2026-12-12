@@ -14,6 +14,14 @@ $listener.Stop()
 $headers = @{ Authorization = "Bearer $key" }
 $base = "http://127.0.0.1:$port"
 $private = Join-Path $Package 'resources\service\private'
+$ready = Join-Path $private 'runtime\ready'
+$exe = Join-Path $Package "$($manifest.productName).exe"
+
+function Test-Dashboard {
+    param([string]$Mode)
+    node (Join-Path $PSScriptRoot 'windows-service-dashboard-smoke.cjs') $exe $Mode
+    if ($LASTEXITCODE -ne 0) { throw "The $Mode dashboard failed its smoke test." }
+}
 
 try {
     New-Item -ItemType Directory -Path $data -Force | Out-Null
@@ -29,16 +37,34 @@ try {
     try { Invoke-RestMethod -Uri "$base/v1/track-records" -ErrorAction Stop; throw 'Authentication was bypassed.' }
     catch { if ($_.Exception.Response.StatusCode.value__ -ne 401) { throw } }
     if (!(Test-Path -LiteralPath (Join-Path $data '.evo-laps'))) { throw 'The service could not write to community storage.' }
+    Test-Dashboard managed
+
+    $workerPid = [int](Get-Content -LiteralPath $ready -Raw)
+    Stop-Process -Id $workerPid -Force
+    $limit = [DateTime]::UtcNow.AddSeconds(55)
+    $recovered = $false
+    while ([DateTime]::UtcNow -lt $limit) {
+        try {
+            $newPid = Get-Content -LiteralPath $ready -Raw
+            if ([int]$newPid -ne $workerPid) {
+                $reply = Invoke-RestMethod -Uri "$base/v1/track-records" -Headers $headers -TimeoutSec 2
+                if ($reply.serverVersion -eq $manifest.version) { $recovered = $true; break }
+            }
+        } catch {}
+        Start-Sleep -Milliseconds 500
+    }
+    if (!$recovered) { throw 'Windows did not recover after the host process exited unexpectedly.' }
 
     & $script -Action Stop
     if ((Get-Service $name).Status -ne 'Stopped') { throw 'The service did not stop.' }
-    if (Test-Path -LiteralPath (Join-Path $private 'runtime\ready')) { throw 'The host did not shut down cleanly.' }
+    if (Test-Path -LiteralPath $ready) { throw 'The host did not shut down cleanly.' }
     & $script -Action Start
     & $script -Action Restart
     & $script -Action Uninstall
     if (Get-Service $name -ErrorAction SilentlyContinue) { throw 'The service is still registered.' }
     if (!(Test-Path -LiteralPath (Join-Path $private 'settings.json')) -or
         !(Test-Path -LiteralPath (Join-Path $data 'existing-data.txt'))) { throw 'Uninstall did not preserve data.' }
+    Test-Dashboard portable
     & $script -Action Install
     & $script -Action Uninstall
 } finally {

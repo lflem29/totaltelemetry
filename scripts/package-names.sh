@@ -20,18 +20,8 @@ if [[ "$APP_KIND" == desktop ]]; then
 else
   unzip -q baseline -d win
   app=win/resources/app
-  for file in app.js main.cjs preload.cjs index.html style.css server.cjs github-updates.cjs caddy-host.cjs service-host.cjs trophy-discord.cjs; do
-    cp "community-server/$file" "$app/"
-  done
   [[ -f "win/$product.exe" && -f win/resources/caddy/caddy.exe ]]
-  mkdir -p win/resources/service
-  wrapper=win/resources/service/CommunityService.exe
-  curl --fail --silent --show-error --location \
-    https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW.NET461.exe --output "$wrapper"
-  echo "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f  $wrapper" | sha256sum -c
-  curl --fail --silent --show-error --location \
-    https://raw.githubusercontent.com/winsw/winsw/v2.12.0/LICENSE.txt --output win/resources/service/WinSW-LICENSE.txt
-  cp community-server/manage-windows-service.ps1 community-server/README.md win/
+  bash scripts/stage-community-service.sh win
 fi
 
 node - "$app/package.json" "$product" "$APP_KIND" <<'JS'
