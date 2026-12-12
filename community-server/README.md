@@ -28,7 +28,7 @@ Open the server dashboard as administrator from the package you want to use unde
 
 ### Update an installed service
 
-Open the dashboard as administrator, check for server updates, and choose **Update Server App and Service**. It downloads and verifies the ZIP, then stages the new copy in **Program Files** before stopping the old service. The new service must respond on the existing port before the update completes. If startup fails, Windows switches back to the previous package. The update keeps the storage folder, credentials, HTTPS certificate, startup type, and running or stopped state. The dashboard reopens from the new package after success.
+Open the dashboard as administrator, check for server updates, and choose **Update Server App and Service**. It downloads and verifies the ZIP, then stages the new copy in **Program Files** before stopping the old service. The new service must respond on the existing port before the update completes. If startup fails, Windows switches back to the previous package. The update keeps the storage folder, credentials, HTTPS certificate, startup type, and running or stopped state. The dashboard reopens from the new package after success. Installation and successful service upgrades create or update one desktop shortcut for the Windows account running setup. The shortcut uses the edition name without a version number.
 
 ### Return to desktop hosting
 

@@ -11,6 +11,7 @@ const path = require('node:path');
 const {promisify} = require('node:util');
 const {installServerUpdate} = require('../community-server/install-server-update.cjs');
 const {windowsService} = require('../community-server/windows-service.cjs');
+const {readDesktopShortcut} = require('./windows-update-install-smoke.cjs');
 
 const run = promisify(execFile);
 const [archivePath,previousFolder,product] = process.argv.slice(2);
@@ -54,6 +55,10 @@ async function main() {
     await powershell(['-Command',"$ErrorActionPreference='Stop';" + installer]);
     installed = true;
     assert.equal(await check(),oldManifest.version);
+    const previousExecutable = path.join(previousFolder,product + '.exe');
+    await powershell(['-File',path.resolve(__dirname,'../community-server/server-desktop-shortcut.ps1'),
+      '-Executable',previousExecutable,'-Edition',product]);
+    assert.equal(await readDesktopShortcut(product),previousExecutable);
     const recovery = async () => (await run('sc.exe',['qfailure',edition])).stdout.trim();
     const originalRecovery = await recovery();
     const original = JSON.parse(await promises.readFile(localFile(previousFolder,'settings.json'),'utf8'));
@@ -68,6 +73,7 @@ async function main() {
     await assert.rejects(windowsService(broken,edition).change('Update'),/previous service is running/i);
     assert.equal(await check(),oldManifest.version);
     assert.equal(await recovery(),originalRecovery);
+    assert.equal(await readDesktopShortcut(product),previousExecutable);
 
     await windowsService(previousFolder,edition).change('Stop');
     const target = await installServerUpdate(archive,digest,folderName,{stageForService:true});
@@ -76,6 +82,7 @@ async function main() {
     const service = windowsService(target,edition);
     await service.change('Update');
     current = target;
+    assert.equal(await readDesktopShortcut(product),path.join(target,product + '.exe'));
     assert.equal(await service.status(),'stopped');
     assert.equal(await recovery(),originalRecovery);
     if (process.env.EDITION === 'tpr' && !original.updatesFolder) {

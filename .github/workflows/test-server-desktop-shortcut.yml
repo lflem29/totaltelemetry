@@ -1,0 +1,44 @@
+name: Verify the Community Server desktop shortcut
+on:
+  push:
+    branches: [server-desktop-shortcut]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      EDITION: standard
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the verified previous Windows package
+        shell: bash
+        run: |
+          gh release download 'community-server-v1.5.025' -R "$GITHUB_REPOSITORY" --pattern 'Total-Telemetry-Community-Server-1.5.025-win-x64.zip'
+          echo 'f1c3239c18a148d76e7da1ecf22c10ec558923e831c8b41d2db835ae4f5a328e  Total-Telemetry-Community-Server-1.5.025-win-x64.zip' | sha256sum -c
+      - name: Stage the new application files and test its Windows shortcuts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $previous = Join-Path $env:ProgramFiles 'Total Telemetry shortcut baseline'
+          $candidate = Join-Path $env:RUNNER_TEMP 'shortcut-candidate'
+          Expand-Archive -LiteralPath 'Total-Telemetry-Community-Server-1.5.025-win-x64.zip' -DestinationPath $previous
+          Expand-Archive -LiteralPath 'Total-Telemetry-Community-Server-1.5.025-win-x64.zip' -DestinationPath $candidate
+          $app = Join-Path $candidate 'resources/app'
+          Copy-Item -LiteralPath 'community-server/manage-windows-service.ps1' -Destination $candidate -Force
+          Copy-Item -LiteralPath @('community-server/install-server-update.cjs','community-server/server-desktop-shortcut.ps1') -Destination $app -Force
+          foreach ($manifest in @((Join-Path $app 'package.json'),'community-server/package.json')) {
+              $json = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+              $json.version = '1.5.026'
+              [IO.File]::WriteAllText((Resolve-Path -LiteralPath $manifest).Path,($json | ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
+          }
+          $candidateZip = Join-Path $env:RUNNER_TEMP 'shortcut-candidate.zip'
+          Compress-Archive -Path (Join-Path $candidate '*') -DestinationPath $candidateZip -CompressionLevel Fastest
+          node scripts/windows-update-install-smoke.cjs $candidateZip 'Total Telemetry Community Server.exe'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/windows-service-update-smoke.cjs $candidateZip $previous 'Total Telemetry Community Server'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

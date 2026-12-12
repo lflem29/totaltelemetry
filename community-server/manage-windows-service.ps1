@@ -523,6 +523,11 @@ try {
         $recovery = $null
     }
     Set-HostingFirewall ([bool]$settings.httpsHostname)
+    try {
+        & (Join-Path $packageRoot 'resources\app\server-desktop-shortcut.ps1') -Executable $packageExe -Edition $edition
+    } catch {
+        Write-Warning "Could not update the desktop shortcut. $($_.Exception.Message)"
+    }
     if ($updating) {
         Write-Output "$edition $($manifest.version) was verified and the previous hosting state was restored."
     } else {

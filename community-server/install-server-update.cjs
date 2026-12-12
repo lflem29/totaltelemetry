@@ -80,10 +80,10 @@ try {
     exit 1
 }`;
   const powershell = path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  let directory;
   try {
     const {stdout} = await runFile(powershell,['-NoProfile','-NonInteractive','-EncodedCommand',encode(launch)],{windowsHide:true});
-    const directory = stdout.trim();
-    return stageForService ? directory : 'Installed Community Server to ' + directory + '.';
+    directory = stdout.trim();
   } catch (error) {
     if (error.code === 2) throw new Error('Windows administrator approval was cancelled. The ZIP is still in Downloads.');
     if (error.code === 3) {
@@ -93,6 +93,18 @@ try {
     }
     if (error.code === 4) throw new Error('The ZIP failed checksum verification. Download a fresh copy before installing.');
     throw new Error('Could not install the server in Program Files. The verified ZIP is still in Downloads.');
+  }
+  if (stageForService) return directory;
+
+  const edition = folderName.slice(0,folderName.lastIndexOf(' V'));
+  const status = 'Installed Community Server to ' + directory + '.';
+  try {
+    await runFile(powershell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
+      '-File',path.join(__dirname,'server-desktop-shortcut.ps1'),'-Executable',path.join(directory,edition + '.exe'),'-Edition',edition],
+      {windowsHide:true,timeout:10_000});
+    return status;
+  } catch {
+    return status + ' Could not create the desktop shortcut for this Windows account.';
   }
 }
 
