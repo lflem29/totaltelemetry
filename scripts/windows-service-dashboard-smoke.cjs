@@ -25,6 +25,7 @@ async function main() {
       await state.filter({hasText:/^Running$/}).waitFor();
       assert.match(await page.locator('#host-mode-help').textContent(),/^Windows service/);
       await page.getByRole('button',{name:'Update Server App and Service',exact:true}).waitFor();
+      assert.ok(await page.locator('#open-server-download').isHidden());
       assert.equal(await page.locator('#stop').isEnabled(),true);
       assert.ok(await page.locator('#start').isDisabled());
       assert.ok(await page.locator('#port').isDisabled());
@@ -32,6 +33,7 @@ async function main() {
       await page.locator('#start:enabled').waitFor();
       assert.equal(await state.textContent(),'Stopped');
       assert.ok(await page.locator('#update-windows-service').isHidden());
+      assert.ok(await page.locator('#open-server-download').isVisible());
       await page.locator('#key').fill('windows-dashboard-test-shared-key');
       await page.locator('#owner-password').fill('windows-dashboard-test-owner-password');
       await page.locator('#start').click();

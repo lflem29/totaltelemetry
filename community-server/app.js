@@ -227,7 +227,7 @@ function renderServerRelease() {
   const version = githubUpdate?.serverRelease;
   const disabled = !version || githubUpdate.busy;
   const serviceInstalled = Boolean(state?.windowsServiceAvailable && state?.windowsServiceInstalled);
-  $('install-server-update').hidden = serviceInstalled;
+  $('open-server-download').hidden = $('install-server-update').hidden = serviceInstalled;
   $('update-windows-service').hidden = !serviceInstalled;
   $('open-server-download').disabled = $('install-server-update').disabled = disabled;
   $('update-windows-service').disabled = disabled || busy;
