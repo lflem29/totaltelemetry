@@ -319,7 +319,25 @@ if ($existingSettings) {
     }
 }
 
-foreach ($dataPath in @($settings.directory,$settings.updatesFolder) | Where-Object { $_ }) {
+$legacyUpdatesFolder = $null
+$fixedUpdatesFolder = $null
+if ($edition.EndsWith(' TPR Edition')) {
+    $fixedUpdatesFolder = Join-Path $env:ProgramData 'Total Telemetry\TPR Updates'
+    if ($saved.updatesFolderMode -eq 'custom' -or (!$DashboardRequest -and !$repair -and $UpdatesFolder -and
+            $PSBoundParameters.ContainsKey('UpdatesFolder'))) {
+        if ($settings -is [System.Collections.IDictionary]) {
+            $settings['updatesFolderMode'] = 'custom'
+        } else {
+            $settings | Add-Member -Force -NotePropertyName updatesFolderMode -NotePropertyValue 'custom'
+        }
+    } elseif (!$settings.updatesFolder -or ($settings.updatesFolderMode -ne 'custom' -and
+        $settings.updatesFolder -match '\Total Telemetry Community Server TPR Edition V\d+\.\d+\.\d+(?: Update [a-f0-9]{8})?\TPR Updates\?$')) {
+        $legacyUpdatesFolder = $settings.updatesFolder
+        $settings.updatesFolder = $fixedUpdatesFolder
+        $reuse = $false
+    }
+}
+foreach ($dataPath in @($settings.directory,$settings.updatesFolder,$legacyUpdatesFolder) | Where-Object { $_ }) {
     $actual = Get-FullLocalFolder $dataPath
     $comparison = [StringComparison]::OrdinalIgnoreCase
     if ($actual.Equals($packageRoot,$comparison) -or $packageRoot.StartsWith($actual + '\',$comparison) -or
@@ -373,6 +391,20 @@ $settingsChanged = $false
 $serviceChanged = $false
 $previousXml = $null
 try {
+    if ($fixedUpdatesFolder -and $settings.updatesFolder -eq $fixedUpdatesFolder) {
+        [void][IO.Directory]::CreateDirectory($fixedUpdatesFolder)
+        Set-ServiceAccess $fixedUpdatesFolder ([Security.Principal.WindowsIdentity]::GetCurrent().User) 'M'
+        if ($legacyUpdatesFolder) {
+            $helper = Join-Path $packageRoot 'resources\app\tpr-updates-folder.cjs'
+            $previous = $env:ELECTRON_RUN_AS_NODE
+            try {
+                $env:ELECTRON_RUN_AS_NODE = '1'
+                Invoke-Native $packageExe @($helper,$legacyUpdatesFolder,$fixedUpdatesFolder) | Out-Null
+            } finally {
+                $env:ELECTRON_RUN_AS_NODE = $previous
+            }
+        }
+    }
     if ($repair) {
         if ($registered.State -ne 'Stopped') {
             Stop-Service -Name $serviceName

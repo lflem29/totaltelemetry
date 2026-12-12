@@ -13,11 +13,12 @@ const {copyCertificates} = require('./certificate-copy.cjs');
 const {discordWebhook, createTrophyPoster} = require('./trophy-discord.cjs');
 const {windowsService} = require('./windows-service.cjs');
 const {installServerUpdate} = require('./install-server-update.cjs');
+const {defaultTprUpdatesFolder,isLegacyTprUpdatesFolder,migrateTprUpdatesFolder} = require('./tpr-updates-folder.cjs');
 const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json');
 
 let window, server, pending = false;
 let settings, caddy, serviceController, serviceStatus = 'absent', migratedService = false;
-let githubConfig = {}, githubPuller, githubCheck, tprUpdatesFolder;
+let githubConfig = {}, githubPuller, githubCheck, tprUpdatesFolder, customTprUpdatesFolder = false;
 let githubStatus = '', appQuitting = false, serverRelease, serverDownloadStatus = '';
 let closeApproved = false, closePromptOpen = false;
 let trophyDiscord = {}, trophyDiscordStatus = '';
@@ -70,24 +71,63 @@ async function refreshServiceStatus() {
 
 const tprUpdatesPath = () => path.join(app.getPath('userData'),'tpr-updates-folder.json');
 
-function loadTprUpdatesFolder() {
-  const packageRoot = path.dirname(process.execPath);
-  const defaultFolder = path.join(packageRoot,'TPR Updates');
+async function loadTprUpdatesFolder() {
+  const fixedFolder = defaultTprUpdatesFolder();
+  let previous = path.join(path.dirname(process.execPath),'TPR Updates');
+  let savedFolder;
   try {
     const saved = JSON.parse(fs.readFileSync(tprUpdatesPath(),'utf8'));
-    if (typeof saved === 'string' && path.isAbsolute(saved)) return saved;
+    const folder = typeof saved === 'string' ? saved : saved?.folder;
+    if (typeof folder === 'string' && path.isAbsolute(folder)) {
+      savedFolder = folder;
+      previous = folder;
+      customTprUpdatesFolder = saved?.custom === true || (typeof saved === 'string' &&
+        folder.toLowerCase() !== fixedFolder.toLowerCase() && !isLegacyTprUpdatesFolder(folder));
+    }
   } catch {}
-  return defaultFolder;
+  if (serviceStatus !== 'absent') {
+    if (serviceStatus !== 'unavailable') {
+      try {
+        if (await serviceController.isAdministrator()) {
+          const registered = (await readRegisteredService()).settings;
+          if (rememberServiceUpdatesFolder(registered)) return registered.updatesFolder;
+        }
+      } catch (error) {
+        console.error('Could not read the service updates folder.',error.message);
+      }
+    }
+    return savedFolder || fixedFolder;
+  }
+  if (customTprUpdatesFolder || previous.toLowerCase() === fixedFolder.toLowerCase()) return previous;
+  try {
+    await migrateTprUpdatesFolder(previous,fixedFolder);
+    saveTprUpdatesFolder(fixedFolder);
+    return fixedFolder;
+  } catch (error) {
+    console.error('Could not migrate the TPR updates folder.',error.message);
+    return savedFolder || fixedFolder;
+  }
 }
 
-function saveTprUpdatesFolder(folder) {
-  const file = tprUpdatesPath();
-  const temporary = file + '.' + randomUUID();
-  try {
-    fs.writeFileSync(temporary,JSON.stringify(folder),{flag:'wx'});
-    fs.renameSync(temporary,file);
-  } finally {
-    fs.rmSync(temporary,{force:true});
+function saveTprUpdatesFolder(folder, custom = false) {
+  writeDashboardJson(tprUpdatesPath(),{folder,custom});
+}
+
+function rememberServiceUpdatesFolder(configuration) {
+  if (!configuration?.updatesFolder || !path.isAbsolute(configuration.updatesFolder)) return false;
+  const {updatesFolder,updatesFolderMode} = configuration;
+  customTprUpdatesFolder = updatesFolderMode === 'custom' ||
+    (updatesFolder.toLowerCase() !== defaultTprUpdatesFolder().toLowerCase() && !isLegacyTprUpdatesFolder(updatesFolder));
+  saveTprUpdatesFolder(updatesFolder,customTprUpdatesFolder);
+  return true;
+}
+
+async function refreshServiceUpdatesFolder() {
+  if (!tprUpdatesFolder) return;
+  const configuration = (await readRegisteredService()).settings;
+  if (rememberServiceUpdatesFolder(configuration) && tprUpdatesFolder !== configuration.updatesFolder) {
+    tprUpdatesFolder = configuration.updatesFolder;
+    githubPuller = createReleasePuller(tprUpdatesFolder,undefined,undefined,app.getVersion(),false);
   }
 }
 
@@ -287,6 +327,7 @@ function serviceSettings(next) {
   webhook?.searchParams.delete('wait');
   return {...next, httpsHostname:next.httpsEnabled ? next.httpsHostname : '',
     updatesFolder:updatesDirectory() || publicUpdatesDirectory(),
+    ...(customTprUpdatesFolder && {updatesFolderMode:'custom'}),
     certificates:next.httpsEnabled ? path.join(desktopCaddyDirectory(next),'certificates') : undefined,
     trophyDiscordWebhook:webhook?.href,trophyDiscordEvents:config.events};
 }
@@ -319,7 +360,7 @@ function restoreDesktopSettings(saved) {
   if (updates && path.isAbsolute(updates)) {
     if (publicUpdatesDirectory()) next.desktopUpdatesFolder = updates;
     else {
-      saveTprUpdatesFolder(updates);
+      rememberServiceUpdatesFolder(configuration);
       tprUpdatesFolder = updates;
     }
   }
@@ -373,14 +414,18 @@ else {
     if (window?.isMinimized()) window.restore();
     window?.focus();
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     settings = loadSettings();
     if (app.isPackaged && process.platform === 'win32') {
       const name = serverDisplayName().endsWith(' TPR Edition') ? 'TotalTelemetryCommunityTPR' : 'TotalTelemetryCommunity';
       serviceController = windowsService(path.dirname(process.execPath),name);
       migratedService = fs.existsSync(path.join(app.getPath('userData'),'windows-service-installed'));
     }
-    if (app.isPackaged && serverDisplayName().endsWith(' TPR Edition')) tprUpdatesFolder = loadTprUpdatesFolder();
+    if (serviceController && serverDisplayName().endsWith(' TPR Edition')) {
+      try { await refreshServiceStatus(); }
+      catch { serviceStatus = 'unavailable'; }
+      tprUpdatesFolder = await loadTprUpdatesFolder();
+    }
     trophyDiscord = loadTrophyDiscord();
     const updateFolder = updatesDirectory() || publicUpdatesDirectory();
     if (updateFolder) {
@@ -594,7 +639,8 @@ else {
       if (result.canceled) return snapshot();
       if (pending || server || serviceStatus !== 'absent') throw new Error('The server state changed. Try again when desktop hosting is stopped.');
       const folder = result.filePaths[0];
-      saveTprUpdatesFolder(folder);
+      saveTprUpdatesFolder(folder,true);
+      customTprUpdatesFolder = true;
       tprUpdatesFolder = folder;
       githubPuller = createReleasePuller(folder,undefined,undefined,app.getVersion(),false);
       if (githubCheck) githubCheck.abort();
@@ -656,7 +702,7 @@ else {
         serviceStatus = 'running';
         migratedService = true;
         try {
-          if (tprUpdatesFolder) saveTprUpdatesFolder(tprUpdatesFolder);
+          await refreshServiceUpdatesFolder();
           fs.writeFileSync(path.join(app.getPath('userData'),'windows-service-installed'),'');
         } catch (error) {
           console.error('Could not record the service migration in the dashboard profile.',error.message);
@@ -697,6 +743,10 @@ else {
         try { fallback = serviceSettings(settings); } catch {}
         await serviceController.change('Reinstall',fallback);
         serviceStatus = 'running';
+        try { await refreshServiceUpdatesFolder(); }
+        catch (error) {
+          console.error('Could not refresh the dashboard updates folder.',error.message);
+        }
         return snapshot();
       } finally {
         pending = false;

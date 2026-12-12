@@ -21,6 +21,8 @@ const webhook = 'https://discord.com/api/webhooks/123/fake-dashboard-only?thread
 async function main() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(),'service-dashboard-'));
   const directory = path.join(profile,'Existing community – storage');
+  const programData = path.join(profile,'ProgramData');
+  const env = {...process.env,ProgramData:programData};
   const tpr = process.env.EDITION === 'tpr';
   const oldUpdates = path.join(profile,'Previous TPR Updates folder');
   if (tpr) {
@@ -42,7 +44,7 @@ async function main() {
   let app, installed, registeredManager = manager;
   console.log('Opening the packaged dashboard with existing settings.');
   try {
-    app = await electron.launch({executablePath:executable,args:['--disable-gpu','--user-data-dir=' + profile]});
+    app = await electron.launch({executablePath:executable,args:['--disable-gpu','--user-data-dir=' + profile],env});
     const page = await app.firstWindow();
     page.setDefaultTimeout(15_000);
     const start = page.locator('#start');
@@ -56,6 +58,11 @@ async function main() {
     assert.match(await page.locator('#host-mode-help').textContent(),/^Desktop hosting/);
     await assertUnregistered();
     await assert.rejects(health);
+    const fixedUpdates = path.join(programData,'Total Telemetry','TPR Updates');
+    if (tpr) {
+      assert.equal(await page.locator('#open-tpr-updates').getAttribute('title'),fixedUpdates);
+      assert.ok((await fs.stat(fixedUpdates)).isDirectory());
+    }
     await page.locator('#key').fill(key);
     await page.locator('#owner-password').fill(owner);
     if (tpr) {
@@ -175,7 +182,7 @@ async function main() {
       await stop.click();
       await assertStatus('Stopped');
       await app.close();
-      app = await electron.launch({executablePath:repairExecutable,args:['--disable-gpu','--user-data-dir=' + profile]});
+      app = await electron.launch({executablePath:repairExecutable,args:['--disable-gpu','--user-data-dir=' + profile],env});
       const repairPage = await app.firstWindow();
       await repairPage.locator('#server-state-label').filter({hasText:/^Stopped$/}).waitFor();
       assert.match(await repairPage.locator('#host-mode-help').textContent(),/^Windows service/);
@@ -192,6 +199,32 @@ async function main() {
       console.log('Repaired a disabled service and verified recovery from a different installed copy.');
       await repairPage.getByRole('button',{name:'Check Connection',exact:true}).click();
       await repairPage.locator('#message').filter({hasText:'The local server responded on port'}).waitFor();
+
+      if (tpr) {
+        const legacyFolder = path.join(profile,'Total Telemetry Community Server TPR Edition V1.5.013','TPR Updates');
+        const installer = 'Total-Telemetry-TPR-Edition-1.5.106-Requires-Server-1.5.000-Setup.exe';
+        const beta = 'Total-Telemetry-TPR-Edition-1.5.107-Beta-Requires-Server-1.5.000-Setup.exe';
+        await fs.mkdir(legacyFolder,{recursive:true});
+        await fs.writeFile(path.join(legacyFolder,installer),'existing stable installer');
+        await fs.writeFile(path.join(legacyFolder,installer + '.github.json'),'existing metadata');
+        await fs.writeFile(path.join(legacyFolder,beta),'old beta installer');
+        await fs.writeFile(path.join(fixedUpdates,beta),'new beta installer');
+        const serviceSettingsFile = path.join(repairedPrivate,'settings.json');
+        const legacySettings = {...saved,updatesFolder:legacyFolder};
+        delete legacySettings.updatesFolderMode;
+        await repairPage.locator('#stop').click();
+        await repairPage.locator('#server-state-label').filter({hasText:/^Stopped$/}).waitFor();
+        await fs.writeFile(serviceSettingsFile,JSON.stringify(legacySettings));
+        await reinstall(app,repairPage);
+        await repairPage.waitForFunction(folder => document.querySelector('#open-tpr-updates').title === folder,fixedUpdates);
+        const configuration = JSON.parse(await fs.readFile(serviceSettingsFile,'utf8'));
+        assert.equal(await fs.realpath(configuration.updatesFolder),await fs.realpath(fixedUpdates));
+        assert.equal(await fs.readFile(path.join(fixedUpdates,installer),'utf8'),'existing stable installer');
+        assert.equal(await fs.readFile(path.join(fixedUpdates,installer + '.github.json'),'utf8'),'existing metadata');
+        assert.equal(await fs.readFile(path.join(fixedUpdates,beta),'utf8'),'new beta installer');
+        assert.equal(await fs.readFile(path.join(legacyFolder,installer),'utf8'),'existing stable installer');
+        assert.equal((await health()).status,200);
+      }
 
       await repairPage.getByRole('button',{name:'Uninstall Windows Service',exact:true}).click();
       await Promise.race([
