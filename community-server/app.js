@@ -25,24 +25,27 @@ function render() {
   const managed = Boolean(state?.windowsServiceInstalled);
   const running = Boolean(state?.running || serviceStatus === 'running');
   const moving = serviceStatus === 'starting' || serviceStatus === 'stopping';
+  const serviceUnavailable = serviceStatus === 'unavailable';
   $('host-mode-help').textContent = managed
     ? 'Windows service · Use Check Connection to test the local server endpoint.'
-    : 'Keep this app open while hosting.';
+    : serviceUnavailable && !running
+      ? 'Windows service status is unavailable. Checking again automatically.'
+      : 'Desktop hosting · Keep this app open while hosting.';
   $('server-version').textContent = state?.version ? 'v' + state.version : '';
   $('server-state-label').textContent = busy ? actionLabel : running ? 'Running' :
     !state || serviceStatus === 'unavailable' ? 'Unavailable' :
     moving ? (serviceStatus === 'starting' ? 'Starting…' : 'Stopping…') :
     serviceStatus === 'paused' ? 'Paused' : 'Stopped';
   $('server-state').dataset.state = busy || moving ? 'busy' : running ? 'running' : 'stopped';
-  $('install-windows-service').hidden = !state?.windowsServiceAvailable || managed;
+  $('install-windows-service').hidden = !state?.windowsServiceAvailable || managed || serviceUnavailable;
   $('install-windows-service').disabled = busy || moving;
-  $('reinstall-windows-service').hidden = !state?.windowsServiceAvailable || !managed || serviceStatus === 'unavailable';
+  $('reinstall-windows-service').hidden = !state?.windowsServiceAvailable || !managed;
   $('reinstall-windows-service').disabled = busy || moving;
   $('uninstall-windows-service').hidden = $('reinstall-windows-service').hidden;
   $('uninstall-windows-service').disabled = busy || moving || checkingConnection;
   $('check-service-connection').hidden = $('reinstall-windows-service').hidden || !running;
   $('check-service-connection').disabled = busy || moving || checkingConnection;
-  $('server-settings').disabled = busy || !state || managed || running;
+  $('server-settings').disabled = busy || !state || managed || running || serviceUnavailable;
   for (const id of ['minimum-game-version','minimum-evo-record-date']) $(id).disabled = $('server-settings').disabled;
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
   document.documentElement.toggleAttribute('data-public-edition',publicUpdates);
@@ -53,7 +56,7 @@ function render() {
   $('tpr-updates').hidden = !state?.updatesDirectory && !publicUpdates;
   $('desktop-updates-heading').textContent = publicUpdates ? 'Desktop Updates' : 'TPR Updates';
   $('choose-tpr-updates').hidden = publicUpdates || !state?.windowsServiceAvailable;
-  $('choose-tpr-updates').disabled = busy || managed || running;
+  $('choose-tpr-updates').disabled = busy || managed || running || serviceUnavailable;
   $('open-tpr-updates').title = state?.updatesDirectory || state?.publicUpdatesDirectory || '';
   $('open-tpr-updates').textContent = publicUpdates ? 'Open Desktop Updates Folder' : 'Open TPR Updates Folder';
   $('public-updates-help').hidden = !publicUpdates;
@@ -68,7 +71,7 @@ function render() {
     $(id).parentElement.hidden = $('tpr-updates').hidden;
   }
   renderServerRelease();
-  $('start').disabled = busy || !state || running || managed && serviceStatus !== 'stopped';
+  $('start').disabled = busy || !state || running || serviceUnavailable || managed && serviceStatus !== 'stopped';
   $('stop').disabled = busy || !running && serviceStatus !== 'paused';
   $('open-trophy-discord').disabled = managed || busy;
   for (const id of ['address','address-text','copy-address','copy-key','copy-owner']) $(id).disabled = !running || managed && !state.migratedService;
@@ -181,7 +184,7 @@ $('server-form').onsubmit = event => {
 $('install-windows-service').onclick = () => {
   if (!$('server-form').reportValidity()) return;
   const options = serverFormSettings();
-  void changeServer(() => communityHost.installWindowsService(options),'Windows service installed and running.','Installing…');
+  void changeServer(() => communityHost.installWindowsService(options),'Windows service installed and running.','Service Setup…');
 };
 $('reinstall-windows-service').onclick = () => {
   void changeServer(() => communityHost.reinstallWindowsService(),'Windows service reinstalled and running.','Reinstalling…');
@@ -376,7 +379,7 @@ const initialRender = (async () => {
   render();
   void refreshRecordSummary();
   setInterval(refreshRecordSummary,30_000);
-  if (state?.windowsServiceAvailable) {
+  if (state?.windowsServiceAvailable || state?.windowsServiceStatus === 'unavailable') {
     let checking = false;
     setInterval(async () => {
       if (busy || checking || checkingConnection) return;

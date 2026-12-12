@@ -112,7 +112,7 @@ function addresses() {
 
 function snapshot() {
   return {...settings, windowsServiceAvailable:serviceController?.available, windowsServiceStatus:serviceStatus,
-    windowsServiceInstalled:serviceStatus !== 'absent', migratedService, displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
+    windowsServiceInstalled:serviceStatus !== 'absent' && serviceStatus !== 'unavailable', migratedService, displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
 }
 
 function protectKey(key) {
@@ -632,9 +632,18 @@ else {
       try {
         if (!await canSetUpWindowsService()) return null;
         await refreshServiceStatus();
+        if (serviceStatus === 'unavailable') throw new Error('Could not verify the Windows service status. Try again.');
         if (serviceStatus !== 'absent') throw new Error('This edition is already managed by Windows.');
         const next = previous || hostingSettings(values);
         const payload = serviceSettings(next);
+        const confirm = await dialog.showMessageBox(window,{
+          type:'question',title:'Install as Windows Service',message:'Switch to Windows service hosting?',
+          detail:'The service will start now and start automatically with Windows. Your settings and shared files will be kept.',
+          buttons:['Install Service','Cancel'],defaultId:1,cancelId:1
+        });
+        if (confirm.response !== 0) return null;
+        await refreshServiceStatus();
+        if (serviceStatus !== 'absent') throw new Error('The Windows service status changed. Check the dashboard and try again.');
         // Keep the desktop profile intact and current even if Windows restarts the machine during setup.
         if (!previous) {
           saveSettings(next);

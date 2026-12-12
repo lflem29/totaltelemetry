@@ -49,7 +49,13 @@ async function main() {
     const stop = page.locator('#stop');
     const install = page.getByRole('button',{name:'Install as Windows Service',exact:true});
     const assertStatus = value => page.locator('#server-state-label').filter({hasText:new RegExp('^' + value + '$')}).waitFor();
-    await start.waitFor();
+    const serviceName = tpr ? 'TotalTelemetryCommunityTPR' : 'TotalTelemetryCommunity';
+    const assertUnregistered = () => assert.rejects(run('sc.exe',['query',serviceName]),{code:1060});
+    await assertStatus('Stopped');
+    assert.ok(await install.isVisible());
+    assert.match(await page.locator('#host-mode-help').textContent(),/^Desktop hosting/);
+    await assertUnregistered();
+    await assert.rejects(health);
     await page.locator('#key').fill(key);
     await page.locator('#owner-password').fill(owner);
     if (tpr) {
@@ -70,6 +76,23 @@ async function main() {
     await start.click();
     await assertStatus('Running');
     assert.equal((await health()).status,200);
+
+    await app.evaluate(({dialog}) => {
+      dialog.showMessageBox = async (_window,options) => {
+        if (options.title !== 'Install as Windows Service') throw new Error('Unexpected dialog: ' + options.title);
+        return {response:1};
+      };
+    });
+    await install.click();
+    await assertStatus('Running');
+    await assertUnregistered();
+    assert.equal((await health()).status,200);
+    await app.evaluate(({dialog}) => {
+      dialog.showMessageBox = async (_window,options) => {
+        if (options.title !== 'Install as Windows Service') throw new Error('Unexpected dialog: ' + options.title);
+        return {response:0};
+      };
+    });
 
     const wrapper = path.join(root,'resources','service','CommunityService.exe');
     const heldWrapper = wrapper + '.test-held';
@@ -149,9 +172,15 @@ async function main() {
       const certificate = path.join(privateFolder,relative);
       await fs.mkdir(path.dirname(certificate),{recursive:true});
       await fs.writeFile(certificate,'existing certificate fixture');
+      await stop.click();
+      await assertStatus('Stopped');
       await app.close();
       app = await electron.launch({executablePath:repairExecutable,args:['--disable-gpu','--user-data-dir=' + profile]});
       const repairPage = await app.firstWindow();
+      await repairPage.locator('#server-state-label').filter({hasText:/^Stopped$/}).waitFor();
+      assert.match(await repairPage.locator('#host-mode-help').textContent(),/^Windows service/);
+      assert.ok(await repairPage.getByRole('button',{name:'Install as Windows Service',exact:true}).isHidden());
+      await assert.rejects(health);
       await reinstall(app,repairPage);
       registeredManager = path.join(path.dirname(repairExecutable),'manage-windows-service.ps1');
       const repairedPrivate = path.join(path.dirname(repairExecutable),'resources','service','private');

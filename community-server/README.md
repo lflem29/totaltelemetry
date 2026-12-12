@@ -14,11 +14,11 @@ Community Server is a separate app that hosts shared lap ZIPs, track records, pr
 
 ## Run as a Windows service
 
-A service starts automatically with Windows and keeps hosting when nobody is signed in. It uses the same server API and can host your existing storage folder.
+Desktop hosting is the default on a fresh setup. Opening the dashboard leaves hosting stopped until you choose **Start Server**. Installing the service is optional and requires confirmation. Once installed, the service starts automatically with Windows and keeps hosting when nobody is signed in. It uses the same server API and can host your existing storage folder.
 
 ### Install from the dashboard
 
-Extract the full ZIP to a permanent folder under **Program Files**, then right-click the Community Server EXE and choose **Run as administrator** using the same Windows account. Check the existing host settings and choose **Install as Windows Service**. The dashboard reuses the current storage and updates folders, port, credentials, network and HTTPS settings, record cutoffs, and Trophy Discord settings. This keeps the existing shared records, laps and setups in their current location. If you were hosting in the dashboard, the server briefly stops while Windows takes over.
+Extract the full ZIP to a permanent folder under **Program Files**, then right-click the Community Server EXE and choose **Run as administrator** using the same Windows account. Check the existing host settings and choose **Install as Windows Service**, then confirm with **Install Service**. The dashboard reuses the current storage and updates folders, port, credentials, network and HTTPS settings, record cutoffs, and Trophy Discord settings. This keeps the existing shared records, laps and setups in their current location. If you were hosting in the dashboard, the server briefly stops while Windows takes over.
 
 Use **Start Server** and **Stop Server** in the dashboard to control the Windows service. The status also updates when Windows Services starts or stops it. The desktop updates downloader remains available in the dashboard. If your TPR installers were stored next to a server in a custom location, use **Choose Existing Folder** under **TPR Updates** before switching to the service.
 
