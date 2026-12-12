@@ -1,5 +1,4 @@
-## Total Telemetry Community Server 1.5.027
+## Total Telemetry Community Server 1.5.028
 
-- Notifies Windows Explorer when setup creates or updates the desktop shortcut.
-- Opens the dashboard with the newly installed package as its working folder after upgrades.
-- Keeps synced LMU game versions available in the minimum-version dropdown when dashboard settings reload.
+- Adds **Save Record Cutoffs** for servers installed as a Windows service. Stop the service, change the LMU minimum game version or EVO earliest session date, and save. The saved cutoffs take effect when the service starts again.
+- Preserves the service registration, shared data, and other settings when saving cutoffs.
