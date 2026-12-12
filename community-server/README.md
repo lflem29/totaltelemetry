@@ -20,7 +20,7 @@ A service starts automatically with Windows and keeps hosting when nobody is sig
 
 Extract the full ZIP to a permanent folder under **Program Files**, then open that copy of the Community Server dashboard. Check the existing host settings and choose **Install as Windows Service**. Approve the Windows administrator prompt with the same Windows account. The dashboard reuses the current storage and updates folders, port, credentials, network and HTTPS settings, record cutoffs, and Trophy Discord settings. This keeps the existing shared records, laps and setups in their current location. If you were hosting in the dashboard, the server briefly stops while Windows takes over.
 
-Use **Start Server** and **Stop Server** in the dashboard to control the Windows service. The status also updates when Windows Services starts or stops it. The desktop updates downloader remains available in the dashboard.
+Use **Start Server** and **Stop Server** in the dashboard to control the Windows service. The status also updates when Windows Services starts or stops it. The desktop updates downloader remains available in the dashboard. If your TPR installers were stored next to a server in a custom location, use **Choose Existing Folder** under **TPR Updates** before switching to the service.
 
 ### Install from PowerShell
 

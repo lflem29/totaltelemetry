@@ -5,7 +5,7 @@ const {randomBytes, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {createCommunityServer, sharedLapSummary, trophyEventTypes} = require('./server.cjs');
+const {createCommunityServer, sharedLapSummary, trophyEventTypes, installerPattern, betaInstallerPattern} = require('./server.cjs');
 const {createReleasePuller} = require('./github-updates.cjs');
 const {createCaddyHost} = require('./caddy-host.cjs');
 const {discordWebhook, createTrophyPoster} = require('./trophy-discord.cjs');
@@ -14,7 +14,7 @@ const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json'
 
 let window, server, pending = false;
 let settings, caddy, serviceController, serviceStatus = 'absent', migratedService = false;
-let githubConfig = {}, githubPuller, githubCheck;
+let githubConfig = {}, githubPuller, githubCheck, tprUpdatesFolder;
 let githubStatus = '', appQuitting = false, serverRelease, serverDownloadStatus = '';
 let closeApproved = false, closePromptOpen = false;
 let trophyDiscord = {}, trophyDiscordStatus = '';
@@ -65,9 +65,54 @@ async function refreshServiceStatus() {
   serviceStatus = await serviceController.status();
 }
 
+const tprUpdatesPath = () => path.join(app.getPath('userData'),'tpr-updates-folder.json');
+
+function loadTprUpdatesFolder() {
+  const packageRoot = path.dirname(process.execPath);
+  const defaultFolder = path.join(packageRoot,'TPR Updates');
+  try {
+    const saved = JSON.parse(fs.readFileSync(tprUpdatesPath(),'utf8'));
+    if (typeof saved === 'string' && path.isAbsolute(saved)) return saved;
+  } catch {}
+  const containsInstallers = folder => {
+    try {
+      return fs.readdirSync(folder,{withFileTypes:true}).some(entry =>
+        entry.isFile() && (installerPattern.test(entry.name) || betaInstallerPattern.test(entry.name)));
+    } catch {
+      return false;
+    }
+  };
+  if (containsInstallers(defaultFolder)) return defaultFolder;
+
+  // Older automatic server updates extracted each version into its own folder on the system drive.
+  const candidates = [];
+  for (const root of new Set([path.dirname(packageRoot),path.parse(packageRoot).root])) {
+    let names;
+    try { names = fs.readdirSync(root,{withFileTypes:true}); } catch { continue; }
+    for (const entry of names) {
+      const match = /^Total Telemetry Community Server TPR Edition V(\d+\.\d+\.\d+)$/i.exec(entry.name);
+      if (!entry.isDirectory() || !match) continue;
+      const folder = path.join(root,entry.name,'TPR Updates');
+      if (containsInstallers(folder)) candidates.push({folder,version:match[1]});
+    }
+  }
+  candidates.sort((a,b) => b.version.localeCompare(a.version,'en',{numeric:true}));
+  return candidates[0]?.folder || defaultFolder;
+}
+
+function saveTprUpdatesFolder(folder) {
+  const file = tprUpdatesPath();
+  const temporary = file + '.' + randomUUID();
+  try {
+    fs.writeFileSync(temporary,JSON.stringify(folder),{flag:'wx'});
+    fs.renameSync(temporary,file);
+  } finally {
+    fs.rmSync(temporary,{force:true});
+  }
+}
+
 function updatesDirectory() {
-  return app.isPackaged && app.getName() === 'Total Telemetry Community Server TPR Edition'
-    ? path.join(path.dirname(process.execPath),'TPR Updates') : undefined;
+  return tprUpdatesFolder;
 }
 
 function serverDisplayName() {
@@ -265,6 +310,7 @@ else {
       serviceController = windowsService(path.dirname(process.execPath),name);
       migratedService = fs.existsSync(path.join(app.getPath('userData'),'windows-service-installed'));
     }
+    if (app.isPackaged && serverDisplayName().endsWith(' TPR Edition')) tprUpdatesFolder = loadTprUpdatesFolder();
     trophyDiscord = loadTrophyDiscord();
     if (hasCaddy()) {
       caddy = createCaddyHost(caddyPath(),path.join(app.getPath('userData'),'Caddy'),output => {
@@ -436,6 +482,23 @@ else {
       });
       return result.canceled ? null : result.filePaths[0];
     });
+    handle('community-host-choose-updates', async () => {
+      if (!tprUpdatesFolder || pending || server || serviceStatus !== 'absent') {
+        throw new Error('Stop desktop hosting before changing the updates folder.');
+      }
+      const result = await dialog.showOpenDialog(window,{
+        title:'Choose Existing TPR Updates Folder',defaultPath:tprUpdatesFolder,properties:['openDirectory']
+      });
+      if (result.canceled) return snapshot();
+      if (pending || server || serviceStatus !== 'absent') throw new Error('The server state changed. Try again when desktop hosting is stopped.');
+      const folder = result.filePaths[0];
+      saveTprUpdatesFolder(folder);
+      tprUpdatesFolder = folder;
+      githubPuller = createReleasePuller(folder,undefined,undefined,app.getVersion(),false);
+      if (githubCheck) githubCheck.abort();
+      else if (canCheckGithubUpdates()) void checkGithubUpdates();
+      return snapshot();
+    });
     handle('community-host-open-updates', async () => {
       const folder = updatesDirectory() || publicUpdatesDirectory();
       if (!folder) throw new Error('The desktop updates folder is unavailable.');
@@ -472,6 +535,7 @@ else {
         serviceStatus = 'running';
         migratedService = true;
         try {
+          if (tprUpdatesFolder) saveTprUpdatesFolder(tprUpdatesFolder);
           fs.writeFileSync(path.join(app.getPath('userData'),'windows-service-installed'),'');
         } catch (error) {
           console.error('Could not record the service migration in the dashboard profile.',error.message);

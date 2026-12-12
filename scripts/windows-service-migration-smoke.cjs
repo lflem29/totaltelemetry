@@ -21,6 +21,12 @@ const webhook = 'https://discord.com/api/webhooks/123/fake-dashboard-only';
 async function main() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(),'service-dashboard-'));
   const directory = path.join(profile,'Existing community – storage');
+  const tpr = process.env.EDITION === 'tpr';
+  const oldUpdates = path.join(profile,'Previous TPR Updates folder');
+  if (tpr) {
+    await fs.mkdir(oldUpdates);
+    await fs.writeFile(path.join(oldUpdates,'existing.txt'),'existing updates folder');
+  }
   const listener = net.createServer();
   await new Promise((resolve,reject) => listener.once('error',reject).listen(0,'127.0.0.1',resolve));
   const {port} = listener.address();
@@ -37,6 +43,7 @@ async function main() {
   try {
     app = await electron.launch({executablePath:executable,args:['--disable-gpu','--user-data-dir=' + profile]});
     const page = await app.firstWindow();
+    page.setDefaultTimeout(15_000);
     const start = page.locator('#start');
     const stop = page.locator('#stop');
     const install = page.getByRole('button',{name:'Install as Windows Service',exact:true});
@@ -44,17 +51,37 @@ async function main() {
     await start.waitFor();
     await page.locator('#key').fill(key);
     await page.locator('#owner-password').fill(owner);
+    if (tpr) {
+      await app.evaluate(({dialog},folder) => {
+        dialog.showOpenDialog = async () => ({canceled:false,filePaths:[folder]});
+      },oldUpdates);
+      await page.locator('#choose-tpr-updates').click();
+      await page.waitForFunction(folder => document.querySelector('#open-tpr-updates').title === folder,oldUpdates);
+    }
     await page.locator('#open-trophy-discord').click();
     await page.locator('#trophy-discord-webhook').fill(webhook);
     for (const input of await page.locator('#trophy-discord-options input:not([value="earned"])').all()) await input.uncheck();
     await page.locator('#trophy-discord-options input[value="earned"]').check();
     await page.locator('#save-trophy-discord').click();
-    await page.locator('#trophy-discord-status').getByText('Trophy activity posting is enabled.',{exact:true}).waitFor();
+    await page.locator('#trophy-discord-status').filter({hasText:'Trophy activity posting is enabled.'}).waitFor();
     await page.keyboard.press('Escape');
     await start.click();
     await assertStatus('Running');
     assert.equal((await health()).status,200);
 
+    const wrapper = path.join(root,'resources','service','CommunityService.exe');
+    const heldWrapper = wrapper + '.test-held';
+    await fs.rename(wrapper,heldWrapper);
+    try {
+      await install.click();
+      await page.locator('#message.error').filter({hasText:'Desktop hosting has resumed.'}).waitFor();
+      await assertStatus('Running');
+      assert.equal((await health()).status,200);
+    } finally {
+      await fs.rename(heldWrapper,wrapper);
+    }
+
+    console.log('Desktop hosting is active. Installing the Windows service.');
     await install.click();
     await Promise.race([
       page.getByText('Windows service installed and running.',{exact:true}).waitFor({timeout:45_000}),
@@ -78,7 +105,12 @@ async function main() {
     assert.equal(saved.trophyDiscordWebhook,webhook + '?wait=true');
     assert.equal(await fs.readFile(path.join(saved.directory,'existing.txt'),'utf8'),'existing community storage');
     assert.ok((await fs.stat(saved.updatesFolder)).isDirectory());
+    if (tpr) {
+      assert.equal(saved.updatesFolder,oldUpdates);
+      assert.equal(await fs.readFile(path.join(oldUpdates,'existing.txt'),'utf8'),'existing updates folder');
+    }
 
+    console.log('Verified the migrated settings and storage. Testing Start and Stop.');
     await stop.click();
     await assertStatus('Stopped');
     await assert.rejects(health);
@@ -94,7 +126,7 @@ async function main() {
     app = undefined;
     assert.equal((await health()).status,200);
   } finally {
-    try { await app?.close(); }
+    try { app?.process().kill(); }
     finally {
       if (installed) await run('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',manager,'-Action','Uninstall']);
       await fs.rm(profile,{recursive:true,force:true,maxRetries:3});

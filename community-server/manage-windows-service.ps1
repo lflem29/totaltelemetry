@@ -93,7 +93,7 @@ function Copy-Certificates {
             $folder = $folders.Dequeue()
             foreach ($item in Get-ChildItem -LiteralPath $folder -Force) {
                 if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The certificate folder contains a redirected item.' }
-                $copy = Join-Path $pending $item.FullName.Substring($Source.Length + 1)
+                $copy = Join-Path $pending ($item.FullName.Substring($Source.Length + 1))
                 if ($item.PSIsContainer) {
                     [void][IO.Directory]::CreateDirectory($copy)
                     $folders.Enqueue($item.FullName)

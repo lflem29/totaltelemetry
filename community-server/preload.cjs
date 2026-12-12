@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('communityHost', {
   start: options => ipcRenderer.invoke('community-host-start', options),
   stop: () => ipcRenderer.invoke('community-host-stop'),
   chooseDirectory: initial => ipcRenderer.invoke('community-host-choose-directory', initial),
+  chooseUpdates: () => ipcRenderer.invoke('community-host-choose-updates'),
   openUpdates: () => ipcRenderer.invoke('community-host-open-updates'),
   githubState: () => ipcRenderer.invoke('community-host-github-state'),
   saveGithubUpdates: options => ipcRenderer.invoke('community-host-github-save',options),

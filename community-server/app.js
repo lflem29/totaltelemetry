@@ -46,6 +46,9 @@ function render() {
   }
   $('tpr-updates').hidden = !state?.updatesDirectory && !publicUpdates;
   $('desktop-updates-heading').textContent = publicUpdates ? 'Desktop Updates' : 'TPR Updates';
+  $('choose-tpr-updates').hidden = publicUpdates || !state?.windowsServiceAvailable;
+  $('choose-tpr-updates').disabled = busy || managed || running;
+  $('open-tpr-updates').title = state?.updatesDirectory || state?.publicUpdatesDirectory || '';
   $('open-tpr-updates').textContent = publicUpdates ? 'Open Desktop Updates Folder' : 'Open TPR Updates Folder';
   $('public-updates-help').hidden = !publicUpdates;
   $('use-bundled-key').hidden = publicUpdates;
@@ -166,6 +169,14 @@ $('install-windows-service').onclick = () => {
   if (!$('server-form').reportValidity()) return;
   const options = serverFormSettings();
   void changeServer(() => communityHost.installWindowsService(options),'Windows service installed and running.','Installing…');
+};
+$('choose-tpr-updates').onclick = async () => {
+  try {
+    state = await communityHost.chooseUpdates();
+    render();
+  } catch (error) {
+    showMessage(error.message,true);
+  }
 };
 $('open-tpr-updates').onclick = async () => {
   try {
