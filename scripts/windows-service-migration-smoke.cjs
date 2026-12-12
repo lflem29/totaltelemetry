@@ -245,10 +245,17 @@ async function main() {
       assert.ok(await repairPage.getByText('Stopped',{exact:true}).isVisible());
       await repairPage.locator('#start').click();
       await repairPage.locator('#server-state-label').filter({hasText:/^Running$/}).waitFor();
-      assert.equal((await (await health()).json()).minimumGameVersion,'');
-      const evo = await fetch(url.replace('/v1/track-records','/v1/evo/track-records'),{headers:{Authorization:'Bearer ' + key}});
-      assert.equal(evo.status,200);
-      assert.equal((await evo.json()).minimumRecordedDate,'2026-10-01');
+      const cutoffs = async route => {
+        const response = await fetch(url.replace('/v1/track-records',route),{
+          method:'POST',
+          headers:{Authorization:'Bearer ' + key,'Content-Type':'application/json'},
+          body:JSON.stringify({client:null,records:[]})
+        });
+        assert.equal(response.status,200);
+        return response.json();
+      };
+      assert.equal((await cutoffs('/v1/track-records')).minimumGameVersion,'');
+      assert.equal((await cutoffs('/v1/evo/track-records')).minimumRecordedDate,'2026-10-01');
 
       await repairPage.getByRole('button',{name:'Uninstall Windows Service',exact:true}).click();
       await Promise.race([
