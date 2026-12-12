@@ -118,6 +118,38 @@ function Copy-Certificates {
     }
 }
 
+function Set-HostingFirewall {
+    param([bool]$EnableHttps)
+    $name = "$serviceName-Caddy-HTTPS"
+    $existing = Get-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction SilentlyContinue
+    if (!$EnableHttps) {
+        if ($existing) { Remove-NetFirewallRule -PolicyStore PersistentStore -Name $name }
+        return
+    }
+    $caddy = Get-Item -LiteralPath (Join-Path $packageRoot 'resources\caddy\caddy.exe')
+    if ($caddy -isnot [IO.FileInfo] -or ($caddy.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The bundled Caddy executable must be a physical file.'
+    }
+    for ($folder = $caddy.Directory; $folder; $folder = $folder.Parent) {
+        if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'The bundled Caddy executable must be in a physical folder.'
+        }
+    }
+    $rule = @{
+        PolicyStore = 'PersistentStore'
+        Name = $name
+        Direction = 'Inbound'
+        Action = 'Allow'
+        Enabled = 'True'
+        Profile = 'Any'
+        Program = $caddy.FullName
+        Protocol = 'TCP'
+        LocalPort = @('80','443')
+    }
+    if ($existing) { Set-NetFirewallRule @rule | Out-Null }
+    else { New-NetFirewallRule @rule -DisplayName "$edition Caddy HTTPS" | Out-Null }
+}
+
 function Start-CommunityService {
     param([string]$ConfigurationFile = $settingsFile,
           [string]$ReadyDirectory = $runtimeFolder,
@@ -171,8 +203,14 @@ if ($Action -eq 'DesktopSettings') {
 if ($Action -eq 'Uninstall' -and $DashboardRequest) {
     if (!$registered) { return }
     $package = Get-RegisteredPackage $registered.PathName
-    if ((Read-DashboardRequest).expectedWrapper -ne $package.Image) {
+    $request = Read-DashboardRequest
+    if ($request.expectedWrapper -ne $package.Image) {
         throw 'The Windows service registration changed. Open the dashboard and try again.'
+    }
+    $desktopHttps = $false
+    if ($request.startDesktop -eq $true -and (Test-Path -LiteralPath $package.Settings -PathType Leaf)) {
+        $configuration = Get-Content -LiteralPath $package.Settings -Raw -Encoding UTF8 | ConvertFrom-Json
+        $desktopHttps = [bool]$configuration.httpsHostname
     }
     Stop-Service -Name $serviceName
     Wait-ServiceState Stopped
@@ -184,6 +222,8 @@ if ($Action -eq 'Uninstall' -and $DashboardRequest) {
         }
         Start-Sleep -Milliseconds 300
     }
+    try { Set-HostingFirewall $desktopHttps }
+    catch { throw "The service was removed, but Windows Firewall could not be updated. $($_.Exception.Message)" }
     return
 }
 if ($Action -notin 'Reinstall','Update' -and $registered -and $registered.PathName.Trim('"') -ne $wrapper) {
@@ -198,6 +238,7 @@ if ($Action -notin 'Install','Reinstall','Update') {
     if ($Action -in 'Start','Restart') { Start-CommunityService }
     if ($Action -eq 'Uninstall') {
         Invoke-Native $wrapper @('uninstall')
+        Set-HostingFirewall $false
         Write-Output 'Service removed. Settings and shared content were kept.'
     }
     return
@@ -468,9 +509,13 @@ try {
             Stop-Service -Name $serviceName
             Wait-ServiceState Stopped
         }
-        Write-Output "$edition $($manifest.version) was verified and the previous hosting state was restored."
     } else {
         Invoke-Native $sc @('config',$serviceName,'start=','delayed-auto') | Out-Null
+    }
+    Set-HostingFirewall ([bool]$settings.httpsHostname)
+    if ($updating) {
+        Write-Output "$edition $($manifest.version) was verified and the previous hosting state was restored."
+    } else {
         Write-Output "$edition is running and will start automatically with Windows."
     }
 } catch {

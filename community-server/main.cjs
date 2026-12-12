@@ -786,7 +786,7 @@ else {
         if (confirm.response === 2) return null;
         const saved = await readRegisteredService();
         const desktop = restoreDesktopSettings(saved);
-        await serviceController.change('Uninstall',{expectedWrapper:saved.wrapper});
+        await serviceController.change('Uninstall',{expectedWrapper:saved.wrapper,startDesktop:confirm.response === 0});
         await refreshServiceStatus();
         if (serviceStatus !== 'absent') throw new Error('Windows is still removing the service. Wait before starting desktop hosting.');
         migratedService = false;

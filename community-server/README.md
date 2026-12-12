@@ -72,7 +72,7 @@ Plain HTTP sends credentials and data without encryption. Keep the HTTP listener
 
 ### Built-in HTTPS with Caddy
 
-For Windows packages that include Caddy, enable **Enable HTTPS With Caddy** and set **Public Hostname**. The hostname must resolve to the public address of the server. Reserve the server PC’s LAN IP, forward TCP ports **80** and **443** to it, and allow those ports through Windows Firewall. Caddy obtains and renews the certificate and redirects HTTP requests. The backend listens locally on the configured backend port. Clients connect to the public hostname on **443** with **Use HTTPS** enabled.
+For Windows packages that include Caddy, enable **Enable HTTPS With Caddy** and set **Public Hostname**. The hostname must resolve to the public address of the server. Reserve the server PC’s LAN IP, and forward TCP ports **80** and **443** to it. When HTTPS is enabled, Windows service setup allows those ports in Windows Defender Firewall for the bundled Caddy executable and updates the rule when the service moves to a new package. Desktop-only setup can require a firewall rule for Caddy. Caddy obtains and renews the certificate and redirects HTTP requests. The backend listens locally on the configured backend port. Clients connect to the public hostname on **443** with **Use HTTPS** enabled.
 
 Check DNS and firewall rules if the first certificate is slow to issue. A TPR installation may prefill host and HTTPS settings. Confirm they match your own deployment.
 
