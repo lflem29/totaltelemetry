@@ -32,6 +32,15 @@ function windowsService(packageRoot, name) {
     if (!underProgramFiles) throw new Error('Extract this Community Server ZIP under Program Files and open that copy to manage the Windows service.');
   }
 
+  async function isAdministrator() {
+    const {stdout} = await runFile(path.join(system32,'WindowsPowerShell','v1.0','powershell.exe'),
+      ['-NoProfile','-NonInteractive','-Command',
+        "$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()); " +
+        "$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"],
+      {windowsHide:true,timeout:10_000});
+    return stdout.trim().toLowerCase() === 'true';
+  }
+
   async function change(action, settings = null) {
     ensureAvailable();
     const child = runFile(path.join(system32,'WindowsPowerShell','v1.0','powershell.exe'),
@@ -52,7 +61,7 @@ function windowsService(packageRoot, name) {
     }
   }
 
-  return {available,underProgramFiles,status,ensureAvailable,change};
+  return {available,underProgramFiles,status,ensureAvailable,isAdministrator,change};
 }
 
 module.exports = {windowsService};

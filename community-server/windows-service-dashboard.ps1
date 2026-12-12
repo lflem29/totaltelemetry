@@ -12,6 +12,11 @@ if ((Get-Item -LiteralPath $manager).Attributes -band [IO.FileAttributes]::Repar
 
 $requestFile = $null
 try {
+    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    $isAdministrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($Action -in 'Install','Reinstall' -and !$isAdministrator) {
+        throw 'Close the dashboard and run the Community Server EXE as administrator before installing the service.'
+    }
     $options = @{ Action = $Action }
     $request = if ($Action -in 'Install','Reinstall') { [Console]::In.ReadToEnd() } else { '' }
     if ($request) {
@@ -26,8 +31,7 @@ try {
         finally { $output.Dispose() }
         $options['DashboardRequest'] = $requestFile
     }
-    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
-    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    if ($isAdministrator) {
         & $manager @options
     } else {
         $command = "& '" + $manager.Replace("'","''") + "' -Action " + $Action

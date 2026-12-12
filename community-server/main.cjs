@@ -493,6 +493,15 @@ else {
     });
     handle('community-host-bundled-key', () => publicUpdatesDirectory() ? undefined : communityDefaults.key);
     handle('community-host-generate-key', () => randomBytes(24).toString('hex'));
+    async function canSetUpWindowsService() {
+      if (await serviceController.isAdministrator()) return true;
+      await dialog.showMessageBox(window,{
+        type:'warning',title:'Administrator Required',message:'Open Community Server as administrator.',
+        detail:'Close this window, right-click the Community Server EXE, and choose Run as administrator. Then try again.',
+        buttons:['OK']
+      });
+      return false;
+    }
     handle('community-host-install-service', async values => {
       if (pending) throw new Error('The server is changing state.');
       if (!serviceController) throw new Error('Windows service hosting is unavailable.');
@@ -501,6 +510,7 @@ else {
       const previous = server ? settings : undefined;
       let stoppedDesktop = false;
       try {
+        if (!await canSetUpWindowsService()) return null;
         await refreshServiceStatus();
         if (serviceStatus !== 'absent') throw new Error('This edition is already managed by Windows.');
         const next = previous || hostingSettings(values);
@@ -545,6 +555,7 @@ else {
       serviceController.ensureAvailable();
       pending = true;
       try {
+        if (!await canSetUpWindowsService()) return null;
         await refreshServiceStatus();
         if (serviceStatus === 'absent') throw new Error('The service is no longer registered. Use Install as Windows Service.');
         const confirm = await dialog.showMessageBox(window,{
