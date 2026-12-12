@@ -1,5 +1,5 @@
-## Total Telemetry Community Server 1.5.020
+## Total Telemetry Community Server 1.5.021
 
-- Makes Windows service installation an explicit choice with a confirmation. Fresh dashboards open in desktop hosting mode.
-- Keeps shared hosting available when the desktop updates folder cannot be opened.
-- On TPR, uses the fixed ProgramData updates folder and copies installers from legacy default folders during service reinstall or update. Custom folders and shared community storage are preserved.
+- Installs a Windows Defender Firewall exception for bundled Caddy on TCP 80 and 443 when HTTPS service hosting is enabled.
+- Updates the rule for a new package after the service passes its startup check. Failed upgrades keep the previous rule. Uninstall removes the service rule or transfers it to Caddy when returning directly to HTTPS desktop hosting.
+- Requests administrator access when the dashboard is opened from Program Files. The Windows service continues to run as LocalService.
