@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('communityHost', {
   uninstallWindowsService: () => ipcRenderer.invoke('community-host-uninstall-service'),
   checkServiceConnection: () => ipcRenderer.invoke('community-host-check-service-connection'),
   reinstallWindowsService: () => ipcRenderer.invoke('community-host-reinstall-service'),
+  saveServiceCutoffs: options => ipcRenderer.invoke('community-host-save-service-cutoffs',options),
   installWindowsService: options => ipcRenderer.invoke('community-host-install-service',options),
   start: options => ipcRenderer.invoke('community-host-start', options),
   stop: () => ipcRenderer.invoke('community-host-stop'),

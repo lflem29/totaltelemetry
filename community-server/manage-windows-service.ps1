@@ -1,7 +1,7 @@
 # Run in an elevated Windows PowerShell from the extracted package.
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Reinstall','Update','Start','Stop','Restart','Status','Uninstall','DesktopSettings')]
+    [ValidateSet('Install','Reinstall','Update','Start','Stop','Restart','Status','Uninstall','DesktopSettings','SaveRecordCutoffs')]
     [string]$Action = 'Status',
     [string]$StorageFolder,
     [ValidateRange(1,65535)]
@@ -198,6 +198,45 @@ if ($Action -eq 'DesktopSettings') {
     # Use ASCII on stdout so Windows PowerShell preserves Unicode paths across the pipe.
     $json = $desktop | ConvertTo-Json -Depth 5 -Compress
     [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+    return
+}
+if ($Action -eq 'SaveRecordCutoffs') {
+    if (!$registered -or $registered.State -ne 'Stopped') {
+        throw 'Stop the Windows service before saving record cutoffs.'
+    }
+    if (!$DashboardRequest) { throw 'Save the record cutoffs from the server dashboard.' }
+    $package = Get-RegisteredPackage $registered.PathName
+    $request = Read-DashboardRequest
+    if ($request.expectedWrapper -ne $package.Image) {
+        throw 'The Windows service registration changed. Open the dashboard and try again.'
+    }
+    $minimum = $request.minimumGameVersion
+    $date = $request.minimumEvoRecordDate
+    if ($minimum -isnot [string] -or ($minimum -and $minimum -notmatch '^\d{1,9}(\.\d{1,9}){1,5}$')) {
+        throw 'Choose a valid LMU game version or No minimum.'
+    }
+    if ($date -isnot [string] -or ($date -and $date -notmatch '^\d{4}-\d{2}-\d{2}$')) {
+        throw 'Choose a valid EVO session date or leave it blank.'
+    }
+    if ($date) {
+        [void][DateTime]::ParseExact($date,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)
+    }
+    $configuration = Get-Content -LiteralPath $package.Settings -Raw -Encoding UTF8 | ConvertFrom-Json
+    $configuration | Add-Member -Force -NotePropertyName minimumGameVersion -NotePropertyValue $minimum
+    $configuration | Add-Member -Force -NotePropertyName minimumEvoRecordDate -NotePropertyValue $date
+    $temporary = $package.Settings + '.' + [guid]::NewGuid().ToString('N')
+    $backup = $temporary + '.previous'
+    try {
+        [IO.File]::WriteAllText($temporary,($configuration | ConvertTo-Json -Depth 10),$utf8)
+        $current = Get-RegisteredService
+        if ($current.State -ne 'Stopped' -or $current.PathName -ne $registered.PathName) {
+            throw 'The Windows service state changed. Stop the service before saving record cutoffs.'
+        }
+        [IO.File]::Replace($temporary,$package.Settings,$backup)
+    } finally {
+        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+    }
+    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
     return
 }
 if ($Action -eq 'Uninstall' -and $DashboardRequest) {

@@ -226,6 +226,30 @@ async function main() {
         assert.equal((await health()).status,200);
       }
 
+      const saveCutoffs = repairPage.getByRole('button',{name:'Save Record Cutoffs',exact:true});
+      const gameVersion = repairPage.locator('#minimum-game-version');
+      assert.ok(await saveCutoffs.isDisabled());
+      assert.ok(await gameVersion.isDisabled());
+      await repairPage.locator('#stop').click();
+      await repairPage.locator('#server-state-label').filter({hasText:/^Stopped$/}).waitFor();
+      const cutoffSettingsFile = path.join(repairedPrivate,'settings.json');
+      const beforeCutoffs = JSON.parse(await fs.readFile(cutoffSettingsFile,'utf8'));
+      assert.equal(await gameVersion.inputValue(),'1.400');
+      await gameVersion.selectOption('');
+      await repairPage.locator('#activity-game').selectOption('evo');
+      await repairPage.locator('#minimum-evo-record-date').fill('2026-10-01');
+      await saveCutoffs.click();
+      await repairPage.getByText('Record cutoffs saved. They apply when the service starts.',{exact:true}).waitFor();
+      assert.deepEqual(JSON.parse(await fs.readFile(cutoffSettingsFile,'utf8')),
+        {...beforeCutoffs,minimumGameVersion:'',minimumEvoRecordDate:'2026-10-01'});
+      assert.ok(await repairPage.getByText('Stopped',{exact:true}).isVisible());
+      await repairPage.locator('#start').click();
+      await repairPage.locator('#server-state-label').filter({hasText:/^Running$/}).waitFor();
+      assert.equal((await (await health()).json()).minimumGameVersion,'');
+      const evo = await fetch(url.replace('/v1/track-records','/v1/evo/track-records'),{headers:{Authorization:'Bearer ' + key}});
+      assert.equal(evo.status,200);
+      assert.equal((await evo.json()).minimumRecordedDate,'2026-10-01');
+
       await repairPage.getByRole('button',{name:'Uninstall Windows Service',exact:true}).click();
       await Promise.race([
         repairPage.getByText('Windows service removed. Desktop hosting is running.',{exact:true}).waitFor({timeout:45_000}),

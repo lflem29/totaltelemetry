@@ -2,7 +2,7 @@
 
 const $ = id => document.getElementById(id);
 let state, githubUpdate, busy = false, actionLabel = '', checkingConnection = false;
-let lmuGameVersions = [];
+let lmuGameVersions = [], displayedServiceCutoffs;
 
 const confirmHostClose = $('confirm-host-close');
 window.communityHost.onConfirmClose(() => {
@@ -47,7 +47,17 @@ function render() {
   $('check-service-connection').hidden = $('reinstall-windows-service').hidden || !running;
   $('check-service-connection').disabled = busy || moving || checkingConnection;
   $('server-settings').disabled = busy || !state || managed || running || serviceUnavailable;
-  for (const id of ['minimum-game-version','minimum-evo-record-date']) $(id).disabled = $('server-settings').disabled;
+  const serviceCutoffs = state?.serviceRecordCutoffs;
+  const editableServiceCutoffs = managed && serviceStatus === 'stopped' && serviceCutoffs && !busy;
+  for (const id of ['minimum-game-version','minimum-evo-record-date']) {
+    $(id).disabled = managed ? !editableServiceCutoffs : $('server-settings').disabled;
+  }
+  const cutoffsKey = serviceCutoffs && JSON.stringify(serviceCutoffs);
+  if (cutoffsKey && cutoffsKey !== displayedServiceCutoffs) loadRecordCutoffs(serviceCutoffs);
+  displayedServiceCutoffs = cutoffsKey;
+  $('save-service-cutoffs').hidden = !managed;
+  $('save-service-cutoffs').disabled = !editableServiceCutoffs;
+  $('save-service-cutoffs').title = managed && serviceStatus !== 'stopped' ? 'Stop the server before saving record cutoffs.' : '';
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
   document.documentElement.toggleAttribute('data-public-edition',publicUpdates);
   if (state?.displayName) {
@@ -113,14 +123,18 @@ function renderLmuVersionOptions(versions, selected) {
   select.value = lmuMinimumVersionValue(minimum);
 }
 
+function loadRecordCutoffs({minimumGameVersion,minimumEvoRecordDate}) {
+  renderLmuVersionOptions(lmuGameVersions,minimumGameVersion ?? '');
+  $('minimum-evo-record-date').value = minimumEvoRecordDate ?? '';
+}
+
 function loadSettings() {
   $('port').value = state.port;
   $('https-settings').hidden = !state.caddyAvailable;
   $('enable-https').checked = state.httpsEnabled && state.caddyAvailable;
   $('https-hostname').value = state.httpsHostname ?? '';
   renderConnectionMode();
-  renderLmuVersionOptions(lmuGameVersions,state.minimumGameVersion ?? '');
-  $('minimum-evo-record-date').value = state.minimumEvoRecordDate ?? '';
+  loadRecordCutoffs(state.serviceRecordCutoffs || state);
   $('scope').value = state.scope;
   $('directory').value = state.directory;
   $('key').value = state.key;
@@ -181,6 +195,12 @@ $('server-form').onsubmit = event => {
   event.preventDefault();
   const options = serverFormSettings();
   void changeServer(() => communityHost.start(options),'Community connections are ready.','Starting…');
+};
+$('save-service-cutoffs').onclick = () => {
+  const minimumGameVersion = $('minimum-game-version').value;
+  const minimumEvoRecordDate = $('minimum-evo-record-date').value;
+  void changeServer(() => communityHost.saveServiceCutoffs({minimumGameVersion,minimumEvoRecordDate}),
+    'Record cutoffs saved. They apply when the service starts.','Saving…');
 };
 $('install-windows-service').onclick = () => {
   if (!$('server-form').reportValidity()) return;

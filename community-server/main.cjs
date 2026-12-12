@@ -17,7 +17,8 @@ const {defaultTprUpdatesFolder,isLegacyTprUpdatesFolder,migrateTprUpdatesFolder}
 const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json');
 
 let window, server, pending = false;
-let settings, caddy, serviceController, serviceStatus = 'absent', migratedService = false;
+let settings, caddy, serviceController, serviceStatus = 'absent', serviceRecordCutoffs, migratedService = false;
+let serviceRecordsDirectory;
 let githubConfig = {}, githubPuller, githubCheck, tprUpdatesFolder, customTprUpdatesFolder = false;
 let githubStatus = '', appQuitting = false, serverRelease, serverDownloadStatus = '';
 let closeApproved = false, closePromptOpen = false;
@@ -66,7 +67,22 @@ const hasCaddy = () => app.isPackaged && process.platform === 'win32' && fs.exis
 
 async function refreshServiceStatus() {
   if (!serviceController) return;
+  const previous = serviceStatus;
   serviceStatus = await serviceController.status();
+  if (serviceStatus === 'absent' || serviceStatus === 'unavailable') {
+    serviceRecordCutoffs = undefined;
+    serviceRecordsDirectory = undefined;
+  } else if (serviceStatus !== previous) await refreshServiceRecordCutoffs();
+}
+
+async function refreshServiceRecordCutoffs() {
+  if (!serviceController.underProgramFiles) return;
+  try { await readRegisteredService(); }
+  catch (error) {
+    serviceRecordCutoffs = undefined;
+    serviceRecordsDirectory = undefined;
+    console.error('Could not read the Windows service record cutoffs.',error.message);
+  }
 }
 
 const tprUpdatesPath = () => path.join(app.getPath('userData'),'tpr-updates-folder.json');
@@ -151,7 +167,7 @@ function addresses() {
 }
 
 function snapshot() {
-  return {...settings, windowsServiceAvailable:serviceController?.available, windowsServiceStatus:serviceStatus,
+  return {...settings, serviceRecordCutoffs, windowsServiceAvailable:serviceController?.available, windowsServiceStatus:serviceStatus,
     windowsServiceInstalled:serviceStatus !== 'absent' && serviceStatus !== 'unavailable', migratedService, displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
 }
 
@@ -334,7 +350,15 @@ function serviceSettings(next) {
 
 async function readRegisteredService() {
   const response = await serviceController.change('DesktopSettings');
-  return JSON.parse(Buffer.from(response,'base64').toString('utf8'));
+  const registered = JSON.parse(Buffer.from(response,'base64').toString('utf8'));
+  const configuration = registered.settings;
+  serviceRecordsDirectory = typeof configuration?.directory === 'string' && path.isAbsolute(configuration.directory)
+    ? configuration.directory : undefined;
+  serviceRecordCutoffs = configuration && {
+    minimumGameVersion:configuration.minimumGameVersion ?? '',
+    minimumEvoRecordDate:configuration.minimumEvoRecordDate ?? ''
+  };
+  return registered;
 }
 
 function restoreDesktopSettings(saved) {
@@ -443,10 +467,10 @@ else {
       migratedService = fs.existsSync(path.join(app.getPath('userData'),'windows-service-installed'));
     }
     settings = loadSettings();
-    if (serviceController && serverDisplayName().endsWith(' TPR Edition')) {
+    if (serviceController) {
       try { await refreshServiceStatus(); }
       catch { serviceStatus = 'unavailable'; }
-      tprUpdatesFolder = await loadTprUpdatesFolder();
+      if (serverDisplayName().endsWith(' TPR Edition')) tprUpdatesFolder = await loadTprUpdatesFolder();
     }
     trophyDiscord = loadTrophyDiscord();
     const updateFolder = updatesDirectory() || publicUpdatesDirectory();
@@ -645,7 +669,7 @@ else {
       if (canCheckGithubUpdates() && !githubCheck) void checkGithubUpdates();
       return githubUpdateState();
     });
-    handle('community-host-record-summary', game => sharedLapSummary(settings.directory,console.error,game));
+    handle('community-host-record-summary', game => sharedLapSummary(serviceRecordsDirectory ?? settings.directory,console.error,game));
     handle('community-host-choose-directory', async initial => {
       const result = await dialog.showOpenDialog(window, {
         defaultPath:typeof initial === 'string' ? initial : settings.directory,
@@ -724,6 +748,8 @@ else {
         await serviceController.change('Install',payload);
         stoppedDesktop = false;
         serviceStatus = 'running';
+        serviceRecordCutoffs = {minimumGameVersion:next.minimumGameVersion,minimumEvoRecordDate:next.minimumEvoRecordDate};
+        serviceRecordsDirectory = next.directory;
         migratedService = true;
         try {
           await refreshServiceUpdatesFolder();
@@ -748,6 +774,27 @@ else {
         pending = false;
       }
     });
+    handle('community-host-save-service-cutoffs', async cutoffs => {
+      if (pending || server) throw new Error('The server is changing state.');
+      if (!serviceController) throw new Error('Windows service hosting is unavailable.');
+      const {minimumGameVersion,minimumEvoRecordDate} = cutoffs ?? {};
+      if (typeof minimumGameVersion !== 'string' || !/^(?:\d{1,9}(?:\.\d{1,9}){1,5})?$/.test(minimumGameVersion) ||
+          typeof minimumEvoRecordDate !== 'string' || !/^(?:\d{4}-\d{2}-\d{2})?$/.test(minimumEvoRecordDate)) {
+        throw new Error('Choose valid record cutoffs.');
+      }
+      pending = true;
+      try {
+        if (!await canSetUpWindowsService()) return null;
+        await refreshServiceStatus();
+        if (serviceStatus !== 'stopped') throw new Error('Stop the Windows service before saving record cutoffs.');
+        const {wrapper} = await readRegisteredService();
+        await serviceController.change('SaveRecordCutoffs',{expectedWrapper:wrapper,minimumGameVersion,minimumEvoRecordDate});
+        serviceRecordCutoffs = {minimumGameVersion,minimumEvoRecordDate};
+        return snapshot();
+      } finally {
+        pending = false;
+      }
+    });
     handle('community-host-reinstall-service', async () => {
       if (pending || server) throw new Error('The server is changing state.');
       if (!serviceController) throw new Error('Windows service hosting is unavailable.');
@@ -767,6 +814,7 @@ else {
         try { fallback = serviceSettings(settings); } catch {}
         await serviceController.change('Reinstall',fallback);
         serviceStatus = 'running';
+        await refreshServiceRecordCutoffs();
         try { await refreshServiceUpdatesFolder(); }
         catch (error) {
           console.error('Could not refresh the dashboard updates folder.',error.message);
