@@ -1,0 +1,35 @@
+name: Verify Windows background window repaint
+on:
+  push:
+    branches: [background-window-repaint]
+permissions:
+  contents: read
+jobs:
+  repaint:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the verified desktop runtime
+        shell: bash
+        run: |
+          gh release download 'v1.5.106' -R "$GITHUB_REPOSITORY" --pattern 'Total-Telemetry-1.5.106-Setup.exe' --dir runtime
+          cd runtime
+          echo '4212a2206a253ee1f1fec5e390b9f1117929bfa2a7d1f83e98ce07de04dfd737  Total-Telemetry-1.5.106-Setup.exe' | sha256sum -c
+      - name: Install the runtime and apply the repaint change
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-Item -LiteralPath 'runtime/Total-Telemetry-1.5.106-Setup.exe'
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw 'The verified runtime failed to install.' }
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs/Total Telemetry'
+          Copy-Item -LiteralPath main.js -Destination (Join-Path $folder 'resources/app/main.js') -Force
+          "TT_RELEASE_EXE=$(Join-Path $folder 'Total Telemetry.exe')" >> $env:GITHUB_ENV
+      - name: Test background, GPU exit, minimize and restore
+        shell: bash
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.56.1
+          node scripts/background-window-repaint-smoke.cjs

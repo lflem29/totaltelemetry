@@ -2946,6 +2946,14 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (focused === win) return 'main';
     return focused && [...popouts.values()].includes(focused) ? 'popout' : 'background';
   }
+  function mainWindowIsShowing() {
+    return !closingWindow && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+  }
+  function refreshMainWindow() {
+    if (mainWindowIsShowing() && !win.webContents.isLoadingMainFrame() && !win.webContents.isCrashed()) {
+      win.webContents.invalidate();
+    }
+  }
   let publishedFocus, focusTimer;
   function publishWindowFocus() {
     clearTimeout(focusTimer);
@@ -2963,14 +2971,14 @@ if (primaryInstance) app.whenReady().then(async () => {
       const keepFrames = focus !== 'background' && (popouts.has('aero') || popouts.has('suspension'));
       for (const panel of [win, popouts.get('graphs'), popouts.get('aero'), popouts.get('suspension')]) {
         if (!panel || panel.isDestroyed()) continue;
-        const throttle = !keepFrames && !(panel === win && keepAudio);
+        // A visible window on another Windows display still needs compositor frames.
+        const keepVisibleMain = panel === win && process.platform === 'win32' && mainWindowIsShowing();
+        const throttle = !keepFrames && !keepVisibleMain && !(panel === win && keepAudio);
         if (panel.webContents.getBackgroundThrottling() !== throttle) {
           panel.webContents.setBackgroundThrottling(throttle);
         }
       }
-      if (focus === 'main' && win.isVisible() && !win.webContents.isCrashed()) {
-        win.webContents.invalidate();
-      }
+      if (focus === 'main' || process.platform === 'win32') refreshMainWindow();
       if (focus === publishedFocus) return;
       publishedFocus = focus;
       win.webContents.send('window-focus',focus);
@@ -2979,7 +2987,15 @@ if (primaryInstance) app.whenReady().then(async () => {
   win.on('focus',publishWindowFocus);
   win.on('blur',publishWindowFocus);
   win.on('minimize',publishWindowFocus);
+  win.on('restore',publishWindowFocus);
   win.on('hide',publishWindowFocus);
+  if (process.platform === 'win32') {
+    // An idle background window may otherwise get no damage to present after a display or compositor transition.
+    const backgroundRepaint = setInterval(() => {
+      if (!win.isDestroyed() && !win.isFocused()) refreshMainWindow();
+    },15_000).unref();
+    win.once('closed', () => clearInterval(backgroundRepaint));
+  }
   win.on('show', () => {
     publishWindowFocus();
     updateSimTelemetryStatus();
@@ -3234,11 +3250,20 @@ if (primaryInstance) app.whenReady().then(async () => {
       console.warn('Could not write render diagnostics:',error.code);
     }
   }
+  let gpuRepaint;
   const logGpuExit = (_, {type,reason,exitCode}) => {
-    if (!closingWindow && type === 'GPU' && reason !== 'clean-exit') logRenderIssue(`GPU process exited: ${reason} (${exitCode})`);
+    if (closingWindow || type !== 'GPU' || reason === 'clean-exit') return;
+    logRenderIssue(`GPU process exited: ${reason} (${exitCode})`);
+    if (process.platform === 'win32') {
+      clearTimeout(gpuRepaint);
+      gpuRepaint = setTimeout(refreshMainWindow,500).unref();
+    }
   };
   app.on('child-process-gone',logGpuExit);
-  win.once('closed', () => app.off('child-process-gone',logGpuExit));
+  win.once('closed', () => {
+    clearTimeout(gpuRepaint);
+    app.off('child-process-gone',logGpuExit);
+  });
   win.on('unresponsive', () => logRenderIssue('window unresponsive'));
   win.on('responsive', () => logRenderIssue('window responding again'));
 
