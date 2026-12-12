@@ -24,7 +24,7 @@ async function main() {
     if (mode === 'managed') {
       await page.getByText('Managed by Windows',{exact:true}).waitFor();
       assert.ok(await page.locator('#start').isDisabled());
-      assert.ok(await page.locator('#server-settings').isDisabled());
+      assert.ok(await page.locator('#port').isDisabled());
     } else {
       await page.locator('#start:enabled').waitFor();
       assert.equal(await state.textContent(),'Stopped');
