@@ -16,6 +16,7 @@ param(
     [SecureString]$OwnerPassword,
     [string[]]$TrophyDiscordEvents,
     [SecureString]$TrophyDiscordWebhook,
+    [string]$DashboardRequest,
     [switch]$Configure
 )
 
@@ -72,6 +73,39 @@ function Set-ServiceAccess {
     param([string]$Folder, [System.Security.Principal.SecurityIdentifier]$Sid, [string]$Rights)
     $permission = '*{0}:(OI)(CI){1}' -f $Sid.Value,$Rights
     Invoke-Native (Join-Path $env:SystemRoot 'System32\icacls.exe') @($Folder,'/grant:r',$permission) | Out-Null
+}
+
+function Copy-Certificates {
+    param([string]$Source,[string]$Destination)
+    if (!(Test-Path -LiteralPath $Source -PathType Container) -or (Test-Path -LiteralPath $Destination)) { return }
+    for ($folder = Get-Item -LiteralPath $Source; $folder; $folder = $folder.Parent) {
+        if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The certificate folder must be a physical directory.' }
+    }
+    $parent = Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($Destination))
+    if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The service certificate folder is redirected.' }
+    $pending = $Destination + '.' + [guid]::NewGuid()
+    try {
+        [void][IO.Directory]::CreateDirectory($pending)
+        # Copy through a staging folder and reject redirected files or directory entries.
+        $folders = [Collections.Generic.Queue[string]]::new()
+        $folders.Enqueue($Source)
+        while ($folders.Count) {
+            $folder = $folders.Dequeue()
+            foreach ($item in Get-ChildItem -LiteralPath $folder -Force) {
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The certificate folder contains a redirected item.' }
+                $copy = Join-Path $pending $item.FullName.Substring($Source.Length + 1)
+                if ($item.PSIsContainer) {
+                    [void][IO.Directory]::CreateDirectory($copy)
+                    $folders.Enqueue($item.FullName)
+                } else {
+                    [IO.File]::Copy($item.FullName,$copy)
+                }
+            }
+        }
+        [IO.Directory]::Move($pending,$Destination)
+    } finally {
+        if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending -Force -Recurse }
+    }
 }
 
 function Start-CommunityService {
@@ -136,7 +170,7 @@ for ($folder = Get-Item -LiteralPath $serviceFolder; $folder; $folder = $folder.
 }
 if ($registered -and $registered.State -ne 'Stopped') { throw 'Stop the service before changing its settings.' }
 if ($registered -and !$Configure) { throw 'The service is already installed. Use -Configure to replace its settings.' }
-if (Get-Process -Name $edition -ErrorAction SilentlyContinue) {
+if (!$DashboardRequest -and (Get-Process -Name $edition -ErrorAction SilentlyContinue)) {
     throw 'Close the Community Server desktop window before configuring the service.'
 }
 
@@ -147,12 +181,36 @@ if ((Get-FileHash -LiteralPath $wrapper).Hash -ne 'b5066b7bbdfba1293e5d15cda3caa
 if (!(Test-Path -LiteralPath $packageExe -PathType Leaf) -or !(Test-Path -LiteralPath $worker -PathType Leaf)) {
     throw 'The Community Server package is incomplete.'
 }
+$certificates = $null
+if ($DashboardRequest) {
+    Add-Type -AssemblyName System.Security
+    $encrypted = [IO.File]::ReadAllBytes($DashboardRequest)
+    $plain = [Security.Cryptography.ProtectedData]::Unprotect(
+        $encrypted,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
+    $saved = [Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json
+    $StorageFolder = $saved.directory
+    $Port = [int]$saved.port
+    $ListenOn = $saved.scope
+    $HttpsHostname = $saved.httpsHostname
+    $MinimumGameVersion = $saved.minimumGameVersion
+    $MinimumEvoRecordDate = $saved.minimumEvoRecordDate
+    $UpdatesFolder = $saved.updatesFolder
+    $SharedKey = ConvertTo-SecureString $saved.key -AsPlainText -Force
+    $OwnerPassword = ConvertTo-SecureString $saved.ownerPassword -AsPlainText -Force
+    $TrophyDiscordEvents = $saved.trophyDiscordEvents
+    if ($saved.trophyDiscordWebhook) {
+        $TrophyDiscordWebhook = ConvertTo-SecureString $saved.trophyDiscordWebhook -AsPlainText -Force
+    }
+    if ($saved.certificates) { $certificates = Get-FullLocalFolder $saved.certificates }
+}
+if ($Port -lt 1 -or $Port -gt 65535 -or $ListenOn -notin 'local','network') { throw 'Invalid port or listening mode.' }
+
 if ($HttpsHostname -and ($HttpsHostname.Length -gt 253 -or
     $HttpsHostname -notmatch '^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$' -or $Port -in 80,443)) {
     throw 'Use a valid HTTPS hostname and a backend port other than 80 or 443.'
 }
 
-$reuse = !$Configure -and !$StorageFolder -and (Test-Path -LiteralPath $settingsFile -PathType Leaf)
+$reuse = !$DashboardRequest -and !$Configure -and !$StorageFolder -and (Test-Path -LiteralPath $settingsFile -PathType Leaf)
 if ($reuse) {
     $settings = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
 } else {
@@ -187,6 +245,23 @@ if ($reuse) {
     }
 }
 
+foreach ($dataPath in @($settings.directory,$settings.updatesFolder) | Where-Object { $_ }) {
+    $actual = Get-FullLocalFolder $dataPath
+    $comparison = [StringComparison]::OrdinalIgnoreCase
+    if ($actual.Equals($packageRoot,$comparison) -or $packageRoot.StartsWith($actual + '\',$comparison) -or
+        $actual.Equals((Join-Path $packageRoot 'resources'),$comparison) -or
+        $actual.StartsWith((Join-Path $packageRoot 'resources\'),$comparison)) {
+        throw 'Choose a data folder separate from the service program files.'
+    }
+    $ancestor = $actual
+    while ($ancestor) {
+        if ((Test-Path -LiteralPath $ancestor) -and ((Get-Item -LiteralPath $ancestor).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Service storage must use a physical local folder.'
+        }
+        $ancestor = [IO.Path]::GetDirectoryName($ancestor)
+    }
+}
+
 $directoryAcl = [Security.AccessControl.DirectorySecurity]::new()
 $directoryAcl.SetAccessRuleProtection($true,$false)
 foreach ($principal in 'S-1-5-18','S-1-5-32-544') {
@@ -200,6 +275,9 @@ if ((Get-Item -LiteralPath $privateFolder).Attributes -band [IO.FileAttributes]:
 }
 Set-Acl -LiteralPath $privateFolder -AclObject $directoryAcl
 [void][IO.Directory]::CreateDirectory($runtimeFolder)
+if ((Get-Item -LiteralPath $runtimeFolder).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw 'The service runtime folder must be a physical directory.'
+}
 
 # All paths in this XML are relative to the bundled wrapper. Credentials stay in its private folder.
 $xml = @"
@@ -240,6 +318,11 @@ try {
     foreach ($folder in @($settings.directory,$settings.updatesFolder) | Where-Object { $_ }) {
         [void][IO.Directory]::CreateDirectory($folder)
         Set-ServiceAccess $folder $serviceSid 'M'
+    }
+    if ($certificates) {
+        $caddy = Join-Path $runtimeFolder 'Caddy'
+        [void][IO.Directory]::CreateDirectory($caddy)
+        Copy-Certificates $certificates (Join-Path $caddy 'certificates')
     }
     if (!$reuse) {
         [IO.File]::WriteAllText($temporarySettings,($settings | ConvertTo-Json),$utf8)

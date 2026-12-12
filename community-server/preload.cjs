@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('communityHost', {
   state: () => ipcRenderer.invoke('community-host-state'),
   fitContent: height => ipcRenderer.invoke('community-host-fit-content',height),
   onProxyExit: callback => ipcRenderer.on('community-host-proxy-exit',(_,message) => callback(message)),
+  installWindowsService: options => ipcRenderer.invoke('community-host-install-service',options),
   start: options => ipcRenderer.invoke('community-host-start', options),
   stop: () => ipcRenderer.invoke('community-host-stop'),
   chooseDirectory: initial => ipcRenderer.invoke('community-host-choose-directory', initial),

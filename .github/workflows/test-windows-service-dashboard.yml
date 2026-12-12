@@ -1,0 +1,46 @@
+name: Verify Windows service migration from the dashboard
+on:
+  push:
+    branches: [windows-service-dashboard]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      EDITION: public
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the headless host and community API
+        run: node --test scripts/community-service-test.cjs scripts/evo-live-timing-test.cjs scripts/beta-update-release-test.cjs scripts/lmp2-results-only-server-test.cjs scripts/ic-setup-filter-test.cjs
+      - name: Get the verified Windows runtime for this edition
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 'community-server-v1.5.010' -R "$GITHUB_REPOSITORY" --pattern 'Total-Telemetry-Community-Server-1.5.010-win-x64.zip'
+          echo '20170223b5f363614eb22d5b63a67d4ade2030f257169cb2436023e159b153a7  Total-Telemetry-Community-Server-1.5.010-win-x64.zip' | sha256sum -c
+      - name: Extract the package to Program Files
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive -LiteralPath 'Total-Telemetry-Community-Server-1.5.010-win-x64.zip' -DestinationPath (Join-Path $env:ProgramFiles 'Total Telemetry service smoke')
+      - name: Stage the application and bundled service scripts
+        shell: bash
+        run: bash scripts/stage-community-service.sh '/c/Program Files/Total Telemetry service smoke'
+      - name: Install the dashboard test dependency
+        run: npm install --no-save --no-audit --no-fund playwright@1.56.1
+      - name: Migrate an existing desktop server and exercise the dashboard controls
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:ProgramFiles 'Total Telemetry service smoke'
+          node scripts/windows-service-migration-smoke.cjs (Join-Path $folder 'Total Telemetry Community Server.exe')
+          if ($LASTEXITCODE -ne 0) {
+            $runtime = Join-Path $folder 'resources/service/private/runtime'
+            if (Test-Path $runtime) { Get-ChildItem $runtime -Filter '*.log' | ForEach-Object { Get-Content $_.FullName -Tail 20 } }
+            exit 1
+          }

@@ -1,8 +1,6 @@
 'use strict';
 
 const {app, BrowserWindow, screen, Menu, clipboard, dialog, shell, ipcMain, safeStorage} = require('electron');
-const {execFile} = require('node:child_process');
-const {promisify} = require('node:util');
 const {randomBytes, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -11,11 +9,11 @@ const {createCommunityServer, sharedLapSummary, trophyEventTypes} = require('./s
 const {createReleasePuller} = require('./github-updates.cjs');
 const {createCaddyHost} = require('./caddy-host.cjs');
 const {discordWebhook, createTrophyPoster} = require('./trophy-discord.cjs');
-const runFile = promisify(execFile);
+const {windowsService} = require('./windows-service.cjs');
 const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json');
 
 let window, server, pending = false;
-let settings, caddy, windowsServiceInstalled = false;
+let settings, caddy, serviceController, serviceStatus = 'absent', migratedService = false;
 let githubConfig = {}, githubPuller, githubCheck;
 let githubStatus = '', appQuitting = false, serverRelease, serverDownloadStatus = '';
 let closeApproved = false, closePromptOpen = false;
@@ -62,24 +60,9 @@ const tprHostname = 'TorrensPlaceRacing.asuscomm.com';
 const caddyPath = () => path.join(process.resourcesPath,'caddy','caddy.exe');
 const hasCaddy = () => app.isPackaged && process.platform === 'win32' && fs.existsSync(caddyPath());
 
-function serviceName() {
-  return serverDisplayName().endsWith(' TPR Edition') ? 'TotalTelemetryCommunityTPR' : 'TotalTelemetryCommunity';
-}
-
-function hasWindowsServicePackage() {
-  return app.isPackaged && process.platform === 'win32' &&
-    fs.existsSync(path.join(process.resourcesPath,'service','CommunityService.exe'));
-}
-
-async function isServiceInstalled() {
-  if (!app.isPackaged || process.platform !== 'win32') return false;
-  try {
-    await runFile(path.join(process.env.SystemRoot,'System32','sc.exe'),['query',serviceName()],{windowsHide:true});
-    return true;
-  } catch (error) {
-    if (error.code === 1060 || /\b1060\b/.test(error.stdout ?? '')) return false;
-    throw error;
-  }
+async function refreshServiceStatus() {
+  if (!serviceController) return;
+  serviceStatus = await serviceController.status();
 }
 
 function updatesDirectory() {
@@ -103,7 +86,8 @@ function addresses() {
 }
 
 function snapshot() {
-  return {...settings, windowsServiceAvailable:hasWindowsServicePackage(), windowsServiceInstalled, displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
+  return {...settings, windowsServiceAvailable:serviceController?.available, windowsServiceStatus:serviceStatus,
+    windowsServiceInstalled:serviceStatus !== 'absent', migratedService, displayName:serverDisplayName(), version:app.getVersion(), caddyAvailable:hasCaddy(), updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), running:Boolean(server?.listening), addresses:addresses(), advertisedAddress:communityDefaults.host};
 }
 
 function protectKey(key) {
@@ -203,6 +187,64 @@ function listen(listener, port, host) {
   });
 }
 
+function hostingSettings({port,scope,directory,key,ownerPassword,minimumGameVersion,minimumEvoRecordDate,httpsEnabled,httpsHostname}) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port from 1 to 65535.');
+  if (!['network','local'].includes(scope) || typeof directory !== 'string' || !path.isAbsolute(directory)) {
+    throw new Error('Choose a binding and an absolute lap storage folder.');
+  }
+  if (!ownerPassword) throw new Error('Choose an owner password.');
+  const useHttps = httpsEnabled === true;
+  const hostname = String(httpsHostname ?? '').trim();
+  if (useHttps && (!hasCaddy() || port === 80 || port === 443)) {
+    throw new Error('HTTPS requires bundled Caddy and a backend port other than 80 or 443.');
+  }
+  if (useHttps && (hostname.length > 253 ||
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(hostname))) {
+    throw new Error('Enter an HTTPS hostname without a protocol or port.');
+  }
+  return {port, scope, directory, key, ownerPassword, httpsEnabled:useHttps, httpsHostname:hostname,
+    minimumGameVersion:String(minimumGameVersion ?? '').trim(),
+    minimumEvoRecordDate:String(minimumEvoRecordDate ?? '').trim()};
+}
+
+async function startDesktopHost(next) {
+  const {port,scope,httpsEnabled,httpsHostname} = next;
+  let listener;
+  try {
+    listener = createCommunityServer({...next, serverVersion:app.getVersion(),
+      updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), onRecordsChanged:queueTrophyPosts, onError:message => console.error(message)});
+    await listen(listener,port,httpsEnabled || scope === 'local' ? '127.0.0.1' : '0.0.0.0');
+    if (httpsEnabled) await caddy.start(httpsHostname,port);
+    saveSettings(next);
+    settings = next;
+    server = listener;
+  } catch (error) {
+    await caddy?.stop();
+    if (listener?.listening) listener.close();
+    if (error.code === 'EADDRINUSE') throw new Error('Port ' + port + ' is already in use. Choose another port.');
+    throw error;
+  }
+}
+
+async function stopDesktopHost() {
+  if (!server) return;
+  const listener = server;
+  await caddy?.stop();
+  await new Promise((resolve,reject) => listener.close(error => error ? reject(error) : resolve()));
+  server = undefined;
+}
+
+function serviceSettings(next) {
+  const config = trophyDiscord;
+  const webhook = config.useBundledWebhook ? bundledTrophyWebhook() :
+    config.protectedWebhook && discordWebhook(safeStorage.decryptString(Buffer.from(config.protectedWebhook,'base64')));
+  if (config.events?.length && !webhook) throw new Error('The saved Trophy Discord webhook is unavailable.');
+  return {...next, httpsHostname:next.httpsEnabled ? next.httpsHostname : '',
+    updatesFolder:updatesDirectory() || publicUpdatesDirectory(),
+    certificates:next.httpsEnabled ? path.join(app.getPath('userData'),'Caddy','certificates') : undefined,
+    trophyDiscordWebhook:webhook?.href,trophyDiscordEvents:config.events};
+}
+
 function serverWindowLimits({workArea,scaleFactor}) {
   return {
     maxWidth:Math.min(workArea.width,Math.floor(1920 / scaleFactor)),
@@ -218,6 +260,11 @@ else {
   });
   app.whenReady().then(() => {
     settings = loadSettings();
+    if (app.isPackaged && process.platform === 'win32') {
+      const name = serverDisplayName().endsWith(' TPR Edition') ? 'TotalTelemetryCommunityTPR' : 'TotalTelemetryCommunity';
+      serviceController = windowsService(path.dirname(process.execPath),name);
+      migratedService = fs.existsSync(path.join(app.getPath('userData'),'windows-service-installed'));
+    }
     trophyDiscord = loadTrophyDiscord();
     if (hasCaddy()) {
       caddy = createCaddyHost(caddyPath(),path.join(app.getPath('userData'),'Caddy'),output => {
@@ -267,6 +314,7 @@ else {
     window.on('close', event => {
       if (closeApproved || (!server && !pending)) return;
       event.preventDefault();
+      if (pending) return;
       if (closePromptOpen) return;
       closePromptOpen = true;
       window.webContents.send('community-host-confirm-close');
@@ -308,6 +356,7 @@ else {
     window.webContents.on('did-finish-load',() => { closePromptOpen = false; });
     handle('community-host-trophy-discord-state', trophyDiscordState);
     handle('community-host-trophy-discord-save', ({webhook,events,remove}) => {
+      if (pending || serviceStatus !== 'absent') throw new Error('Trophy activity settings are managed by the Windows service.');
       if (typeof webhook !== 'string' || webhook.length > 512 || !Array.isArray(events) ||
           events.some(type => !Object.hasOwn(trophyEventTypes,type))) throw new Error('Invalid Discord settings.');
       let protectedWebhook = remove ? undefined : trophyDiscord.protectedWebhook;
@@ -334,9 +383,10 @@ else {
     });
     handle('community-host-state', async () => {
       try {
-        windowsServiceInstalled = await isServiceInstalled();
+        await refreshServiceStatus();
       } catch (error) {
         console.error('Could not check Windows service registration.',error.message);
+        if (!server) serviceStatus = 'unavailable';
       }
       return snapshot();
     });
@@ -398,57 +448,81 @@ else {
     });
     handle('community-host-bundled-key', () => publicUpdatesDirectory() ? undefined : communityDefaults.key);
     handle('community-host-generate-key', () => randomBytes(24).toString('hex'));
-    handle('community-host-start', async ({port, scope, directory, key, ownerPassword, minimumGameVersion, minimumEvoRecordDate, httpsEnabled, httpsHostname}) => {
-      if (pending || server) throw new Error('The server is already running or changing state.');
-      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port from 1 to 65535.');
-      if (!['network','local'].includes(scope) || typeof directory !== 'string' || !path.isAbsolute(directory)) {
-        throw new Error('Choose a binding and an absolute lap storage folder.');
-      }
-      if (!ownerPassword) throw new Error('Choose an owner password.');
-      const useHttps = httpsEnabled === true;
-      const hostname = String(httpsHostname ?? '').trim();
-      if (useHttps && (!hasCaddy() || port === 80 || port === 443)) {
-        throw new Error('HTTPS requires bundled Caddy and a backend port other than 80 or 443.');
-      }
-      if (useHttps && (hostname.length > 253 ||
-          !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(hostname))) {
-        throw new Error('Enter an HTTPS hostname without a protocol or port.');
-      }
-      const next = {port, scope, directory, key, ownerPassword, httpsEnabled:useHttps, httpsHostname:hostname,
-        minimumGameVersion:String(minimumGameVersion ?? '').trim(),
-        minimumEvoRecordDate:String(minimumEvoRecordDate ?? '').trim()};
+    handle('community-host-install-service', async values => {
+      if (pending) throw new Error('The server is changing state.');
+      if (!serviceController) throw new Error('Windows service hosting is unavailable.');
+      serviceController.ensureAvailable();
       pending = true;
-      let listener;
+      const previous = server ? settings : undefined;
+      let stoppedDesktop = false;
       try {
-        windowsServiceInstalled = await isServiceInstalled();
-        if (windowsServiceInstalled) {
-          throw new Error('This edition is installed as a Windows service. Use Windows Services to start or stop it.');
+        await refreshServiceStatus();
+        if (serviceStatus !== 'absent') throw new Error('This edition is already managed by Windows.');
+        const next = previous || hostingSettings(values);
+        const payload = serviceSettings(next);
+        // Keep the desktop profile intact and current even if Windows restarts the machine during setup.
+        if (!previous) {
+          saveSettings(next);
+          settings = next;
         }
-        listener = createCommunityServer({...next, serverVersion:app.getVersion(),
-          updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), onRecordsChanged:queueTrophyPosts, onError:message => console.error(message)});
-        await listen(listener, port, useHttps || scope === 'local' ? '127.0.0.1' : '0.0.0.0');
-        if (useHttps) await caddy.start(hostname,port);
-        saveSettings(next);
-        settings = next;
-        server = listener;
+        await stopDesktopHost();
+        stoppedDesktop = Boolean(previous);
+        await serviceController.change('Install',payload);
+        stoppedDesktop = false;
+        serviceStatus = 'running';
+        migratedService = true;
+        try {
+          fs.writeFileSync(path.join(app.getPath('userData'),'windows-service-installed'),'');
+        } catch (error) {
+          console.error('Could not record the service migration in the dashboard profile.',error.message);
+        }
         return snapshot();
       } catch (error) {
-        await caddy?.stop();
-        if (listener?.listening) listener.close();
-        if (error.code === 'EADDRINUSE') throw new Error('Port ' + port + ' is already in use. Choose another port.');
+        if (stoppedDesktop) {
+          try {
+            await refreshServiceStatus();
+            if (serviceStatus === 'absent') await startDesktopHost(previous);
+            else throw new Error('A Windows service is still registered.');
+          } catch {
+            throw new Error(error.message + ' The desktop server could not be restarted.');
+          }
+          throw new Error(error.message + ' Desktop hosting has resumed.');
+        }
         throw error;
+      } finally {
+        pending = false;
+      }
+    });
+    handle('community-host-start', async values => {
+      if (pending || server) throw new Error('The server is already running or changing state.');
+      pending = true;
+      try {
+        await refreshServiceStatus();
+        if (serviceStatus === 'stopped') {
+          await serviceController.change('Start');
+          await refreshServiceStatus();
+        } else if (serviceStatus === 'absent') {
+          await startDesktopHost(hostingSettings(values));
+        } else {
+          throw new Error('The Windows service is already active or its status is unavailable.');
+        }
+        return snapshot();
       } finally {
         pending = false;
       }
     });
     handle('community-host-stop', async () => {
       if (pending) throw new Error('The server is changing state.');
-      if (!server) return snapshot();
       pending = true;
       try {
-        await caddy?.stop();
-        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-        server = null;
+        if (server) await stopDesktopHost();
+        else {
+          await refreshServiceStatus();
+          if (['running','paused'].includes(serviceStatus)) {
+            await serviceController.change('Stop');
+            await refreshServiceStatus();
+          }
+        }
         return snapshot();
       } finally {
         pending = false;

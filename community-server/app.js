@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-let state, githubUpdate, busy = false;
+let state, githubUpdate, busy = false, actionLabel = '';
 
 const confirmHostClose = $('confirm-host-close');
 window.communityHost.onConfirmClose(() => {
@@ -21,17 +21,21 @@ function showMessage(text, error = false) {
 }
 
 function render() {
-  const running = Boolean(state?.running);
+  const serviceStatus = state?.windowsServiceStatus;
   const managed = Boolean(state?.windowsServiceInstalled);
+  const running = Boolean(state?.running || serviceStatus === 'running');
+  const moving = serviceStatus === 'starting' || serviceStatus === 'stopping';
   $('host-mode-help').textContent = managed
-    ? 'Use Windows Services to start or stop hosting.'
-    : state?.windowsServiceAvailable
-      ? 'Keep this app open while hosting. For hosting at startup, see Windows service setup in the bundled README.'
-      : 'Keep this app open while hosting.';
+    ? 'Windows service · Starts with Windows and hosts when this window is closed.'
+    : 'Keep this app open while hosting.';
   $('server-version').textContent = state?.version ? 'v' + state.version : '';
-  $('server-state-label').textContent = busy ? (running ? 'Stopping…' : 'Starting…') :
-    !state ? 'Unavailable' : managed ? 'Managed by Windows' : running ? 'Running' : 'Stopped';
-  $('server-state').dataset.state = busy ? 'busy' : running ? 'running' : 'stopped';
+  $('server-state-label').textContent = busy ? actionLabel : running ? 'Running' :
+    !state || serviceStatus === 'unavailable' ? 'Unavailable' :
+    moving ? (serviceStatus === 'starting' ? 'Starting…' : 'Stopping…') :
+    serviceStatus === 'paused' ? 'Paused' : 'Stopped';
+  $('server-state').dataset.state = busy || moving ? 'busy' : running ? 'running' : 'stopped';
+  $('install-windows-service').hidden = !state?.windowsServiceAvailable || managed;
+  $('install-windows-service').disabled = busy || moving;
   $('server-settings').disabled = busy || !state || managed || running;
   for (const id of ['minimum-game-version','minimum-evo-record-date']) $(id).disabled = $('server-settings').disabled;
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
@@ -55,9 +59,10 @@ function render() {
     $(id).parentElement.hidden = $('tpr-updates').hidden;
   }
   renderServerRelease();
-  $('start').disabled = busy || !state || managed || running;
-  $('stop').disabled = busy || !running;
-  for (const id of ['address','address-text','copy-address','copy-key','copy-owner']) $(id).disabled = !running;
+  $('start').disabled = busy || !state || running || managed && serviceStatus !== 'stopped';
+  $('stop').disabled = busy || !running && serviceStatus !== 'paused';
+  $('open-trophy-discord').disabled = managed || busy;
+  for (const id of ['address','address-text','copy-address','copy-key','copy-owner']) $(id).disabled = !running || managed && !state.migratedService;
   const address = $('address');
   const addressText = $('address-text');
   const current = address.value;
@@ -109,9 +114,10 @@ function loadSettings() {
   $('owner-password').value = state.ownerPassword;
 }
 
-async function changeServer(action, success) {
+async function changeServer(action, success, label) {
   if (busy) return;
   busy = true;
+  actionLabel = label;
   showMessage('');
   render();
   try {
@@ -120,6 +126,7 @@ async function changeServer(action, success) {
     void refreshRecordSummary();
   } catch (error) {
     showMessage(error.message.replace(/^Error invoking remote method '[^']+': Error: /, ''), true);
+    try { state = await communityHost.state(); } catch {}
   } finally {
     busy = false;
     render();
@@ -143,11 +150,22 @@ communityHost.onProxyExit?.(async message => {
   render();
   showMessage('Caddy stopped. ' + message,true);
 });
+function serverFormSettings() {
+  return {port:$('port').valueAsNumber,scope:$('scope').value,directory:$('directory').value,key:$('key').value,
+    ownerPassword:$('owner-password').value,minimumGameVersion:$('minimum-game-version').value,
+    minimumEvoRecordDate:$('minimum-evo-record-date').value,httpsEnabled:$('enable-https').checked,
+    httpsHostname:$('https-hostname').value};
+}
+
 $('server-form').onsubmit = event => {
   event.preventDefault();
-  const options = {port:$('port').valueAsNumber, scope:$('scope').value, directory:$('directory').value, key:$('key').value, ownerPassword:$('owner-password').value, minimumGameVersion:$('minimum-game-version').value, minimumEvoRecordDate:$('minimum-evo-record-date').value,
-    httpsEnabled:$('enable-https').checked, httpsHostname:$('https-hostname').value};
-  void changeServer(() => communityHost.start(options), 'Community connections are ready.');
+  const options = serverFormSettings();
+  void changeServer(() => communityHost.start(options),'Community connections are ready.','Starting…');
+};
+$('install-windows-service').onclick = () => {
+  if (!$('server-form').reportValidity()) return;
+  const options = serverFormSettings();
+  void changeServer(() => communityHost.installWindowsService(options),'Windows service installed and running.','Installing…');
 };
 $('open-tpr-updates').onclick = async () => {
   try {
@@ -209,7 +227,7 @@ for (const [id,action] of [['open-server-download','downloadServer'],['install-s
     }
   };
 }
-$('stop').onclick = () => changeServer(() => communityHost.stop(), 'Server stopped.');
+$('stop').onclick = () => changeServer(() => communityHost.stop(),'Server stopped.','Stopping…');
 $('choose').onclick = async () => {
   try {
     const directory = await communityHost.chooseDirectory($('directory').value);
@@ -308,6 +326,24 @@ const initialRender = (async () => {
   render();
   void refreshRecordSummary();
   setInterval(refreshRecordSummary,30_000);
+  if (state?.windowsServiceAvailable) {
+    let checking = false;
+    setInterval(async () => {
+      if (busy || checking) return;
+      checking = true;
+      try {
+        const next = await communityHost.state();
+        if (!busy && next.windowsServiceStatus !== state.windowsServiceStatus) {
+          state = next;
+          render();
+        }
+      } catch {
+        // The next automatic check can recover from a transient Windows error.
+      } finally {
+        checking = false;
+      }
+    },2500);
+  }
 })();
 
 void initialRender.then(() => {

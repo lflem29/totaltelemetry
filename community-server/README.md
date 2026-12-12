@@ -16,6 +16,14 @@ Community Server is a separate app that hosts shared lap ZIPs, track records, pr
 
 A service starts automatically with Windows and keeps hosting when nobody is signed in. It uses the same server API and can host your existing storage folder.
 
+### Install from the dashboard
+
+Extract the full ZIP to a permanent folder under **Program Files**, then open that copy of the Community Server dashboard. Check the existing host settings and choose **Install as Windows Service**. Approve the Windows administrator prompt with the same Windows account. The dashboard reuses the current storage and updates folders, port, credentials, network and HTTPS settings, record cutoffs, and Trophy Discord settings. This keeps the existing shared records, laps and setups in their current location. If you were hosting in the dashboard, the server briefly stops while Windows takes over.
+
+Use **Start Server** and **Stop Server** in the dashboard to control the Windows service. The status also updates when Windows Services starts or stops it. The desktop updates downloader remains available in the dashboard.
+
+### Install from PowerShell
+
 1. In the server dashboard, note the **Community Storage Folder**, port, network mode, shared key, owner password, and any record cutoffs. Stop hosting and close the dashboard.
 2. Extract the full ZIP to a permanent folder under **Program Files**. Open **Windows PowerShell** as administrator and change to the extracted folder.
 3. Run the setup command with your existing port. The script prompts for the storage folder, shared key, and owner password. Use the original values for a migration so members can keep their connection details.
