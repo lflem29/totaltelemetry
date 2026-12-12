@@ -54,6 +54,8 @@ async function main() {
     await powershell(['-Command',"$ErrorActionPreference='Stop';" + installer]);
     installed = true;
     assert.equal(await check(),oldManifest.version);
+    const recovery = async () => (await run('sc.exe',['qfailure',edition])).stdout.trim();
+    const originalRecovery = await recovery();
     const original = JSON.parse(await promises.readFile(localFile(previousFolder,'settings.json'),'utf8'));
     const ssl = path.join('runtime','Caddy','certificates','existing.crt');
     await promises.mkdir(path.dirname(localFile(previousFolder,ssl)),{recursive:true});
@@ -65,6 +67,7 @@ async function main() {
     await promises.writeFile(path.join(broken,'resources','app','service-host.cjs'),"throw new Error('Test startup failure');\n");
     await assert.rejects(windowsService(broken,edition).change('Update'),/previous service is running/i);
     assert.equal(await check(),oldManifest.version);
+    assert.equal(await recovery(),originalRecovery);
 
     await windowsService(previousFolder,edition).change('Stop');
     const target = await installServerUpdate(archive,digest,folderName,{stageForService:true});
@@ -74,6 +77,7 @@ async function main() {
     await service.change('Update');
     current = target;
     assert.equal(await service.status(),'stopped');
+    assert.equal(await recovery(),originalRecovery);
     if (process.env.EDITION === 'tpr' && !original.updatesFolder) {
       original.updatesFolder = path.join(process.env.ProgramData,'Total Telemetry','TPR Updates');
     }

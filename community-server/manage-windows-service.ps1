@@ -434,6 +434,7 @@ $failedSettings = $settingsFile + '.failed'
 $settingsChanged = $false
 $serviceChanged = $false
 $previousXml = $null
+$recovery = $null
 try {
     if ($fixedUpdatesFolder -and $settings.updatesFolder -eq $fixedUpdatesFolder) {
         [void][IO.Directory]::CreateDirectory($fixedUpdatesFolder)
@@ -450,6 +451,10 @@ try {
         }
     }
     if ($repair) {
+        if (!('CommunityServiceRecovery' -as [type])) {
+            Add-Type -Path (Join-Path $packageRoot 'service-recovery.cs')
+        }
+        $recovery = [CommunityServiceRecovery]::new($serviceName)
         if ($registered.State -ne 'Stopped') {
             Stop-Service -Name $serviceName
             Wait-ServiceState Stopped
@@ -513,6 +518,10 @@ try {
     } else {
         Invoke-Native $sc @('config',$serviceName,'start=','delayed-auto') | Out-Null
     }
+    if ($recovery) {
+        $recovery.Dispose()
+        $recovery = $null
+    }
     Set-HostingFirewall ([bool]$settings.httpsHostname)
     if ($updating) {
         Write-Output "$edition $($manifest.version) was verified and the previous hosting state was restored."
@@ -556,5 +565,9 @@ try {
     }
     throw $failure
 } finally {
-    Remove-Item -LiteralPath $temporarySettings,$backupSettings,$failedSettings -Force -ErrorAction SilentlyContinue
+    try {
+        if ($recovery) { $recovery.Dispose() }
+    } finally {
+        Remove-Item -LiteralPath $temporarySettings,$backupSettings,$failedSettings -Force -ErrorAction SilentlyContinue
+    }
 }

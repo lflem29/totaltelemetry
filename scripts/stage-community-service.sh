@@ -12,4 +12,4 @@ curl --fail --silent --show-error --location \
 echo "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f  $wrapper" | sha256sum -c
 curl --fail --silent --show-error --location \
   https://raw.githubusercontent.com/winsw/winsw/v2.12.0/LICENSE.txt --output "$destination"/resources/service/WinSW-LICENSE.txt
-cp community-server/{manage-windows-service.ps1,windows-service-dashboard.ps1,README.md} "$destination"/
+cp community-server/{manage-windows-service.ps1,windows-service-dashboard.ps1,service-recovery.cs,README.md} "$destination"/
