@@ -331,7 +331,9 @@ if ($edition.EndsWith(' TPR Edition')) {
             $settings | Add-Member -Force -NotePropertyName updatesFolderMode -NotePropertyValue 'custom'
         }
     } elseif (!$settings.updatesFolder -or ($settings.updatesFolderMode -ne 'custom' -and
-        $settings.updatesFolder -match '\Total Telemetry Community Server TPR Edition V\d+\.\d+\.\d+(?: Update [a-f0-9]{8})?\TPR Updates\?$')) {
+        (Split-Path $settings.updatesFolder -Leaf) -eq 'TPR Updates' -and
+        (Split-Path (Split-Path $settings.updatesFolder -Parent) -Leaf) -match
+            '^Total Telemetry Community Server TPR Edition V[0-9]+[.][0-9]+[.][0-9]+(?: Update [a-f0-9]{8})?$')) {
         $legacyUpdatesFolder = $settings.updatesFolder
         $settings.updatesFolder = $fixedUpdatesFolder
         $reuse = $false

@@ -1,4 +1,4 @@
-## Total Telemetry Community Server 1.5.019
+## Total Telemetry Community Server 1.5.020
 
 - Makes Windows service installation an explicit choice with a confirmation. Fresh dashboards open in desktop hosting mode.
 - Keeps shared hosting available when the desktop updates folder cannot be opened.
