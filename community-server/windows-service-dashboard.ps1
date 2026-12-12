@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('Install','Reinstall','Update','Start','Stop')][string]$Action)
+param([Parameter(Mandatory)][ValidateSet('Install','Reinstall','Update','Start','Stop','DesktopSettings','Uninstall')][string]$Action)
 
 $ErrorActionPreference = 'Stop'
 $programFiles = [IO.Path]::GetFullPath($env:ProgramW6432).TrimEnd('\') + '\'
@@ -14,11 +14,11 @@ $requestFile = $null
 try {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     $isAdministrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    if ($Action -in 'Install','Reinstall','Update' -and !$isAdministrator) {
-        throw 'Close the dashboard and run the Community Server EXE as administrator before installing the service.'
+    if ($Action -in 'Install','Reinstall','Update','DesktopSettings','Uninstall' -and !$isAdministrator) {
+        throw 'Close the dashboard and run the Community Server EXE as administrator before changing the service setup.'
     }
     $options = @{ Action = $Action }
-    $request = if ($Action -in 'Install','Reinstall') { [Console]::In.ReadToEnd() } else { '' }
+    $request = if ($Action -in 'Install','Reinstall','Uninstall') { [Console]::In.ReadToEnd() } else { '' }
     if ($request) {
         Add-Type -AssemblyName System.Security
         # DPAPI ties the temporary request to this Windows account. Secrets never appear in process arguments.

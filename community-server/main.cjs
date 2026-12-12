@@ -3,11 +3,13 @@
 const {app, BrowserWindow, screen, Menu, clipboard, dialog, shell, ipcMain, safeStorage} = require('electron');
 const {randomBytes, randomUUID} = require('node:crypto');
 const fs = require('node:fs');
+const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 const {createCommunityServer, sharedLapSummary, trophyEventTypes} = require('./server.cjs');
 const {createReleasePuller} = require('./github-updates.cjs');
 const {createCaddyHost} = require('./caddy-host.cjs');
+const {copyCertificates} = require('./certificate-copy.cjs');
 const {discordWebhook, createTrophyPoster} = require('./trophy-discord.cjs');
 const {windowsService} = require('./windows-service.cjs');
 const {installServerUpdate} = require('./install-server-update.cjs');
@@ -100,7 +102,7 @@ function serverDisplayName() {
 
 function publicUpdatesDirectory() {
   return app.getName() === 'Total Telemetry Community Server'
-    ? path.join(app.getPath('userData'),'Public Updates') : undefined;
+    ? settings?.desktopUpdatesFolder || path.join(app.getPath('userData'),'Public Updates') : undefined;
 }
 
 function addresses() {
@@ -168,16 +170,20 @@ async function checkGithubUpdates(serverDownload) {
   }
 }
 
-function saveSettings(value) {
-  const destination = path.join(app.getPath('userData'), 'server-settings.json');
+function writeDashboardJson(destination,value) {
   const temporary = destination + '.' + randomUUID();
-  const {key, ownerPassword, ...preferences} = value;
   try {
-    fs.writeFileSync(temporary, JSON.stringify({...preferences, protectedKey:protectKey(key), protectedOwnerPassword:protectKey(ownerPassword)}, null, 2), {flag:'wx'});
-    fs.renameSync(temporary, destination);
+    fs.writeFileSync(temporary,JSON.stringify(value,null,2),{flag:'wx',mode:0o600});
+    fs.renameSync(temporary,destination);
   } finally {
-    fs.rmSync(temporary, {force:true});
+    fs.rmSync(temporary,{force:true});
   }
+}
+
+function saveSettings(value) {
+  const destination = path.join(app.getPath('userData'),'server-settings.json');
+  const {key,ownerPassword,...preferences} = value;
+  writeDashboardJson(destination,{...preferences,protectedKey:protectKey(key),protectedOwnerPassword:protectKey(ownerPassword)});
 }
 
 function loadSettings() {
@@ -187,11 +193,14 @@ function loadSettings() {
     minimumGameVersion:'', minimumEvoRecordDate:'', directory:path.join(app.getPath('userData'), 'laps'),
     key:publicEdition ? randomBytes(24).toString('hex') : communityDefaults.key, ownerPassword:randomBytes(24).toString('hex')};
   try {
-    const {protectedKey, protectedOwnerPassword, port, scope, directory, minimumGameVersion, minimumEvoRecordDate, httpsEnabled, httpsHostname} = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'server-settings.json'), 'utf8'));
+    const {protectedKey, protectedOwnerPassword, port, scope, directory, minimumGameVersion, minimumEvoRecordDate, httpsEnabled, httpsHostname, desktopCaddyStore, desktopUpdatesFolder} = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'server-settings.json'), 'utf8'));
     const decrypt = (encrypted, fallback) => {
       try { return safeStorage.decryptString(Buffer.from(encrypted, 'base64')); } catch { return fallback; }
     };
-    return {port, scope, directory, httpsEnabled:httpsEnabled ?? defaults.httpsEnabled,
+    return {port, scope, directory,
+      desktopCaddyStore:typeof desktopCaddyStore === 'string' && /^Caddy Service [a-f0-9-]{36}$/.test(desktopCaddyStore) ? desktopCaddyStore : undefined,
+      desktopUpdatesFolder:typeof desktopUpdatesFolder === 'string' && path.isAbsolute(desktopUpdatesFolder) ? desktopUpdatesFolder : undefined,
+      httpsEnabled:httpsEnabled ?? defaults.httpsEnabled,
       httpsHostname:httpsHostname ?? defaults.httpsHostname, minimumGameVersion:minimumGameVersion ?? '', minimumEvoRecordDate:minimumEvoRecordDate ?? '', key:decrypt(protectedKey, defaults.key),
       ownerPassword:decrypt(protectedOwnerPassword, defaults.ownerPassword)};
   } catch {
@@ -226,8 +235,13 @@ function hostingSettings({port,scope,directory,key,ownerPassword,minimumGameVers
     throw new Error('Enter an HTTPS hostname without a protocol or port.');
   }
   return {port, scope, directory, key, ownerPassword, httpsEnabled:useHttps, httpsHostname:hostname,
+    desktopCaddyStore:settings.desktopCaddyStore,desktopUpdatesFolder:settings.desktopUpdatesFolder,
     minimumGameVersion:String(minimumGameVersion ?? '').trim(),
     minimumEvoRecordDate:String(minimumEvoRecordDate ?? '').trim()};
+}
+
+function desktopCaddyDirectory(next) {
+  return path.join(app.getPath('userData'),next.desktopCaddyStore || 'Caddy');
 }
 
 async function startDesktopHost(next) {
@@ -237,7 +251,14 @@ async function startDesktopHost(next) {
     listener = createCommunityServer({...next, serverVersion:app.getVersion(),
       updatesDirectory:updatesDirectory(), publicUpdatesDirectory:publicUpdatesDirectory(), onRecordsChanged:queueTrophyPosts, onError:message => console.error(message)});
     await listen(listener,port,httpsEnabled || scope === 'local' ? '127.0.0.1' : '0.0.0.0');
-    if (httpsEnabled) await caddy.start(httpsHostname,port);
+    if (httpsEnabled) {
+      caddy = createCaddyHost(caddyPath(),desktopCaddyDirectory(next),output => {
+        server?.close();
+        server = undefined;
+        if (window && !window.isDestroyed()) window.webContents.send('community-host-proxy-exit',output);
+      });
+      await caddy.start(httpsHostname,port);
+    }
     saveSettings(next);
     settings = next;
     server = listener;
@@ -266,8 +287,77 @@ function serviceSettings(next) {
   webhook?.searchParams.delete('wait');
   return {...next, httpsHostname:next.httpsEnabled ? next.httpsHostname : '',
     updatesFolder:updatesDirectory() || publicUpdatesDirectory(),
-    certificates:next.httpsEnabled ? path.join(app.getPath('userData'),'Caddy','certificates') : undefined,
+    certificates:next.httpsEnabled ? path.join(desktopCaddyDirectory(next),'certificates') : undefined,
     trophyDiscordWebhook:webhook?.href,trophyDiscordEvents:config.events};
+}
+
+async function readRegisteredService() {
+  const response = await serviceController.change('DesktopSettings');
+  return JSON.parse(Buffer.from(response,'base64').toString('utf8'));
+}
+
+function restoreDesktopSettings(saved) {
+  if (!saved.settings) return settings;
+  const configuration = saved.settings;
+  const next = hostingSettings({...configuration,httpsEnabled:Boolean(configuration.httpsHostname)});
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Encrypted credential storage is unavailable.');
+  const events = (configuration.trophyDiscordEvents ?? []).filter(type => Object.hasOwn(trophyEventTypes,type));
+  const webhook = configuration.trophyDiscordWebhook;
+  if (webhook) discordWebhook(webhook);
+  const restoredTrophy = {protectedWebhook:webhook && protectKey(webhook),events};
+  if (next.httpsEnabled && fs.existsSync(saved.certificates)) {
+    next.desktopCaddyStore = 'Caddy Service ' + randomUUID();
+    const directory = desktopCaddyDirectory(next);
+    fs.mkdirSync(directory,{recursive:true});
+    try { copyCertificates(saved.certificates,path.join(directory,'certificates')); }
+    catch (error) {
+      fs.rmdirSync(directory);
+      throw error;
+    }
+  }
+  const updates = configuration.updatesFolder;
+  if (updates && path.isAbsolute(updates)) {
+    if (publicUpdatesDirectory()) next.desktopUpdatesFolder = updates;
+    else {
+      saveTprUpdatesFolder(updates);
+      tprUpdatesFolder = updates;
+    }
+  }
+  saveSettings(next);
+  writeDashboardJson(trophyDiscordPath(),restoredTrophy);
+  trophyDiscord = restoredTrophy;
+  settings = next;
+  const folder = updatesDirectory() || publicUpdatesDirectory();
+  githubPuller = createReleasePuller(folder,undefined,undefined,app.getVersion(),Boolean(publicUpdatesDirectory()));
+  return next;
+}
+
+async function probeServiceConnection(configuration) {
+  const {port,key,httpsHostname} = configuration;
+  const headers = {Authorization:'Bearer ' + key};
+  const route = '/v1/track-records';
+  try {
+    const response = await fetch('http://127.0.0.1:' + port + route,{
+      headers,redirect:'error',signal:AbortSignal.timeout(2500)
+    });
+    await response.body?.cancel();
+    if (response.status === 401) return 'The local server responded, but rejected the saved access key.';
+    if (!response.ok) return 'The local server returned HTTP ' + response.status + '.';
+  } catch {
+    return 'Windows reports the service running, but the local server did not respond on port ' + port + '.';
+  }
+  if (!httpsHostname) return 'The local server responded on port ' + port + '. Check that the desktop app uses the server’s LAN address and port.';
+  const secure = await new Promise(resolve => {
+    const request = https.get({hostname:'127.0.0.1',port:443,servername:httpsHostname,path:route,
+      headers:{...headers,Host:httpsHostname},signal:AbortSignal.timeout(3000)},response => {
+      response.resume();
+      resolve(response.statusCode === 200);
+    });
+    request.once('error',() => resolve(false));
+  });
+  return secure
+    ? 'The local HTTPS endpoint is responding. If a remote desktop still cannot connect, check DNS and port forwarding for ' + httpsHostname + '.'
+    : 'The local server is responding, but the HTTPS endpoint for ' + httpsHostname + ' is unavailable on port 443.';
 }
 
 function serverWindowLimits({workArea,scaleFactor}) {
@@ -292,13 +382,6 @@ else {
     }
     if (app.isPackaged && serverDisplayName().endsWith(' TPR Edition')) tprUpdatesFolder = loadTprUpdatesFolder();
     trophyDiscord = loadTrophyDiscord();
-    if (hasCaddy()) {
-      caddy = createCaddyHost(caddyPath(),path.join(app.getPath('userData'),'Caddy'),output => {
-        server?.close();
-        server = undefined;
-        if (window && !window.isDestroyed()) window.webContents.send('community-host-proxy-exit',output);
-      });
-    }
     const updateFolder = updatesDirectory() || publicUpdatesDirectory();
     if (updateFolder) {
       githubPuller = createReleasePuller(updateFolder,undefined,undefined,app.getVersion(),Boolean(publicUpdatesDirectory()));
@@ -395,14 +478,7 @@ else {
       }
       if (!protectedWebhook && !useBundledWebhook && events.length && !remove) throw new Error('Enter a Discord webhook URL before enabling events.');
       const next = {protectedWebhook,useBundledWebhook,events:remove ? [] : [...new Set(events)]};
-      const destination = trophyDiscordPath();
-      const temporary = destination + '.' + randomUUID();
-      try {
-        fs.writeFileSync(temporary,JSON.stringify(next),{flag:'wx',mode:0o600});
-        fs.renameSync(temporary,destination);
-      } finally {
-        fs.rmSync(temporary,{force:true});
-      }
+      writeDashboardJson(trophyDiscordPath(),next);
       trophyDiscord = next;
       trophyDiscordStatus = next.events.length ? 'Trophy activity posting is enabled.' : 'Trophy activity posting is off.';
       return trophyDiscordState();
@@ -616,6 +692,42 @@ else {
       } finally {
         pending = false;
       }
+    });
+    handle('community-host-uninstall-service', async () => {
+      if (pending || githubCheck || server) throw new Error('Wait for the current server operation to finish.');
+      if (!serviceController) throw new Error('Windows service hosting is unavailable.');
+      serviceController.ensureAvailable();
+      pending = true;
+      try {
+        if (!await canSetUpWindowsService()) return null;
+        const confirm = await dialog.showMessageBox(window,{
+          type:'question',title:'Uninstall Windows Service',message:'Return to desktop hosting?',
+          detail:'This stops and unregisters the service. Your settings and shared files will be kept.',
+          buttons:['Uninstall and Start Server','Uninstall Only','Cancel'],defaultId:2,cancelId:2
+        });
+        if (confirm.response === 2) return null;
+        const saved = await readRegisteredService();
+        const desktop = restoreDesktopSettings(saved);
+        await serviceController.change('Uninstall',{expectedWrapper:saved.wrapper});
+        await refreshServiceStatus();
+        if (serviceStatus !== 'absent') throw new Error('Windows is still removing the service. Wait before starting desktop hosting.');
+        migratedService = false;
+        fs.rmSync(path.join(app.getPath('userData'),'windows-service-installed'),{force:true});
+        if (confirm.response === 0) {
+          try { await startDesktopHost(desktop); }
+          catch (error) { throw new Error('The service was removed. Desktop hosting could not start. ' + error.message); }
+        }
+        return snapshot();
+      } finally {
+        pending = false;
+      }
+    });
+    handle('community-host-check-service-connection', async () => {
+      if (pending || !serviceController) throw new Error('Wait for the current server operation to finish.');
+      if (!await canSetUpWindowsService()) return null;
+      const saved = await readRegisteredService();
+      if (!saved.settings) throw new Error('No connection settings were saved for this service.');
+      return probeServiceConnection(saved.settings);
     });
     handle('community-host-start', async values => {
       if (pending || server) throw new Error('The server is already running or changing state.');

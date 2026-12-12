@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-let state, githubUpdate, busy = false, actionLabel = '';
+let state, githubUpdate, busy = false, actionLabel = '', checkingConnection = false;
 
 const confirmHostClose = $('confirm-host-close');
 window.communityHost.onConfirmClose(() => {
@@ -26,7 +26,7 @@ function render() {
   const running = Boolean(state?.running || serviceStatus === 'running');
   const moving = serviceStatus === 'starting' || serviceStatus === 'stopping';
   $('host-mode-help').textContent = managed
-    ? 'Windows service · Starts with Windows and hosts when this window is closed.'
+    ? 'Windows service · Use Check Connection to test the local server endpoint.'
     : 'Keep this app open while hosting.';
   $('server-version').textContent = state?.version ? 'v' + state.version : '';
   $('server-state-label').textContent = busy ? actionLabel : running ? 'Running' :
@@ -38,6 +38,10 @@ function render() {
   $('install-windows-service').disabled = busy || moving;
   $('reinstall-windows-service').hidden = !state?.windowsServiceAvailable || !managed || serviceStatus === 'unavailable';
   $('reinstall-windows-service').disabled = busy || moving;
+  $('uninstall-windows-service').hidden = $('reinstall-windows-service').hidden;
+  $('uninstall-windows-service').disabled = busy || moving || checkingConnection;
+  $('check-service-connection').hidden = $('reinstall-windows-service').hidden || !running;
+  $('check-service-connection').disabled = busy || moving || checkingConnection;
   $('server-settings').disabled = busy || !state || managed || running;
   for (const id of ['minimum-game-version','minimum-evo-record-date']) $(id).disabled = $('server-settings').disabled;
   const publicUpdates = Boolean(state?.publicUpdatesDirectory);
@@ -123,17 +127,22 @@ async function changeServer(action, success, label) {
   if (busy) return;
   busy = true;
   actionLabel = label;
+  const wasManaged = state?.windowsServiceInstalled;
   showMessage('');
   render();
   try {
     const next = await action();
     if (!next) return;
     state = next;
-    showMessage(success);
+    if (wasManaged && !state.windowsServiceInstalled) loadSettings();
+    showMessage(typeof success === 'function' ? success(next) : success);
     void refreshRecordSummary();
   } catch (error) {
     showMessage(error.message.replace(/^Error invoking remote method '[^']+': Error: /, ''), true);
-    try { state = await communityHost.state(); } catch {}
+    try {
+      state = await communityHost.state();
+      if (wasManaged && !state.windowsServiceInstalled) loadSettings();
+    } catch {}
   } finally {
     busy = false;
     render();
@@ -176,6 +185,25 @@ $('install-windows-service').onclick = () => {
 };
 $('reinstall-windows-service').onclick = () => {
   void changeServer(() => communityHost.reinstallWindowsService(),'Windows service reinstalled and running.','Reinstalling…');
+};
+$('uninstall-windows-service').onclick = () => {
+  void changeServer(() => communityHost.uninstallWindowsService(),state => state.running
+    ? 'Windows service removed. Desktop hosting is running.'
+    : 'Windows service removed. Use Start Server to host from the dashboard.','Uninstalling…');
+};
+$('check-service-connection').onclick = async () => {
+  if (busy || checkingConnection) return;
+  checkingConnection = true;
+  render();
+  try {
+    const result = await communityHost.checkServiceConnection();
+    if (result) showMessage(result);
+  } catch (error) {
+    showMessage(error.message.replace(/^Error invoking remote method '[^']+': Error: /,''),true);
+  } finally {
+    checkingConnection = false;
+    render();
+  }
 };
 $('choose-tpr-updates').onclick = async () => {
   try {
@@ -351,7 +379,7 @@ const initialRender = (async () => {
   if (state?.windowsServiceAvailable) {
     let checking = false;
     setInterval(async () => {
-      if (busy || checking) return;
+      if (busy || checking || checkingConnection) return;
       checking = true;
       try {
         const next = await communityHost.state();

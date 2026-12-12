@@ -161,11 +161,29 @@ async function main() {
       assert.equal(await fs.readFile(path.join(saved.directory,'existing.txt'),'utf8'),'existing community storage');
       assert.equal((await health()).status,200);
       console.log('Repaired a disabled service and verified recovery from a different installed copy.');
+      await repairPage.getByRole('button',{name:'Check Connection',exact:true}).click();
+      await repairPage.locator('#message').filter({hasText:'The local server responded on port'}).waitFor();
+
+      await repairPage.getByRole('button',{name:'Uninstall Windows Service',exact:true}).click();
+      await Promise.race([
+        repairPage.getByText('Windows service removed. Desktop hosting is running.',{exact:true}).waitFor({timeout:45_000}),
+        repairPage.locator('#message.error').waitFor({timeout:45_000})
+          .then(async () => { throw new Error(await repairPage.locator('#message').textContent()); })
+      ]);
+      installed = false;
+      assert.equal((await health()).status,200);
+      assert.equal(await fs.readFile(path.join(saved.directory,'existing.txt'),'utf8'),'existing community storage');
+      assert.equal(await fs.readFile(path.join(repairedPrivate,relative),'utf8'),'existing certificate fixture');
+      assert.equal(await fs.readFile(path.join(repairedPrivate,'settings.json'),'utf8').then(JSON.parse).then(item => item.key),key);
+      assert.ok(await repairPage.getByRole('button',{name:'Uninstall Windows Service',exact:true}).isHidden());
+      await repairPage.locator('#stop').click();
+      await repairPage.locator('#server-state-label').filter({hasText:/^Stopped$/}).waitFor();
+      console.log('Uninstalled the service from the dashboard and verified desktop hosting with the same data.');
     }
     console.log('Closing the dashboard while the service is running.');
     await app.close();
     app = undefined;
-    assert.equal((await health()).status,200);
+    if (installed) assert.equal((await health()).status,200);
   } finally {
     try { app?.process().kill(); }
     finally {

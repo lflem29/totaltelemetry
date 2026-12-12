@@ -1,6 +1,7 @@
-## Total Telemetry Community Server 1.5.017
+## Total Telemetry Community Server 1.5.018
 
-- Adds **Update Windows Service** to download and verify server updates, stage the new package, and check that Windows can start it.
-- Keeps shared storage, service credentials, HTTPS certificates, startup type, and running or stopped state. If the new version cannot start, the previous service is restored.
+- Adds **Uninstall Windows Service** to the dashboard. Return directly to desktop hosting, or uninstall the registration and leave hosting stopped.
+- Restores the service settings to the dashboard while preserving the shared storage, service settings backup and HTTPS certificates.
+- Adds **Check Connection** to verify whether the local HTTP backend and HTTPS listener respond independently of Windows service status.
 
-To enable in-app service updates, open the 1.5.017 dashboard from **Program Files** as administrator and use **Reinstall Windows Service** once. Future releases can then be installed with **Update Windows Service**.
+Open the dashboard using **Run as administrator** to remove the service or check its configured connection.

@@ -30,6 +30,10 @@ Open the server dashboard as administrator from the package you want to use unde
 
 Open the dashboard as administrator, check for server updates, and choose **Update Windows Service**. It downloads and verifies the ZIP, then stages the new copy in **Program Files** before stopping the old service. The new service must respond on the existing port before the update completes. If startup fails, Windows switches back to the previous package. The update keeps the storage folder, credentials, HTTPS certificate, startup type, and running or stopped state. The dashboard reopens from the new package after success.
 
+### Return to desktop hosting
+
+Open the dashboard as administrator and choose **Uninstall Windows Service**. Choose **Uninstall and Start Server** to return to desktop hosting immediately or **Uninstall Only** to leave hosting stopped. The dashboard keeps the service's settings, shared storage, and HTTPS certificates. **Check Connection** tests the server and HTTPS listener from the host PC. Remote connectivity also depends on the client address, DNS, and port forwarding.
+
 ### Install from PowerShell
 
 1. In the server dashboard, note the **Community Storage Folder**, port, network mode, shared key, owner password, and any record cutoffs. Stop hosting and close the dashboard.

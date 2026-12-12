@@ -49,7 +49,7 @@ function windowsService(packageRoot, name) {
     child.child.stdin.on('error',() => {});
     child.child.stdin.end(settings ? Buffer.from(JSON.stringify(settings)).toString('base64') : '');
     try {
-      await child;
+      return (await child).stdout.trim();
     } catch (error) {
       if (error.code === 2) throw new Error('Windows administrator approval was cancelled.');
       const reason = error.stderr?.trim();

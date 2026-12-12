@@ -1,7 +1,7 @@
 # Run in an elevated Windows PowerShell from the extracted package.
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Reinstall','Update','Start','Stop','Restart','Status','Uninstall')]
+    [ValidateSet('Install','Reinstall','Update','Start','Stop','Restart','Status','Uninstall','DesktopSettings')]
     [string]$Action = 'Status',
     [string]$StorageFolder,
     [ValidateRange(1,65535)]
@@ -33,6 +33,36 @@ $runtimeFolder = Join-Path $privateFolder 'runtime'
 $settingsFile = Join-Path $privateFolder 'settings.json'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $sc = Join-Path $env:SystemRoot 'System32\sc.exe'
+
+function Read-DashboardRequest {
+    Add-Type -AssemblyName System.Security
+    $encrypted = [IO.File]::ReadAllBytes($DashboardRequest)
+    $plain = [Security.Cryptography.ProtectedData]::Unprotect(
+        $encrypted,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
+    [Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json
+}
+
+function Get-RegisteredPackage {
+    param([string]$ImagePath)
+    $image = $ImagePath.Trim('"')
+    $programs = [IO.Path]::GetFullPath($env:ProgramW6432).TrimEnd('\') + '\'
+    if (!$image.StartsWith($programs,[StringComparison]::OrdinalIgnoreCase) -or
+        $image -notmatch '\\resources\\service\\CommunityService\.exe$' -or
+        [IO.Path]::GetFullPath($image) -ne $image) {
+        throw 'The registered service does not point to a Community Server package under Program Files.'
+    }
+    $private = Join-Path ([IO.Path]::GetDirectoryName($image)) 'private'
+    $file = Join-Path $private 'settings.json'
+    $ancestor = $file
+    while ($ancestor) {
+        if ((Test-Path -LiteralPath $ancestor) -and
+            ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'The registered service settings include a redirected path.'
+        }
+        $ancestor = [IO.Path]::GetDirectoryName($ancestor)
+    }
+    @{ Image = $image; Private = $private; Settings = $file }
+}
 
 function Get-RegisteredService {
     Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
@@ -125,6 +155,37 @@ $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsI
 if (!$admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run this command in Windows PowerShell as administrator.'
 }
+if ($Action -eq 'DesktopSettings') {
+    if (!$registered) { throw 'The Windows service is no longer registered.' }
+    $package = Get-RegisteredPackage $registered.PathName
+    $configuration = if (Test-Path -LiteralPath $package.Settings -PathType Leaf) {
+        Get-Content -LiteralPath $package.Settings -Raw -Encoding UTF8 | ConvertFrom-Json
+    } else { $null }
+    $desktop = @{ wrapper = $package.Image; settings = $configuration
+        certificates = Join-Path $package.Private 'runtime\Caddy\certificates' }
+    # Use ASCII on stdout so Windows PowerShell preserves Unicode paths across the pipe.
+    $json = $desktop | ConvertTo-Json -Depth 5 -Compress
+    [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+    return
+}
+if ($Action -eq 'Uninstall' -and $DashboardRequest) {
+    if (!$registered) { return }
+    $package = Get-RegisteredPackage $registered.PathName
+    if ((Read-DashboardRequest).expectedWrapper -ne $package.Image) {
+        throw 'The Windows service registration changed. Open the dashboard and try again.'
+    }
+    Stop-Service -Name $serviceName
+    Wait-ServiceState Stopped
+    Invoke-Native $sc @('delete',$serviceName) | Out-Null
+    $limit = [DateTime]::UtcNow.AddSeconds(15)
+    while (Get-RegisteredService) {
+        if ([DateTime]::UtcNow -ge $limit) {
+            throw 'Windows marked the service for removal. Close Windows Services and wait for removal before starting desktop hosting.'
+        }
+        Start-Sleep -Milliseconds 300
+    }
+    return
+}
 if ($Action -notin 'Reinstall','Update' -and $registered -and $registered.PathName.Trim('"') -ne $wrapper) {
     throw 'Manage the service from the copy of the package shown by -Action Status.'
 }
@@ -170,12 +231,8 @@ if (!(Test-Path -LiteralPath $packageExe -PathType Leaf) -or !(Test-Path -Litera
 $certificates = $null
 $existingSettings = $null
 if ($repair) {
-    $oldWrapper = $registered.PathName.Trim('"')
-    if (!$oldWrapper.StartsWith($programFiles,[StringComparison]::OrdinalIgnoreCase) -or
-        $oldWrapper -notmatch '\\resources\\service\\CommunityService\.exe$' -or
-        [IO.Path]::GetFullPath($oldWrapper) -ne $oldWrapper) {
-        throw 'The registered service does not point to a Community Server package under Program Files.'
-    }
+    $oldPackage = Get-RegisteredPackage $registered.PathName
+    $oldWrapper = $oldPackage.Image
     if ($updating) {
         if ($registered.State -notin 'Running','Stopped' -or $registered.StartMode -notin 'Auto','Manual') {
             throw 'Resolve the service state with Reinstall Windows Service before updating.'
@@ -187,16 +244,8 @@ if ($repair) {
             throw 'The Windows service is already on this version or a later one.'
         }
     }
-    $oldPrivate = Join-Path ([IO.Path]::GetDirectoryName($oldWrapper)) 'private'
-    $oldSettings = Join-Path $oldPrivate 'settings.json'
-    $ancestor = $oldSettings
-    while ($ancestor) {
-        if ((Test-Path -LiteralPath $ancestor) -and
-            ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw 'The registered service settings include a redirected path.'
-        }
-        $ancestor = [IO.Path]::GetDirectoryName($ancestor)
-    }
+    $oldPrivate = $oldPackage.Private
+    $oldSettings = $oldPackage.Settings
     if (Test-Path -LiteralPath $oldSettings -PathType Leaf) {
         $existingSettings = $oldSettings
         $certificates = Join-Path $oldPrivate 'runtime\Caddy\certificates'
@@ -209,11 +258,7 @@ if ($repair) {
     }
 }
 if ($DashboardRequest -and !$existingSettings) {
-    Add-Type -AssemblyName System.Security
-    $encrypted = [IO.File]::ReadAllBytes($DashboardRequest)
-    $plain = [Security.Cryptography.ProtectedData]::Unprotect(
-        $encrypted,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
-    $saved = [Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json
+    $saved = Read-DashboardRequest
     $StorageFolder = $saved.directory
     $Port = [int]$saved.port
     $ListenOn = $saved.scope
