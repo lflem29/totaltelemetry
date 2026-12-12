@@ -1,7 +1,7 @@
 name: Verify the Community Server desktop shortcut
 on:
   push:
-    branches: [server-desktop-shortcut]
+    branches: [server-desktop-shortcut, server-upgrade-working-folder]
 
 permissions:
   contents: read

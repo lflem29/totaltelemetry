@@ -46,3 +46,31 @@ try {
     Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+
+try {
+    if (!('CommunityServerDesktopShell' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class CommunityServerDesktopShell
+{
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern void SHChangeNotify(uint eventId, uint flags, string item, IntPtr otherItem);
+
+    public static void NotifyShortcut(string shortcut, bool existing)
+    {
+        const uint Create = 0x00000002;
+        const uint UpdateItem = 0x00002000;
+        const uint Path = 0x0005;
+        const uint FlushNoWait = 0x2000;
+
+        SHChangeNotify(existing ? UpdateItem : Create, Path | FlushNoWait, shortcut, IntPtr.Zero);
+    }
+}
+'@
+    }
+    [CommunityServerDesktopShell]::NotifyShortcut($link, [bool]$existing)
+} catch {
+    Write-Warning "The shortcut was saved, but Explorer could not be notified. $($_.Exception.Message)"
+}

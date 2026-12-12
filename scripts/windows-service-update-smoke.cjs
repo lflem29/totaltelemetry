@@ -56,8 +56,9 @@ async function main() {
     installed = true;
     assert.equal(await check(),oldManifest.version);
     const previousExecutable = path.join(previousFolder,product + '.exe');
-    await powershell(['-File',path.resolve(__dirname,'../community-server/server-desktop-shortcut.ps1'),
+    const {stdout:shortcutOutput} = await powershell(['-File',path.resolve(__dirname,'../community-server/server-desktop-shortcut.ps1'),
       '-Executable',previousExecutable,'-Edition',product]);
+    assert.doesNotMatch(shortcutOutput,/Explorer could not be notified/);
     assert.equal(await readDesktopShortcut(product),previousExecutable);
     const recovery = async () => (await run('sc.exe',['qfailure',edition])).stdout.trim();
     const originalRecovery = await recovery();
