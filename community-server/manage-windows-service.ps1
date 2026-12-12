@@ -255,7 +255,7 @@ foreach ($dataPath in @($settings.directory,$settings.updatesFolder) | Where-Obj
     }
     $ancestor = $actual
     while ($ancestor) {
-        if ((Test-Path -LiteralPath $ancestor) -and ((Get-Item -LiteralPath $ancestor).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        if ((Test-Path -LiteralPath $ancestor) -and ((Get-Item -LiteralPath $ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Service storage must use a physical local folder.'
         }
         $ancestor = [IO.Path]::GetDirectoryName($ancestor)
