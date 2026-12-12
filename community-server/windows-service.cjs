@@ -9,6 +9,7 @@ const runFile = promisify(execFile);
 
 function windowsService(packageRoot, name) {
   const system32 = path.join(process.env.SystemRoot,'System32');
+  const powershell = path.join(system32,'WindowsPowerShell','v1.0','powershell.exe');
   const launcher = path.join(packageRoot,'windows-service-dashboard.ps1');
   const available = fs.existsSync(launcher) &&
     fs.existsSync(path.join(packageRoot,'resources','service','CommunityService.exe'));
@@ -32,18 +33,55 @@ function windowsService(packageRoot, name) {
     if (!underProgramFiles) throw new Error('Extract this Community Server ZIP under Program Files and open that copy to manage the Windows service.');
   }
 
-  async function isAdministrator() {
-    const {stdout} = await runFile(path.join(system32,'WindowsPowerShell','v1.0','powershell.exe'),
+  async function isAdministrator(expectedAccount = '') {
+    const {stdout} = await runFile(powershell,
       ['-NoProfile','-NonInteractive','-Command',
         "$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()); " +
-        "$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"],
-      {windowsHide:true,timeout:10_000});
+        "($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and " +
+        "(!$env:TT_EXPECTED_SERVER_ACCOUNT -or $principal.Identity.User.Value -eq $env:TT_EXPECTED_SERVER_ACCOUNT))"],
+      {windowsHide:true,timeout:10_000,env:{...process.env,TT_EXPECTED_SERVER_ACCOUNT:expectedAccount}});
     return stdout.trim().toLowerCase() === 'true';
+  }
+
+  async function launchElevatedDashboard(executable) {
+    const encodedPath = Buffer.from(executable,'utf8').toString('base64');
+    const script = String.raw`
+$ErrorActionPreference = 'Stop'
+$executable = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedPath}'))
+$programFiles = [IO.Path]::GetFullPath([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)).TrimEnd('\') + '\'
+if (!$executable.StartsWith($programFiles,[StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Open the dashboard from Program Files.'
+}
+$file = Get-Item -LiteralPath $executable
+if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 1 }
+for ($folder = $file.Directory; $folder; $folder = $folder.Parent) {
+    if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 1 }
+}
+try {
+    $account = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $dashboard = Start-Process -FilePath $executable -WorkingDirectory $file.DirectoryName -Verb RunAs -ArgumentList "--tt-elevated-dashboard=$account" -PassThru
+    [Console]::WriteLine($dashboard.Id)
+} catch {
+    $cause = $_.Exception
+    while ($cause) {
+        if ($cause.NativeErrorCode -eq 1223) { exit 2 }
+        $cause = $cause.InnerException
+    }
+    throw
+}
+`;
+    const encoded = Buffer.from(script,'utf16le').toString('base64');
+    try {
+      const {stdout} = await runFile(powershell,['-NoProfile','-NonInteractive','-EncodedCommand',encoded],{windowsHide:true});
+      return Number(stdout.trim());
+    } catch (error) {
+      if (error.code !== 2) throw new Error('Could not open Community Server with administrator access.');
+    }
   }
 
   async function change(action, settings = null) {
     ensureAvailable();
-    const child = runFile(path.join(system32,'WindowsPowerShell','v1.0','powershell.exe'),
+    const child = runFile(powershell,
       ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',launcher,'-Action',action],
       {windowsHide:true});
     child.child.stdin.on('error',() => {});
@@ -61,7 +99,7 @@ function windowsService(packageRoot, name) {
     }
   }
 
-  return {available,underProgramFiles,status,ensureAvailable,isAdministrator,change};
+  return {available,underProgramFiles,status,ensureAvailable,isAdministrator,launchElevatedDashboard,change};
 }
 
 module.exports = {windowsService};

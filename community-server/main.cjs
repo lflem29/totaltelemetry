@@ -415,12 +415,31 @@ else {
     window?.focus();
   });
   app.whenReady().then(async () => {
-    settings = loadSettings();
     if (app.isPackaged && process.platform === 'win32') {
       const name = serverDisplayName().endsWith(' TPR Edition') ? 'TotalTelemetryCommunityTPR' : 'TotalTelemetryCommunity';
       serviceController = windowsService(path.dirname(process.execPath),name);
+      if (serviceController.underProgramFiles) {
+        try {
+          const elevationFlag = '--tt-elevated-dashboard=';
+          const elevatedLaunch = process.argv.find(argument => argument.startsWith(elevationFlag));
+          if (!await serviceController.isAdministrator(elevatedLaunch?.slice(elevationFlag.length))) {
+            if (elevatedLaunch) {
+              throw new Error('Open Community Server with administrator access using the same Windows account.');
+            }
+            app.releaseSingleInstanceLock();
+            await serviceController.launchElevatedDashboard(process.execPath);
+            app.quit();
+            return;
+          }
+        } catch (error) {
+          dialog.showErrorBox(serverDisplayName(),error.message);
+          app.quit();
+          return;
+        }
+      }
       migratedService = fs.existsSync(path.join(app.getPath('userData'),'windows-service-installed'));
     }
+    settings = loadSettings();
     if (serviceController && serverDisplayName().endsWith(' TPR Edition')) {
       try { await refreshServiceStatus(); }
       catch { serviceStatus = 'unavailable'; }
