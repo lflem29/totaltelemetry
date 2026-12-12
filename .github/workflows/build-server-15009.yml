@@ -1,0 +1,84 @@
+name: Build and test Windows Community Server 1.5.009
+on:
+  push:
+    branches: [build-server-15009]
+
+permissions:
+  contents: read
+
+env:
+  APP_KIND: server
+  EDITION: public
+
+jobs:
+  build:
+    if: github.repository == 'lflem29/totaltelemetry' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the live timing relay
+        run: node --test scripts/evo-live-timing-test.cjs scripts/beta-update-release-test.cjs scripts/lmp2-results-only-server-test.cjs scripts/ic-setup-filter-test.cjs
+      - name: Build from verified Windows runtimes
+        run: bash scripts/package-names.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: community-server-15009
+          path: packages/*
+          if-no-files-found: error
+  smoke:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: community-server-15009
+          path: packages
+      - name: Verify the archive checksum
+        shell: bash
+        run: cd packages && sha256sum -c server.sha256
+      - name: Extract the exact release package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Get-ChildItem -Path packages -Filter '*-win-x64.zip' | Select-Object -First 1
+          if (!$archive) { throw 'Community Server archive is missing.' }
+          $folder = Join-Path $env:RUNNER_TEMP 'server-15009'
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $folder
+          $caddy = Join-Path $folder 'resources/caddy/caddy.exe'
+          & $caddy version
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled HTTPS proxy failed.' }
+          $exe = Join-Path $folder 'Total Telemetry Community Server.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Community Server executable is missing.' }
+          "TT_RELEASE_EXE=$exe" >> $env:GITHUB_ENV
+          "TT_SERVER_MODULE=$(Join-Path $folder 'resources/app/server.cjs')" >> $env:GITHUB_ENV
+      - name: Exercise the packaged server and relay on Windows
+        shell: bash
+        run: |
+          node --test scripts/evo-live-timing-test.cjs scripts/beta-update-release-test.cjs scripts/lmp2-results-only-server-test.cjs scripts/ic-setup-filter-test.cjs
+          npm install --no-save --no-audit --no-fund playwright@1.56.1
+          node scripts/smoke-names.cjs
+  stage-release:
+    needs: smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: community-server-15009
+          path: packages
+      - name: Upload the verified archive to its draft release
+        run: |
+          (cd packages && sha256sum -c server.sha256)
+          release=$(gh release view community-server-v1.5.009 -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
+          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$release" >/dev/null
+          gh release upload community-server-v1.5.009 -R "$GITHUB_REPOSITORY" packages/*
