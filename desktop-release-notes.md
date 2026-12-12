@@ -1,3 +1,3 @@
-## Total Telemetry 1.5.106
+## Total Telemetry 1.5.107
 
-- Adds the cold tyre dropdown to Lap and Sector Consistency. Both Driver Performance tabs share the cutoff and update their comparisons when it changes.
+- Improves redraw and recovery for visible Windows desktop windows when Total Telemetry is in the background. The loaded session stays in place during a repaint.
