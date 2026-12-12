@@ -1,0 +1,125 @@
+name: Build and verify Community Server 1.5.026
+on:
+  push:
+    branches: [build-server-15026]
+
+permissions:
+  contents: read
+
+env:
+  APP_KIND: server
+  EDITION: public
+  RELEASE_TAG: community-server-v1.5.026
+
+jobs:
+  package:
+    if: github.repository == 'lflem29/totaltelemetry' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the headless host and community API
+        run: node --test scripts/community-service-test.cjs scripts/evo-live-timing-test.cjs scripts/beta-update-release-test.cjs scripts/lmp2-results-only-server-test.cjs scripts/ic-setup-filter-test.cjs scripts/server-update-download-test.cjs
+      - name: Package the server
+        run: bash scripts/package-names.sh
+      - name: Stage the checked archive on its draft release
+        run: |
+          (cd packages && sha256sum -c server.sha256)
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish |
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' >/dev/null
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" packages/*
+  windows-service:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the exact archive from its draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish |
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' >/dev/null
+          gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --dir packages
+          cd packages
+          sha256sum -c server.sha256
+      - name: Install the dashboard test dependency
+        run: npm install --no-save --no-audit --no-fund playwright@1.56.1
+      - name: Exercise the installed Windows service
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:ProgramFiles 'Total Telemetry service smoke'
+          $archive = Get-ChildItem -Path packages -Filter '*.zip' | Select-Object -First 1
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $folder
+          & ./scripts/windows-service-smoke.ps1 -Package $folder
+      - name: Verify migration and controls in the released dashboard
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:ProgramFiles 'Total Telemetry dashboard migration'
+          $archive = Get-ChildItem -Path packages -Filter '*.zip' | Select-Object -First 1
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $folder
+          $repairFolder = Join-Path $env:ProgramFiles 'Total Telemetry service recovery'
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $repairFolder
+          node scripts/windows-service-migration-smoke.cjs (Join-Path $folder 'Total Telemetry Community Server.exe') (Join-Path $repairFolder 'Total Telemetry Community Server.exe')
+          if ($LASTEXITCODE -ne 0) {
+            $runtime = Join-Path $folder 'resources/service/private/runtime'
+            if (Test-Path $runtime) { Get-ChildItem $runtime -Filter '*.log' | ForEach-Object { Get-Content $_.FullName -Tail 20 } }
+            exit 1
+          }
+
+      - name: Verify long Windows certificate paths in the released package
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:ProgramFiles 'Total Telemetry dashboard migration'
+          node scripts/windows-certificate-copy-smoke.cjs (Join-Path $folder 'Total Telemetry Community Server.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install the verified release into Program Files
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Get-ChildItem -Path packages -Filter '*.zip' | Select-Object -First 1
+          node scripts/windows-update-install-smoke.cjs $archive.FullName 'Total Telemetry Community Server.exe'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Download the previous server for the upgrade test
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 'community-server-v1.5.025' -R "$GITHUB_REPOSITORY" --pattern 'Total-Telemetry-Community-Server-1.5.025-win-x64.zip' --dir previous-package
+          cd previous-package
+          echo 'f1c3239c18a148d76e7da1ecf22c10ec558923e831c8b41d2db835ae4f5a328e  Total-Telemetry-Community-Server-1.5.025-win-x64.zip' | sha256sum -c
+      - name: Verify upgrade rollback and retry across released versions
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:ProgramFiles 'Total Telemetry previous service version'
+          Expand-Archive -LiteralPath 'previous-package/Total-Telemetry-Community-Server-1.5.025-win-x64.zip' -DestinationPath $folder
+          $archive = Get-ChildItem -Path packages -Filter '*.zip' | Select-Object -First 1
+          node scripts/windows-service-update-smoke.cjs $archive.FullName $folder 'Total Telemetry Community Server'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify the packaged dashboard requests elevation
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:ProgramFiles 'Total Telemetry dashboard migration'
+          node scripts/windows-dashboard-elevation-smoke.cjs (Join-Path $folder 'Total Telemetry Community Server.exe') 'TotalTelemetryCommunity'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify HTTPS firewall rules across packaged service operations
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $first = Join-Path $env:ProgramFiles 'Total Telemetry dashboard migration'
+          $second = Join-Path $env:ProgramFiles 'Total Telemetry service recovery'
+          & scripts/windows-service-firewall-smoke.ps1 -First $first -Second $second
