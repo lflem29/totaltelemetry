@@ -1,7 +1,7 @@
 # Run in an elevated Windows PowerShell from the extracted package.
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Reinstall','Update','Start','Stop','Restart','Status','Uninstall','DesktopSettings','SaveRecordCutoffs','SaveDesktopUpdates')]
+    [ValidateSet('Install','Reinstall','Update','Start','Stop','Restart','Status','Uninstall','DesktopSettings','SaveRecordCutoffs','SaveDesktopUpdates','CheckDesktopUpdates')]
     [string]$Action = 'Status',
     [string]$StorageFolder,
     [ValidateRange(1,65535)]
@@ -223,6 +223,20 @@ if ($Action -eq 'DesktopSettings') {
     # Use ASCII on stdout so Windows PowerShell preserves Unicode paths across the pipe.
     $json = $desktop | ConvertTo-Json -Depth 5 -Compress
     [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+    return
+}
+if ($Action -eq 'CheckDesktopUpdates') {
+    if (!$registered -or $registered.State -ne 'Running') {
+        throw 'Start the Windows service before requesting a desktop update check.'
+    }
+    $package = Get-RegisteredPackage $registered.PathName
+    $configuration = Get-Content -LiteralPath $package.Settings -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($configuration.desktopUpdates.enabled -ne $true -or
+        ($edition.EndsWith(' TPR Edition') -and !$configuration.desktopUpdates.protectedToken)) {
+        throw 'Enable automatic desktop downloads and save your GitHub settings before requesting a service check.'
+    }
+    # The service already watches this file. Change only its timestamp to request a check.
+    [IO.File]::SetLastWriteTimeUtc($package.Settings,[DateTime]::UtcNow)
     return
 }
 if ($Action -eq 'SaveDesktopUpdates') {

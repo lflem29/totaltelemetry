@@ -183,10 +183,14 @@ function canCheckGithubUpdates() {
   return Boolean(githubPuller && (publicUpdatesDirectory() || githubConfig.protectedToken));
 }
 
+function canRequestServiceDesktopUpdate() {
+  return serviceStatus === 'running' && serviceDesktopUpdates?.enabled === true;
+}
+
 function githubUpdateState() {
   return {enabled:serviceDesktopUpdates?.configured ? serviceDesktopUpdates.enabled : Boolean(githubConfig.enabled),
     configured:Boolean(githubConfig.protectedToken || serviceDesktopUpdates?.hasToken),
-    canCheck:canCheckGithubUpdates(), busy:Boolean(githubCheck), status:githubStatus, serverRelease, serverDownloadStatus};
+    canCheck:canCheckGithubUpdates() || canRequestServiceDesktopUpdate(), busy:Boolean(githubCheck), status:githubStatus, serverRelease, serverDownloadStatus};
 }
 
 function reportGithubUpdate(status) {
@@ -194,8 +198,10 @@ function reportGithubUpdate(status) {
   if (window && !window.isDestroyed()) window.webContents.send('community-host-github-status',githubUpdateState());
 }
 
-async function checkGithubUpdates(serverDownload) {
-  if (!canCheckGithubUpdates() || githubCheck || pending && !serverDownload?.updateService) return;
+async function checkGithubUpdates(serverDownload,{manual = false} = {}) {
+  const requestService = manual && canRequestServiceDesktopUpdate();
+  const checkDashboard = canCheckGithubUpdates();
+  if ((!checkDashboard && !requestService) || githubCheck || pending && !serverDownload?.updateService) return;
   const check = new AbortController();
   githubCheck = check;
   const report = serverDownload ? status => {
@@ -205,7 +211,15 @@ async function checkGithubUpdates(serverDownload) {
   report((serverDownload?.extractRoot || serverDownload?.install) ? 'Preparing server installation…' :
     serverDownload ? 'Preparing server download…' : 'Checking GitHub for ' + (publicUpdatesDirectory() ? 'Total Telemetry' : 'TPR') + ' releases…');
   let status;
+  const requested = 'Requested a desktop update check from the Windows service.';
+  let serviceRequested = false;
   try {
+    if (requestService) {
+      await serviceController.change('CheckDesktopUpdates');
+      serviceRequested = true;
+      status = requested;
+    }
+    if (!checkDashboard) return;
     let token;
     try {
       if (githubConfig.protectedToken) token = safeStorage.decryptString(Buffer.from(githubConfig.protectedToken,'base64'));
@@ -220,9 +234,10 @@ async function checkGithubUpdates(serverDownload) {
         reportGithubUpdate(githubStatus);
       }
     });
-    if (!serverDownload && serviceDesktopUpdates?.enabled) status = 'The Windows service checks for desktop updates automatically.';
+    if (serviceRequested) status = requested;
+    else if (!serverDownload && serviceDesktopUpdates?.enabled) status = 'The Windows service checks for desktop updates automatically.';
   } catch (error) {
-    status = error.message;
+    status = serviceRequested ? requested + ' The dashboard GitHub check failed. ' + error.message : error.message;
   } finally {
     githubCheck = undefined;
     report(check.signal.aborted ? (serverDownload ? '' : githubStatus) : status);
@@ -606,7 +621,7 @@ else {
       return snapshot();
     });
     handle('community-host-github-state', githubUpdateState);
-    handle('community-host-github-check', () => checkGithubUpdates());
+    handle('community-host-github-check', () => checkGithubUpdates(undefined,{manual:true}));
     handle('community-host-download-server', () => {
       if (serverRelease) return checkGithubUpdates({version:serverRelease,directory:app.getPath('downloads')});
     });

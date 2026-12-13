@@ -40,12 +40,23 @@ async function main() {
       if (token !== ${JSON.stringify(githubToken)} || options.autoDownload !== true) {
         throw new Error('The service did not receive the test GitHub credentials.');
       }
-      await fs.writeFile(path.join(directory,'mirror-success.txt'),'Downloaded with dashboard closed.');
+      const complete = path.join(directory,'mirror-success.txt');
+      await fs.writeFile(complete + '.pending','Downloaded with dashboard closed.');
+      await fs.rename(complete + '.pending',complete);
       return 'Mirrored test desktop installer.';
     };
   `);
   const wrapper = path.join(packageRoot,'resources','service','CommunityService.exe');
   const settingsFile = path.join(packageRoot,'resources','service','private','settings.json');
+  async function waitForDownload() {
+    const deadline = Date.now() + 25_000;
+    while (Date.now() < deadline) {
+      try { return await fs.readFile(installed,'utf8'); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      await delay(250);
+    }
+    throw new Error('The service did not check for desktop updates.');
+  }
   let registered = false;
   try {
     await service.change('Install',{port,scope:'local',directory:storage,updatesFolder,key:sharedKey,ownerPassword});
@@ -53,13 +64,7 @@ async function main() {
     assert.equal(await service.status(),'running');
     await assert.rejects(fs.access(installed),{code:'ENOENT'});
     await service.change('SaveDesktopUpdates',{expectedWrapper:wrapper,enabled:true,token:githubToken});
-    const deadline = Date.now() + 25_000;
-    while (Date.now() < deadline) {
-      try { await fs.access(installed); break; }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-      await delay(250);
-    }
-    assert.equal(await fs.readFile(installed,'utf8'),'Downloaded with dashboard closed.');
+    assert.equal(await waitForDownload(),'Downloaded with dashboard closed.');
     const saved = JSON.parse(await fs.readFile(settingsFile,'utf8'));
     assert.ok(saved.desktopUpdates.protectedToken);
     assert.notEqual(saved.desktopUpdates.protectedToken,githubToken);
@@ -67,7 +72,14 @@ async function main() {
     assert.deepEqual(dashboard.desktopUpdates,{configured:true,enabled:true,hasToken:true});
     assert.equal(dashboard.settings.desktopUpdates,undefined);
     assert.equal(dashboard.settings.port,port);
+    const settingsBeforeCheck = await fs.readFile(settingsFile);
+    await fs.rm(installed);
+    await service.change('CheckDesktopUpdates');
+    assert.equal(await waitForDownload(),'Downloaded with dashboard closed.');
+    assert.deepEqual(await fs.readFile(settingsFile),settingsBeforeCheck);
+    assert.equal(await service.status(),'running');
     await service.change('SaveDesktopUpdates',{expectedWrapper:wrapper,enabled:false,removeToken:true});
+    await assert.rejects(service.change('CheckDesktopUpdates'),/Enable automatic desktop downloads/);
     const disabled = JSON.parse(Buffer.from(await service.change('DesktopSettings'),'base64').toString('utf8'));
     assert.deepEqual(disabled.desktopUpdates,{configured:true,enabled:false,hasToken:false});
     assert.equal(await service.status(),'running');

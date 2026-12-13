@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('Install','Reinstall','Update','Start','Stop','DesktopSettings','SaveRecordCutoffs','SaveDesktopUpdates','Uninstall')][string]$Action)
+param([Parameter(Mandatory)][ValidateSet('Install','Reinstall','Update','Start','Stop','DesktopSettings','SaveRecordCutoffs','SaveDesktopUpdates','CheckDesktopUpdates','Uninstall')][string]$Action)
 
 $ErrorActionPreference = 'Stop'
 $programFiles = [IO.Path]::GetFullPath($env:ProgramW6432).TrimEnd('\') + '\'
@@ -14,7 +14,7 @@ $requestFile = $null
 try {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     $isAdministrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    if ($Action -in 'Install','Reinstall','Update','DesktopSettings','SaveRecordCutoffs','SaveDesktopUpdates','Uninstall' -and !$isAdministrator) {
+    if ($Action -in 'Install','Reinstall','Update','DesktopSettings','SaveRecordCutoffs','SaveDesktopUpdates','CheckDesktopUpdates','Uninstall' -and !$isAdministrator) {
         throw 'Close the dashboard and run the Community Server EXE as administrator before changing the service setup.'
     }
     $options = @{ Action = $Action }
