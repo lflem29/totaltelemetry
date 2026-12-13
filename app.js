@@ -5246,7 +5246,7 @@ function renderRecords(lastSession) {
         telemetryLapId = bestLap.id;
         const shared = settings.communityConfigured && sharedRecordLaps.has(sharedRecordLapKey(session,bestLap));
         const uploadState = settings.communityConfigured && recordUploadStates.get(recordUploadKey(session.path,bestLap.id));
-        if (shared) telemetryCell.append(node('span','Shared on Server','telemetry-status'));
+        if (shared) telemetryCell.append(node('span','Shared on Server','telemetry-status explanatory-text'));
         else if (uploadState?.state === 'uploading') {
           const status = node('span','Uploading…','telemetry-status');
           status.setAttribute('role','status');
@@ -16651,7 +16651,7 @@ lmu.onEngineerDamageAnnouncement?.(({game,damage}) => {
 const engineerAdjustments = new Map();
 const engineerSpokenControls = new Map([
   ['T C one','T C'], ['T C two, cut','T C cut'], ['T C three, slip','T C slip'],
-  ['Front brake bias','Brake bias'], ['A B S','A. B. S.']
+  ['Front brake bias','Brake bias'], ['A B S','A-B-S']
 ]);
 const engineerClickControls = new Set([
   'T C one','T C two, cut','T C three, slip','A B S','Motor map',
