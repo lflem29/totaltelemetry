@@ -6,6 +6,7 @@ const {createCommunityServer,trophyEventTypes} = require('./server.cjs');
 const {createCaddyHost} = require('./caddy-host.cjs');
 const {discordWebhook, createTrophyPoster} = require('./trophy-discord.cjs');
 const {version, productName} = require('./package.json');
+const {startDesktopUpdateService} = require('./desktop-update-service.cjs');
 
 function hostOptions(settings) {
   const {port,scope,directory,key,ownerPassword,minimumGameVersion,minimumEvoRecordDate,httpsHostname,updatesFolder} = settings;
@@ -30,12 +31,13 @@ async function runService(configFile, runtimeDirectory, stopFile) {
     void stop(1,'Caddy stopped. ' + output);
   });
   process.once('exit',() => { void caddy.stop(); });
-  let server, timer, stopping;
+  let server, timer, stopping, stopDesktopUpdates;
   const sockets = new Set();
 
   function stop(exitCode, message) {
     stopping ??= (async () => {
       clearInterval(timer);
+      stopDesktopUpdates?.();
       fs.rmSync(readyFile,{force:true});
       const hardStop = setTimeout(() => process.exit(exitCode || 1),20_000);
       hardStop.unref();
@@ -90,6 +92,10 @@ async function runService(configFile, runtimeDirectory, stopFile) {
     if (!stopping) {
       fs.writeFileSync(readyFile,String(process.pid));
       console.log('Total Telemetry Community Server listening on ' + host + ':' + port);
+      const directory = options.updatesDirectory || options.publicUpdatesDirectory;
+      if (directory) stopDesktopUpdates = startDesktopUpdateService(configFile,directory,{
+        publicEdition:Boolean(options.publicUpdatesDirectory),version
+      });
     }
   } catch (error) {
     await stop(1,'Could not start Community Server. ' + error.message);

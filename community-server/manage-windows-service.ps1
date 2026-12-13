@@ -1,7 +1,7 @@
 # Run in an elevated Windows PowerShell from the extracted package.
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Reinstall','Update','Start','Stop','Restart','Status','Uninstall','DesktopSettings','SaveRecordCutoffs')]
+    [ValidateSet('Install','Reinstall','Update','Start','Stop','Restart','Status','Uninstall','DesktopSettings','SaveRecordCutoffs','SaveDesktopUpdates')]
     [string]$Action = 'Status',
     [string]$StorageFolder,
     [ValidateRange(1,65535)]
@@ -66,6 +66,23 @@ function Get-RegisteredPackage {
 
 function Get-RegisteredService {
     Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+}
+
+function Save-RegisteredServiceSettings {
+    param($package,$configuration,$registered,[switch]$Stopped)
+    $temporary = $package.Settings + '.' + [guid]::NewGuid().ToString('N')
+    $backup = $temporary + '.previous'
+    try {
+        [IO.File]::WriteAllText($temporary,($configuration | ConvertTo-Json -Depth 10),$utf8)
+        $current = Get-RegisteredService
+        if (!$current -or $current.PathName -ne $registered.PathName -or ($Stopped -and $current.State -ne 'Stopped')) {
+            throw 'The Windows service state changed. Refresh the dashboard and try again.'
+        }
+        [IO.File]::Replace($temporary,$package.Settings,$backup)
+    } finally {
+        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+    }
+    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
 }
 
 function Invoke-Native {
@@ -193,11 +210,48 @@ if ($Action -eq 'DesktopSettings') {
     $configuration = if (Test-Path -LiteralPath $package.Settings -PathType Leaf) {
         Get-Content -LiteralPath $package.Settings -Raw -Encoding UTF8 | ConvertFrom-Json
     } else { $null }
-    $desktop = @{ wrapper = $package.Image; settings = $configuration
+    $installedRoot = Split-Path (Split-Path (Split-Path $package.Image -Parent) -Parent) -Parent
+    $desktopUpdates = $null
+    if (Test-Path -LiteralPath (Join-Path $installedRoot 'resources\app\desktop-update-service.cjs') -PathType Leaf) {
+        $preferences = $configuration.desktopUpdates
+        $desktopUpdates = @{configured = $null -ne $preferences; enabled = $preferences.enabled -eq $true;
+            hasToken = [bool]$preferences.protectedToken}
+        if ($configuration) { $configuration.PSObject.Properties.Remove('desktopUpdates') }
+    }
+    $desktop = @{ wrapper = $package.Image; settings = $configuration; desktopUpdates = $desktopUpdates
         certificates = Join-Path $package.Private 'runtime\Caddy\certificates' }
     # Use ASCII on stdout so Windows PowerShell preserves Unicode paths across the pipe.
     $json = $desktop | ConvertTo-Json -Depth 5 -Compress
     [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+    return
+}
+if ($Action -eq 'SaveDesktopUpdates') {
+    if (!$registered -or !$DashboardRequest) { throw 'Save desktop updates from the registered server dashboard.' }
+    $package = Get-RegisteredPackage $registered.PathName
+    $request = Read-DashboardRequest
+    if ($request.expectedWrapper -ne $package.Image) {
+        throw 'The Windows service registration changed. Open the dashboard and try again.'
+    }
+    $configuration = Get-Content -LiteralPath $package.Settings -Raw -Encoding UTF8 | ConvertFrom-Json
+    $protectedToken = $configuration.desktopUpdates.protectedToken
+    if ($request.removeToken -eq $true) { $protectedToken = $null }
+    elseif ($request.token) {
+        if ($request.token -isnot [string] -or $request.token.Length -gt 512 -or $request.token -match '\s') {
+            throw 'Enter a valid GitHub access token.'
+        }
+        Add-Type -AssemblyName System.Security
+        $clear = [Text.Encoding]::UTF8.GetBytes($request.token)
+        $encrypted = [Security.Cryptography.ProtectedData]::Protect(
+            $clear,$null,[Security.Cryptography.DataProtectionScope]::LocalMachine)
+        $protectedToken = [Convert]::ToBase64String($encrypted)
+    }
+    if ($request.enabled -eq $true -and $edition.EndsWith(' TPR Edition') -and !$protectedToken) {
+        throw 'Enter a GitHub token before enabling automatic updates.'
+    }
+    $configuration | Add-Member -Force -NotePropertyName desktopUpdates -NotePropertyValue @{
+        enabled = $request.enabled -eq $true; protectedToken = $protectedToken
+    }
+    Save-RegisteredServiceSettings $package $configuration $registered
     return
 }
 if ($Action -eq 'SaveRecordCutoffs') {
@@ -224,19 +278,7 @@ if ($Action -eq 'SaveRecordCutoffs') {
     $configuration = Get-Content -LiteralPath $package.Settings -Raw -Encoding UTF8 | ConvertFrom-Json
     $configuration | Add-Member -Force -NotePropertyName minimumGameVersion -NotePropertyValue $minimum
     $configuration | Add-Member -Force -NotePropertyName minimumEvoRecordDate -NotePropertyValue $date
-    $temporary = $package.Settings + '.' + [guid]::NewGuid().ToString('N')
-    $backup = $temporary + '.previous'
-    try {
-        [IO.File]::WriteAllText($temporary,($configuration | ConvertTo-Json -Depth 10),$utf8)
-        $current = Get-RegisteredService
-        if ($current.State -ne 'Stopped' -or $current.PathName -ne $registered.PathName) {
-            throw 'The Windows service state changed. Stop the service before saving record cutoffs.'
-        }
-        [IO.File]::Replace($temporary,$package.Settings,$backup)
-    } finally {
-        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
-    }
-    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+    Save-RegisteredServiceSettings $package $configuration $registered -Stopped
     return
 }
 if ($Action -eq 'Uninstall' -and $DashboardRequest) {

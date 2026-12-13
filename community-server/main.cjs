@@ -18,7 +18,7 @@ const {communityDefaults,defaultTrophyDiscordWebhook} = require('./package.json'
 
 let window, server, pending = false;
 let settings, caddy, serviceController, serviceStatus = 'absent', serviceRecordCutoffs, migratedService = false;
-let serviceRecordsDirectory;
+let serviceRecordsDirectory, serviceDesktopUpdates;
 let githubConfig = {}, githubPuller, githubCheck, tprUpdatesFolder, customTprUpdatesFolder = false;
 let githubStatus = '', appQuitting = false, serverRelease, serverDownloadStatus = '';
 let closeApproved = false, closePromptOpen = false;
@@ -72,6 +72,7 @@ async function refreshServiceStatus() {
   if (serviceStatus === 'absent' || serviceStatus === 'unavailable') {
     serviceRecordCutoffs = undefined;
     serviceRecordsDirectory = undefined;
+    serviceDesktopUpdates = undefined;
   } else if (serviceStatus !== previous) await refreshServiceRecordCutoffs();
 }
 
@@ -81,7 +82,8 @@ async function refreshServiceRecordCutoffs() {
   catch (error) {
     serviceRecordCutoffs = undefined;
     serviceRecordsDirectory = undefined;
-    console.error('Could not read the Windows service record cutoffs.',error.message);
+    serviceDesktopUpdates = undefined;
+    console.error('Could not read the Windows service settings.',error.message);
   }
 }
 
@@ -182,7 +184,8 @@ function canCheckGithubUpdates() {
 }
 
 function githubUpdateState() {
-  return {enabled:Boolean(githubConfig.enabled), configured:Boolean(githubConfig.protectedToken),
+  return {enabled:serviceDesktopUpdates?.configured ? serviceDesktopUpdates.enabled : Boolean(githubConfig.enabled),
+    configured:Boolean(githubConfig.protectedToken || serviceDesktopUpdates?.hasToken),
     canCheck:canCheckGithubUpdates(), busy:Boolean(githubCheck), status:githubStatus, serverRelease, serverDownloadStatus};
 }
 
@@ -210,13 +213,14 @@ async function checkGithubUpdates(serverDownload) {
       throw new Error('Saved GitHub access could not be read. Enter a new token.');
     }
     status = await githubPuller(token,check.signal,report,{
-      autoDownload:!serverDownload && githubConfig.enabled,
+      autoDownload:!serverDownload && githubConfig.enabled && !serviceDesktopUpdates?.configured,
       serverDownload,
       onServerRelease:version => {
         serverRelease = version && version.localeCompare(app.getVersion(),'en',{numeric:true}) > 0 ? version : undefined;
         reportGithubUpdate(githubStatus);
       }
     });
+    if (!serverDownload && serviceDesktopUpdates?.enabled) status = 'The Windows service checks for desktop updates automatically.';
   } catch (error) {
     status = error.message;
   } finally {
@@ -352,6 +356,7 @@ async function readRegisteredService() {
   const response = await serviceController.change('DesktopSettings');
   const registered = JSON.parse(Buffer.from(response,'base64').toString('utf8'));
   const configuration = registered.settings;
+  serviceDesktopUpdates = registered.desktopUpdates ?? undefined;
   serviceRecordsDirectory = typeof configuration?.directory === 'string' && path.isAbsolute(configuration.directory)
     ? configuration.directory : undefined;
   serviceRecordCutoffs = configuration && {
@@ -359,6 +364,22 @@ async function readRegisteredService() {
     minimumEvoRecordDate:configuration.minimumEvoRecordDate ?? ''
   };
   return registered;
+}
+
+async function saveServiceDesktopUpdates(preferences,removeToken = false) {
+  const {wrapper,desktopUpdates} = await readRegisteredService();
+  if (!desktopUpdates) throw new Error('Update the Windows service before changing its automatic desktop downloads.');
+  const token = preferences.protectedToken
+    ? safeStorage.decryptString(Buffer.from(preferences.protectedToken,'base64')) : undefined;
+  await serviceController.change('SaveDesktopUpdates',{expectedWrapper:wrapper,enabled:preferences.enabled,token,removeToken});
+  serviceDesktopUpdates = {configured:true,enabled:preferences.enabled,
+    hasToken:Boolean(token || (!removeToken && desktopUpdates.hasToken))};
+}
+
+async function migrateServiceDesktopUpdates() {
+  if (!serviceDesktopUpdates || serviceDesktopUpdates.configured || !githubConfig.enabled || !canCheckGithubUpdates()) return;
+  try { await saveServiceDesktopUpdates(githubConfig); }
+  catch (error) { reportGithubUpdate('Could not enable desktop downloads for the service. ' + error.message); }
 }
 
 function restoreDesktopSettings(saved) {
@@ -482,6 +503,7 @@ else {
           githubConfig = {protectedToken:saved.protectedToken,enabled:saved.enabled === true};
         }
       } catch {}
+      await migrateServiceDesktopUpdates();
       setInterval(checkGithubUpdates,5 * 60_000).unref();
       void checkGithubUpdates();
     }
@@ -651,8 +673,15 @@ else {
         protectedToken = protectKey(token);
         if (!protectedToken) throw new Error('Encrypted credential storage is unavailable.');
       }
-      if (enabled && !protectedToken && !publicUpdatesDirectory()) throw new Error('Enter a GitHub token before enabling automatic updates.');
+      if (enabled && !protectedToken && !publicUpdatesDirectory() && (remove || !serviceDesktopUpdates?.hasToken)) {
+        throw new Error('Enter a GitHub token before enabling automatic updates.');
+      }
       const next = {enabled:enabled === true,protectedToken};
+      if (serviceDesktopUpdates) {
+        pending = true;
+        try { await saveServiceDesktopUpdates(next,remove === true); }
+        finally { pending = false; }
+      }
       const destination = githubConfigPath();
       const temporary = destination + '.' + randomUUID();
       try {
@@ -752,7 +781,9 @@ else {
         serviceRecordsDirectory = next.directory;
         migratedService = true;
         try {
+          await refreshServiceRecordCutoffs();
           await refreshServiceUpdatesFolder();
+          await migrateServiceDesktopUpdates();
           fs.writeFileSync(path.join(app.getPath('userData'),'windows-service-installed'),'');
         } catch (error) {
           console.error('Could not record the service migration in the dashboard profile.',error.message);
@@ -815,7 +846,10 @@ else {
         await serviceController.change('Reinstall',fallback);
         serviceStatus = 'running';
         await refreshServiceRecordCutoffs();
-        try { await refreshServiceUpdatesFolder(); }
+        try {
+          await refreshServiceUpdatesFolder();
+          await migrateServiceDesktopUpdates();
+        }
         catch (error) {
           console.error('Could not refresh the dashboard updates folder.',error.message);
         }
