@@ -6403,15 +6403,9 @@ function showCompareWithSources() {
       bestByDriver.set(name,item);
     }
     const model = carNameKey(car(item));
-    if (!model || model === ownCar || isImported(item)) continue;
+    if (!model || model === ownCar) continue;
     const previous = bestByCar.get(model);
-    const mine = Boolean(ownDriver && name === ownDriver);
-    const previousIsMine = Boolean(ownDriver && previous && normaliseDriverName(previous.session.driver) === ownDriver);
-    // Prefer the driver's own lap for each car, then the fastest eligible recording.
-    if (!previous || Number(mine) > Number(previousIsMine) ||
-        (mine === previousIsMine && item.lap.time < previous.lap.time)) {
-      bestByCar.set(model,item);
-    }
+    if (!previous || item.lap.time < previous.lap.time) bestByCar.set(model,item);
   }
   const lapNumber = item => item.lap.number == null ? 'Recording' : 'Lap ' + item.lap.number;
   const driver = item => item.session.driver || 'Unknown Driver';
@@ -6430,7 +6424,7 @@ function showCompareWithSources() {
     item => [driver(item),[car(item),lapNumber(item)].filter(Boolean).join(' · ')]);
   const otherCars = browseCompareWithLaps('Another Car in Class',
     [...bestByCar.values()].sort((a,b) => a.lap.time - b.lap.time),
-    'No other cars in this class have recorded laps on this layout.',
+    'No compatible telemetry is available for other cars in this class on this layout.',
     item => [car(item),[driver(item),lapNumber(item),
       item.lap.validity === 'unconfirmed' && validity(item)].filter(Boolean).join(' · ')]);
   const choices = [fromSession,myBest,otherDrivers,importedLaps,otherCars];
