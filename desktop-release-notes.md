@@ -1,4 +1,4 @@
-## Total Telemetry 1.5.109
+## Total Telemetry 1.5.110
 
-- Requests a repaint while the Windows desktop window is visible, including when it is in the foreground and idle. Sleep resume, screen unlock, and display changes also request a repaint.
-- Adds timestamped wake, unlock, and display changes to the local `render-diagnostics.log` for investigating blank windows.
+- **Compare With → Another Car in Class** now uses your fastest eligible recorded lap for each car on the selected layout and labels laps whose validity is unconfirmed.
+- If you have no eligible recording for a car, the menu can still offer another driver's lap.

@@ -6403,7 +6403,15 @@ function showCompareWithSources() {
       bestByDriver.set(name,item);
     }
     const model = carNameKey(car(item));
-    if (model && model !== ownCar && !isImported(item) && !bestByCar.has(model)) bestByCar.set(model,item);
+    if (!model || model === ownCar || isImported(item)) continue;
+    const previous = bestByCar.get(model);
+    const mine = Boolean(ownDriver && name === ownDriver);
+    const previousIsMine = Boolean(ownDriver && previous && normaliseDriverName(previous.session.driver) === ownDriver);
+    // Prefer the driver's own lap for each car, then the fastest eligible recording.
+    if (!previous || Number(mine) > Number(previousIsMine) ||
+        (mine === previousIsMine && item.lap.time < previous.lap.time)) {
+      bestByCar.set(model,item);
+    }
   }
   const lapNumber = item => item.lap.number == null ? 'Recording' : 'Lap ' + item.lap.number;
   const driver = item => item.session.driver || 'Unknown Driver';
@@ -6420,9 +6428,11 @@ function showCompareWithSources() {
   const importedLaps = browseCompareWithLaps('Imported Laps',imported,
     'Import or download a compatible lap in Sessions → Imported Laps.',
     item => [driver(item),[car(item),lapNumber(item)].filter(Boolean).join(' · ')]);
-  const otherCars = browseCompareWithLaps('Another Car in Class',[...bestByCar.values()],
+  const otherCars = browseCompareWithLaps('Another Car in Class',
+    [...bestByCar.values()].sort((a,b) => a.lap.time - b.lap.time),
     'No other cars in this class have recorded laps on this layout.',
-    item => [car(item),[driver(item),lapNumber(item)].join(' · ')]);
+    item => [car(item),[driver(item),lapNumber(item),
+      item.lap.validity === 'unconfirmed' && validity(item)].filter(Boolean).join(' · ')]);
   const choices = [fromSession,myBest,otherDrivers,importedLaps,otherCars];
   compareWithItems.replaceChildren(...choices);
   return choices;
