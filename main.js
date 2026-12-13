@@ -12,6 +12,9 @@ const {createLiveVoice,voiceSpecs} = require('./live-voice');
 const simTelemetryBetaAvailable = process.platform === 'win32';
 const windowsStartupAvailable = simTelemetryBetaAvailable && app.isPackaged;
 const startMinimisedArg = '--start-minimized';
+const garageBaselineControls = new Set([
+  'T C one','T C two, cut','T C three, slip','Traction control','Traction control cut','Stability control','A B S'
+]);
 const liveEngineerPreferences = ['liveEngineer','liveEngineerNearOwn','liveEngineerNearFriend','liveEngineerOwnBest','liveEngineerFriendBeatsLap'];
 const windowIcon = path.join(__dirname, 'total-telemetry-icon.png');
 const steamGameIds = {lmu:2399420,evo:3058630};
@@ -2831,12 +2834,17 @@ if (primaryInstance) app.whenReady().then(async () => {
           const startingValues = sameScope ? previousReading.startingValues : new Map();
           const brakeBias = 'Front brake bias';
           const inGarage = info?.state === 'garage';
-          if (inGarage) startingValues.delete(brakeBias);
-          const liveAdjustmentReadings = sameScope && ['pits','driving'].includes(info?.state) &&
-            ['pits','driving'].includes(previous.state);
+          if (inGarage) {
+            startingValues.delete(brakeBias);
+            for (const control of garageBaselineControls) startingValues.delete(control);
+          }
+          const inCar = ['pits','driving'].includes(info?.state);
+          const liveAdjustmentReadings = sameScope && inCar && ['pits','driving'].includes(previous.state);
           for (const [control,value] of Object.entries(info?.adjustments ?? {})) {
             // The first live sample can still carry the previous setup's bias.
             if (control === brakeBias && (!liveAdjustmentReadings || previous.adjustments?.[control] !== value)) continue;
+            // Garage samples may still describe the previous setup. Capture these controls once back in the car.
+            if (garageBaselineControls.has(control) && !inCar) continue;
             if (!startingValues.has(control)) startingValues.set(control,value);
           }
           if (info) engineerInfo.set(game,{info,at:Date.now(),scope,startingValues});

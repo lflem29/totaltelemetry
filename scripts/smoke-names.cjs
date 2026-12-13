@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.110';
+  const version = '1.5.111';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -61,6 +61,7 @@ async function main() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     if (!server) {
+      await page.waitForFunction(() => typeof gameVersionLabel === 'function');
       const versions = await page.evaluate(() => [
         gameVersionLabel('1.4000'), gameVersionLabel('1.5010'),
         recordMeetsMinimum({gameVersion:'1.3990'},'1.400'),

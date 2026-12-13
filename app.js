@@ -16651,7 +16651,7 @@ lmu.onEngineerDamageAnnouncement?.(({game,damage}) => {
 const engineerAdjustments = new Map();
 const engineerSpokenControls = new Map([
   ['T C one','T C'], ['T C two, cut','T C cut'], ['T C three, slip','T C slip'],
-  ['Front brake bias','Brake bias']
+  ['Front brake bias','Brake bias'], ['A B S','A. B. S.']
 ]);
 const engineerClickControls = new Set([
   'T C one','T C two, cut','T C three, slip','A B S','Motor map',
