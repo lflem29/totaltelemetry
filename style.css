@@ -1618,7 +1618,10 @@ button.record-request{color:var(--reference);border-color:var(--reference);backg
   --button-fill:#694491;--button-ink:#fff
 }
 #records-table .record-telemetry > .telemetry-status{display:block}
-.record-no-telemetry,.record-reference-reason{font-size:.8em;color:var(--muted)}
+/* Match the compact reference reasons across session, imported lap and records tables. */
+:is(.lap-list-table,#community-laps-table) :is(td,th) :is(.explanatory-text,em,i),
+.records-empty-row p{font-size:.8em}
+.record-no-telemetry,.record-reference-reason{color:var(--muted)}
 .record-no-telemetry{white-space:nowrap}
 .record-reference-reason{display:block;margin-top:3px}
 

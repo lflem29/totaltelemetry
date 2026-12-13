@@ -5215,7 +5215,7 @@ function renderRecords(lastSession) {
           }
         };
         telemetryCell.prepend(action);
-        referenceCell.append(unavailableRecordReference(canDownload ? 'Download the lap first.' : 'Driver approval required.'));
+        referenceCell.append(unavailableRecordReference(canDownload ? 'Download the lap first.' : 'Driver approval required'));
       } else if (friend.requestable && !primaryDriver) {
         referenceCell.textContent = 'Confirm Your Driver Name';
       }
