@@ -16937,7 +16937,8 @@ const launchGameControl = $('launch-game');
 const raceControlStartupControl = $('racecontrol-startup-page');
 const gameLaunchControls = {
   lmuLaunchInVr:$('lmu-launch-in-vr'), evoLaunchInVr:$('evo-launch-in-vr'),
-  lmuMinimiseOnLaunch:$('lmu-minimise-on-launch'), evoMinimiseOnLaunch:$('evo-minimise-on-launch')
+  lmuMinimiseOnLaunch:$('lmu-minimise-on-launch'), evoMinimiseOnLaunch:$('evo-minimise-on-launch'),
+  showGameStartButton:$('show-game-start-button')
 };
 let savingGamePreferences = false;
 
@@ -16946,11 +16947,11 @@ function updateLaunchSimButton(evo) {
   const game = evo ? 'AC EVO' : 'LMU';
   const vr = settings[evo ? 'evoLaunchInVr' : 'lmuLaunchInVr'] === true;
   const label = 'Launch ' + game + (vr ? ' in VR (OpenXR)' : '');
-  launchSimButton.hidden = typeof lmu.launchSim !== 'function';
+  launchSimButton.hidden = settings.showGameStartButton === false || typeof lmu.launchSim !== 'function';
   launchSimButton.setAttribute('aria-label',label);
 }
 launchSimButton.onclick = async () => {
-  if (savingGamePreferences) return;
+  if (savingGamePreferences || launchSimButton.hidden) return;
   launchSimButton.disabled = true;
   try {
     await lmu.launchSim(isEvoWorkspace() ? 'evo' : 'lmu');
@@ -16978,7 +16979,9 @@ function updateGameSettings() {
   raceControlStartupControl.value = settings.raceControlStartupPage === 'daily-races' ? 'daily-races' : 'schedule';
   for (const [key,control] of Object.entries(gameLaunchControls)) {
     control.disabled = savingGamePreferences;
-    if (!savingGamePreferences) control.checked = settings[key] === true;
+    if (!savingGamePreferences) {
+      control.checked = key === 'showGameStartButton' ? settings[key] !== false : settings[key] === true;
+    }
   }
 }
 

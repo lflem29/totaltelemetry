@@ -1,3 +1,3 @@
-## Total Telemetry 1.5.107
+## Total Telemetry 1.5.108
 
-- Improves redraw and recovery for visible Windows desktop windows when Total Telemetry is in the background. The loaded session stays in place during a repaint.
+- Adds **Show Game Start Button** under General Settings so you can show or hide the launcher for LMU and AC EVO. The button stays visible by default.

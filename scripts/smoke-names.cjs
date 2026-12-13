@@ -20,7 +20,7 @@ async function unusedPort() {
 async function main() {
   const exe = process.env.TT_RELEASE_EXE;
   const server = process.env.APP_KIND === 'server';
-  const version = '1.5.107';
+  const version = '1.5.108';
   const tpr = process.env.EDITION === 'tpr';
   const packageFile = path.join(path.dirname(exe), 'resources', 'app', 'package.json');
   const manifest = JSON.parse(await fs.readFile(packageFile, 'utf8'));
@@ -440,6 +440,15 @@ async function main() {
       await page.locator('#settings-tab-system').click();
       assert.equal(await page.getByRole('checkbox',{name:'Fade to Greyscale When Paused',exact:true}).count(),0);
       await page.locator('#settings-tab-general').click();
+      const showGameStartButton = page.getByRole('checkbox',{name:'Show Game Start Button',exact:true});
+      assert.ok(await showGameStartButton.isChecked());
+      await page.locator('#launch-sim').waitFor();
+      await showGameStartButton.uncheck();
+      await page.waitForFunction(async () => (await lmu.settings()).showGameStartButton === false);
+      await page.locator('#launch-sim').waitFor({state:'hidden'});
+      await showGameStartButton.check();
+      await page.waitForFunction(async () => (await lmu.settings()).showGameStartButton === true);
+      await page.locator('#launch-sim').waitFor();
       const startWithWindows = page.getByRole('checkbox',{name:'Start Minimised with Windows',exact:true});
       await startWithWindows.waitFor();
       assert.equal(await startWithWindows.isChecked(),false);

@@ -3791,7 +3791,7 @@ if (primaryInstance) app.whenReady().then(async () => {
       return publicSettings();
     }
     const gameLaunchChanges = Object.entries(changes).filter(([key,value]) =>
-      ['lmuLaunchInVr','evoLaunchInVr','lmuMinimiseOnLaunch','evoMinimiseOnLaunch'].includes(key) && typeof value === 'boolean');
+      ['lmuLaunchInVr','evoLaunchInVr','lmuMinimiseOnLaunch','evoMinimiseOnLaunch','showGameStartButton'].includes(key) && typeof value === 'boolean');
     if (gameLaunchChanges.length) {
       const next = {...config,...Object.fromEntries(gameLaunchChanges)};
       save(next);
