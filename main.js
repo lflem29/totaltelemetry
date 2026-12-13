@@ -1,5 +1,5 @@
 const {directInputController,controllerButtonKey,rememberControllerButtonNames,controllerActionSupportsGame,liveEngineerGames,lapReportingEnabled,sectorReportingModes,sectorReportingStartMode,engineerEventLimits,liveEventMinimal,liveEventPresets,liveEventPresetSettings,liveEventIndependentAnnouncements,liveEngineerBooleanKeys,liveEngineerProfileWithChanges} = require('./live-event-catalogue');
-const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, safeStorage, shell, Tray, nativeImage, Notification, webContents} = require('electron');
+const {app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, screen, powerMonitor, safeStorage, shell, Tray, nativeImage, Notification, webContents} = require('electron');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {randomUUID, randomBytes, createHash, createHmac} = require('node:crypto');
@@ -2989,13 +2989,6 @@ if (primaryInstance) app.whenReady().then(async () => {
   win.on('minimize',publishWindowFocus);
   win.on('restore',publishWindowFocus);
   win.on('hide',publishWindowFocus);
-  if (process.platform === 'win32') {
-    // An idle background window may otherwise get no damage to present after a display or compositor transition.
-    const backgroundRepaint = setInterval(() => {
-      if (!win.isDestroyed() && !win.isFocused()) refreshMainWindow();
-    },15_000).unref();
-    win.once('closed', () => clearInterval(backgroundRepaint));
-  }
   win.on('show', () => {
     publishWindowFocus();
     updateSimTelemetryStatus();
@@ -3250,20 +3243,43 @@ if (primaryInstance) app.whenReady().then(async () => {
       console.warn('Could not write render diagnostics:',error.code);
     }
   }
-  let gpuRepaint;
+  let transitionRepaint;
+  function queueTransitionRepaint() {
+    clearTimeout(transitionRepaint);
+    // Give Windows time to restore the display and compositor before asking for a frame.
+    transitionRepaint = setTimeout(refreshMainWindow,500).unref();
+  }
   const logGpuExit = (_, {type,reason,exitCode}) => {
     if (closingWindow || type !== 'GPU' || reason === 'clean-exit') return;
     logRenderIssue(`GPU process exited: ${reason} (${exitCode})`);
-    if (process.platform === 'win32') {
-      clearTimeout(gpuRepaint);
-      gpuRepaint = setTimeout(refreshMainWindow,500).unref();
-    }
+    if (process.platform === 'win32') queueTransitionRepaint();
   };
   app.on('child-process-gone',logGpuExit);
-  win.once('closed', () => {
-    clearTimeout(gpuRepaint);
-    app.off('child-process-gone',logGpuExit);
-  });
+  win.once('closed', () => app.off('child-process-gone',logGpuExit));
+  if (process.platform === 'win32') {
+    // A visible window can stop receiving compositor frames even when it has focus.
+    const idleRepaint = setInterval(refreshMainWindow,15_000).unref();
+    const transitions = [
+      [powerMonitor,'resume','Windows resumed from sleep'],
+      [powerMonitor,'unlock-screen','Windows screen unlocked'],
+      [screen,'display-metrics-changed','Display metrics changed'],
+      [screen,'display-added','Display added'],
+      [screen,'display-removed','Display removed']
+    ];
+    const removeListeners = transitions.map(([source,event,message]) => {
+      const listener = () => {
+        logRenderIssue(message);
+        queueTransitionRepaint();
+      };
+      source.on(event,listener);
+      return () => source.off(event,listener);
+    });
+    win.once('closed', () => {
+      clearInterval(idleRepaint);
+      clearTimeout(transitionRepaint);
+      for (const remove of removeListeners) remove();
+    });
+  }
   win.on('unresponsive', () => logRenderIssue('window unresponsive'));
   win.on('responsive', () => logRenderIssue('window responding again'));
 

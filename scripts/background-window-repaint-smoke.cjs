@@ -30,7 +30,7 @@ async function main() {
     const page = await instance.firstWindow();
     await page.waitForFunction(() => document.readyState === 'complete' && Boolean(window.lmu));
     await page.evaluate(() => { window.smokeRetainedState = true; });
-    await instance.evaluate(async ({BrowserWindow}) => {
+    await instance.evaluate(({BrowserWindow}) => {
       const main = BrowserWindow.getAllWindows()[0];
       globalThis.repaintSmokeWindow = main;
       globalThis.repaintSmokeCount = 0;
@@ -39,17 +39,52 @@ async function main() {
         globalThis.repaintSmokeCount++;
         original();
       };
-      const other = new BrowserWindow({show:false,width:360,height:220,title:'Background repaint test'});
-      await other.loadURL('data:text/html,<title>Background repaint test</title>');
-      other.show();
-      other.focus();
-      main.blur();
-      globalThis.repaintSmokeOther = other;
+      main.focus();
     });
     const state = () => instance.evaluate(() => {
       const win = globalThis.repaintSmokeWindow;
       return {visible:win.isVisible(),focused:win.isFocused(),minimized:win.isMinimized(),
         throttled:win.webContents.getBackgroundThrottling(),count:globalThis.repaintSmokeCount};
+    });
+    await until(async () => {
+      const window = await state();
+      return window.visible && window.focused && !window.minimized && !window.throttled;
+    },'The foreground window did not become visible and focused.');
+    await delay(250);
+    const beforeForegroundIdle = (await state()).count;
+    await until(async () => {
+      const window = await state();
+      assert.equal(window.focused,true,'The window lost focus during the foreground idle check.');
+      return window.count > beforeForegroundIdle;
+    },'No idle foreground repaint was requested.',18_000);
+    const renderLog = path.join(profile,'render-diagnostics.log');
+    const transitions = [
+      ['resume','Windows resumed from sleep'],
+      ['unlock-screen','Windows screen unlocked'],
+      ['display-metrics-changed','Display metrics changed'],
+      ['display-added','Display added'],
+      ['display-removed','Display removed']
+    ];
+    for (const [event,message] of transitions) {
+      const beforeTransition = (await state()).count;
+      await instance.evaluate(({powerMonitor,screen},event) => {
+        if (event.startsWith('display-')) {
+          screen.emit(event,{},screen.getPrimaryDisplay(),['bounds']);
+        } else powerMonitor.emit(event,{});
+      },event);
+      await until(async () => (await state()).count > beforeTransition,`No repaint was requested after ${event}.`,3_000);
+      const log = await fs.readFile(renderLog,'utf8');
+      const entry = log.split('\n').find(line => line.includes(message));
+      assert.ok(entry,`No render diagnostic was written after ${event}.`);
+      assert.ok(Number.isFinite(Date.parse(entry.split(' ')[0])),`No timestamp was written for ${event}.`);
+    }
+    await instance.evaluate(async ({BrowserWindow}) => {
+      const other = new BrowserWindow({show:false,width:360,height:220,title:'Background repaint test'});
+      await other.loadURL('data:text/html,<title>Background repaint test</title>');
+      other.show();
+      other.focus();
+      globalThis.repaintSmokeWindow.blur();
+      globalThis.repaintSmokeOther = other;
     });
     await until(async () => {
       const window = await state();
@@ -77,7 +112,7 @@ async function main() {
       return window.visible && !window.minimized && !window.throttled;
     },'The restored window did not resume normal painting.');
     assert.equal(await page.evaluate(() => window.smokeRetainedState),true);
-    console.log('Verified Windows background repaint, GPU notification recovery, minimize/restore, and retained renderer state.');
+    console.log('Verified Windows foreground and background idle repaint, power and display diagnostics, GPU recovery, minimize/restore, and retained renderer state.');
   } finally {
     try { if (instance) await instance.close(); }
     finally { await fs.rm(profile,{recursive:true,force:true,maxRetries:3}).catch(() => {}); }
