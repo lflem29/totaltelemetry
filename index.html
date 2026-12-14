@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:">
-<title>Total Telemetry · v1.5.114</title>
+<title>Total Telemetry</title>
 <link rel="stylesheet" href="style.css">
 <script src="live-event-catalogue.js" defer></script>
 <script src="app.js" defer></script>
@@ -827,6 +827,7 @@
       </div>
       <button id="export-best-lap" class="viewer-toolbar-action" data-ui-icon="share" type="button" hidden disabled>Share Your Best Lap from This Session</button>
       <div class="viewer-toolbar-actions">
+        <button id="open-lap-in-xr" class="viewer-toolbar-action button-secondary" type="button" hidden>Open in VR</button>
         <button id="aero-tab" data-ui-icon="aero" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Aero Platform" data-tooltip="Pop Out Aero Platform">Aero Platform</button>
         <button id="suspension-tab" data-ui-icon="suspension" class="viewer-toolbar-action button-secondary" type="button" aria-label="Pop Out Suspension Visualiser" data-tooltip="Pop Out Suspension Visualiser">Suspension</button>
         <button id="viewer-open-results" class="viewer-toolbar-action" data-ui-icon="summary" type="button" hidden>Open Results</button>
@@ -1272,6 +1273,8 @@
       <button id="settings-tab-audio" type="button" role="tab" aria-controls="settings-panel-audio" aria-selected="false" tabindex="-1">Audio</button>
       <button id="settings-tab-sharing" type="button" role="tab" aria-controls="settings-panel-sharing" aria-selected="false" tabindex="-1">Sharing</button>
       <button id="settings-tab-system" type="button" role="tab" aria-controls="settings-panel-system" aria-selected="false" tabindex="-1">System</button>
+      <button id="settings-tab-elevation" type="button" role="tab" aria-controls="settings-panel-elevation" aria-selected="false" tabindex="-1" hidden>Beta</button>
+      <button id="settings-tab-vr" type="button" role="tab" aria-controls="settings-panel-vr" aria-selected="false" tabindex="-1" hidden>VR</button>
       <button id="settings-tab-about" type="button" role="tab" aria-controls="settings-panel-about" aria-selected="false" tabindex="-1">About</button>
     </div>
   </div>
@@ -1775,7 +1778,7 @@
           <select id="desktop-update-source"><option value="community">Community Server</option><option value="github">GitHub</option></select>
         </label>
         <div class="settings-option">
-          <label class="check"><input id="desktop-beta-updates" type="checkbox" aria-describedby="desktop-beta-updates-help"> Receive Beta Updates</label>
+          <label class="check"><input id="desktop-beta-updates" type="checkbox" aria-describedby="desktop-beta-updates-help"> <span id="desktop-beta-updates-label">Receive Beta Updates</span></label>
           <p id="desktop-beta-updates-help" class="explanatory-text">Get early builds for testing. Turning this off resumes stable updates when a newer stable version is available.</p>
         </div>
         <div class="settings-option">
@@ -1789,6 +1792,28 @@
       <section class="settings-section" aria-labelledby="settings-reset-title">
         <h3 id="settings-reset-title">Reset</h3>
         <button id="reset-settings" class="button-secondary" type="button">Reset All Settings</button>
+      </section>
+    </div>
+    <div id="settings-panel-elevation" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-elevation" tabindex="0" hidden>
+      <div class="alt-heading"><h3>LMU track elevation</h3><strong id="alt-count"></strong></div>
+      <p class="explanatory-text">Drive one uninterrupted lap from line to line with Live Monitoring on. A green light means the full layout has a saved elevation profile. Only the track geometry is saved locally.</p>
+      <div class="alt-heading"><span id="alt-state" role="status">Checking profiles…</span>
+      <button id="alt-live" type="button" class="button-secondary">Live Monitoring</button></div>
+      <progress id="alt-total" value="0" aria-label="Layouts with elevation"></progress>
+      <label class="check"><input id="alt-unfinished" type="checkbox"> Show layouts still needed</label>
+      <p id="alt-all-complete" role="status" hidden>All listed layouts are complete.</p>
+      <ul id="alt-grid" aria-label="LMU layouts"></ul>
+    </div>
+    <div id="settings-panel-vr" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-vr" tabindex="0" hidden>
+      <section class="settings-section" aria-labelledby="settings-xr-viewer-title">
+        <h3 id="settings-xr-viewer-title">Total Telemetry XR</h3>
+        <p class="explanatory-text">Open in VR opens the included viewer in a Total Telemetry window. You can also choose a separate viewer for testing.</p>
+        <p id="settings-xr-viewer-status" role="status"></p>
+        <div class="actions">
+          <button id="settings-xr-viewer-choose" type="button">Choose Viewer Directory</button>
+          <button id="settings-xr-viewer-clear" class="button-secondary" type="button" hidden>Use Included Viewer</button>
+        </div>
+        <label class="check"><input id="settings-xr-include-reference" type="checkbox" checked> Include the loaded reference lap</label>
       </section>
     </div>
     <div id="settings-panel-about" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-about" tabindex="0" hidden>

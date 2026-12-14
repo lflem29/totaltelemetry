@@ -16,5 +16,6 @@
   "devDependencies": {
     "electron": "42.0.0"
   },
-  "evoBetaBuild": true
+  "evoBetaBuild": true,
+  "xrViewerBetaBuild": true
 }

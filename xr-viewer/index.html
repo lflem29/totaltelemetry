@@ -1,0 +1,95 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Total Telemetry XR · Lap studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090e16;color:#eef3fa;font:14px Segoe UI,Arial,sans-serif;--mint:#5df5ce;--gold:#ffb25d}main{max-width:1800px;margin:auto;padding:0 3vw}header,nav,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{height:76px;border-bottom:1px solid #263240}strong{font:bold italic 20px Arial;letter-spacing:1px}strong i{color:var(--mint)}small,label,.tag{font:11px Consolas,monospace;color:#9aaec2;letter-spacing:1.2px;text-transform:uppercase}button,select,.file{font:600 13px Segoe UI,Arial;background:#172230;border:1px solid #304052;color:#dfebf5;border-radius:8px;padding:10px 15px;cursor:pointer;letter-spacing:0;text-transform:none}button:hover,select:hover,.file:hover{border-color:var(--mint)}.hot{background:var(--mint);color:#082124;border-color:transparent}.push{margin-left:auto}nav{margin:22px 0}h1{font-size:clamp(23px,2vw,35px);letter-spacing:-1px;margin:0 0 5px}section{position:relative;border:1px solid #293643;border-radius:16px;background:radial-gradient(ellipse at 45% 50%,#192838,#0e1620 75%);overflow:hidden}#scene{display:block;width:100%;height:clamp(340px,49vh,900px);touch-action:none;cursor:grab}.top,.bottom{position:absolute;left:18px;right:18px;display:flex;gap:10px;align-items:center;pointer-events:none}.top{top:16px}.bottom{bottom:16px}.top>*,.bottom button{pointer-events:auto}.tag{background:#091019ce;padding:10px;border-radius:6px}article{padding:18px 20px;background:#101924;border-top:1px solid #263443}#plot{width:100%;height:65px;display:block;cursor:crosshair}input[type=range]{width:100%;margin:0;accent-color:#68efd2;cursor:pointer}.row{margin-top:14px}.stat{font:600 17px Consolas,monospace}#a{color:var(--mint)}#b{color:var(--gold)}footer{padding:17px 0;color:#99aec3}#msg{color:#ffa778}#clock{font:16px Consolas}#status{color:#aec2d6}#key{color:#f2f6fc}button:disabled{opacity:.55} @media(max-width:760px){header{height:auto;padding:15px 0}.tag,header small{display:none}.top{flex-wrap:wrap}button,select,.file{padding:8px}.stat{font-size:14px}}
+details{margin:0 0 16px;border:1px solid #304052;border-radius:12px;background:#101924;padding:12px 16px}
+details summary{cursor:pointer;color:#5df5ce;font-weight:600}
+details summary span{color:#b7cadb;font:13px Consolas;margin-left:14px}
+details .adjust{display:grid;grid-template-columns:repeat(auto-fit,minmax(172px,1fr));gap:20px;margin:18px 0}
+details label{display:grid;gap:10px;color:#dae6f5}
+details small{letter-spacing:.4px;line-height:1.6}
+header{height:auto;min-height:76px;padding:10px 0}
+#board{position:absolute;top:72px;left:18px;width:min(450px,calc(100% - 36px));border-radius:10px;box-shadow:0 6px 24px #0006;pointer-events:none}
+details .adjust label span{color:var(--mint);font-size:13px}details .row label.file{display:inline-block;cursor:pointer}details summary{line-height:1.5}.bottom{flex-wrap:wrap}#chase[aria-pressed=true]{background:#5df5ce;color:#08141c}@media(max-width:1060px){#hint{display:none}}
+#controllerPanel .bindings{grid-template-columns:repeat(4,minmax(0,1fr))}
+#controllerPanel .tuning{grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #304052;padding-top:18px}
+#controllerPanel select{width:100%;min-width:0}#controllerPanel .row{flex-wrap:wrap;margin-top:14px}
+#controllerPanel .grabCheck{display:flex;align-items:center}#grabEnabled{width:auto;accent-color:var(--mint)}
+#controllerStatus{color:var(--mint)}
+@media(max-width:820px){#controllerPanel .bindings,#controllerPanel .tuning{grid-template-columns:repeat(2,minmax(0,1fr))}#bindSummary{display:none}}
+#chartWrap{position:relative;margin:14px auto 0;max-width:1152px}#lapChart{width:100%;display:block;cursor:crosshair}#chartNeedle{position:absolute;top:20%;bottom:13%;width:2px;background:white;pointer-events:none}
+</style>
+<main><header><strong><i>///</i> TOTAL TELEMETRY XR</strong><small> / &nbsp; Lap studio &nbsp; 01</small><span class=push id=status>Local replay</span><button id=arm>Record LMU</button><button class=hot id=vr>Enter VR ↗</button></header>
+<nav><div><h1 id=title></h1><small id=info></small></div><select id=sync aria-label="Replay synchronisation" title="Switch sync mode · X"><option>Distance sync</option><option>Time sync</option></select><select class=push id=list aria-label="Saved laps"><option value="">Algarve · Demo pair</option></select><label class=file>Open laps<input type=file id=file accept=".json" multiple hidden></label><label class=file id=refLabel hidden title="Use a full recorded XR lap of this circuit to estimate GPS elevation">Set 3D reference<input type=file id=refFile accept=".json" hidden></label></nav>
+<details id=placement><summary>VR position <span id=positionText></span></summary>
+<div class=adjust>
+<label>Height from eyes · W / S<input id=lift type=range min=-100 max=180 step=1 value=-40></label>
+<label>Side offset · A / D<input id=side type=range min=-150 max=150 step=1 value=32></label>
+<label>Distance · Q / Z<input id=reach type=range min=55 max=300 step=1 value=74></label>
+<label>Tilt toward you · T / G<input id=tilt type=range min=0 max=85 step=1 value=0></label>
+</div><div class=row><button id=centre>Recenter · C</button><button id=trial>Default position · P</button><button id=oldPose>Original position</button><small>Adjust before or during VR · Face forward when recentering</small></div></details>
+<details id=graphPanel><summary>Ribbons &amp; VR graph <span id=graphStatus></span></summary>
+<div class=adjust>
+<label>Graph channel<select id=graphChannel><option>Speed</option><option>Throttle</option><option>Brake</option><option>Pedals · Overlay</option><option>Off</option><option>Pedals · Stacked</option></select></label>
+<label>Throttle ribbons &amp; bars<select id=driverThrottle><option>Mint for both</option><option selected>Driver colours</option></select></label>
+<label>Ribbon width <span id=ribbonWidthOut></span><input type=range id=ribbonWidth min=20 max=180></label>
+<label>Ribbon opacity <span id=ribbonOpacityOut></span><input type=range id=ribbonOpacity min=0 max=100></label>
+</div><div class=adjust>
+<label>Side offset <span id=graphxOut></span><input type=range id=graphx min=-180 max=180></label>
+<label>Height <span id=graphyOut></span><input type=range id=graphy min=-90 max=130></label>
+<label>Distance <span id=graphzOut></span><input type=range id=graphz min=65 max=300></label>
+<label>Graph width <span id=graphwidthOut></span><input type=range id=graphwidth min=50 max=240></label>
+</div><div class=row><button id=graphReset>Reset graph</button><small>Circuit view · Close Controls, drag the graph header to move, or select the plot to seek. Ribbons follow lap distance.</small></div>
+<div id=chartWrap><canvas id=lapChart width=1440 height=450></canvas><div id=chartNeedle></div></div>
+</details>
+<details id=controllerPanel><summary>VR controllers <span id=bindSummary></span></summary>
+<div class="adjust bindings"><label>A · Right<select id=bindA></select></label>
+<label>B · Right<select id=bindB></select></label>
+<label>X · Left<select id=bindX></select></label>
+<label>Y · Left<select id=bindY></select></label>
+<label>Left trigger tap<select id=bindleftTrigger></select></label>
+<label>Right trigger tap<select id=bindrightTrigger></select></label>
+<label>Left grip tap<select id=bindleftGrip></select></label>
+<label>Right grip tap<select id=bindrightGrip></select></label></div>
+<div class="adjust tuning"><label><div>Stick dead zone <span id=deadZoneOut></span></div><input type=range id=deadZone></label>
+<label><div>Scrub speed <span id=scrubSpeedOut></span></div><input type=range id=scrubSpeed></label>
+<label><div>Turn speed <span id=turnSpeedOut></span></div><input type=range id=turnSpeed></label>
+<label><div>Zoom / chase speed <span id=zoomSpeedOut></span></div><input type=range id=zoomSpeed></label>
+<label><div>Grab threshold <span id=grabSlopOut></span></div><input type=range id=grabSlop></label>
+<label><div>Grab smoothing <span id=grabSmoothOut></span></div><input type=range id=grabSmooth></label></div>
+<div class=row><label class=grabCheck><input type=checkbox id=grabEnabled checked> Allow circuit grabs</label><small>Click both sticks together to show or hide Controls. Select with trigger or pinch. Set a stick speed to 0% to disable that movement.</small></div>
+<div class=row><button id=controllerReset>Reset controllers</button><button id=controllerSave>Save settings</button><button id=controllerLoad>Load settings</button><small id=controllerStatus role=status>Changes apply immediately</small></div>
+</details>
+<details id=display><summary>Cars &amp; dashboard <span id=inputStatus>VR input test available in headset</span></summary>
+<div class=adjust>
+<label>Chase distance <span id=chaseBackOut></span><input type=range id=chaseBack min=5 max=36 step=.5></label>
+<label>Chase height <span id=chaseUpOut></span><input type=range id=chaseUp min=1.5 max=16 step=.1></label>
+<label>Car placement<select id=carMode><option>Raised with pointers</option><option>On track</option></select></label>
+<label>Cars &amp; trace scaling<select id=overview><option>Fixed scale</option><option selected>Adaptive · distance &amp; zoom</option></select></label>
+<label>Car size <span id=carSizeOut></span><input type=range id=carSize min=40 max=400 step=5></label>
+<label>Car opacity <span id=carOpacityOut></span><input type=range id=carOpacity min=10 max=100 step=5></label>
+<label>Pointer height <span id=carLiftOut></span><input type=range id=carLift min=25 max=220 step=5></label>
+<label>Trace width <span id=lineWidthOut></span><input type=range id=lineWidth min=10 max=150 step=5></label>
+<label>Wall opacity <span id=wallOut></span><input type=range id=wall min=0 max=100></label>
+<label>VR dashboard size <span id=panelSizeOut></span><input type=range id=panelSize min=50 max=175 step=5></label>
+<label>Dashboard side <span id=panelXOut></span><input type=range id=panelX min=-120 max=120></label>
+<label>Dashboard height <span id=panelYOut></span><input type=range id=panelY min=-90 max=70 step=.5></label>
+<label>Dashboard distance <span id=panelZOut></span><input type=range id=panelZ min=50 max=220></label>
+</div>
+<small>In VR, close Controls, aim at the dashboard or graph header, and hold the controller grip. Use the stick vertically for depth and horizontally for size.</small><div class=row><button id=dashReset>Reset dashboard</button><button id=styleReset>Reset display</button><button id=saveView>Save settings</button><label class=file>Load settings<input type=file id=loadView accept=".json" hidden></label><small>V · Car placement &nbsp; B · Dashboard &nbsp; Left pinch · Layer &nbsp; Right pinch · Play / pause</small></div>
+</details>
+
+<section><div style="position:relative"><canvas id=xrMenu hidden></canvas><canvas id=scene></canvas><canvas id=board width=900 height=320 hidden></canvas>
+<div class=top style="flex-wrap:wrap"><select id=mode aria-label="Telemetry layer"><option>Pedals</option><option>Speed</option><option>Racing lines</option><option selected>Pedal ribbons</option><option>Speed ribbons</option><option>Speed · A</option></select><span class=tag id=key></span><span class=tag id=speedInfo hidden></span><span class="push tag" id=height></span>
+<select id=elevation aria-label="Elevation scale" title="Elevation scale · E or left grip to cycle">
+<option>Elevation 1×</option><option>Elevation 2×</option><option selected>Elevation 3×</option><option>Elevation 5×</option><option>Elevation 10×</option></select></div>
+<div class=bottom><span class=tag id=hint>Drag to orbit · Wheel to scale · Shift + drag to pan</span><button class=push id=preview title="Toggle dashboard · B">Dashboard</button><button id=target title="Switch driver · K">Target · A</button><button id=chase>Chase · J</button><button id=focus>Follow car</button><button id=reset>Reset view</button></div>
+</div><article><div style="display:flex;gap:20px;flex-wrap:wrap"><span class=stat id=a></span><span class=stat id=b></span><small class=push>Speed / km/h</small></div>
+<canvas id=plot></canvas><input id=seek type=range min=0 max=10000 value=0 aria-label="Replay time">
+<div class=row><button class=hot id=play>▶ Play</button><button id=back>−2 s</button><button id=next>+2 s</button><span id=clock></span><select id=rate class=push aria-label="Playback rate"><option>0.25×</option><option>0.5×</option><option selected>1×</option><option>2×</option><option>5×</option></select><button id=export>Save lap A</button></div></article></section>
+<div id=browserFallback hidden>
+<label for=browserReplayAddress>Replay address for Chrome or Edge</label>
+<input id=browserReplayAddress type=text readonly spellcheck=false>
+<button id=copyBrowserReplay type=button>Copy Address</button>
+<small>Keep this window open while using the replay in your browser.</small></div>
+<footer><span id=msg role=status></span><span class=push>Space · Play / pause &nbsp; ← → · Scrub &nbsp; E / Left grip · Elevation &nbsp; R · Reset</span></footer></main>
+<script src=demo.js></script><script src=terrain.js></script><script src=view.js></script></html>

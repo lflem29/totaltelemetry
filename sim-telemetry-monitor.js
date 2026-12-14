@@ -184,7 +184,8 @@ function startSimTelemetryMonitor(options) {
   const lines = createInterface({input:child.stdout});
   lines.on('line', line => {
     try {
-      const {game,state,lap,presence,rivalTiming,engineerInfo} = JSON.parse(line);
+      const {game,state,lap,presence,rivalTiming,engineerInfo,elevation} = JSON.parse(line);
+      if (game === 'lmu' && elevation !== undefined) { options.onElevation?.(elevation); return; }
       if (lap && options.enabled(game)) options.onLap?.({game,...lap});
       else if (game === 'lmu' && rivalTiming && options.enabled(game)) options.onLmuRivalTiming?.(rivalTiming);
       else if (game === 'evo' && presence !== undefined) options.onEvoPresence?.(presence);
@@ -197,6 +198,9 @@ function startSimTelemetryMonitor(options) {
   child.stdin.on('error', () => {}); // The probe can exit while a preference changes.
   let brakeSampling;
   return {...monitor,
+    setElevation(enabled) {
+      if (!child.stdin.destroyed) child.stdin.write(enabled ? 'elevation-on\n' : 'elevation-off\n');
+    },
     setBrakeSampling(enabled) {
       if (brakeSampling === enabled || child.stdin.destroyed) return;
       brakeSampling = enabled;

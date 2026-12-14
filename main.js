@@ -6,7 +6,9 @@ const {randomUUID, randomBytes, createHash, createHmac} = require('node:crypto')
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const {defaultDiscordWebhook, communityDefaults, evoBetaBuild = false} = require('./package.json');
+const {defaultDiscordWebhook, communityDefaults, evoBetaBuild = false, productName, xrViewerBetaBuild = false} = require('./package.json');
+const {discoverXrViewer,xrLapPacket} = require('./xr-handoff.cjs');
+const xrViewerBetaAvailable = xrViewerBetaBuild === true && productName === 'Total Telemetry';
 const {startSimTelemetryMonitor,startControllerProbe,createControllerGestures,createDamageAnnouncements,createStintAnnouncements} = require('./sim-telemetry-monitor');
 const {createLiveVoice,voiceSpecs} = require('./live-voice');
 const simTelemetryBetaAvailable = process.platform === 'win32';
@@ -1427,12 +1429,169 @@ function enabledGames() {
   return games.length ? games : available;
 }
 
+// Drivable LMU layouts through v1.5. Labels after the first are names used in telemetry.
+const lmuElevationLayouts = [
+  ['Algarve International Circuit','Portimão','Algarve International Circuit - WEC','Portimão - WEC'],
+  ['Algarve International Circuit - ELMS','Portimão - ELMS'],
+  ['Autodromo Enzo e Dino Ferrari','Imola','Autodromo Enzo e Dino Ferrari - WEC','Imola - WEC'],
+  ['Autodromo Enzo e Dino Ferrari - ELMS','Imola - ELMS'],
+  ['Autodromo Nazionale Monza','Monza','Autodromo Nazionale Monza - WEC','Monza - WEC'],
+  ['Autódromo José Carlos Pace','Interlagos','Autódromo José Carlos Pace - WEC','Interlagos - WEC'],
+  ['Bahrain International Circuit','Bahrain International Circuit - WEC','Bahrain - WEC'],
+  ['Bahrain Endurance Circuit','Bahrain International Circuit - Endurance','Bahrain Endurance'],
+  ['Bahrain Outer Circuit','Bahrain International Circuit - Outer','Bahrain Outer'],
+  ['Bahrain Paddock Circuit','Bahrain International Circuit - Paddock','Bahrain Paddock'],
+  ['Circuit de Barcelona-Catalunya - ELMS','Circuit de Barcelona-Catalunya','Barcelona - ELMS'],
+  ['Circuit de la Sarthe','Circuit de la Sarthe - WEC','Le Mans - WEC'],
+  ['Circuit de la Sarthe Mulsanne','Circuit de la Sarthe - Mulsanne','Le Mans Mulsanne'],
+  ['Circuit de Spa-Francorchamps','Circuit de Spa-Francorchamps - WEC','Spa-Francorchamps - WEC'],
+  ['Circuit de Spa-Francorchamps - ELMS','Spa-Francorchamps - ELMS'],
+  ['Circuit de Spa-Francorchamps - Endurance','Spa-Francorchamps - Endurance'],
+  ['Circuit of the Americas','Circuit of the Americas - WEC','COTA - WEC'],
+  ['Circuit of the Americas National','Circuit of the Americas - National','COTA National'],
+  ['Daytona International Speedway Road Course','Daytona Road Course','Daytona International Speedway - Road Course'],
+  ['Fuji Speedway','Fuji Speedway - WEC','Fuji - WEC'],
+  ['Fuji Speedway Classic','Fuji Speedway - Classic','Fuji Classic','Fuji Speedway No Chicane'],
+  ['Grand Prix of Long Beach','Long Beach - GP','Streets of Long Beach'],
+  ['Indianapolis Road Course','Indianapolis Motor Speedway Road Course','Indianapolis Motor Speedway - Road Course'],
+  ['Lusail International Circuit','Lusail International Circuit - WEC','Lusail - WEC'],
+  ['Lusail Short Circuit','Lusail International Circuit - Short','Lusail Short'],
+  ['Michelin Raceway Road Atlanta','Road Atlanta','Michelin Raceway Road Atlanta - Road Course'],
+  ['Monza Curva Grande Circuit','Autodromo Nazionale Monza - Curva Grande','Monza Curva Grande'],
+  ['Paul Ricard - ELMS','Circuit Paul Ricard - ELMS'],
+  ['Paul Ricard - 1A','Circuit Paul Ricard - 1A','Paul Ricard Layout 1A'],
+  ['Paul Ricard - 1AV2','Circuit Paul Ricard - 1AV2','Paul Ricard Layout 1AV2','Paul Ricard - 1A-V2'],
+  ['Paul Ricard - 1AV2 Short','Circuit Paul Ricard - 1AV2 Short','Paul Ricard Layout 1AV2 Short'],
+  ['Paul Ricard - 3A','Circuit Paul Ricard - 3A','Paul Ricard Layout 3A'],
+  ['Sebring International Raceway','Sebring International Raceway - WEC','Sebring - WEC'],
+  ['Sebring School Circuit','Sebring International Raceway - School','Sebring School'],
+  ['Silverstone Grand Prix Circuit - ELMS','Silverstone Grand Prix Circuit','Silverstone - ELMS'],
+  ['Silverstone Grand Prix Circuit - WEC','Silverstone - WEC'],
+  ['Silverstone International Circuit','Silverstone - International'],
+  ['Silverstone National Circuit','Silverstone - National'],
+  ['Watkins Glen International','Watkins Glen Grand Prix','Watkins Glen International - Grand Prix'],
+  ['Watkins Glen Short','Watkins Glen International - Short'],
+  ['WeatherTech Raceway Laguna Seca','Laguna Seca','WeatherTech Raceway Laguna Seca - Road Course']
+];
+
+function createElevationLibrary(folder, layouts) {
+  const fs = require('node:fs'), path = require('node:path');
+  const names = new Map(), complete = new Map(), aliases = new Map();
+  const storedKey = s => s.normalize('NFC').trim().toLowerCase();
+  const aliasKey = s => s.normalize('NFD').toLowerCase().replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim();
+  const key = s => aliases.get(aliasKey(s)) ?? storedKey(s);
+  const valid = s => typeof s === 'string' && s.trim() && s.length <= 64 && !/[\x00-\x1f\ufffd]/.test(s);
+  const remember = s => { if (!names.has(key(s))) names.set(key(s), s.trim()); };
+  for (const layout of layouts) {
+    const [label,...variants] = Array.isArray(layout) ? layout : [layout];
+    const id = storedKey(label);
+    names.set(id,label);
+    for (const name of [label,...variants]) aliases.set(aliasKey(name),id);
+  }
+  const filename = s => path.join(folder, require('node:crypto').createHash('sha256').update(storedKey(s)).digest('hex') + '.json');
+  const gap = (a,b) => Math.hypot(a[1]-b[1],a[3]-b[3]);
+  function check(profile) {
+    const {game,track,lengthMeters:n,samples:a} = profile;
+    if (game !== 'LMU' || !valid(track) || !(n>400 && n<50000) || !Array.isArray(a) || a.length<100 || a.length>50000) return false;
+    let length=0;
+    for (let i=0;i<a.length;i++) {
+      const p=a[i], q=i ? a[i-1] : a[a.length-1];
+      if (!Array.isArray(p) || p.length!==7 || !p.every(Number.isFinite) || !Array.isArray(q)) return false;
+      const d=gap(p,q), dt=p[0]-q[0];
+      if (d>30 || Math.abs(p[2]-q[2])>1+d*0.45 || (i && (dt<=0 || dt>0.36 || d>dt*125+2))) return false;
+      length+=d;
+    }
+    return Math.abs(length/n-1)<0.04 && a.at(-1)[0]>15;
+  }
+  let last,active,issue='';
+  function save(profile) {
+    if (!check(profile)) return false;
+    const id=key(profile.track);
+    if (complete.has(id)) return true;
+    const file=filename(profile.track);
+    try {
+      fs.mkdirSync(folder,{recursive:true});
+      fs.writeFileSync(file+'.tmp',JSON.stringify(profile));
+      fs.renameSync(file+'.tmp',file);
+      remember(profile.track);
+      complete.set(id,profile.track);
+      issue='';
+      return true;
+    } catch { issue='Could not save elevation data. Check the profile folder.'; return false; }
+  }
+  try {
+    if (fs.existsSync(folder)) for (const name of fs.readdirSync(folder)) {
+      if (!/^[0-9a-f]{64}\.json$/.test(name)) continue;
+      try {
+        const file=path.join(folder,name);
+        if (fs.statSync(file).size>8000000) continue;
+        const p=JSON.parse(fs.readFileSync(file,'utf8'));
+        if (check(p) && filename(p.track)===file) {
+          remember(p.track);
+          complete.set(key(p.track),p.track);
+        }
+      } catch { issue='A profile could not be read. Drive another lap to replace it.'; }
+    }
+  } catch { issue='Cannot read the elevation folder.'; }
+  function reset() { last=active=null; }
+  function feed(frame) {
+    if (!Array.isArray(frame) || frame.length!==9 || !valid(frame[0]) || !frame.slice(1).every(Number.isFinite)) return reset();
+    const [track,length,id,t,lap,start,x,y,z]=frame;
+    if (length<=400 || length>=50000 || lap<0 || !Number.isInteger(lap) || Math.max(Math.abs(x),Math.abs(y),Math.abs(z))>1e6) return reset();
+    const k=key(track);
+    remember(track);
+    if (complete.has(k)) return reset();
+    const prev=last;
+    if (prev && prev.k===k && prev.id===id && t===prev.t && lap===prev.lap) return;
+    const row=[t,x,y,z,0,0,0];
+    last={k,id,length,t,lap,row};
+    if (!prev || prev.k!==k || prev.id!==id || Math.abs(prev.length-length)>1 ||
+        t<=prev.t || t-prev.t>0.35 || gap(row,prev.row)>Math.min(30,125*(t-prev.t)+2) ||
+        Math.abs(y-prev.row[2])>1+gap(row,prev.row)*0.45 || lap<prev.lap || lap>prev.lap+1) {
+      active=null;
+      return;
+    }
+    if (lap===prev.lap+1) {
+      if (start<t-0.5 || start>t+0.05) { active=null; return; }
+      if (active && save({game:'LMU',track:track.trim(),lengthMeters:length,samples:active.rows})) return reset();
+      active={rows:[],distance:0,t};
+    }
+    if (!active) return;
+    if (active.rows.length>=50000 || active.distance>length*1.05) { active=null; return; }
+    if (active.rows.length) active.distance+=gap(row,prev.row);
+    row[0]=t-active.t;
+    active.rows.push(row.map(v=>Math.round(v*10000)/10000));
+  }
+  function status() {
+    return {issue,rows:Array.from(names,([k,name])=>({name,done:complete.has(k),
+      progress:last?.k!==k ? null : active ? Math.min(99,Math.floor(active.distance*100/last.length)) : -1
+    })).sort((a,b)=>a.name.localeCompare(b.name))};
+  }
+  function profile(layout) {
+    if (!valid(layout) || !complete.has(key(layout))) return undefined;
+    try {
+      const file = filename(complete.get(key(layout)));
+      if (fs.statSync(file).size > 8_000_000) return undefined;
+      const data = JSON.parse(fs.readFileSync(file,'utf8'));
+      return check(data) && filename(data.track) === file && key(data.track) === key(layout)
+        ? {...data,track:layout.trim()} : undefined;
+    } catch { return undefined; }
+  }
+  return {feed,status,save,reset,profile};
+}
+
+function elevationBeta() {
+  return xrViewerBetaAvailable && config.desktopBetaUpdates === true;
+}
 function publicSettings() {
   const {evoRecordIdentity,evoShareTrackRecords,discordWebhookEncrypted, platinumWebhookEncrypted, platinumWebhookSince, communityKeyEncrypted, communityOwnerEncrypted, trackRecordClientId, trackRecordSecretEncrypted,
-    previousRecordDriver, trackRecordDriverProfiles, pendingTelemetryNoteMove, ...preferences} = config;
+    previousRecordDriver, trackRecordDriverProfiles, pendingTelemetryNoteMove, xrViewerDirectory, ...preferences} = config;
   const communityServer = preferences.communityServer ?? bundledCommunityServer;
   const communityUsesBundledKey = Boolean(bundledCommunityKey) && !communityKeyEncrypted && usesBundledCommunityKey(communityServer);
   return {...preferences,
+    xrViewerBetaBuild:xrViewerBetaAvailable, xrViewerBetaAvailable:elevationBeta(),
+    xrViewerName:elevationBeta() && typeof xrViewerDirectory === 'string' ? path.basename(xrViewerDirectory) : '',
+    elevationBeta:elevationBeta(),
     simTelemetryBetaAvailable, windowsStartupAvailable, evoBetaBuild:evoBetaBuild === true, enabledGames:enabledGames(), communityServer, communityUsesBundledKey, shareTrackRecords:shareTrackRecords(),
     notificationSound:config.notificationSound !== false,
     downloadDesktopUpdatesInBackground:config.downloadDesktopUpdatesInBackground !== false,
@@ -2171,7 +2330,7 @@ async function launchDesktopUpdate(installer,directory,update,progress,signal) {
   signal?.throwIfAborted();
   progress(100,'installing');
   const child = spawn(installer,['/S'],{
-    detached:true,windowsHide:true,stdio:'ignore',env:{...process.env,
+    cwd:directory,detached:true,windowsHide:true,stdio:'ignore',env:{...process.env,
       TT_UPDATE_PID:String(process.pid),TT_UPDATE_READY:ready,TT_UPDATE_LOG:log,
       TT_UPDATE_INSTALL_DIR:path.dirname(process.execPath)}
   });
@@ -2779,6 +2938,28 @@ if (primaryInstance) app.whenReady().then(async () => {
     sendSimTelemetry('sim-telemetry-state',{status,managedGames,lmuState,evoState,raceInProgress});
   }
 
+  let elevationLibrary;
+  function profiles() {
+    if (!elevationLibrary) {
+      elevationLibrary=createElevationLibrary(path.join(app.getPath('userData'),'lmu-elevation-v1'),lmuElevationLayouts);
+    }
+    return elevationLibrary;
+  }
+  function collectingElevation() {
+    return elevationBeta() && enabledGames().includes('lmu') && config.backgroundActivityMode === 'driving-aware';
+  }
+  function syncElevation() {
+    const enabled=collectingElevation();
+    simMonitor?.setElevation?.(enabled);
+    if (!enabled || !simMonitor) elevationLibrary?.reset();
+  }
+  ipcMain.handle('lmu-elevation-status',({sender,senderFrame})=>{
+    if (!elevationBeta() || sender!==win.webContents || senderFrame!==sender.mainFrame) return null;
+    const message=!enabledGames().includes('lmu') ? 'Enable LMU to capture elevation.' :
+      !collectingElevation() ? 'Turn on Live Monitoring to collect elevation.' :
+      !simMonitor ? 'Waiting for the shared-memory reader.' : 'Live Monitoring is on. Drive an unfinished layout to record it.';
+    return {...profiles().status(), message};
+  });
   function configureSimTelemetry() {
     if (!simTelemetryBetaAvailable) return;
     const watching = config.backgroundActivityMode === 'driving-aware';
@@ -2819,6 +3000,9 @@ if (primaryInstance) app.whenReady().then(async () => {
            config.liveEventOverrides?.['new-telemetry']?.priority !== 'Silent'),
         folders:async game => game === 'evo'
           ? [(await resolveEvoFolders()).motec] : [config.telemetry,config.secondaryTelemetry],
+        onElevation:frame => {
+          if (simMonitor===monitor && collectingElevation()) profiles().feed(frame);
+        },
         onState:updateSimTelemetryStatus,
         onRecording:recording => sendSimTelemetry('sim-telemetry-recording',recording),
         onEvoPresence:updateEvoLivePresence,
@@ -2919,6 +3103,7 @@ if (primaryInstance) app.whenReady().then(async () => {
             monitorRetryTimer = undefined;
             if (!closingWindow && !quitting && !win.isDestroyed()) configureSimTelemetry();
           },monitorRetryDelay);
+          elevationLibrary?.reset();
           monitorRetryDelay = Math.min(30000,monitorRetryDelay * 2);
           damageAnnouncements.reset();
           stintAnnouncements.reset();
@@ -2929,6 +3114,7 @@ if (primaryInstance) app.whenReady().then(async () => {
         }
       });
     }
+    syncElevation();
     refreshControllerProbe();
     reconcileEvoLiveTiming();
     updateSimTelemetryStatus();
@@ -3956,8 +4142,15 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
     if (typeof changes.desktopBetaUpdates === 'boolean' && changes.desktopBetaUpdates !== (config.desktopBetaUpdates === true)) {
       config.desktopBetaUpdates = changes.desktopBetaUpdates;
+      syncElevation();
       activeUpdate?.controller?.abort();
-      if (!config.desktopBetaUpdates && stagedUpdate?.update.channel === 'beta') desktopUpdateNotice?.close();
+      if (!config.desktopBetaUpdates) {
+        if (stagedUpdate?.update.channel === 'beta') desktopUpdateNotice?.close();
+        xrReplayWindow?.close();
+      }
+    }
+    if (elevationBeta() && typeof changes.xrIncludeReference === 'boolean') {
+      config.xrIncludeReference = changes.xrIncludeReference;
     }
     if (popoutPreferenceChanged) config.keepPopoutsAboveMain = changes.keepPopoutsAboveMain;
     if (typeof changes.showAllTooltips === 'boolean') config.showAllTooltips = changes.showAllTooltips;
@@ -5381,6 +5574,138 @@ if (primaryInstance) app.whenReady().then(async () => {
     if (!lap) throw new Error('This session has no timed lap to export.');
     return {session,lap};
   };
+  function requireXrBeta({sender,senderFrame}) {
+    if (!elevationBeta() || sender !== win.webContents || senderFrame !== win.webContents.mainFrame) {
+      throw new Error('The local XR viewer is unavailable.');
+    }
+  }
+
+  ipcMain.handle('configure-xr-viewer', async (event,action) => {
+    requireXrBeta(event);
+    let directory;
+    if (action === 'choose') {
+      const {canceled,filePaths} = await dialog.showOpenDialog(win,{
+        title:'Choose the Total Telemetry XR viewer directory',properties:['openDirectory']
+      });
+      requireXrBeta(event);
+      if (canceled || !filePaths[0]) return publicSettings().xrViewerName;
+      directory = await fs.promises.realpath(filePaths[0]);
+      await discoverXrViewer(directory);
+    } else if (action !== 'clear') {
+      throw new Error('Unknown XR viewer setting.');
+    }
+    const next = {...config,xrViewerDirectory:directory};
+    save(next);
+    config = next;
+    return publicSettings().xrViewerName;
+  });
+
+  async function readXrLap(session,selectedLap) {
+    if (session.lap) {
+      const source = session.storedFile ? comparisonStoragePath(session.storedFile) : session.path;
+      const {channels} = await readTelemetryLap('import-comparison-lap',{path:source,includeChannels:true});
+      return xrLapPacket(session,selectedLap,channels);
+    }
+    const channels = await readTelemetryLap('lap',
+      {path:session.path,start:selectedLap.start,end:selectedLap.end},true);
+    return xrLapPacket(session,selectedLap,channels);
+  }
+
+  const isXrLap = lap => lap?.kind === 'complete' && Number.isFinite(lap.time) && lap.time > 0;
+  const xrLapDimensions = session => [session.trackName || session.track,session.trackLayout || session.track,
+    session.carClass,session.lmp2Variant].map(value => typeof value === 'string' ? value.trim().toLowerCase() : '');
+  let xrOpening = false;
+  let xrReplayWindow;
+  function openIntegratedXrReplay(replay) {
+    const viewer = new BrowserWindow({
+      title:'Total Telemetry XR', width:1250, height:850, backgroundColor:'#090e16', show:false,
+      icon:path.join(__dirname,'total-telemetry-icon.png'),
+      webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}
+    });
+    viewer.webContents.setWindowOpenHandler(() => ({action:'deny'}));
+    viewer.webContents.on('will-navigate', event => event.preventDefault());
+    viewer.on('page-title-updated', event => event.preventDefault());
+    viewer.once('closed', () => {
+      replay.close();
+      if (xrReplayWindow === viewer) xrReplayWindow = undefined;
+    });
+    return viewer;
+  }
+  ipcMain.handle('open-lap-in-xr', async (event,sessionPath,lapId,comparison) => {
+    requireXrBeta(event);
+    if (xrOpening) throw new Error('A lap is already being prepared for the XR viewer.');
+    const directory = config.xrViewerDirectory;
+    const session = sessionIndex.find(item => item.path === sessionPath);
+    const selectedLap = session?.laps.find(item => item.id === lapId);
+    if (!isXrLap(selectedLap)) throw new Error('Open a complete local LMU lap to view it in XR.');
+    const dimensions = xrLapDimensions(session);
+    let referenceSession, referenceLap;
+    if (comparison && config.xrIncludeReference !== false) {
+      referenceSession = config.comparisonLaps?.find(item => item.path === comparison.path) ??
+        sessionIndex.find(item => item.path === comparison.path);
+      referenceLap = referenceSession?.lap ?? referenceSession?.laps.find(item => item.id === comparison.lapId);
+      if (!referenceSession || referenceLap?.id !== comparison.lapId || !isXrLap(referenceLap) ||
+          !xrLapDimensions(referenceSession).every((field,index) => field === dimensions[index]) ||
+          (session.path === referenceSession.path && selectedLap.id === referenceLap.id)) {
+        throw new Error('The XR comparison needs a different complete lap from the same track, layout and class.');
+      }
+    }
+    xrOpening = true;
+    let temporary;
+    try {
+      const customViewer = typeof directory === 'string' && path.isAbsolute(directory)
+        ? await discoverXrViewer(directory)
+        : undefined;
+      const [primary,reference] = await Promise.all([
+        readXrLap(session,selectedLap),
+        referenceSession && readXrLap(referenceSession,referenceLap)
+      ]);
+      const track = session.trackName || session.track;
+      const layout = session.trackLayout || session.track;
+      const packet = {schema:'total-telemetry-xr',version:1,
+        game:'LMU',track,layout,carClass:session.carClass,sync:'distance',primary,reference,
+        elevation:profiles().profile(layout)};
+      requireXrBeta(event);
+      if (!customViewer) {
+        const {serveReplay} = require('./xr-viewer/serve.cjs');
+        const replay = await serveReplay(packet);
+        let viewer;
+        try {
+          requireXrBeta(event);
+          viewer = openIntegratedXrReplay(replay);
+          await viewer.loadURL(replay.url + '?integrated=1');
+          requireXrBeta(event);
+          xrReplayWindow?.close();
+          xrReplayWindow = viewer;
+          viewer.show();
+          viewer.focus();
+          return '';
+        } catch (error) {
+          if (viewer && !viewer.isDestroyed()) viewer.destroy();
+          else replay.close();
+          throw error;
+        }
+      }
+      temporary = await fs.promises.mkdtemp(path.join(app.getPath('temp'),'tt-xr-'));
+      const filename = path.join(temporary,'lap.json');
+      await fs.promises.writeFile(filename,JSON.stringify(packet),{mode:0o600});
+      requireXrBeta(event);
+      const {executable,version} = customViewer;
+      const viewer = spawn(executable,['--tt-handoff',filename],{
+        cwd:path.dirname(executable),detached:true,stdio:'ignore',windowsHide:false
+      });
+      await once(viewer,'spawn');
+      viewer.unref();
+      return version;
+    } catch (error) {
+      if (temporary) await fs.promises.rm(temporary,{recursive:true,force:true}).catch(() => {});
+      if (error.code === 'ENOENT' || error.code === 'EACCES') throw new Error('Could not open the XR viewer. Check its directory in Settings → VR.');
+      throw error;
+    } finally {
+      xrOpening = false;
+    }
+  });
+
   ipcMain.handle('find-shared-lap-replacements', async (_,sessionPath,recordLapId) => {
     const {session,lap} = exportCandidate(sessionPath,recordLapId);
     const headers = communityLapHeaders(primaryLapForSharing(session),lap);

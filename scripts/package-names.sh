@@ -19,6 +19,11 @@ if [[ "$APP_KIND" == desktop ]]; then
   app=win/resources/app
   files=(racecontrol-icon.png acevo-icon.png ignition-button.webp evo-car-wireframe.svg evo-aero-outline.svg sim-telemetry-monitor.js sim-telemetry-probe.py telemetry-ready.mp3 notification-chime.wav telemetry-tray.png telemetry-tray-driving.png telemetry-driving-overlay.png live-event-catalogue.js app.js index.html main.js preload.js style.css lmu-game-logo.png evo-game-logo.svg visualiser-car-profiles.webp telemetry.py le-mans-2026-car-sprites.json geist-latin.woff2 geist-OFL.txt manrope-latin.woff2 manrope-OFL.txt record-telemetry.png record-telemetry-evo.png total-telemetry-icon.ico total-telemetry-icon.png)
   for file in "${files[@]}"; do cp "$file" "$app/"; done
+  if [[ "$asset" == Total-Telemetry-*-Beta-Setup.exe ]]; then
+    mkdir -p "$app/xr-viewer"
+    cp xr-handoff.cjs "$app/"
+    cp xr-viewer/* "$app/xr-viewer/"
+  fi
   mkdir -p "$app/live-engineer-audio"
   cp live-engineer-audio/*.mp3 "$app/live-engineer-audio/"
   cp live-voice.js live-voice-worker.py "$app/"
@@ -38,10 +43,10 @@ else
   [[ -f "win/$product.exe" && -f win/resources/caddy/caddy.exe ]]
 fi
 
-node - "$app/package.json" "$product" "$APP_KIND" <<'JS'
+node - "$app/package.json" "$product" "$APP_KIND" "$asset" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const [filename, product, kind] = process.argv.slice(2);
+const [filename, product, kind, asset] = process.argv.slice(2);
 const manifest = JSON.parse(fs.readFileSync(filename,'utf8'));
 assert.equal(manifest.productName, product);
 const tpr = product.endsWith(' TPR Edition');
@@ -53,7 +58,10 @@ if (!tpr) {
 const source = JSON.parse(fs.readFileSync(kind === 'server' ? 'community-server/package.json' : 'package.json','utf8'));
 assert.equal(source.version, kind === 'server' ? '1.5.0' : '1.5.114');
 manifest.version = source.version;
-if (kind === 'desktop') manifest.evoBetaBuild = source.evoBetaBuild === true;
+if (kind === 'desktop') {
+  manifest.evoBetaBuild = source.evoBetaBuild === true;
+  manifest.xrViewerBetaBuild = !tpr && asset.endsWith('-Beta-Setup.exe') && source.xrViewerBetaBuild === true;
+}
 fs.writeFileSync(filename,JSON.stringify(manifest,null,2) + '\n');
 JS
 

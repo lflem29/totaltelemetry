@@ -3,8 +3,11 @@ ipcRenderer.on('taskbar-overlap', (_, overlap) => {
   document.documentElement.style.setProperty('--taskbar-overlap', overlap + 'px');
 });
 contextBridge.exposeInMainWorld('lmu', {
+  elevationStatus: () => ipcRenderer.invoke('lmu-elevation-status'),
   focusPanel: key => ipcRenderer.invoke('focus-panel', key),
   launchSim: game => ipcRenderer.invoke('launch-sim',game),
+  configureXrViewer: action => ipcRenderer.invoke('configure-xr-viewer',action),
+  openLapInXr: (sessionPath,lapId,comparison) => ipcRenderer.invoke('open-lap-in-xr',sessionPath,lapId,comparison),
   setScheduleZoom: (game, percent) => ipcRenderer.invoke('set-schedule-zoom', game, percent),
   refreshSchedule: game => ipcRenderer.invoke('refresh-schedule', game),
   navigateSchedule: (game,direction) => ipcRenderer.invoke('navigate-schedule',game,direction),

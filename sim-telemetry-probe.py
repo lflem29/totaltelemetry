@@ -1288,6 +1288,44 @@ def evo_engineer_info(read, graphics, state, stint):
             'rangeLaps': reading(3860, 0, 1000) if reading(3856, 0.01, 100) else usage['rangeLaps']}
 
 
+def elevation_frame(data):
+    if data is None or lmu_state(data) != 'driving':
+        return None
+    count, index, player = data[LMU_TELEMETRY:LMU_TELEMETRY + 3]
+    if player != 1 or not index < count <= LMU_MAX_VEHICLES:
+        return None
+    p = LMU_TELEMETRY_VEHICLES + index * LMU_TELEMETRY_VEHICLE_SIZE
+    car = lmu_player(data, i32(data, LMU_SCORING + 104))
+    if car is None or data[car + 197] != 0 or i32(data, car) != i32(data, p):
+        return None
+    layout = text(data, LMU_SCORING, 64)
+    length = f64(data, LMU_SCORING + 88)
+    t, lap, start = struct.unpack_from('<did', data, p + 12)
+    xyz = struct.unpack_from('<ddd', data, p + 160)
+    if not layout or not 400 < length < 50000 or not all(math.isfinite(v) for v in (t, start, *xyz)):
+        return None
+    return [layout, length, i32(data, p), t, lap, start, *xyz]
+
+
+def elevation_wait(read, delay, enabled, driving):
+    # Sample in the ordinary probe's sleep window. Keep all stdout writes on this thread.
+    end = time.monotonic() + delay
+    if driving:
+        while enabled.is_set() and time.monotonic() < end:
+            try:
+                frame = elevation_frame(read('LMU_Data', LMU_READ_SIZE))
+            except (OSError, struct.error, IndexError, ValueError):
+                frame = None
+            print(json.dumps({'game': 'lmu', 'elevation': frame}), flush=True)
+            if frame is None:
+                break
+            time.sleep(max(0, min(0.05, end - time.monotonic())))
+    elif enabled.is_set():
+        print('{"game":"lmu","elevation":null}', flush=True)
+    time.sleep(max(0, end - time.monotonic()))
+
+
+
 def main():
     if sys.platform != 'win32':
         return
@@ -1302,10 +1340,15 @@ def main():
     race_usage = LmuRaceUsage()
     engineer_info, next_info = {}, 0
     brakes = {game: BrakingTemperatures() for game in ('lmu', 'evo')}
+    read_elevation = threading.Event()
     read_brakes = threading.Event()
 
     def monitor_commands():
         for command in sys.stdin:
+            if command.strip() == 'elevation-on':
+                read_elevation.set()
+            elif command.strip() == 'elevation-off':
+                read_elevation.clear()
             if command.strip() == 'brakes-on':
                 read_brakes.set()
             elif command.strip() == 'brakes-off':
@@ -1408,7 +1451,7 @@ def main():
         crossing_line = evo is not None and (0.90 <= evo['position'] <= 1 or
                                              0 <= evo['elapsed'] <= 2000)
         brake_sampling = read_brakes.is_set() and any(state == 'driving' for state in previous.values())
-        time.sleep(0.2 if crossing_line or brake_sampling else 1)
+        elevation_wait(read, 0.2 if crossing_line or brake_sampling else 1, read_elevation, previous.get('lmu') == 'driving')
 
 
 if __name__ == '__main__':

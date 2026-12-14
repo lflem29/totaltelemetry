@@ -827,6 +827,7 @@ function setView(name, recordScope) {
   $('records').hidden = name !== 'records';
   trophySection.hidden = name !== 'trophies';
   $('export-best-lap').hidden = !showTelemetry;
+  updateXrViewerButton();
   updateViewerResultsShortcut();
   if (!showTelemetry) stop();
   if (name === 'library') { renderLibrary(); renderLoadedSessions(); }
@@ -1042,10 +1043,18 @@ function applyAppearance() {
   scheduleRender();
 }
 function settingsFields() {
+  renderXrSettings();
   $('desktop-update-source-row').hidden = !settings.publicDesktopEdition;
   $('desktop-update-source').value = settings.desktopUpdateSource ?? 'community';
   $('desktop-beta-updates').checked = settings.desktopBetaUpdates === true;
-  $('settings-updates').hidden = !settings.desktopUpdatesSupported;
+  const workspaceBeta = settings.xrViewerBetaBuild && !settings.desktopUpdatesSupported;
+  $('settings-updates').hidden = !settings.desktopUpdatesSupported && !workspaceBeta;
+  $('desktop-beta-updates-label').textContent = workspaceBeta ? 'Enable VR Beta' : 'Receive Beta Updates';
+  $('desktop-beta-updates-help').textContent = settings.xrViewerBetaBuild
+    ? 'Enable the VR and LMU elevation settings' + (workspaceBeta ? '.' : ' and receive beta updates.')
+    : 'Get early builds for testing. Turning this off resumes stable updates when a newer stable version is available.';
+  $('download-desktop-updates').closest('.settings-option').hidden = workspaceBeta;
+  $('check-tpr-update').hidden = workspaceBeta;
   $('settings-installed-version').textContent = document.title.split(' · ')[0] +
     (settings.appVersion ? ' ' + settings.appVersion : '');
   $('download-desktop-updates').checked = settings.downloadDesktopUpdatesInBackground === true;
@@ -5873,6 +5882,42 @@ function openLiveMonitoringSettings() {
   $('settings-tab-live').click();
   $('live-monitoring-enabled').focus();
 }
+$('alt-live').onclick = openLiveMonitoringSettings;
+let lastElevationDisplay = '', elevationPending = false;
+async function refreshElevationDisplay() {
+  if (elevationPending || !$('folders').open || $('settings-panel-elevation').hidden) return;
+  elevationPending = true;
+  try {
+    const state = await lmu.elevationStatus();
+    if (!state) return;
+    const unfinishedOnly = $('alt-unfinished').checked;
+    const snapshot = JSON.stringify([state,unfinishedOnly]);
+    if (snapshot === lastElevationDisplay) return;
+    const done = state.rows.filter(r=>r.done).length;
+    $('alt-count').textContent = done+' / '+state.rows.length+' complete';
+    $('alt-total').max = state.rows.length;
+    $('alt-total').value = done;
+    $('alt-state').textContent = state.issue || state.message;
+    const shownRows = unfinishedOnly ? state.rows.filter(row=>!row.done) : state.rows;
+    $('alt-all-complete').hidden = shownRows.length > 0;
+    $('alt-grid').replaceChildren(...shownRows.map(({name,done,progress})=>{
+      const li=document.createElement('li'), label=document.createElement('small');
+      li.dataset.state=done?'ready':progress===null?'missing':'active';
+      label.textContent=done?'Complete':progress===null?'Needed':progress<0?'Waiting for line':progress+'%';
+      li.append(document.createTextNode(name),label);
+      return li;
+    }));
+    lastElevationDisplay = snapshot;
+  } catch {
+    lastElevationDisplay = '';
+    $('alt-state').textContent = 'Elevation status unavailable.';
+  } finally { elevationPending = false; }
+}
+new MutationObserver(()=>void refreshElevationDisplay()).observe($('settings-panel-elevation'),{attributes:true,attributeFilter:['hidden']});
+new MutationObserver(()=>void refreshElevationDisplay()).observe($('folders'),{attributes:true,attributeFilter:['open']});
+$('alt-unfinished').onchange = () => void refreshElevationDisplay();
+setInterval(()=>void refreshElevationDisplay(),1500);
+
 $('new-telemetry-performance').onclick = openLiveMonitoringSettings;
 
 $('new-telemetry-action').onchange = ({target}) => {
@@ -6561,10 +6606,71 @@ function message(text = '') {
   $('viewer-message').hidden = !text;
 }
 const exportBestLapButton = $('export-best-lap');
+const xrViewerButton = $('open-lap-in-xr');
+let openingXrViewer = false;
+
+function updateXrViewerButton() {
+  xrViewerButton.hidden = !settings.xrViewerBetaAvailable || view !== 'viewer' ||
+    !selected?.path || selected.evoId || selected.imported || lap?.kind !== 'complete' || !(lap.time > 0);
+  xrViewerButton.disabled = openingXrViewer;
+}
+
+function renderXrSettings() {
+  for (const [id,enabled] of [['settings-tab-elevation',settings.elevationBeta],['settings-tab-vr',settings.xrViewerBetaAvailable]]) {
+    const tab = $(id);
+    if (!enabled && tab.getAttribute('aria-selected') === 'true') $('settings-tab-system').click();
+    tab.hidden = !enabled;
+  }
+  $('settings-xr-include-reference').checked = settings.xrIncludeReference !== false;
+  $('settings-xr-viewer-status').textContent = settings.xrViewerName || 'Using the included viewer';
+  $('settings-xr-viewer-clear').hidden = !settings.xrViewerName;
+}
+
+for (const [button,action] of [['settings-xr-viewer-choose','choose'],['settings-xr-viewer-clear','clear']]) {
+  $(button).onclick = async () => {
+    try {
+      settings.xrViewerName = await lmu.configureXrViewer(action);
+      renderXrSettings();
+      updateXrViewerButton();
+    } catch (error) {
+      $('settings-xr-viewer-status').textContent = requestErrorText(error);
+    }
+  };
+}
+
+$('settings-xr-include-reference').onchange = async ({target}) => {
+  target.disabled = true;
+  try {
+    const updated = await lmu.save({xrIncludeReference:target.checked});
+    settings.xrIncludeReference = updated.xrIncludeReference;
+  } catch (error) {
+    notifySystem(requestErrorText(error),{error:true});
+  } finally {
+    renderXrSettings();
+    target.disabled = false;
+  }
+};
+
+xrViewerButton.onclick = async () => {
+  if (openingXrViewer || xrViewerButton.hidden) return;
+  openingXrViewer = true;
+  updateXrViewerButton();
+  try {
+    const comparison = settings.xrIncludeReference !== false && reference && {path:reference.session.path,lapId:reference.lap.id};
+    const version = await lmu.openLapInXr(selected.path,lap.id,comparison);
+    if (version) notifySystem('Started Total Telemetry XR ' + version + '.');
+  }
+  catch (error) { notifySystem(requestErrorText(error),{error:true}); }
+  finally {
+    openingXrViewer = false;
+    updateXrViewerButton();
+  }
+};
 let exportingBestLap = false;
 const evoShareUploadKey = (id,segment) => JSON.stringify(['evo',id,segment]);
 
 function updateBestLapExport() {
+  updateXrViewerButton();
   const evo = selected?.evoId;
   const segment = evo && evoPreferredSegment(selected);
   const best = !evo && !selected?.imported && selected?.laps.find(item => item.time > 0 && item.time === selected.best);
@@ -18476,6 +18582,11 @@ async function changeDesktopUpdateChannel(change) {
     const updated = await lmu.save(change);
     settings.desktopUpdateSource = updated.desktopUpdateSource;
     settings.desktopBetaUpdates = updated.desktopBetaUpdates;
+    settings.elevationBeta = updated.elevationBeta;
+    settings.xrViewerBetaAvailable = updated.xrViewerBetaAvailable;
+    settings.xrViewerName = updated.xrViewerName;
+    renderXrSettings();
+    updateXrViewerButton();
     availableUpdate = undefined;
     lastAnnouncedUpdateVersion = cancelledBackgroundUpdate = undefined;
     renderDesktopUpdate();
@@ -21432,6 +21543,8 @@ document.addEventListener('visibilitychange', () => {
   const finishStartup = beginLoad('startup','Starting Total Telemetry');
   try {
     settings=await lmu.settings();
+    const product = settings.publicDesktopEdition ? 'Total Telemetry' : 'Total Telemetry TPR Edition';
+    document.title = settings.appVersion ? product + ' · v' + settings.appVersion : product;
     updateGameSelector({startup:true});
     if (settings.simTelemetryBetaAvailable && settings.backgroundActivityMode === 'driving-aware' &&
         (settings.liveEngineerFeedbackEnabled === true || liveEngineerEnabled() || announcementVoice() !== 'scottish')) {
